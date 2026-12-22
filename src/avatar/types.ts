@@ -1,0 +1,158 @@
+/** Runtime data that the modules hand to each other. See docs/ARCHITECTURE.md for who owns what. */
+import type { BodyShape, Expression } from '@/body/BodyModel'
+import type { Pose, Side } from '@/body/skeleton'
+import type { Rgba } from '@/core/image'
+import type { PhotoCamera } from '@/core/raster'
+import type { Quat, Vec3 } from '@/core/vec'
+
+/**
+ * A mesh bound to the shared skeleton, at rest on the current body: metres, soles on y = 0, facing +Z.
+ * Skin, clothes, shoes, teeth and lashes all use it.
+ */
+export interface RigMesh {
+  positions: Float32Array
+  normals: Float32Array
+  /** v points up. */
+  uvs: Float32Array
+  indices: Uint32Array
+  /** Four indices per vertex into the 52 posed bones followed by the 4 twist helpers. */
+  bones: Uint16Array
+  /** Four per vertex, adding up to 1. */
+  weights: Float32Array
+}
+
+/**
+ * Texture maps on one set of UVs. Colour is sRGB without the light of the photo (albedo); alpha is
+ * coverage. Normals are in tangent space with green up, for frames derived from UV gradients the way
+ * three.js does it when a mesh has no tangents.
+ */
+export interface SurfaceMaps {
+  color: Rgba
+  normal: Rgba | null
+  /** Red: how much of the colour was seen in the photo (255) rather than filled in (0). Green: roughness. Blue: occlusion. */
+  extra: Rgba | null
+}
+
+export type GarmentSlot = 'top' | 'bottom' | 'dress' | 'outer' | 'shoes' | 'socks' | 'hat' | 'glasses' | 'accessory'
+
+/** Look of one cloth. Numbers are 0 to 1 unless stated. */
+export interface Fabric {
+  id: string
+  label: string
+  /** Procedural weave or print the shader knows, for example 'denim', 'twill', 'jersey', 'rib', 'knit', 'leather', 'satin'. */
+  weave: string
+  roughness: number
+  /** Soft rim of fibres (wool, velvet). */
+  sheen: number
+  /** Thread relief. */
+  bump: number
+  /** Repeats of the weave per metre. */
+  scale: number
+  metalness: number
+  /** Below 1 for lace and mesh over the base layer. */
+  opacity: number
+  /** Mass per area relative to jersey, and resistance to bending, for the cloth simulation. */
+  weight: number
+  stiffness: number
+}
+
+export interface GarmentPart {
+  /** Name of the colour slot, such as 'main', 'trim' or 'sole'. */
+  id: string
+  label: string
+  mesh: RigMesh
+  fabric: Fabric
+  color: string
+  /** Measured or drawn textures. Without them the shader draws fabric and colour. */
+  maps?: SurfaceMaps
+  /** Both faces are visible (open jackets, hems, skirts). */
+  twoSided: boolean
+}
+
+/** One wearable item fitted to one body. */
+export interface FittedGarment {
+  id: string
+  slot: GarmentSlot
+  /** Items with a higher layer lie outside those with a lower one. */
+  layer: number
+  parts: GarmentPart[]
+  /** 1 for each of the 13380 skin vertices that this item covers completely, so the skin can be left out below it. */
+  hides: Uint8Array
+  /** Replaces the plain shoulders or legs of the base layer when true. */
+  covers: { top: boolean; bottom: boolean }
+}
+
+/** Clothes measured in the photo, stored as offsets from the body so that they follow every shape change. */
+export interface ScanGarment {
+  id: string
+  label: string
+  slot: GarmentSlot
+  layer: number
+  /** Three base mesh vertices and weights per garment vertex (indices up to VERTS, helper surfaces included). */
+  bindIds: Uint16Array
+  bindWeights: Float32Array
+  /** Offset at rest from the bound point, in metres, in the rest frame of the body. */
+  offsets: Float32Array
+  uvs: Float32Array
+  indices: Uint32Array
+  bones: Uint16Array
+  weights: Float32Array
+  maps: SurfaceMaps
+  roughness: number
+}
+
+/**
+ * Hair as polylines with a fixed number of points, from root to tip, at rest on the current body. Used for
+ * every hair source: photo, library and converted meshes.
+ */
+export interface Strands {
+  count: number
+  points: number
+  /** xyz per point. */
+  positions: Float32Array
+  /** Linear RGB, 8 bit, per point. */
+  colors: Uint8Array
+  /** Radius at the root in metres, per strand. */
+  radii: Float32Array
+  /** The scalp triangle (three base mesh vertices) each root grows from. */
+  roots: Uint16Array
+}
+
+/** Everything measured in one photo. Built once by the reconstruction, stored with the project. */
+export interface Scan {
+  id: string
+  /** Fitted controls. AvatarSpec.body starts from them. */
+  shape: BodyShape
+  /** Offsets in metres on the 19158 base vertices at rest that the controls cannot express. */
+  residual: Float32Array
+  /** What the photo shows: pose, face and view. */
+  pose: Pose
+  expression: Expression
+  /** Eye turn in radians: right for the avatar's own left (yaw), up (pitch). */
+  gaze: { yaw: number; pitch: number }
+  camera: PhotoCamera & { position: Vec3; rotation: Quat }
+  /** Light in the photo as 9 spherical harmonics per colour channel, in the avatar's world frame. */
+  light: Float32Array
+  body: SurfaceMaps
+  eyes: { iris: Vec3; rim: Vec3; white: Vec3 }
+  /** Mean colours (linear RGB) measured in the photo. */
+  tones: { skin: Vec3; lips: Vec3; hair: Vec3; brows: Vec3 }
+  garments: ScanGarment[]
+  hair: Strands | null
+  beard: Strands | null
+  /** Remarks for the person, for example that the feet were outside the photo. */
+  notes: ScanNote[]
+}
+
+export type ScanNote = 'feet-hidden' | 'legs-hidden' | 'hands-hidden' | 'face-small' | 'face-hidden' | 'side-view' | 'back-view' | 'low-resolution' | 'hat' | 'mask'
+
+/** What the motion module returns for every frame. */
+export interface Performance {
+  pose: Pose
+  /** Face units the clip or the idle behaviour adds (blinks, visemes), 0 to 1. */
+  face: Expression
+  /** Eye turn in radians on top of the head. */
+  gaze: { yaw: number; pitch: number }
+  /** Whether each foot is planted, for contact shadows and cloth. */
+  planted: Record<Side, boolean>
+}
