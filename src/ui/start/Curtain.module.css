@@ -1,0 +1,80 @@
+.curtain {
+  position: absolute;
+  inset: 0 0 var(--hem, 12%);
+  z-index: 1;
+  pointer-events: none;
+}
+
+.fold {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--x) * 1%);
+  width: calc(var(--w) * 1% + 1px);
+  border-radius: 0 0 50% 50% / 0 0 16px 16px;
+  background: var(--curtain);
+  overflow: hidden;
+  transform-origin: 0 50%;
+  transition: transform 900ms cubic-bezier(0.62, 0.02, 0.22, 1.04);
+  transition-delay: calc(var(--lag) * 1ms);
+}
+
+.fold::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgb(60 6 0 / 0.42) 0,
+    rgb(60 6 0 / 0.16) 16%,
+    rgb(255 190 160 / 0.13) 40%,
+    rgb(255 190 160 / 0.05) 58%,
+    rgb(60 6 0 / 0.16) 82%,
+    rgb(60 6 0 / 0.36) 100%
+  );
+}
+
+/* The heading is printed on the cloth: every fold carries its own slice of it. */
+.print {
+  position: absolute;
+  inset: 0 auto 0 0;
+  left: calc(var(--x) / var(--w) * -100%);
+  width: calc(100% * 100 / var(--w));
+}
+
+.open .fold {
+  transform: translateX(calc((var(--to) - var(--x)) / var(--w) * 100%)) scaleX(0.17);
+}
+
+.shade {
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 46px;
+  background: linear-gradient(rgb(22 19 15 / 0.32), transparent);
+  transition: opacity 500ms;
+}
+
+.open .shade {
+  opacity: 0;
+}
+
+.rail {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  height: 10px;
+  background: linear-gradient(#8d949b, #eef1f3 35%, #a7aeb5 60%, #6d747b);
+  box-shadow: 0 3px 8px rgb(22 19 15 / 0.3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .curtain {
+    transition: opacity 400ms !important;
+  }
+  .open .fold {
+    transform: none;
+  }
+  .curtain.open {
+    opacity: 0;
+  }
+}
