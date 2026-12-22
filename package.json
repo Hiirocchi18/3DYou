@@ -16,7 +16,12 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "assets:body": "tsx --tsconfig tsconfig.test.json tools/build-body.ts"
+    "assets:body": "tsx --tsconfig tsconfig.test.json tools/build-body.ts",
+    "assets:suit": "tsx --tsconfig tsconfig.test.json tools/build-suit.ts",
+    "assets:head": "tsx --tsconfig tsconfig.test.json tools/build-head.ts",
+    "assets:skins": "tsx --tsconfig tsconfig.test.json tools/build-skins.ts",
+    "assets:motion": "tsx --tsconfig tsconfig.test.json tools/build-motion.ts",
+    "assets:wardrobe": "tsx --tsconfig tsconfig.test.json tools/build-wardrobe.ts"
   },
   "dependencies": {
     "@fontsource-variable/anybody": "5.3.1",

@@ -5,9 +5,12 @@
  */
 import type { BodyModel } from '@/body/BodyModel'
 import type { Plane } from '@/core/image'
+import { applyStencil, subdivideQuads } from '@/core/mesh'
 import type { PhotoCamera } from '@/core/raster'
 import type { View } from '@/photo/types'
-import { linkOutline, matchSurface, outlineOf, targetOf } from './evidence'
+import { drape } from './drape'
+import type { Edges } from './edges'
+import { linkOutline, matchSurface, outlineOf, pullInside, signedDistance, targetOf, type Target } from './evidence'
 import { Patch } from './patch'
 import { displace, Planes, spreadValues } from './register'
 import { materialMap, measureSurface, viewCamera, type MeasuredSurface } from './surface'
@@ -17,8 +20,6 @@ export interface ClothFit {
   /** Camera-space points of the patch: the body below, and the measured outer surface. */
   body: Float32Array
   points: Float32Array
-  /** 1 where the photo shows the point, 0 on the far side. */
-  seen: Float32Array
   surface: MeasuredSurface
 }
 
@@ -41,11 +42,13 @@ export function fitCloth({ model, rest, posed, matrices, skinTriangles, view, ma
   const cam = viewCamera(camera, view.crop, view.size)
   const coarse = new Patch(model, model.tights, 1)
   const coarseRest = coarse.points(rest)
-  const x0 = coarse.pose(coarseRest, matrices)
+  // the body itself, and cloth hanging from it: what the photo does not show starts from the latter
+  const skin = coarse.pose(coarseRest, matrices)
+  const x0 = coarse.pose(drape(coarse, coarseRest, coarse.edges(coarseRest)), matrices)
   const n0 = coarse.normals(x0)
   const edges = coarse.edges(x0)
   const materials = materialMap(view.classes)
-  const outline = outlineOf({ view, materials, camera: cam, depth: mask, model: { inverse: mask, triangle: new Int32Array(0) } }, mask, camera)
+  const outline = outlineOf({ view, materials }, mask, camera)
   const accept = (material: number, v: number) => material === 2 || material === 3 || (material === 4 && coarseRest[v * 3 + 1] < ANKLE)
 
   // how far the cloth stands off, from the outline, spread around the limbs
@@ -53,13 +56,12 @@ export function fitCloth({ model, rest, posed, matrices, skinTriangles, view, ma
   const weight = new Float32Array(coarse.count)
   for (const l of linkOutline(outline, cam, x0, n0, coarse.triangles, 0.16, accept)) {
     const turn = l.nx * n0[l.vertex * 3] + l.ny * n0[l.vertex * 3 + 1] + l.nz * n0[l.vertex * 3 + 2]
-    const h = Math.min(0.2, Math.max(-0.02, l.gap / Math.max(0.5, turn)))
-    sum[l.vertex] += h
+    sum[l.vertex] += Math.min(0.2, Math.max(-0.05, l.gap / Math.max(0.5, turn)))
     weight[l.vertex]++
   }
   const known = sum.map((h, i) => (weight[i] ? h / weight[i] : 0))
   const ease = spreadValues(edges, known, weight.map((w, i) => (w ? 6 * edges.area[i] : 0)), 0.05, 0.004, 0.02)
-  const x1 = x0.map((v, i) => v + n0[i] * Math.max(0.002, ease[(i / 3) | 0]))
+  const x1 = outside(x0.map((v, i) => v + n0[i] * ease[(i / 3) | 0]), skin, coarse.normals(skin), 0.002)
 
   // the measured surface, with skin and cloth together as the coarse guide
   const joined = new Float32Array(posed.length + x1.length)
@@ -75,19 +77,46 @@ export function fitCloth({ model, rest, posed, matrices, skinTriangles, view, ma
     ...mask,
     data: mask.data.map((m, i) => m * Math.min(1, classes.clothes.data[i] + classes.bodySkin.data[i] + (materials[i] === 4 ? classes.other.data[i] : 0))),
   }
+  const signed = signedDistance(mask)
   const broad = targetOf(surface, trust, 0.012)
-  const share = coarseRest.filter((_, i) => i % 3 === 1).map(() => 1)
-  let points = x1
-  let offset: Float32Array | null = null
-  const hold = edges.area.map((a) => a * 0.02)
-  for (const [length, reach, step] of [[0.05, 0.12, 0.08], [0.025, 0.1, 0.05], [0.012, 0.08, 0.04], [0.007, 0.06, 0.03], [0.004, 0.05, 0.02]]) {
-    const normals = coarse.normals(points)
-    const planes = new Planes()
-    matchSurface(planes, broad, points, normals, coarse.triangles, edges, { reach, weight: 1 }, share)
-    for (const l of linkOutline(outline, cam, points, normals, coarse.triangles, step, accept)) planes.vertex(l.vertex, l.nx, l.ny, l.nz, 0, 1.5 * edges.area[l.vertex])
-    offset = displace(x1, edges, planes, { length, bend: 0.2 }, offset, hold)
-    points = x1.map((v, i) => v + offset![i])
+  const follow = (patch: Patch, from: Float32Array, net: Edges, target: Target, plan: [number, number, number][]) => {
+    let points = from
+    let offset: Float32Array | null = null
+    const hold = net.area.map((a) => a * 0.02)
+    for (const [length, reach, step] of plan) {
+      const normals = patch.normals(points)
+      const planes = new Planes()
+      matchSurface(planes, target, points, normals, patch.triangles, net, { reach, weight: 1 })
+      for (const l of linkOutline(outline, cam, points, normals, patch.triangles, step, (m) => m === 2 || m === 3 || m === 4)) planes.vertex(l.vertex, l.nx, l.ny, l.nz, 0, 1.5 * net.area[l.vertex])
+      pullInside(planes, signed, cam, points, net, 1.5)
+      offset = displace(from, net, planes, { length, bend: 0.2 }, offset, hold)
+      points = from.map((v, i) => v + offset![i])
+    }
+    return points
   }
-  void share
-  return { patch: coarse, body: x0, points, seen: new Float32Array(coarse.count), surface }
+  const shaped = follow(coarse, x1, edges, broad, [[0.05, 0.12, 0.08], [0.025, 0.1, 0.05], [0.012, 0.08, 0.04], [0.007, 0.06, 0.03]])
+
+  // a finer mesh for folds and hems
+  const patch = new Patch(model, model.tights, 2)
+  const lift = shaped.map((v, i) => v - skin[i])
+  const up = refinement(coarse)
+  const body = applyStencil(up, skin, 3)
+  const start = applyStencil(up, lift, 3).map((v, i) => v + body[i])
+  const fineEdges = patch.edges(start)
+  const folded = follow(patch, start, fineEdges, targetOf(surface, trust, 0.006), [[0.004, 0.04, 0.03], [0.003, 0.03, 0.02]])
+  return { patch, body, points: outside(folded, body, patch.normals(body), 0.0025), surface }
 }
+
+/** Pushes points out of the body, along its normals, until they stand `gap` metres off. */
+function outside(points: Float32Array, body: Float32Array, normals: Float32Array, gap: number): Float32Array {
+  const out = points.slice()
+  for (let i = 0; i < points.length; i += 3) {
+    let d = 0
+    for (let c = 0; c < 3; c++) d += (points[i + c] - body[i + c]) * normals[i + c]
+    if (d < gap) for (let c = 0; c < 3; c++) out[i + c] += (gap - d) * normals[i + c]
+  }
+  return out
+}
+
+/** The smoothing step from a patch to the next finer one. */
+const refinement = (patch: Patch) => subdivideQuads(patch.quads, patch.count).stencil

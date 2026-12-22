@@ -136,7 +136,7 @@ export interface OutlinePoint {
 }
 
 /** Evenly spaced points on the outline with sub-pixel accuracy. The photo's own border is left out. */
-export function outlineOf({ view, materials }: MeasuredSurface, mask: Plane, photo: { width: number; height: number }, step = 3): OutlinePoint[] {
+export function outlineOf({ view, materials }: Pick<MeasuredSurface, 'view' | 'materials'>, mask: Plane, photo: { width: number; height: number }, step = 3): OutlinePoint[] {
   const { size, crop } = view
   const d = gaussianBlur(signedDistance(mask), 1.5).data
   const scale = (2 * crop.half) / size

@@ -282,13 +282,12 @@ function solveLevel(cam: { focal: number; cx: number; cy: number }, level: Level
     // conjugate gradients with a diagonal preconditioner
     apply(u, q)
     let rz = 0
-    let first = 0
     for (let k = 0; k < n; k++) {
       r[k] = b[k] - q[k]
       p[k] = r[k] / diagonal[k]
       rz += r[k] * p[k]
     }
-    first = rz
+    const first = rz
     for (let i = 0; i < options.inner && rz > first * 1e-7 && rz > 0; i++) {
       apply(p, q)
       let pq = 0
