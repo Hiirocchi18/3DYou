@@ -1,0 +1,80 @@
+[
+  {
+    "id": "skin-1",
+    "file": "assets/skins/skin-1.webp",
+    "label": "Very light, golden",
+    "color": "#dfb59a"
+  },
+  {
+    "id": "skin-2",
+    "file": "assets/skins/skin-2.webp",
+    "label": "Very light, golden 2",
+    "color": "#e1b394"
+  },
+  {
+    "id": "skin-3",
+    "file": "assets/skins/skin-3.webp",
+    "label": "Light, neutral",
+    "color": "#e6ad8b"
+  },
+  {
+    "id": "skin-4",
+    "file": "assets/skins/skin-4.webp",
+    "label": "Light, warm",
+    "color": "#d3a88e"
+  },
+  {
+    "id": "skin-5",
+    "file": "assets/skins/skin-5.webp",
+    "label": "Light, warm 2",
+    "color": "#d4a383"
+  },
+  {
+    "id": "skin-6",
+    "file": "assets/skins/skin-6.webp",
+    "label": "Medium, warm",
+    "color": "#d1a185"
+  },
+  {
+    "id": "skin-7",
+    "file": "assets/skins/skin-7.webp",
+    "label": "Medium, warm 2",
+    "color": "#d0a185"
+  },
+  {
+    "id": "skin-8",
+    "file": "assets/skins/skin-8.webp",
+    "label": "Tan, neutral",
+    "color": "#c17b55"
+  },
+  {
+    "id": "skin-9",
+    "file": "assets/skins/skin-9.webp",
+    "label": "Brown, neutral",
+    "color": "#875c42"
+  },
+  {
+    "id": "skin-10",
+    "file": "assets/skins/skin-10.webp",
+    "label": "Deep, rosy",
+    "color": "#7f523c"
+  },
+  {
+    "id": "skin-11",
+    "file": "assets/skins/skin-11.webp",
+    "label": "Deep, rosy 2",
+    "color": "#653b2a"
+  },
+  {
+    "id": "skin-12",
+    "file": "assets/skins/skin-12.webp",
+    "label": "Very deep, rosy",
+    "color": "#5e3926"
+  },
+  {
+    "id": "skin-13",
+    "file": "assets/skins/skin-13.webp",
+    "label": "Very deep, neutral",
+    "color": "#523627"
+  }
+]

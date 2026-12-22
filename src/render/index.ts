@@ -1,0 +1,7 @@
+export { loadSkins, type SkinInfo } from './assets'
+export { AvatarView } from './AvatarView'
+export { BACKDROPS, type Backdrop } from './backdrops'
+export type { Shot } from './camera'
+export { LIGHTS, shadeWith, type LightSet } from './lights'
+export type { Quality } from './quality'
+export { Stage, type StageOptions } from './Stage'

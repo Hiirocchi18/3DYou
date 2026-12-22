@@ -1,0 +1,173 @@
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, MeshPhysicalNodeMaterial } from 'three/webgpu'
+import { cameraProjectionMatrix, clamp, max, normalLocal, positionLocal, positionView, screenSize, uniform, uv, varying, vec4 } from 'three/tsl'
+import type { Vec3 } from '@/core/vec'
+import type { LidCurves } from './lids'
+import { random } from './textures'
+
+const UPPER = 120
+const LOWER = 62
+const RINGS = 6
+
+/** Eyelashes hair by hair, rooted on the lids and laid out anew whenever these move. */
+export class Lashes {
+  readonly geometry: BufferGeometry
+  readonly material: MeshPhysicalNodeMaterial
+  readonly color = uniform(new Color('#0f0a08'))
+  /** 1 is natural. */
+  length = 1
+  private readonly positions: Float32Array
+  private readonly normals: Float32Array
+  private readonly seeds: Float32Array
+
+  constructor() {
+    const hairs = (UPPER + LOWER) * 2
+    const positions = new Float32Array(hairs * RINGS * 3 * 3)
+    const normals = new Float32Array(positions.length)
+    const index = new Uint16Array(hairs * (RINGS - 1) * 18)
+    const next = random(23)
+    this.seeds = Float32Array.from({ length: hairs * 4 }, () => next())
+    let n = 0
+    for (let h = 0; h < hairs; h++)
+      for (let r = 0; r < RINGS - 1; r++)
+        for (let k = 0; k < 3; k++) {
+          const a = (h * RINGS + r) * 3 + k
+          const b = (h * RINGS + r) * 3 + ((k + 1) % 3)
+          index[n++] = a
+          index[n++] = b
+          index[n++] = b + 3
+          index[n++] = a
+          index[n++] = b + 3
+          index[n++] = a + 3
+        }
+    const geometry = new BufferGeometry()
+    geometry.setAttribute('position', new BufferAttribute(positions, 3).setUsage(DynamicDrawUsage))
+    geometry.setAttribute('normal', new BufferAttribute(normals, 3).setUsage(DynamicDrawUsage))
+    geometry.setIndex(new BufferAttribute(index, 1))
+    // hairs thinner than a pixel would break up into dots: they are widened to one and get lighter instead
+    geometry.setAttribute('uv', new BufferAttribute(new Float32Array((positions.length / 3) * 2), 2).setUsage(DynamicDrawUsage))
+    const material = new MeshPhysicalNodeMaterial({ name: 'Lashes', side: DoubleSide, transparent: true, depthWrite: false })
+    const radius = uv().x
+    const pixel = positionView.z.negate().div(cameraProjectionMatrix.mul(vec4(0, 1, 0, 0)).y.mul(screenSize.y))
+    const wide = max(radius, pixel.mul(0.85))
+    material.positionNode = positionLocal.add(normalLocal.mul(wide.sub(radius)))
+    material.opacityNode = varying(clamp(radius.div(wide).mul(1.25), 0, 1))
+    material.colorNode = vec4(this.color, 1)
+    material.roughness = 0.5
+    material.specularIntensity = 0.35
+    this.positions = positions
+    this.normals = normals
+    this.geometry = geometry
+    this.material = material
+  }
+
+  /** `centres` are those of the two eyeballs. */
+  place(lids: LidCurves, centres: readonly Vec3[]): void {
+    const { positions, normals, seeds } = this
+    const radii = this.geometry.attributes.uv.array as Float32Array
+    const root: Vec3 = [0, 0, 0]
+    const before: Vec3 = [0, 0, 0]
+    const after: Vec3 = [0, 0, 0]
+    const back: Vec3 = [0, 0, 0]
+    let h = 0
+    let w = 0
+    for (let s = 0; s < 2; s++) {
+      const centre = centres[s]
+      const mirror = s === 0 ? 1 : -1
+      for (const [count, upper] of [
+        [UPPER, true],
+        [LOWER, false],
+      ] as const)
+        for (let i = 0; i < count; i++, h++) {
+          const s0 = seeds[h * 4]
+          const s1 = seeds[h * 4 + 1]
+          const s2 = seeds[h * 4 + 2]
+          const s3 = seeds[h * 4 + 3]
+          const u = (i + 0.2 + s0 * 0.6) / count // 0 inner to 1 outer corner
+          const from = upper ? 0.06 + u * 0.93 : 0.16 + u * 0.8
+          const t = lids.along(s, upper ? 0 : 1, from)
+          lids.onLid(s, 3 + s1 * 0.4, t, root)
+          lids.onLid(s, 3, t - 0.02, before)
+          lids.onLid(s, 3, t + 0.02, after)
+          lids.onLid(s, 2.2, t, back)
+          // frame at the root: along the lid towards the outer corner, out of the eye, and up
+          const sign = upper ? 1 : -1
+          let tx = (after[0] - before[0]) * sign
+          let ty = (after[1] - before[1]) * sign
+          let tz = (after[2] - before[2]) * sign
+          let l = Math.hypot(tx, ty, tz) || 1
+          tx /= l
+          ty /= l
+          tz /= l
+          let ox = root[0] - centre[0]
+          let oy = root[1] - centre[1]
+          let oz = root[2] - centre[2]
+          l = Math.hypot(ox, oy, oz) || 1
+          ox /= l
+          oy /= l
+          oz /= l
+          // "up" leaves the lid margin at a right angle to both
+          let ux = (ty * oz - tz * oy) * mirror * sign
+          let uy = (tz * ox - tx * oz) * mirror * sign
+          let uz = (tx * oy - ty * ox) * mirror * sign
+          const away = upper ? 1 : -1
+          if (uy * away < 0 && Math.abs(uy) > 0.05) {
+            ux = -ux
+            uy = -uy
+            uz = -uz
+          }
+          // longest in the outer third, short at the inner corner
+          const shape = upper ? 0.5 + 0.5 * Math.sin(Math.PI * Math.min(1, 0.12 + u * 0.72)) : 0.6 + 0.4 * Math.sin(Math.PI * u)
+          const size = (upper ? 0.0086 : 0.0042) * shape * (0.72 + s2 * 0.4) * this.length
+          // hairs lean outwards in the outer half and gather a little in clumps
+          const lean = (u - 0.34) * (upper ? 1.05 : 0.7) + (s3 - 0.5) * 0.28 + Math.sin(u * 60) * 0.06
+          const rise = upper ? -0.42 + u * 0.12 : -0.05
+          const curl = upper ? 1.2 + s1 * 0.3 : 0.75
+          const thick = (upper ? 0.000058 : 0.00004) * (0.8 + s2 * 0.4)
+          let px = root[0]
+          let py = root[1]
+          let pz = root[2]
+          for (let r = 0; r < RINGS; r++) {
+            const a = r / (RINGS - 1)
+            const angle = rise + curl * a * (0.3 + 0.7 * a)
+            const c = Math.cos(angle)
+            const e = Math.sin(angle)
+            let dx = ox * c + ux * e + tx * lean
+            let dy = oy * c + uy * e + ty * lean
+            let dz = oz * c + uz * e + tz * lean
+            l = Math.hypot(dx, dy, dz) || 1
+            dx /= l
+            dy /= l
+            dz /= l
+            if (r > 0) {
+              const step = size / (RINGS - 1)
+              px += dx * step
+              py += dy * step
+              pz += dz * step
+            }
+            const radius = thick * (1 - a * a * 0.85)
+            // two directions across the hair
+            const bx = dy * tz - dz * ty
+            const by = dz * tx - dx * tz
+            const bz = dx * ty - dy * tx
+            for (let k = 0; k < 3; k++) {
+              radii[(w / 3) * 2] = radius
+              const cos = [1, -0.5, -0.5][k]
+              const sin = [0, 0.866, -0.866][k]
+              const nx = tx * cos + bx * sin
+              const ny = ty * cos + by * sin
+              const nz = tz * cos + bz * sin
+              normals[w] = nx
+              positions[w++] = px + nx * radius
+              normals[w] = ny
+              positions[w++] = py + ny * radius
+              normals[w] = nz
+              positions[w++] = pz + nz * radius
+            }
+          }
+        }
+    }
+    this.geometry.attributes.position.needsUpdate = true
+    this.geometry.attributes.normal.needsUpdate = true
+    this.geometry.attributes.uv.needsUpdate = true
+  }
+}
