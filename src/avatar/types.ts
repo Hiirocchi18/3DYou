@@ -148,6 +148,8 @@ export interface PhotoHairInput {
 /** Everything measured in one photo. Built once by the reconstruction, stored with the project. */
 export interface Scan {
   id: string
+  /** The upright photo, at most 1600 pixels on its longer side, for comparing. Opaque sRGB. */
+  photo: Rgba
   /** Fitted controls. AvatarSpec.body starts from them. */
   shape: BodyShape
   /** Offsets in metres on the 19158 base vertices at rest that the controls cannot express. */
@@ -158,7 +160,7 @@ export interface Scan {
   /** Eye turn in radians: right for the avatar's own left (yaw), up (pitch). */
   gaze: { yaw: number; pitch: number }
   camera: PhotoCamera & { position: Vec3; rotation: Quat }
-  /** Light in the photo as 9 spherical harmonics per colour channel, in the avatar's world frame. */
+  /** Light in the photo as 9 spherical harmonics per colour channel, in the avatar's world frame; `shadeWith` in render/ defines them. */
   light: Float32Array
   body: SurfaceMaps
   eyes: { iris: Vec3; rim: Vec3; white: Vec3 }

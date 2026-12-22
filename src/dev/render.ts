@@ -76,7 +76,7 @@ function madeUpScan(): Scan {
   set(3, 0.9, 0.8, 0.65)
   const shape = newAvatar().body
   return {
-    id: 'test', shape, residual: new Float32Array(0), pose: { hip: [0, 0, 0], q: [] }, expression: {}, gaze: { yaw: 0, pitch: 0 },
+    id: 'test', photo: { width: 1, height: 1, data: new Uint8ClampedArray(4) }, shape, residual: new Float32Array(0), pose: { hip: [0, 0, 0], q: [] }, expression: {}, gaze: { yaw: 0, pitch: 0 },
     camera: { width: 700, height: 900, focal: 2000, cx: 350, cy: 450, position: [0, 1, 5], rotation: [0, 0, 0, 1] }, light,
     body: { color, normal: null, extra: null }, eyes: { iris: [0.09, 0.05, 0.03], rim: [0.03, 0.02, 0.012], white: [0.6, 0.56, 0.52] },
     tones: { skin: [0.5, 0.3, 0.2], lips: [0.4, 0.15, 0.13], hair: [0.03, 0.02, 0.01], brows: [0.03, 0.02, 0.01] }, garments: [], hair: null, beard: null, notes: [],
