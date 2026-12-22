@@ -3,12 +3,13 @@
  * matching the body's surface to the outline and to the measured surface directions refine it.
  */
 import { SKIN_VERTS, type BodyModel, type BodyShape } from '@/body/BodyModel'
-import { components, distanceTo, gaussianBlur, resizePlane, samplePlane, type Plane } from '@/core/image'
+import { components, gaussianBlur, resizePlane, samplePlane, type Plane } from '@/core/image'
 import { levenbergMarquardt } from '@/core/linalg'
 import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
-import { sub, unit, type Vec3 } from '@/core/vec'
+import { cross, dot, sub, unit, type Vec3 } from '@/core/vec'
 import type { PosePoint, Reading, View } from '@/photo/types'
 import { pixelsPerMetre } from '@/photo/scale'
+import { signedDistance } from './evidence'
 import { Human, placeOf, project, skinPoints, type HumanState } from './human'
 import { startPose, toCamera } from './start'
 
@@ -50,6 +51,8 @@ const HAND_POINTS: Record<'l' | 'r', [landmark: number, place: string][]> = {
 const KNUCKLES: [landmark: number, place: string][] = [[0, 'hand'], [5, 'index_01'], [9, 'middle_01'], [13, 'ring_01'], [17, 'pinky_01']]
 /** Face landmarks on bone or firm skin: eye corners, nose, cheekbones, temples, chin, mouth corners. */
 const FACE_POINTS = [33, 133, 362, 263, 168, 6, 1, 98, 327, 234, 454, 127, 356, 152, 10, 61, 291, 50, 280, 172, 397]
+/** Points of the hands that rest on the body, with the landmark that tells whether they are visible. */
+const HANDS: [place: string, landmark: number][] = [['hand_l', 15], ['middle_01_l', 19], ['hand_r', 16], ['middle_01_r', 20]]
 /** Limbs whose depth direction the landmarks also estimate, with its uncertainty. */
 const LIMBS: [from: number, to: number, places: [string, string], sigma: number][] = [
   [24, 23, ['thigh_r', 'thigh_l'], 0.16], [12, 11, ['upperarm_r', 'upperarm_l'], 0.16],
@@ -58,6 +61,49 @@ const LIMBS: [from: number, to: number, places: [string, string], sigma: number]
   [23, 25, ['thigh_l', 'calf_l'], 0.2], [24, 26, ['thigh_r', 'calf_r'], 0.2],
   [25, 27, ['calf_l', 'foot_l'], 0.2], [26, 28, ['calf_r', 'foot_r'], 0.2],
 ]
+
+/** Share of the body's mass at joints or half way between two of them. */
+const MASS: [place: string, other: string, share: number][] = [
+  ['head', 'head', 0.08], ['spine_02', 'spine_02', 0.46], ['pelvis', 'pelvis', 0.1],
+  ['upperarm_l', 'hand_l', 0.05], ['upperarm_r', 'hand_r', 0.05],
+  ['thigh_l', 'calf_l', 0.09], ['thigh_r', 'calf_r', 0.09], ['calf_l', 'foot_l', 0.04], ['calf_r', 'foot_r', 0.04],
+]
+
+/**
+ * From the middle between the feet to the centre of mass. For someone standing or walking this points
+ * straight up, so it also tells how the camera was tilted.
+ */
+export function uprightOf(state: HumanState): Vec3 {
+  const p: Vec3 = [0, 0, 0]
+  for (const [a, b, share] of MASS) {
+    const from = placeOf(state, a)
+    const to = placeOf(state, b)
+    for (let c = 0; c < 3; c++) p[c] += (share * (from[c] + to[c])) / 2
+  }
+  // the middle of the soles lies in front of the ankles
+  for (const foot of ['foot_l', 'foot_r', 'ball_l', 'ball_r']) {
+    const at = placeOf(state, foot)
+    for (let c = 0; c < 3; c++) p[c] -= at[c] / 4
+  }
+  return p
+}
+
+/** Half width and half depth of the trunk at 12 heights between pelvis and neck. */
+function trunkOf(rest: Float32Array, state: HumanState): { a: number; b: number }[] {
+  const low = state.joints.pelvis
+  const high = state.joints.neck_01
+  const reach = Math.abs(state.joints.upperarm_l[0]) * 0.95
+  const rows = Array.from({ length: 12 }, () => ({ a: 0.05, b: 0.05 }))
+  for (let v = 0; v < SKIN_VERTS; v++) {
+    const t = (rest[v * 3 + 1] - low[1]) / (high[1] - low[1])
+    const k = Math.floor(t * 12)
+    if (k < 0 || k > 11 || Math.abs(rest[v * 3]) > reach) continue
+    const centre = low[2] + t * (high[2] - low[2])
+    rows[k].a = Math.max(rows[k].a, Math.abs(rest[v * 3]))
+    rows[k].b = Math.max(rows[k].b, rest[v * 3 + 2] - centre)
+  }
+  return rows
+}
 
 /** Grows linearly beyond c, so that a wrong match cannot pull the whole body. */
 const robust = (r: number, c = 1.5) => Math.sign(r) * c * Math.sqrt(2 * (Math.sqrt(1 + (r / c) ** 2) - 1))
@@ -80,13 +126,6 @@ export function personMask(view: View, pose: PosePoint[]): Plane {
   const largest = Math.max(...list.map((c) => c.area))
   const keep = new Set(list.filter((c) => c.area === largest || (votes.get(c.id) ?? 0) >= 2).map((c) => c.id))
   return { width: size, height: size, data: matte.data.map((a, i) => (a <= 0.5 || keep.has(labels[i]) ? a : 0)) }
-}
-
-/** Distance to the outline in pixels: negative inside, positive outside. */
-export function signedDistance(mask: Plane): Plane {
-  const inside = distanceTo(mask, 0.5)
-  const outside = distanceTo({ ...mask, data: mask.data.map((a) => 1 - a) }, 0.5)
-  return { ...mask, data: inside.data.map((d, i) => (d > 0 ? d - 0.5 : 0.5 - outside.data[i])) }
 }
 
 interface Rim {
@@ -202,14 +241,15 @@ export function fitBody(model: BodyModel, reading: Reading, { start, height, onR
   const visibility = (...ids: number[]) => Math.min(...ids.map((i) => pose[i].visibility))
   const ppm = () => focal / Math.exp(x[human.at('logDepth')])
 
-  // rounds: landmarks only, then with outline and surface directions at growing weight
+  // Rounds: landmarks only, then with outline and surface directions at growing weight. The network's guess of
+  // how limbs point in depth leans people forwards, so it only decides the start.
   const plan = [
-    { surface: 0, outline: 0, landmarks: 1, iterations: 14 },
-    { surface: 0.5, outline: 0.5, landmarks: 1, iterations: 6 },
-    { surface: 1, outline: 1, landmarks: 0.8, iterations: 6 },
-    { surface: 1, outline: 1, landmarks: 0.6, iterations: 6 },
-    { surface: 1, outline: 1, landmarks: 0.5, iterations: 6 },
-    { surface: 1, outline: 1, landmarks: 0.5, iterations: 6 },
+    { surface: 0, outline: 0, landmarks: 1, limbs: 1, iterations: 14 },
+    { surface: 0.7, outline: 0.5, landmarks: 1, limbs: 0.5, iterations: 6 },
+    { surface: 1, outline: 1, landmarks: 0.8, limbs: 0.25, iterations: 6 },
+    { surface: 1, outline: 1, landmarks: 0.6, limbs: 0.15, iterations: 6 },
+    { surface: 1, outline: 1, landmarks: 0.5, limbs: 0.15, iterations: 6 },
+    { surface: 1, outline: 1, landmarks: 0.5, limbs: 0.15, iterations: 6 },
   ]
   plan.forEach((round, index) => {
     onRound(index, plan.length)
@@ -283,9 +323,10 @@ export function fitBody(model: BodyModel, reading: Reading, { start, height, onR
     if (face) for (const id of FACE_POINTS) for (let k = 0; k < 3; k++) probes.push(model.faceIds[id * 3 + k])
     human.probe(probes)
     human.linearise(x)
+    const trunk = trunkOf(model.shape(now.shape), now)
 
     const priors = human.knobs.map((k, i) => [i, k] as const).filter(([, k]) => k.sigma < 50)
-    const total = priors.length + POINTS.length * 2 + handPoints.length * 2 + (face ? FACE_POINTS.length * 2 : 0) + LIMBS.length + 1 + surfaceCount * 3 + links.length + spreadCount
+    const total = priors.length + POINTS.length * 2 + handPoints.length * 2 + (face ? FACE_POINTS.length * 2 : 0) + LIMBS.length + 1 + 2 + HANDS.length + surfaceCount * 3 + links.length + spreadCount
     const surfaceWeight = round.surface * Math.sqrt(90 / Math.max(1, surfaceCount)) / 0.22
     const outlineWeight = round.outline * Math.sqrt(160 / Math.max(1, links.length))
     const spreadWeight = round.outline * Math.sqrt(120 / Math.max(1, spreadCount))
@@ -317,9 +358,30 @@ export function fitBody(model: BodyModel, reading: Reading, { start, height, onR
         })
       LIMBS.forEach(([a, b, [from, to], sigma], k) => {
         const direction = unit(sub(placeOf(state, to), placeOf(state, from)))
-        out[n++] = (Math.sqrt(visibility(a, b)) * (direction[2] - landmarkZ[k])) / sigma
+        out[n++] = (round.limbs * Math.sqrt(visibility(a, b)) * (direction[2] - landmarkZ[k])) / sigma
       })
       out[n++] = height === null ? 0 : (state.joints.head_top[1] - height) / 0.004
+      const lean = uprightOf(state)
+      out[n++] = Math.atan2(lean[2], lean[1]) / 0.12
+      out[n++] = Math.atan2(lean[0], lean[1]) / 0.12
+      // a visible hand in front of the trunk usually rests on it, and is never inside it
+      const base = placeOf(state, 'pelvis')
+      const spine = sub(placeOf(state, 'neck_01'), base)
+      const side = unit(sub(placeOf(state, 'upperarm_l'), placeOf(state, 'upperarm_r')))
+      const ahead = unit(cross(side, spine))
+      for (const [place, wrist] of HANDS) {
+        const arm = sub(placeOf(state, place), base)
+        const t = dot(arm, spine) / dot(spine, spine)
+        const row = trunk[Math.min(11, Math.max(0, Math.floor(t * 12)))]
+        const across = (dot(arm, side) - t * dot(spine, side)) / row.a
+        let r = 0
+        if (t > -0.25 && t < 1.05 && Math.abs(across) < 1) {
+          const fade = 1 - across ** 4
+          const gap = dot(arm, ahead) - row.b * Math.sqrt(1 - across * across) - 0.035
+          if (gap > -0.3) r = fade * Math.sqrt(visibility(wrist)) * (gap > 0 ? robust(gap / 0.04, 2) : robust(gap / 0.03, 2))
+        }
+        out[n++] = r
+      }
       const p = human.points
       const f = (focal * small) / (2 * crop.half)
       const ox = ((camera.cx - crop.cx) / crop.half + 1) * 0.5 * small
@@ -344,7 +406,7 @@ export function fitBody(model: BodyModel, reading: Reading, { start, height, onR
         const cz = (p[o + 2] + p[o + 5] + p[o + 8]) / 3
         const sx = ox - (f * cx) / cz
         const sy = oy + (f * cy) / cz
-        const known = samplePlane(inside, sx, sy) * (samplePlane(bare, sx, sy) + 0.45 * samplePlane(cloth, sx, sy))
+        const known = samplePlane(inside, sx, sy) * (samplePlane(bare, sx, sy) + 0.7 * samplePlane(cloth, sx, sy))
         const w = surfaceWeight * known
         out[n++] = w * robust(nx - samplePlane(observed[0], sx, sy), 0.35)
         out[n++] = w * robust(ny - samplePlane(observed[1], sx, sy), 0.35)

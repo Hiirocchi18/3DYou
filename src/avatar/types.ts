@@ -1,9 +1,10 @@
 /** Runtime data that the modules hand to each other. See docs/ARCHITECTURE.md for who owns what. */
-import type { BodyShape, Expression } from '@/body/BodyModel'
+import type { BodyModel, BodyShape, Expression } from '@/body/BodyModel'
 import type { Pose, Side } from '@/body/skeleton'
-import type { Rgba } from '@/core/image'
+import type { Plane, Rgba } from '@/core/image'
 import type { PhotoCamera } from '@/core/raster'
 import type { Quat, Vec3 } from '@/core/vec'
+import type { View } from '@/photo/types'
 
 /**
  * A mesh bound to the shared skeleton, at rest on the current body: metres, soles on y = 0, facing +Z.
@@ -116,6 +117,32 @@ export interface Strands {
   radii: Float32Array
   /** The scalp triangle (three base mesh vertices) each root grows from. */
   roots: Uint16Array
+}
+
+/** One view of the person with what the networks and the surface solver found, all on one square pixel grid. */
+export interface PhotoSurface {
+  view: View
+  /** The photo's camera expressed in the pixels of this grid. */
+  camera: PhotoCamera
+  /** Distance in metres along the view axis to the visible surface (skin, cloth or hair), 0 outside the person. */
+  depth: Plane
+}
+
+/** What the hair module needs to grow strands that look like the hair in the photo. */
+export interface PhotoHairInput {
+  model: BodyModel
+  /** Head and shoulders at high resolution. */
+  head: PhotoSurface
+  /** The whole person, for hair that hangs below the head view. */
+  body: PhotoSurface
+  /** Base vertices (19158 x 3) in the space of the photo's camera: at the origin, looking down -Z, Y up, metres. */
+  posed: Float32Array
+  /** The same vertices at rest: soles on y = 0, facing +Z, neutral face. Strands are returned in this space. */
+  rest: Float32Array
+  /** 56 skin matrices (column-major) that take rest to posed. */
+  matrices: Float32Array
+  /** Light in the photo as 9 spherical harmonics per colour channel in camera space, or null when unknown. */
+  light: Float32Array | null
 }
 
 /** Everything measured in one photo. Built once by the reconstruction, stored with the project. */

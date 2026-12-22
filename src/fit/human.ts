@@ -39,12 +39,12 @@ for (const s of ['l', 'r'])
 const HINGES = new Set(['lowerarm_l', 'lowerarm_r', 'calf_l', 'calf_r'])
 const AXES = ['x', 'y', 'z'] as const
 
-const MACRO_KNOBS = { frame: 0.12, age: 0.12, muscle: 0.14, weight: 0.22, height: 0.4, proportions: 0.15, bust: 0.2 } as const
+const MACRO_KNOBS = { frame: 0.12, age: 0.12, muscle: 0.14, weight: 0.22, height: 0.15, proportions: 0.15, bust: 0.2 } as const
 const DETAIL_KNOBS: Record<string, number> = {
   shoulders: 0.4, chest: 0.3, waist: 0.4, hips: 0.4, torsoLength: 0.4, hipDrop: 0.3, belly: 0.3, seat: 0.25,
   neckGirth: 0.4, neckLength: 0.4, upperArmLength: 0.4, forearmLength: 0.4, upperArmGirth: 0.4, forearmGirth: 0.4,
   thighLength: 0.4, shinLength: 0.4, thighGirth: 0.4, calfGirth: 0.4, kneeGirth: 0.3, ankleGirth: 0.3,
-  headWidth: 0.3, headHeight: 0.3, headDepth: 0.2,
+  headWidth: 0.5, headHeight: 0.5, headDepth: 0.3,
 }
 
 export interface HumanState {
