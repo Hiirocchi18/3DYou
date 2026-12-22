@@ -9,6 +9,7 @@ import { FACE_UNITS } from '@/body/sliders'
 import { guidedFilter, resizePlane, type Plane, type Rgba } from '@/core/image'
 import { assetUrl } from '@/core/load'
 import { loadModel } from './models'
+import { pixelsPerMetre } from './scale'
 import type { ClassMap, Crop, FaceResult, NormalMap, PersonBox, PosePoint, Reading } from './types'
 
 export type VisionStep = 'person' | 'outline' | 'face' | 'hands' | 'classes' | 'surface'
@@ -282,24 +283,6 @@ function shrink(photo: Source, side: number): OffscreenCanvas {
 export async function listPeople(photo: Source): Promise<PersonBox[]> {
   const { landmarks } = await findPeople(shrink(photo, 1280), 5)
   return landmarks.map((l) => boxOf(l, photo.width, photo.height)).sort((a, b) => b.height * b.width - a.height * a.width)
-}
-
-/** Photo pixels per metre at the person's distance, from limbs seen side-on. */
-export function pixelsPerMetre(pose: PosePoint[]): number {
-  const pairs = [[11, 23], [12, 24], [11, 12], [23, 25], [24, 26], [25, 27], [26, 28], [11, 13], [12, 14], [13, 15], [14, 16]]
-  const ratios = pairs
-    .map(([a, b]) => {
-      const p = pose[a]
-      const q = pose[b]
-      const flat = Math.hypot(p.world[0] - q.world[0], p.world[1] - q.world[1])
-      return { ratio: Math.hypot(p.x - q.x, p.y - q.y) / flat, weight: flat * Math.min(p.visibility, q.visibility) }
-    })
-    .filter((r) => r.weight > 0.05 && Number.isFinite(r.ratio))
-    .sort((a, b) => a.ratio - b.ratio)
-  const half = ratios.reduce((s, r) => s + r.weight, 0) / 2
-  let sum = 0
-  for (const r of ratios) if ((sum += r.weight) >= half) return r.ratio
-  return Math.max(...pose.map((p) => p.y)) - Math.min(...pose.map((p) => p.y))
 }
 
 export class PhotoError extends Error {

@@ -1,0 +1,379 @@
+/**
+ * Finds the camera, the pose and the body shape that explain a photo. Landmarks give a start; then rounds of
+ * matching the body's surface to the outline and to the measured surface directions refine it.
+ */
+import { SKIN_VERTS, type BodyModel, type BodyShape } from '@/body/BodyModel'
+import { components, distanceTo, gaussianBlur, resizePlane, samplePlane, type Plane } from '@/core/image'
+import { levenbergMarquardt } from '@/core/linalg'
+import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
+import { sub, unit, type Vec3 } from '@/core/vec'
+import type { PosePoint, Reading, View } from '@/photo/types'
+import { pixelsPerMetre } from '@/photo/scale'
+import { Human, placeOf, project, skinPoints, type HumanState } from './human'
+import { startPose, toCamera } from './start'
+
+export interface BodyFit {
+  human: Human
+  x: Float64Array
+  state: HumanState
+  camera: PhotoCamera
+  /** Photo pixels per metre at the person's distance. */
+  ppm: number
+  /** The person without loose blobs of background, on the grid of the body view. */
+  mask: Plane
+}
+
+export interface BodyOptions {
+  start: BodyShape
+  /** Standing height in metres, or null when the person did not say. */
+  height: number | null
+  onRound?: (round: number, rounds: number) => void
+}
+
+/** Landmark number, place on the body, and how far apart (metres) the two may be. */
+const POINTS: [landmark: number, place: string, sigma: number][] = [
+  [11, 'upperarm_l', 0.03], [12, 'upperarm_r', 0.03],
+  [13, 'lowerarm_l', 0.022], [14, 'lowerarm_r', 0.022],
+  [15, 'hand_l', 0.02], [16, 'hand_r', 0.02],
+  [23, 'thigh_l', 0.045], [24, 'thigh_r', 0.045],
+  [25, 'calf_l', 0.025], [26, 'calf_r', 0.025],
+  [27, 'foot_l', 0.02], [28, 'foot_r', 0.02],
+  [31, 'toe_l', 0.035], [32, 'toe_r', 0.035],
+  [2, 'eye_l', 0.02], [5, 'eye_r', 0.02],
+]
+/** Knuckles seen by the pose network, used when the hand network found nothing. */
+const HAND_POINTS: Record<'l' | 'r', [landmark: number, place: string][]> = {
+  l: [[17, 'pinky_01_l'], [19, 'index_01_l']],
+  r: [[18, 'pinky_01_r'], [20, 'index_01_r']],
+}
+/** Wrist and knuckles seen by the hand network. */
+const KNUCKLES: [landmark: number, place: string][] = [[0, 'hand'], [5, 'index_01'], [9, 'middle_01'], [13, 'ring_01'], [17, 'pinky_01']]
+/** Face landmarks on bone or firm skin: eye corners, nose, cheekbones, temples, chin, mouth corners. */
+const FACE_POINTS = [33, 133, 362, 263, 168, 6, 1, 98, 327, 234, 454, 127, 356, 152, 10, 61, 291, 50, 280, 172, 397]
+/** Limbs whose depth direction the landmarks also estimate, with its uncertainty. */
+const LIMBS: [from: number, to: number, places: [string, string], sigma: number][] = [
+  [24, 23, ['thigh_r', 'thigh_l'], 0.16], [12, 11, ['upperarm_r', 'upperarm_l'], 0.16],
+  [11, 13, ['upperarm_l', 'lowerarm_l'], 0.22], [12, 14, ['upperarm_r', 'lowerarm_r'], 0.22],
+  [13, 15, ['lowerarm_l', 'hand_l'], 0.24], [14, 16, ['lowerarm_r', 'hand_r'], 0.24],
+  [23, 25, ['thigh_l', 'calf_l'], 0.2], [24, 26, ['thigh_r', 'calf_r'], 0.2],
+  [25, 27, ['calf_l', 'foot_l'], 0.2], [26, 28, ['calf_r', 'foot_r'], 0.2],
+]
+
+/** Grows linearly beyond c, so that a wrong match cannot pull the whole body. */
+const robust = (r: number, c = 1.5) => Math.sign(r) * c * Math.sqrt(2 * (Math.sqrt(1 + (r / c) ** 2) - 1))
+/** Stops pulling altogether far away: loose cloth says nothing about the body below it. */
+const fading = (r: number) => r / Math.sqrt(1 + r * r)
+
+/** The connected part of the matte that belongs to the person. */
+export function personMask(view: View, pose: PosePoint[]): Plane {
+  const { size, crop, matte } = view
+  const { labels, list } = components(matte, 0.5)
+  const votes = new Map<number, number>()
+  for (const p of pose) {
+    if (p.visibility < 0.5) continue
+    const x = Math.floor(((p.x - crop.cx) / crop.half + 1) * 0.5 * size)
+    const y = Math.floor(((p.y - crop.cy) / crop.half + 1) * 0.5 * size)
+    if (x < 0 || y < 0 || x >= size || y >= size) continue
+    const label = labels[y * size + x]
+    if (label > 0) votes.set(label, (votes.get(label) ?? 0) + 1)
+  }
+  const largest = Math.max(...list.map((c) => c.area))
+  const keep = new Set(list.filter((c) => c.area === largest || (votes.get(c.id) ?? 0) >= 2).map((c) => c.id))
+  return { width: size, height: size, data: matte.data.map((a, i) => (a <= 0.5 || keep.has(labels[i]) ? a : 0)) }
+}
+
+/** Distance to the outline in pixels: negative inside, positive outside. */
+export function signedDistance(mask: Plane): Plane {
+  const inside = distanceTo(mask, 0.5)
+  const outside = distanceTo({ ...mask, data: mask.data.map((a) => 1 - a) }, 0.5)
+  return { ...mask, data: inside.data.map((d, i) => (d > 0 ? d - 0.5 : 0.5 - outside.data[i])) }
+}
+
+interface Rim {
+  /** Body view pixels. */
+  x: number
+  y: number
+  /** Outward direction in the image. */
+  nx: number
+  ny: number
+  /** Metres of cloth expected between body and outline. */
+  ease: number
+  weight: number
+}
+
+function outlinePoints({ size, crop, classes }: View, distance: Plane, camera: PhotoCamera): Rim[] {
+  const d = distance.data
+  const rims: Rim[] = []
+  const step = 4
+  for (let y = 4; y < size - 4; y++)
+    for (let x = 4; x < size - 4; x++) {
+      if ((x + y * 3) % step !== 0) continue
+      const i = y * size + x
+      if (!(d[i] <= 0 && d[i] > -1.01)) continue
+      const gx = d[i + 3] - d[i - 3]
+      const gy = d[i + 3 * size] - d[i - 3 * size]
+      const l = Math.hypot(gx, gy)
+      if (l < 2) continue
+      const nx = gx / l
+      const ny = gy / l
+      // the photo's own frame is not an outline of the person
+      const px = crop.cx + ((x + 0.5) / size * 2 - 1) * crop.half
+      const py = crop.cy + ((y + 0.5) / size * 2 - 1) * crop.half
+      if (px < 3 || py < 3 || px > camera.width - 3 || py > camera.height - 3) continue
+      const at = (Math.round(y - ny * 5) * size + Math.round(x - nx * 5)) | 0
+      const skin = classes.bodySkin.data[at] + classes.faceSkin.data[at]
+      const cloth = classes.clothes.data[at]
+      const hair = classes.hair.data[at]
+      const other = classes.other.data[at]
+      if (hair > 0.35) continue
+      const bare = skin / (skin + cloth + other + 1e-3)
+      rims.push({ x: x + 0.5, y: y + 0.5, nx, ny, ease: (1 - bare) * 0.012, weight: bare > 0.6 ? 1 : other > 0.5 ? 0.25 : 0.5 })
+    }
+  return rims
+}
+
+/** Evenly spread triangles of the skin, two vertices of which are never shared. */
+function spreadTriangles(model: BodyModel, positions: Float32Array, spacing: number): Uint32Array {
+  const { quads } = model
+  const count = quads.length / 4
+  const out: number[] = []
+  const centres: number[][] = []
+  const used = new Map<string, number[]>()
+  const cell = (p: number[]) => p.map((v) => Math.floor(v / spacing))
+  for (let k = 0; k < count; k++) {
+    const q = (k * 7919) % count
+    const [a, b, c, d] = [0, 1, 2, 3].map((j) => quads[q * 4 + j])
+    const p = [0, 1, 2].map((j) => (positions[a * 3 + j] + positions[b * 3 + j] + positions[c * 3 + j] + positions[d * 3 + j]) / 4)
+    const [i, j, l] = cell(p)
+    let near = false
+    for (let x = -1; x <= 1 && !near; x++)
+      for (let y = -1; y <= 1 && !near; y++)
+        for (let z = -1; z <= 1 && !near; z++)
+          for (const o of used.get(`${i + x},${j + y},${l + z}`) ?? []) if (Math.hypot(centres[o][0] - p[0], centres[o][1] - p[1], centres[o][2] - p[2]) < spacing) near = true
+    if (near) continue
+    const key = `${i},${j},${l}`
+    used.set(key, [...(used.get(key) ?? []), centres.length])
+    centres.push(p)
+    out.push(a, b, c)
+  }
+  return Uint32Array.from(out)
+}
+
+export function fitBody(model: BodyModel, reading: Reading, { start, height, onRound = () => {} }: BodyOptions): BodyFit {
+  const { pose, body, width, height: tall } = reading
+  const { crop, size } = body
+  const ppm0 = pixelsPerMetre(pose)
+  const focal = (reading.focal ?? 1.25) * Math.max(width, tall)
+  const camera: PhotoCamera = { width, height: tall, focal, cx: width / 2, cy: tall / 2 }
+  const toView = (px: number, py: number): [number, number] => [((px - crop.cx) / crop.half + 1) * 0.5 * size, ((py - crop.cy) / crop.half + 1) * 0.5 * size]
+  const mask = personMask(body, pose)
+  const distance = signedDistance(mask)
+  const rims = outlinePoints(body, distance, camera)
+  // coarse directions: folds average out and the solver sees smooth values
+  const small = size / 4
+  const channel = (c: number) => gaussianBlur(resizePlane({ width: size, height: size, data: Float32Array.from({ length: size * size }, (_, i) => body.normals.data[i * 3 + c]) }, small, small), 1.6)
+  const observed = [channel(0), channel(1), channel(2)]
+  const shrink = (p: Plane) => resizePlane(p, small, small)
+  const bare = shrink({ width: size, height: size, data: body.classes.bodySkin.data.map((v, i) => v + body.classes.faceSkin.data[i]) })
+  const cloth = shrink(body.classes.clothes)
+  const inside = shrink(mask)
+
+  const human = new Human(model, start)
+  const full = new Float32Array(SKIN_VERTS * 3)
+  const triangles = spreadTriangles(model, model.shape(start), 0.045)
+  const { face, hands } = reading
+  const hipX = (pose[23].x + pose[24].x) / 2
+  const hipY = (pose[23].y + pose[24].y) / 2
+  const depth = focal / ppm0
+  const hip: Vec3 = [((hipX - camera.cx) / focal) * depth, (-(hipY - camera.cy) / focal) * depth, -depth]
+  const first = human.evaluate(Float64Array.from(human.knobs, (k) => k.prior))
+  let x = human.encode(startPose(first.rig, pose, hip), hip)
+
+  const handPoints = (['l', 'r'] as const).flatMap((s) => {
+    const found = hands[s]
+    return found
+      ? KNUCKLES.map(([id, place]) => ({ place: `${place}_${s}`, x: found[id * 3], y: found[id * 3 + 1], weight: 0.8, sigma: 0.012 }))
+      : HAND_POINTS[s].map(([id, place]) => ({ place, x: pose[id].x, y: pose[id].y, weight: pose[id].visibility, sigma: 0.025 }))
+  })
+  const steps = Float64Array.from(human.knobs, (k) => k.step)
+  const lower = Float64Array.from(human.knobs, (k) => k.low)
+  const upper = Float64Array.from(human.knobs, (k) => k.high)
+  const landmarkZ = LIMBS.map(([a, b]) => unit(sub(toCamera(pose[b]), toCamera(pose[a])))[2])
+  const visibility = (...ids: number[]) => Math.min(...ids.map((i) => pose[i].visibility))
+  const ppm = () => focal / Math.exp(x[human.at('logDepth')])
+
+  // rounds: landmarks only, then with outline and surface directions at growing weight
+  const plan = [
+    { surface: 0, outline: 0, landmarks: 1, iterations: 14 },
+    { surface: 0.5, outline: 0.5, landmarks: 1, iterations: 6 },
+    { surface: 1, outline: 1, landmarks: 0.8, iterations: 6 },
+    { surface: 1, outline: 1, landmarks: 0.6, iterations: 6 },
+    { surface: 1, outline: 1, landmarks: 0.5, iterations: 6 },
+    { surface: 1, outline: 1, landmarks: 0.5, iterations: 6 },
+  ]
+  plan.forEach((round, index) => {
+    onRound(index, plan.length)
+    const now = human.evaluate(x)
+    const scale = ppm()
+    let seen: number[] = []
+    let links: { rim: Rim; probe: number }[] = []
+    if (round.surface > 0) {
+      const rest = model.shape(now.shape)
+      skinPoints(rest, model.skinBones, model.skinWeights, now.matrices, full)
+      const view = projectPoints({ width: size, height: size, focal: (focal * size) / (2 * crop.half), cx: ((camera.cx - crop.cx) / crop.half + 1) * 0.5 * size, cy: ((camera.cy - crop.cy) / crop.half + 1) * 0.5 * size }, full)
+      const skinTris = quadTriangles(model.quads)
+      const buffer = renderDepth(view, skinTris, size, size)
+      // visible triangles for the direction term
+      for (let t = 0; t < triangles.length; t += 3) {
+        const [a, b, c] = [triangles[t], triangles[t + 1], triangles[t + 2]]
+        const cx = (view[a * 3] + view[b * 3] + view[c * 3]) / 3
+        const cy = (view[a * 3 + 1] + view[b * 3 + 1] + view[c * 3 + 1]) / 3
+        const inv = (view[a * 3 + 2] + view[b * 3 + 2] + view[c * 3 + 2]) / 3
+        if (cx < 1 || cy < 1 || cx > size - 1 || cy > size - 1) continue
+        const front = buffer.inverse.data[Math.floor(cy) * size + Math.floor(cx)]
+        if (1 / inv < 1 / front + 0.012) seen.push(t)
+      }
+      // nearest projected skin vertex for every outline point; only vertices close to the body's own rim count
+      const own = signedDistance({ width: size, height: size, data: buffer.inverse.data.map((v) => (v > 0 ? 1 : 0)) })
+      const grid = new Map<number, number[]>()
+      const cell = 24
+      for (let v = 0; v < SKIN_VERTS; v++) {
+        const px = view[v * 3]
+        const py = view[v * 3 + 1]
+        if (px < 0 || py < 0 || px >= size || py >= size) continue
+        if (samplePlane(own, px, py) < -6) continue
+        const key = Math.floor(py / cell) * 1000 + Math.floor(px / cell)
+        const list = grid.get(key)
+        if (list) list.push(v)
+        else grid.set(key, [v])
+      }
+      const limit = (index === 1 ? 0.12 : 0.08) * scale * (size / (2 * crop.half))
+      links = rims.flatMap((rim) => {
+        let best = limit
+        let probe = -1
+        const gx = Math.floor(rim.x / cell)
+        const gy = Math.floor(rim.y / cell)
+        const reach = Math.ceil(limit / cell)
+        for (let j = gy - reach; j <= gy + reach; j++)
+          for (let i = gx - reach; i <= gx + reach; i++)
+            for (const v of grid.get(j * 1000 + i) ?? []) {
+              const dx = view[v * 3] - rim.x
+              const dy = view[v * 3 + 1] - rim.y
+              // sideways distance counts more than distance along the outline's normal
+              const along = dx * rim.nx + dy * rim.ny
+              const across = dx * rim.ny - dy * rim.nx
+              const d = Math.hypot(along, across * 1.6)
+              if (d < best) {
+                best = d
+                probe = v
+              }
+            }
+        return probe < 0 ? [] : [{ rim, probe }]
+      })
+    }
+    seen = seen.filter((t) => t >= 0)
+    const surfaceCount = seen.length
+    const probes: number[] = []
+    for (const t of seen) probes.push(triangles[t], triangles[t + 1], triangles[t + 2])
+    for (const l of links) probes.push(l.probe)
+    const spreadStart = probes.length
+    if (round.surface > 0) for (let t = 0; t < triangles.length; t += 6) probes.push(triangles[t])
+    const spreadCount = probes.length - spreadStart
+    const faceStart = probes.length
+    if (face) for (const id of FACE_POINTS) for (let k = 0; k < 3; k++) probes.push(model.faceIds[id * 3 + k])
+    human.probe(probes)
+    human.linearise(x)
+
+    const priors = human.knobs.map((k, i) => [i, k] as const).filter(([, k]) => k.sigma < 50)
+    const total = priors.length + POINTS.length * 2 + handPoints.length * 2 + (face ? FACE_POINTS.length * 2 : 0) + LIMBS.length + 1 + surfaceCount * 3 + links.length + spreadCount
+    const surfaceWeight = round.surface * Math.sqrt(90 / Math.max(1, surfaceCount)) / 0.22
+    const outlineWeight = round.outline * Math.sqrt(160 / Math.max(1, links.length))
+    const spreadWeight = round.outline * Math.sqrt(120 / Math.max(1, spreadCount))
+
+    const residuals = (v: Float64Array, out: Float64Array) => {
+      const state = human.evaluate(v)
+      const pxm = focal / Math.exp(v[2])
+      let n = 0
+      for (const [i, k] of priors) out[n++] = (v[i] - k.prior) / k.sigma
+      for (const [id, place, sigma] of POINTS) {
+        const [px, py] = project(camera, placeOf(state, place))
+        const w = Math.sqrt(round.landmarks * visibility(id))
+        out[n++] = w * robust((px - pose[id].x) / pxm / sigma)
+        out[n++] = w * robust((py - pose[id].y) / pxm / sigma)
+      }
+      for (const h of handPoints) {
+        const [px, py] = project(camera, placeOf(state, h.place))
+        const w = Math.sqrt(round.landmarks * h.weight)
+        out[n++] = w * robust((px - h.x) / pxm / h.sigma)
+        out[n++] = w * robust((py - h.y) / pxm / h.sigma)
+      }
+      if (face)
+        FACE_POINTS.forEach((id, j) => {
+          const at: Vec3 = [0, 0, 0]
+          for (let k = 0; k < 3; k++) for (let c = 0; c < 3; c++) at[c] += model.faceWeights[id * 3 + k] * human.points[(faceStart + j * 3 + k) * 3 + c]
+          const [px, py] = project(camera, at)
+          out[n++] = 0.6 * robust((px - face.points[id * 3]) / pxm / 0.007)
+          out[n++] = 0.6 * robust((py - face.points[id * 3 + 1]) / pxm / 0.007)
+        })
+      LIMBS.forEach(([a, b, [from, to], sigma], k) => {
+        const direction = unit(sub(placeOf(state, to), placeOf(state, from)))
+        out[n++] = (Math.sqrt(visibility(a, b)) * (direction[2] - landmarkZ[k])) / sigma
+      })
+      out[n++] = height === null ? 0 : (state.joints.head_top[1] - height) / 0.004
+      const p = human.points
+      const f = (focal * small) / (2 * crop.half)
+      const ox = ((camera.cx - crop.cx) / crop.half + 1) * 0.5 * small
+      const oy = ((camera.cy - crop.cy) / crop.half + 1) * 0.5 * small
+      for (let s = 0; s < surfaceCount; s++) {
+        const o = s * 9
+        const ux = p[o + 3] - p[o]
+        const uy = p[o + 4] - p[o + 1]
+        const uz = p[o + 5] - p[o + 2]
+        const vx = p[o + 6] - p[o]
+        const vy = p[o + 7] - p[o + 1]
+        const vz = p[o + 8] - p[o + 2]
+        let nx = uy * vz - uz * vy
+        let ny = uz * vx - ux * vz
+        let nz = ux * vy - uy * vx
+        const l = Math.hypot(nx, ny, nz) || 1
+        nx /= l
+        ny /= l
+        nz /= l
+        const cx = (p[o] + p[o + 3] + p[o + 6]) / 3
+        const cy = (p[o + 1] + p[o + 4] + p[o + 7]) / 3
+        const cz = (p[o + 2] + p[o + 5] + p[o + 8]) / 3
+        const sx = ox - (f * cx) / cz
+        const sy = oy + (f * cy) / cz
+        const known = samplePlane(inside, sx, sy) * (samplePlane(bare, sx, sy) + 0.45 * samplePlane(cloth, sx, sy))
+        const w = surfaceWeight * known
+        out[n++] = w * robust(nx - samplePlane(observed[0], sx, sy), 0.35)
+        out[n++] = w * robust(ny - samplePlane(observed[1], sx, sy), 0.35)
+        out[n++] = w * robust(nz - samplePlane(observed[2], sx, sy), 0.35)
+      }
+      const metre = size / (2 * crop.half) * pxm
+      links.forEach(({ rim }, k) => {
+        const [px, py] = project(camera, p, (surfaceCount * 3 + k) * 3)
+        const [vx, vy] = toView(px, py)
+        // positive when the outline lies outside the body
+        const gap = ((rim.x - vx) * rim.nx + (rim.y - vy) * rim.ny) / metre - rim.ease
+        const loose = gap > 0 && rim.ease > 0.004
+        out[n++] = outlineWeight * rim.weight * (loose ? 1.2 * fading(gap / 0.02) : robust(gap / 0.008, 2))
+      })
+      for (let k = 0; k < spreadCount; k++) {
+        const [px, py] = project(camera, p, (spreadStart + k) * 3)
+        const [vx, vy] = toView(px, py)
+        const out_ = samplePlane(distance, vx, vy) / metre
+        out[n++] = out_ > 0 ? spreadWeight * robust(out_ / 0.008, 2) : 0
+      }
+    }
+    x = levenbergMarquardt(residuals, x, total, { steps, lower, upper, maxIterations: round.iterations, damping: 1e-2, tolerance: 1e-4 }).x
+  })
+  const state = human.evaluate(x)
+  return { human, x, state, camera, ppm: ppm(), mask }
+}
+
+export function quadTriangles(quads: ArrayLike<number>): Uint32Array {
+  const out = new Uint32Array((quads.length / 4) * 6)
+  for (let q = 0; q < quads.length / 4; q++) out.set([quads[q * 4], quads[q * 4 + 1], quads[q * 4 + 2], quads[q * 4], quads[q * 4 + 2], quads[q * 4 + 3]], q * 6)
+  return out
+}

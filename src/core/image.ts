@@ -396,28 +396,6 @@ function clampIndex(v: number, n: number): number {
   return Math.min(Math.max(v, 0), n - 1)
 }
 
-/** Mean over a square window, with the window cut at the borders. Runs in constant time per pixel. */
-function boxMean(src: Float32Array, w: number, h: number, r: number, out: Float32Array, scratch: Float32Array): void {
-  for (let y = 0; y < h; y++) {
-    const row = y * w
-    let sum = 0
-    for (let x = 0; x < Math.min(r, w); x++) sum += src[row + x]
-    for (let x = 0; x < w; x++) {
-      if (x + r < w) sum += src[row + x + r]
-      if (x - r - 1 >= 0) sum -= src[row + x - r - 1]
-      scratch[row + x] = sum / (Math.min(w - 1, x + r) - Math.max(0, x - r) + 1)
-    }
-  }
-  const column = new Float64Array(w)
-  for (let y = 0; y < Math.min(r, h); y++) for (let x = 0; x < w; x++) column[x] += scratch[y * w + x]
-  for (let y = 0; y < h; y++) {
-    if (y + r < h) for (let x = 0; x < w; x++) column[x] += scratch[(y + r) * w + x]
-    if (y - r - 1 >= 0) for (let x = 0; x < w; x++) column[x] -= scratch[(y - r - 1) * w + x]
-    const n = Math.min(h - 1, y + r) - Math.max(0, y - r) + 1
-    for (let x = 0; x < w; x++) out[y * w + x] = column[x] / n
-  }
-}
-
 /**
  * Colour-guided filter (He et al.): makes coarse masks follow the edges of the photo. The planes must have
  * the size of the guide and are replaced in place. A smaller eps follows weaker edges.
@@ -425,12 +403,7 @@ function boxMean(src: Float32Array, w: number, h: number, r: number, out: Float3
 export function guidedFilter(guide: Rgba, planes: Plane[], radius: number, eps: number): void {
   const { width: w, height: h } = guide
   const n = w * h
-  const scratch = new Float32Array(n)
-  const mean = (src: Float32Array) => {
-    const out = new Float32Array(n)
-    boxMean(src, w, h, radius, out, scratch)
-    return out
-  }
+  const mean = (data: Float32Array) => boxBlur({ width: w, height: h, data }, radius).data
   const channel = (c: number) => {
     const out = new Float32Array(n)
     for (let i = 0; i < n; i++) out[i] = guide.data[i * 4 + c] / 255
