@@ -4,7 +4,7 @@
  */
 
 /** Area-weighted vertex normals. */
-export function vertexNormals(positions: Float32Array, indices: ArrayLike<number>, out = new Float32Array(positions.length)): Float32Array {
+export function vertexNormals(positions: Float32Array, indices: ArrayLike<number>, out: Float32Array = new Float32Array(positions.length)): Float32Array {
   out.fill(0)
   for (let i = 0; i < indices.length; i += 3) {
     const a = indices[i] * 3
@@ -123,7 +123,7 @@ export interface Stencil {
   weight: Float32Array
 }
 
-export function applyStencil(stencil: Stencil, source: ArrayLike<number>, components: number, out = new Float32Array((stencil.start.length - 1) * components)): Float32Array {
+export function applyStencil(stencil: Stencil, source: ArrayLike<number>, components: number, out: Float32Array = new Float32Array((stencil.start.length - 1) * components)): Float32Array {
   const rows = stencil.start.length - 1
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < components; c++) {
@@ -270,7 +270,7 @@ export function splitWedges(positionFaces: ArrayLike<number>, uvFaces: ArrayLike
  * Linear blend skinning. Matrices are 16 floats per joint, column-major (three.js order), already
  * multiplied by the inverse bind matrices. Four influences per vertex.
  */
-export function skinPositions(positions: Float32Array, joints: ArrayLike<number>, weights: ArrayLike<number>, matrices: ArrayLike<number>, out = new Float32Array(positions.length)): Float32Array {
+export function skinPositions(positions: Float32Array, joints: ArrayLike<number>, weights: ArrayLike<number>, matrices: ArrayLike<number>, out: Float32Array = new Float32Array(positions.length)): Float32Array {
   for (let v = 0, n = positions.length / 3; v < n; v++) {
     const x = positions[v * 3]
     const y = positions[v * 3 + 1]

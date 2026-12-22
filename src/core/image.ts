@@ -395,3 +395,88 @@ export function percentile(values: ArrayLike<number>, fraction: number): number 
 function clampIndex(v: number, n: number): number {
   return Math.min(Math.max(v, 0), n - 1)
 }
+
+/** Mean over a square window, with the window cut at the borders. Runs in constant time per pixel. */
+function boxMean(src: Float32Array, w: number, h: number, r: number, out: Float32Array, scratch: Float32Array): void {
+  for (let y = 0; y < h; y++) {
+    const row = y * w
+    let sum = 0
+    for (let x = 0; x < Math.min(r, w); x++) sum += src[row + x]
+    for (let x = 0; x < w; x++) {
+      if (x + r < w) sum += src[row + x + r]
+      if (x - r - 1 >= 0) sum -= src[row + x - r - 1]
+      scratch[row + x] = sum / (Math.min(w - 1, x + r) - Math.max(0, x - r) + 1)
+    }
+  }
+  const column = new Float64Array(w)
+  for (let y = 0; y < Math.min(r, h); y++) for (let x = 0; x < w; x++) column[x] += scratch[y * w + x]
+  for (let y = 0; y < h; y++) {
+    if (y + r < h) for (let x = 0; x < w; x++) column[x] += scratch[(y + r) * w + x]
+    if (y - r - 1 >= 0) for (let x = 0; x < w; x++) column[x] -= scratch[(y - r - 1) * w + x]
+    const n = Math.min(h - 1, y + r) - Math.max(0, y - r) + 1
+    for (let x = 0; x < w; x++) out[y * w + x] = column[x] / n
+  }
+}
+
+/**
+ * Colour-guided filter (He et al.): makes coarse masks follow the edges of the photo. The planes must have
+ * the size of the guide and are replaced in place. A smaller eps follows weaker edges.
+ */
+export function guidedFilter(guide: Rgba, planes: Plane[], radius: number, eps: number): void {
+  const { width: w, height: h } = guide
+  const n = w * h
+  const scratch = new Float32Array(n)
+  const mean = (src: Float32Array) => {
+    const out = new Float32Array(n)
+    boxMean(src, w, h, radius, out, scratch)
+    return out
+  }
+  const channel = (c: number) => {
+    const out = new Float32Array(n)
+    for (let i = 0; i < n; i++) out[i] = guide.data[i * 4 + c] / 255
+    return out
+  }
+  const I = [channel(0), channel(1), channel(2)]
+  const mI = I.map(mean)
+  const product = new Float32Array(n)
+  const covariance = (a: Float32Array, b: Float32Array, ma: Float32Array, mb: Float32Array) => {
+    for (let i = 0; i < n; i++) product[i] = a[i] * b[i]
+    const out = mean(product)
+    for (let i = 0; i < n; i++) out[i] -= ma[i] * mb[i]
+    return out
+  }
+  const rr = covariance(I[0], I[0], mI[0], mI[0])
+  const rg = covariance(I[0], I[1], mI[0], mI[1])
+  const rb = covariance(I[0], I[2], mI[0], mI[2])
+  const gg = covariance(I[1], I[1], mI[1], mI[1])
+  const gb = covariance(I[1], I[2], mI[1], mI[2])
+  const bb = covariance(I[2], I[2], mI[2], mI[2])
+  for (const p of planes) {
+    const mp = mean(p.data)
+    const cov = I.map((c, k) => covariance(c, p.data, mI[k], mp))
+    const a = [new Float32Array(n), new Float32Array(n), new Float32Array(n)]
+    const b = new Float32Array(n)
+    for (let i = 0; i < n; i++) {
+      const xx = rr[i] + eps
+      const yy = gg[i] + eps
+      const zz = bb[i] + eps
+      const xy = rg[i]
+      const xz = rb[i]
+      const yz = gb[i]
+      const c00 = yy * zz - yz * yz
+      const c01 = xz * yz - xy * zz
+      const c02 = xy * yz - xz * yy
+      const det = xx * c00 + xy * c01 + xz * c02
+      const u = cov[0][i]
+      const v = cov[1][i]
+      const t = cov[2][i]
+      a[0][i] = (c00 * u + c01 * v + c02 * t) / det
+      a[1][i] = (c01 * u + (xx * zz - xz * xz) * v + (xy * xz - xx * yz) * t) / det
+      a[2][i] = (c02 * u + (xy * xz - xx * yz) * v + (xx * yy - xy * xy) * t) / det
+      b[i] = mp[i] - a[0][i] * mI[0][i] - a[1][i] * mI[1][i] - a[2][i] * mI[2][i]
+    }
+    const [ar, ag, ab] = a.map(mean)
+    const mb = mean(b)
+    for (let i = 0; i < n; i++) p.data[i] = ar[i] * I[0][i] + ag[i] * I[1][i] + ab[i] * I[2][i] + mb[i]
+  }
+}
