@@ -142,10 +142,10 @@ export class Stage {
   get softLight(): Float32Array {
     return this.lights.soft
   }
-  /** Brightness of the reflections in the eyes. */
+  /** Brightness of the surroundings that eyes mirror. In the light of the photo they show what they mirrored there. */
   get eyeLight(): number {
     const set = this.lights.current
-    return set.id === 'photo' ? 0.55 : set.ambient
+    return set.id === 'photo' ? 0 : set.ambient
   }
 
   // --- picture ---

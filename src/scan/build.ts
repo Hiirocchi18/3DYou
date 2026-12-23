@@ -2,9 +2,10 @@
  * From the reading of a photo to a finished scan, in four steps: body and face, clothes, hair, colours. Runs in a
  * worker of its own and, for tests, in Node.
  */
-import type { PhotoHairInput, Scan, ScanGarment, Strands } from '@/avatar/types'
+import type { Glint, PhotoHairInput, Scan, ScanGarment, Strands } from '@/avatar/types'
 import { bakeClothes } from '@/bake/clothes'
 import { lightOn, turnLight, type MeasuredLight } from '@/bake/light'
+import { underLight } from '@/bake/whites'
 import { readLook } from '@/bake/look'
 import { Shot } from '@/bake/shot'
 import type { SkinPhoto } from '@/bake/seen'
@@ -18,16 +19,17 @@ import { RenderSurface } from '@/body/surface'
 import { distanceTo, linearToLab, samplePlane, srgbToLinear, type Plane, type Rgba } from '@/core/image'
 import { skinPositions, triangulate } from '@/core/mesh'
 import { projectPoints, rasterTriangles, type PhotoCamera } from '@/core/raster'
-import type { Vec3 } from '@/core/vec'
+import { rotate, type Vec3 } from '@/core/vec'
 import { fitBody, uprightOf } from '@/fit/body'
 import { fitCloth, type ClothFit } from '@/fit/cloth'
-import { fitFace, fitGaze } from '@/fit/face'
+import { fitFace, fitGaze, sightOf } from '@/fit/face'
 import { findGarments } from '@/fit/garments'
 import { distinctHands, fitHands } from '@/fit/hands'
 import type { HumanState } from '@/fit/human'
 import { unpose } from '@/fit/patch'
 import { normalsOf, shellOf, type SuitLayout } from '@/fit/shell'
 import { joinHead } from '@/fit/neck'
+import { settleLips } from '@/fit/lips'
 import { fitPortrait, type CloseUp } from '@/fit/portrait'
 import { fitSkin } from '@/fit/skin'
 import { fitSkirt } from '@/fit/skirt'
@@ -40,6 +42,7 @@ import type { Reading } from '@/photo/types'
 import { measureBody } from '@/body/measure'
 import type { ScanAnswers } from '.'
 import { faceColours } from './colours'
+import { glintOf, usualGlint } from './glint'
 import { movedWorld, placeInWorld, turnOf } from './frame'
 import { measuredTapes, type Tape } from './marks'
 import { remarksOn } from './remarks'
@@ -90,15 +93,18 @@ export class ScanBuilder {
   private garments: ScanGarment[] = []
   private strands: { hair: Strands | null; beard: Strands | null } = { hair: null, beard: null }
   private readonly triangles: Uint32Array
+  private readonly reading: Reading
 
   constructor(
     private readonly assets: BuildAssets,
-    private readonly reading: Reading,
+    reading: Reading,
     private readonly answers: ScanAnswers,
     /** Share of the current step that is done. May throw to stop. */
     private readonly report: (share: number) => void = () => {},
   ) {
     this.triangles = triangulate(assets.model.quads)
+    const { face, detail, portrait } = reading
+    this.reading = { ...reading, face: face && settleLips(face, detail), portrait: portrait && { ...portrait, face: settleLips(portrait.face, portrait.detail) } }
   }
 
   /** Camera, pose, build, face and the surface of the skin. Returns the tapes with their lengths. */
@@ -194,9 +200,9 @@ export class ScanBuilder {
 
     const unrolled = unroll(shell, body, cloth, hung && { from: hung.from, garment: skirt })
     const shot = new Shot(reading.detail, b.camera, reading, joined(b.points, posed), joinedTriangles(triangles, shell.triangles, b.points.length / 3))
-    const looks = readLook({ shell, unrolled, points: posed, normals: normalsOf(shell, posed), shot, light: light.light, garments, crop, hands: this.aroundHands(shot), limbs: worn.limbs })
+    const looks = readLook({ shell, unrolled, points: posed, normals: normalsOf(shell, posed), shot, light: light.light.map((v) => v / light.exposure), garments, crop, hands: this.aroundHands(shot), limbs: worn.limbs })
     report(0.6)
-    this.garments = bakeClothes({ shell, unrolled, looks, shot, garments, crop, rest: b.own.rest, body, outer: cloth })
+    this.garments = bakeClothes({ shell, unrolled, looks, shot, garments, crop, rest: b.own.rest, body, outer: cloth }).map((g) => underLight(g, light.exposure))
     report(1)
   }
 
@@ -241,6 +247,14 @@ export class ScanBuilder {
     const hair = strands.hair ? meanColour(strands.hair) : null
     const [left, right] = (['l', 'r'] as const).map((side) => eyeOf(model, b.own.posed, side))
     const scale = photo.width / reading.width
+    const headTurn = turnOf(rig, world, 'head')
+    const gaze = face ? fitGaze(face, b.camera, { l: left.centre, r: right.centre }, left.radius, headTurn) : { yaw: 0, pitch: 0 }
+    const lamps = turnLight(light.light, placement.turn)
+    const glints = colours?.glints.map((seen, k) => {
+      if (seen === undefined) return usualGlint(lamps, colours.shade.eyes[k])
+      const glint = seen && glintOf(seen, colours.sharpness, [left, right][k], sightOf(gaze, headTurn), b.camera)
+      return glint && { ...glint, towards: rotate(placement.turn, glint.towards) }
+    }) as [Glint | null, Glint | null] | undefined
     return {
       id,
       photo,
@@ -248,12 +262,12 @@ export class ScanBuilder {
       residual: b.residual,
       pose: toPose(rig, movedWorld(world, placement)),
       expression: b.expression,
-      gaze: face ? fitGaze(face, b.camera, { l: left.centre, r: right.centre }, left.radius, turnOf(rig, world, 'head')) : { yaw: 0, pitch: 0 },
+      gaze,
       camera: { width: photo.width, height: photo.height, focal: b.camera.focal * scale, cx: b.camera.cx * scale, cy: b.camera.cy * scale, position: placement.shift, rotation: placement.turn },
-      light: turnLight(light.light, placement.turn),
+      light: lamps,
       body,
       eyes: best?.eyes ?? DEFAULT_EYES,
-      ...(colours && { shade: colours.shade }),
+      ...(colours && glints && { shade: { ...colours.shade, glints } }),
       tones: { skin: tone, lips: best?.lips ?? [tone[0] * 0.8, tone[1] * 0.55, tone[2] * 0.58], hair: hair ?? best?.brows ?? DARK, brows: best?.brows ?? hair ?? DARK },
       garments: this.garments,
       hair: strands.hair,

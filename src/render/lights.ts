@@ -410,7 +410,7 @@ export class LightRig {
     const old = this.env
     this.env = this.pmrem.fromScene(this.surroundings, 0, 0.1, 20, { size: 128 }) as RenderTarget
     old?.dispose()
-    // the probe already carries all light of the photo; only eyes and lips mirror the surroundings then
+    // the probe already carries all light of the photo
     scene.environment = measured ? null : this.env.texture
     scene.environmentIntensity = set.ambient
     scene.environmentRotation.set(0, measured ? 0 : turn, 0)

@@ -1,25 +1,21 @@
 import { BufferAttribute, BufferGeometry, Color, MeshPhysicalNodeMaterial, Vector3, type Node, type Texture } from 'three/webgpu'
 import { atan, cameraPosition, clamp, dot, float, fwidth, length, log2, max, mix, modelWorldMatrixInverse, normalize, normalLocal, positionLocal, reflect, refract, smoothstep, texture, transformNormalToView, uniform, varying, vec2, vec3, vec4 } from 'three/tsl'
 import type { EyeSpec } from '@/avatar/spec'
-import { IRIS } from '@/body/eyes'
-import { luminance } from '@/core/image'
+import type { Glint } from '@/avatar/types'
+import { DOME, DOME_AT, DOME_EDGE, IRIS } from '@/body/eyes'
 import type { Vec3 } from '@/core/vec'
 import type { LightUniforms } from './lightUniforms'
 import { ScatterModel, warmShadow } from './ScatterModel'
 
-/** Curvature of the clear dome over the iris. Flatter than in life, so that closing lids clear it. */
-const DOME = 0.6
 /** Depth of the iris plane, seen from the centre of the ball. */
 const IRIS_DEPTH = 0.862
 
 /** Distance from the centre of the ball to its surface along the axis, at a given distance from the axis. */
 function profile(r: number): number {
   const ball = Math.sqrt(Math.max(0, 1 - r * r))
-  const edge = IRIS + 0.012
-  if (r >= edge + 0.05) return ball
-  const base = Math.sqrt(1 - edge * edge) - Math.sqrt(DOME * DOME - edge * edge)
-  const dome = base + Math.sqrt(Math.max(0, DOME * DOME - r * r))
-  const t = Math.min(1, Math.max(0, (r - (edge - 0.05)) / 0.1))
+  if (r >= DOME_EDGE + 0.05) return ball
+  const dome = DOME_AT + Math.sqrt(Math.max(0, DOME * DOME - r * r))
+  const t = Math.min(1, Math.max(0, (r - (DOME_EDGE - 0.05)) / 0.1))
   return dome + (ball - dome) * t * t * (3 - 2 * t)
 }
 
@@ -58,6 +54,11 @@ export function eyeGeometry(rings = 40, segments = 64): BufferGeometry {
 }
 
 const DEFAULT_IRIS = new Color('#5b3d26')
+/** Radius of an eyeball, and the smallest and largest reflection on it, in millimetres and square millimetres. */
+const BALL = 15
+const SPOTS = [0.5, 9]
+/** The sparkle that shows reflections as they were in the photo. */
+const NATURAL = 0.7
 
 /**
  * One surface that draws the whole eye: the view ray is bent at the cornea and carried on to the iris, which
@@ -76,10 +77,11 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
     side: uniform(1),
     /** Eye turn, to keep the corners of the eye in place while the ball rotates. */
     turn: uniform(new Vector3(0, 0, 0)),
-    /** In the light of the photo: how much of it reaches the eye, where most of it comes from, and the colour of the reflex. */
-    shade: uniform(new Color(0.55, 0.52, 0.5)),
+    /** In the light of the photo: how much of it reaches the eye, and what shines on the cornea: where from, how large, in which colour. */
+    shade: uniform(new Color(0.52, 0.46, 0.42)),
     lamp: uniform(new Vector3(0, 0.45, 0.9)),
-    lampColor: uniform(new Color(1, 1, 1)),
+    lampSize: uniform(0.985),
+    lampColor: uniform(new Color(0, 0, 0)),
   }
   private readonly iris: { color: Color; rim: Color } = { color: DEFAULT_IRIS.clone(), rim: new Color('#2a1a10') }
 
@@ -138,15 +140,17 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
     this.clearcoatNormalNode = transformNormalToView(n)
     this.roughnessNode = mix(float(0.42), float(0.55), inIris)
     this.specularIntensityNode = mix(float(0.35), float(0.1), inIris).mul(float(1).sub(light.photo))
-    this.clearcoatNode = u.catchlight.mul(1.1).clamp(0, 1)
+    // colours measured in the photo hold what the wet eye mirrors, except for the lamps
+    this.clearcoatNode = u.catchlight.mul(1.1).clamp(0, 1).mul(float(1).sub(light.photo))
     this.clearcoatRoughnessNode = mix(float(0.09), float(0.025), smoothstep(1.35, 0.95, surface))
     // light scatters in the eyeball and glows a little through the iris
     const glow = irisLit.mul(inIris).mul(light.keyStrength.min(1.5)).mul(0.05).mul(float(1).sub(light.photo))
-    // the light of the photo has no lamps to be mirrored, so the reflex in the cornea is drawn
+    // the light of the photo has no lamps to be mirrored, so their reflection in the cornea is drawn
     const lamp = normalize(modelWorldMatrixInverse.mul(vec4(u.lamp, 0)).xyz)
     const mirrored = clamp(dot(reflect(v.negate(), n), lamp), 0, 1)
-    const reflex = smoothstep(0.968, 0.99, mirrored).mul(0.5).add(smoothstep(0.86, 0.99, mirrored).mul(0.045)).mul(smoothstep(1.5, 1.05, surface))
-    this.emissiveNode = glow.add(u.lampColor.mul(reflex).mul(u.catchlight).mul(light.photo))
+    const soft = float(1).sub(u.lampSize).mul(0.45)
+    const reflex = smoothstep(u.lampSize.sub(soft), u.lampSize.add(soft), mirrored).mul(smoothstep(1.5, 1.05, surface))
+    this.emissiveNode = glow.add(u.lampColor.mul(reflex).mul(u.catchlight.div(NATURAL)).mul(light.photo))
     this.receivedShadowNode = warmShadow(float(0.5)) as unknown as typeof this.receivedShadowNode
   }
 
@@ -154,15 +158,17 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
     return new ScatterModel(vec3(0.34, 0.24, 0.2), { clearcoat: true, sheen: false })
   }
 
-  /** The light of the photo: how much of it gets past the lids, and nine harmonics per colour. */
-  setPhoto(shade: Vec3, light: ArrayLike<number>): void {
+  /** The light of the photo: how much of it gets to the eye, before the shade of the lids, and what shines on it. */
+  setPhoto(shade: Vec3, glint: Glint | null): void {
     const { u } = this
     u.shade.value.setRGB(...shade)
-    const strength = (i: number) => luminance(light[i * 3], light[i * 3 + 1], light[i * 3 + 2])
-    // seldom does a light stand so far to the side that the eyes would not catch it
-    const base = Math.max(1e-3, strength(0))
-    u.lamp.value.set((1.4 * strength(3)) / base, 0.3 + Math.max(0, strength(1)) / base, 0.75 + Math.max(0, strength(2)) / base).normalize()
-    u.lampColor.value.setRGB(light[0], light[1], light[2]).multiplyScalar(1 / base).multiply(u.shade.value)
+    if (!glint) return void u.lampColor.value.setRGB(0, 0, 0)
+    // no brighter than white if it can be larger instead, so that nothing of it is lost
+    const area = Math.min(SPOTS[1], Math.max(SPOTS[0], ...glint.power))
+    u.lamp.value.set(...glint.towards)
+    // the reflected direction turns twice as fast as the surface
+    u.lampSize.value = Math.cos(2 * Math.asin(Math.sqrt(area / Math.PI) / (DOME * BALL)))
+    u.lampColor.value.setRGB(...glint.power).multiplyScalar(1 / area)
   }
 
   /** Colours measured in the photo, or null for an avatar without one. */

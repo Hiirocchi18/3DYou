@@ -2,7 +2,7 @@
  * A scan as one block of bytes, and hair as another. Both work in Node too, where pictures are stored as plain
  * pixels, so tools and tests can keep scans on disk.
  */
-import type { GarmentSlot, Scan, ScanGarment, ScanNote, Strands, SurfaceMaps } from '@/avatar/types'
+import type { GarmentSlot, Glint, Scan, ScanGarment, ScanNote, Strands, SurfaceMaps } from '@/avatar/types'
 import { averageShape, VERTS } from '@/body/BodyModel'
 import { SKIN_BONE_COUNT } from '@/body/skeleton'
 import type { Quat, Vec3 } from '@/core/vec'
@@ -91,7 +91,7 @@ export async function packScan(scan: Scan, { raw }: PackScanOptions = {}): Promi
     arrays[`${key}.indices`] = g.indices
     arrays[`${key}.bones`] = g.bones
     arrays[`${key}.weights`] = g.weights
-    garments.push({ id: g.id, label: g.label, slot: g.slot, layer: g.layer, roughness: g.roughness, vertices: g.offsets.length / 3, triangles: g.indices.length / 3, maps: await putMaps(g.maps, key, arrays, raw) })
+    garments.push({ id: g.id, label: g.label, slot: g.slot, layer: g.layer, roughness: g.roughness, exposed: g.exposed ?? 1, vertices: g.offsets.length / 3, triangles: g.indices.length / 3, maps: await putMaps(g.maps, key, arrays, raw) })
   }
   arrays.residual = packMetres(scan.residual, FINE)
   arrays.light = scan.light
@@ -151,7 +151,17 @@ async function getGarment(v: unknown, key: string, arrays: Packed, budget: Pixel
     weights: floats('weights', 4, 1.01),
     maps: await getMaps(from.maps, key, arrays, budget),
     roughness: number(from.roughness, 0, 1, 0.9),
+    exposed: number(from.exposed, 0.1, 10, 1),
   }
+}
+
+const pair = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+
+function getGlint(v: unknown): Glint | null {
+  const from = fields(v)
+  const towards = vec3(from.towards, 1.01, [0, 0, 0])
+  const size = Math.hypot(...towards)
+  return size < 0.5 ? null : { towards: towards.map((x) => x / size) as Vec3, power: vec3(from.power, 1000, [0, 0, 0]).map((x) => Math.max(0, x)) as Vec3 }
 }
 
 /** Reads what packScan wrote. Throws a ProjectError when anything is missing, too large or not a number. */
@@ -184,8 +194,8 @@ export async function unpackScan(bytes: Uint8Array): Promise<Scan> {
     camera: getCamera(from.camera),
     light: finite(take(arrays.light, Float32Array, 27, 'The light of the photo'), 27, 1000, 'The light of the photo'),
     body,
-    eyes: { iris: tone(eyes.iris, [0.09, 0.05, 0.03]), rim: tone(eyes.rim, [0.03, 0.02, 0.012]), white: tone(eyes.white, [0.6, 0.56, 0.52]) },
-    shade: { eyes: tone(shade.eyes, [0.6, 0.6, 0.6]), mouth: tone(shade.mouth, [0.5, 0.5, 0.5]) },
+    eyes: { iris: tone(eyes.iris, [0.09, 0.05, 0.03]), rim: tone(eyes.rim, [0.03, 0.02, 0.012]), white: tone(eyes.white, [0.6, 0.56, 0.52]), lashes: number(eyes.lashes, 0, 1, 0.5) },
+    shade: { eyes: [0, 1].map((k) => tone(pair(shade.eyes)[k], [0.52, 0.46, 0.42])) as [Vec3, Vec3], mouth: tone(shade.mouth, [0.5, 0.5, 0.5]), glints: [0, 1].map((k) => getGlint(pair(shade.glints)[k])) as [Glint | null, Glint | null] },
     tones: { skin: tone(tones.skin, [0.5, 0.3, 0.2]), lips: tone(tones.lips, [0.4, 0.15, 0.13]), hair: tone(tones.hair, [0.03, 0.02, 0.01]), brows: tone(tones.brows, [0.03, 0.02, 0.01]) },
     garments,
     hair: getStrands(from.hair, 'hair', arrays),

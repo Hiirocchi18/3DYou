@@ -5,6 +5,7 @@
 import { Color, type BufferGeometry, type MeshPhysicalNodeMaterial, type Node, type NodeMaterial, type SkinnedMesh } from 'three/webgpu'
 import { float, vec3 } from 'three/tsl'
 import type { GarmentPart, RigMesh } from '@/avatar/types'
+import { SHADED } from '@/body/eyes'
 import { FACE_UNITS, type FaceUnit } from '@/body/sliders'
 import { toPose } from '@/body/skeleton'
 import type { Vec3 } from '@/core/vec'
@@ -252,7 +253,7 @@ export class Collector {
     const cover = (part: HeadPart) => (part.source.material as NodeMaterial).opacityNode as Node<'float'>
     if (parts.brows) put(parts.brows, 'Brows', await paint('Brows', { alpha: 'blend', roughness: 0.6, twoSided: true }, { geometry: parts.brows.source.geometry, layers: { color: colour(parts.brows), opacity: cover(parts.brows) } }, small / 2, small / 4, true))
     if (!bare) {
-      const shade = await paint('Eye shade', { alpha: 'blend', twoSided: true }, { geometry: parts.shade.source.geometry, layers: { color: vec3(0.05, 0.022, 0.018), opacity: cover(parts.shade) } }, 128, 32, true)
+      const shade = await paint('Eye shade', { alpha: 'blend', twoSided: true }, { geometry: parts.shade.source.geometry, layers: { color: vec3(...SHADED), opacity: cover(parts.shade) } }, 128, 32, true)
       put(parts.shade, 'Eye shade', shade)
     }
   }

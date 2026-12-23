@@ -15,6 +15,8 @@ export class Lashes {
   readonly color = uniform(new Color('#0f0a08'))
   /** 1 is natural. */
   length = 1
+  /** How thick the hairs are where they leave the lid: dense lashes merge into a dark line there. */
+  roots = 0.5
   private readonly positions: Float32Array
   private readonly normals: Float32Array
   private readonly seeds: Float32Array
@@ -144,7 +146,7 @@ export class Lashes {
               py += dy * step
               pz += dz * step
             }
-            const radius = thick * (1 - a * a * 0.85)
+            const radius = thick * (1 - a * a * 0.85) * (1 + (upper ? 3.4 : 0.8) * this.roots * Math.max(0, 1 - 4 * a))
             // two directions across the hair
             const bx = dy * tz - dz * ty
             const by = dz * tx - dx * tz

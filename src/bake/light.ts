@@ -2,8 +2,8 @@
  * The light in the photo, measured on the person: every colour group (skin, each cloth) is taken to have one
  * colour of its own, and what remains is explained by light from all directions as nine spherical harmonics.
  */
-import { byteToLinear, labToLinear, linearToLab, type Plane } from '@/core/image'
-import { clamp, solveSPD } from '@/core/linalg'
+import { byteToLinear, labToLinear, linearToLab, luminance, type Plane } from '@/core/image'
+import { clamp, smoothstep, solveSPD } from '@/core/linalg'
 import { qInv, rotate, type Quat, type Vec3 } from '@/core/vec'
 import type { View } from '@/photo/types'
 
@@ -73,11 +73,16 @@ export interface LightSamples {
 }
 
 export interface MeasuredLight {
-  /** 9 x RGB, scaled so that the person receives white light of strength one on average. */
+  /** 9 x RGB. Strength and hue are what makes the skin of the person have a colour that skin can have. */
   light: Float32Array
   /** Own colour of each group, linear. */
   albedo: Vec3[]
+  /** How much stronger this light is than one that would show the person as bright as they are. */
+  exposure: number
 }
+
+/** The least light that is taken away from a colour. Darker places would show more of the noise in the photo than of their colour. */
+export const least = (light: ArrayLike<number>) => 0.3 * RESPONSE[0] * luminance(light[0], light[1], light[2])
 
 export function measureLight({ normals, colors, groups, groupCount }: LightSamples): MeasuredLight {
   const n = groups.length
@@ -98,7 +103,7 @@ export function measureLight({ normals, colors, groups, groupCount }: LightSampl
   const weight = new Float64Array(n).fill(1)
   const members = Array.from({ length: groupCount }, () => 0)
   for (let i = 0; i < n; i++) members[groups[i]]++
-  if (!n) return { light, albedo }
+  if (!n) return { light, albedo, exposure: 1 }
 
   for (let round = 0; round < 12; round++) {
     // own colours under this light
@@ -145,7 +150,7 @@ export function measureLight({ normals, colors, groups, groupCount }: LightSampl
       if (x) for (let j = 0; j < 9; j++) light[j * 3 + c] = x[j]
     }
   }
-  // the split between light and colour is arbitrary: say that the person stands in white light of strength one
+  // the split between light and colour is arbitrary: say first that the person stands in white light of strength one
   for (let c = 0; c < 3; c++) {
     let mean = 0
     let total = 0
@@ -157,29 +162,65 @@ export function measureLight({ normals, colors, groups, groupCount }: LightSampl
     for (let j = 0; j < 9; j++) light[j * 3 + c] /= mean
     for (const own of albedo) own[c] *= mean
   }
-  return { light, albedo }
+  return { light, albedo, exposure: 1 }
 }
 
 /** Skin in daylight, from the lightest to the darkest: range of its lightness, hue and chroma in Lab. */
 const DEPTH = [23, 76]
 const HUE = [47, 63]
 const CHROMA = [14, 32]
+/**
+ * Lightness of skin by how much more red than green it shows, as the log of their ratio. Melanin takes away green sooner
+ * than red, and other than the brightness this does not change with the exposure of a photo: a dark face in the sun and a
+ * light one in the shade can be equally bright. Measured on photos of people of all tones.
+ */
+const BY_REDNESS = [
+  [0.2, 73],
+  [0.45, 69],
+  [0.6, 66],
+  [0.8, 60],
+  [1, 56],
+  [1.15, 46],
+  [1.3, 37],
+  [1.5, 32],
+]
+/** How much this counts against the brightness in the photo. */
+const REDNESS = 0.75
+
+/** Lightness of the skin whose colours a photo shows. `usual` is what it would be if the photo were exposed for this person. */
+export function depthOf(colors: ArrayLike<number>, usual: number): number {
+  const skin = Array.from({ length: colors.length / 3 }, (_, i) => [colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]] as Vec3).sort((a, b) => luminance(...a) - luminance(...b))
+  // neither shadows nor highlights
+  const plain = skin.slice(Math.floor(skin.length * 0.35), Math.ceil(skin.length * 0.85))
+  if (!plain.length) return usual
+  const red = plain.map(([r, g]) => Math.log((r + 0.003) / (g + 0.003))).sort((a, b) => a - b)[plain.length >> 1]
+  const [r, g, b] = plain[plain.length >> 1]
+  const [, x, y] = linearToLab(r, g, b)
+  let k = 1
+  while (k < BY_REDNESS.length - 1 && red > BY_REDNESS[k][0]) k++
+  const [[x0, l0], [x1, l1]] = [BY_REDNESS[k - 1], BY_REDNESS[k]]
+  const depth = l0 + (l1 - l0) * clamp((red - x0) / (x1 - x0), 0, 1)
+  // a photo without colours says nothing about it
+  return usual + (depth - usual) * REDNESS * smoothstep(3, 9, Math.hypot(x, y))
+}
 
 /**
  * A photo cannot tell a green wall behind the lens from green skin, but skin has only few colours. The own colours are
  * moved so far that the skin gets one of these, and the light takes the rest. What both make together stays the same.
  */
-export function balance({ light, albedo }: MeasuredLight): MeasuredLight {
-  const [l, a, b] = linearToLab(...albedo[0])
+export function balance({ light, albedo, exposure }: MeasuredLight, depth = linearToLab(...albedo[0])[0]): MeasuredLight {
+  const [, a, b] = linearToLab(...albedo[0])
   const chroma = Math.hypot(a, b)
   // grey skin comes from a photo without colours and gets the middle hue
   const middle = (HUE[0] + HUE[1]) / 2
   const off = ((((Math.atan2(b, a) * 180) / Math.PI - middle + 540) % 360) - 180) * Math.min(1, chroma / 4)
   const hue = ((middle + clamp(off, HUE[0] - middle, HUE[1] - middle)) * Math.PI) / 180
-  const vivid = clamp(chroma, CHROMA[0], CHROMA[1])
-  const skin = labToLinear(clamp(l, DEPTH[0], DEPTH[1]), vivid * Math.cos(hue), vivid * Math.sin(hue))
+  const l = clamp(depth, DEPTH[0], DEPTH[1])
+  // the darkest skins have less colour than brown ones
+  const vivid = clamp(chroma, CHROMA[0], CHROMA[1] - 8 * smoothstep(50, 30, l))
+  const skin = labToLinear(l, vivid * Math.cos(hue), vivid * Math.sin(hue))
   const gain = skin.map((v, c) => Math.max(0.002, v) / albedo[0][c])
-  return { light: light.map((v, i) => v / gain[i % 3]), albedo: albedo.map((own) => own.map((v, c) => v * gain[c]) as Vec3) }
+  return { light: light.map((v, i) => v / gain[i % 3]), albedo: albedo.map((own) => own.map((v, c) => v * gain[c]) as Vec3), exposure: (exposure * luminance(...albedo[0])) / luminance(...skin) }
 }
 
 /** Number of cloth colours that are told apart, and how much their lightness counts. */
@@ -217,7 +258,9 @@ export function lightOn(view: View, mask: Plane): MeasuredLight {
   const found = cluster(features, cloths.length, CLOTHS)
   cloths.forEach((i, k) => (groups[i] = 1 + found.groups[k]))
   const measured = measureLight({ normals, colors, groups, groupCount: CLOTHS + 1 })
-  return groups.length - cloths.length < SKIN_AT_LEAST ? measured : balance(measured)
+  if (groups.length - cloths.length < SKIN_AT_LEAST) return measured
+  const skin = groups.flatMap((g, i) => (g ? [] : colors.slice(i * 3, i * 3 + 3)))
+  return balance(measured, depthOf(skin, linearToLab(...measured.albedo[0])[0]))
 }
 
 /** Groups colours by similarity. `features` holds three numbers per item. Returns the group of every item. */

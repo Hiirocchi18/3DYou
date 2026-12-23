@@ -11,10 +11,12 @@ import { plainTexture } from './textures'
 
 export interface SkinMaps {
   color: Texture
+  /** Alpha: the third value of the light in the photo, see `extra`. */
   normal: Texture | null
   /**
-   * Red: highlights of the photo (square root). Blue and alpha: the shadows of the photo, as the share of its light that
-   * gets there (square root) and their tint, see `Shadow` in the bake module. Green: how far those are known.
+   * Red: highlights of the photo (square root). Blue: the share of its light that gets to a place, which is less in shadows
+   * and more in spots of sun (square root, 128 for the usual light). Alpha, and that of the normal map: how warm and how
+   * rosy the light is there, see `Shadow` in the bake module. Green: how far those are known.
    */
   extra: Texture | null
 }
@@ -77,7 +79,7 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     /** Colour of the highlights in the photo. */
     glint: uniform(new Color(1, 1, 1)),
   }
-  private readonly blank = { normal: plainTexture(128, 128, 255), extra: plainTexture(0, 0, 255), color: plainTexture(200, 160, 140, true) }
+  private readonly blank = { normal: plainTexture(128, 128, 255), extra: plainTexture(0, 0, 128), color: plainTexture(200, 160, 140, true) }
   private readonly colorNodes: TextureNode[] = []
   private readonly normalNodes: TextureNode[] = []
   private readonly extraNodes: TextureNode[] = []
@@ -195,16 +197,18 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     const bounced = (open: Node<'float'>) => pow(vec3(open), vec3(0.82, 1.02, 1.08))
     // in its own light, the photo shows where its shadows lie. They stay out of the colours, so that they vanish in other light.
     const held = extra.g.mul(u.normalStrength.greaterThan(0).select(float(1), float(0)))
-    const tint = extra.a.mul(255).sub(191).mul(0.6 / 64)
-    const cast = pow(vec3(max(extra.b.mul(extra.b), 0.001)), vec3(tint.add(1), 1, float(1).sub(tint)))
+    const share = extra.b.mul(255 / 128)
+    const [warmer, rosier] = [extra.a, measured.a].map((byte) => byte.mul(255).sub(191).div(100))
+    const cast = share.mul(share).mul(exp(vec3(rosier.add(warmer), rosier.negate(), rosier.sub(warmer))))
     const inPhoto = cast.mul(mix(bounced(max(sheltering, inMouth.mul(0.15))), vec3(1), held))
     this.occlusion = mix(bounced(max(sheltering, inMouth.mul(0.3))), inPhoto, light.photo)
     this.scatterWidth = vec3(0.52, 0.2, 0.1).mul(zone.a.mul(0.95).add(0.2)).mul(u.scatter)
     // only ears are thin enough to glow; around eyes and mouth the thickness ends in a cavity
     const lift = clamp(color.div(max(seen, vec3(0.02))), 0, 3)
     const glow = (graph.emissiveNode as Node<'vec3'>).mul(lift).mul(studio).mul(onFace.select(float(0.16), float(1)))
-    // the photo's own highlights belong to its own light only
-    this.emissiveNode = glow.add(u.glint.mul(extra.r.mul(extra.r)).mul(light.photo))
+    // the photo's own highlights belong to its own light only, and have the colour that this has at the place
+    const hue = cast.div(max(dot(cast, LUMA), 0.0001))
+    this.emissiveNode = glow.add(hue.mul(u.glint).mul(extra.r.mul(extra.r)).mul(light.photo))
     this.receivedShadowNode = warmShadow(float(0.75)) as unknown as typeof this.receivedShadowNode
 
     // the graph has texture nodes of its own for the maps that change with the person

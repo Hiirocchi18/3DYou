@@ -14,6 +14,13 @@ export const BALLS = { l: [14598, 14670], r: [14670, 14742] } as const
 
 /** Radius of the iris in eyeball radii. The body's eyes are 15 mm balls, and a real iris is 11.8 mm wide. */
 export const IRIS = 0.386
+/** The same in millimetres. It hardly differs between people, whatever the size of their head. */
+export const IRIS_SIZE = 5.9
+/** Edge of the clear dome over the iris, and the curvature of the dome: flatter than in life, so that closing lids clear it. */
+export const DOME_EDGE = IRIS + 0.012
+export const DOME = 0.6
+/** Where on the line of sight the centre of this dome lies, seen from the centre of the ball. */
+export const DOME_AT = Math.sqrt(1 - DOME_EDGE * DOME_EDGE) - Math.sqrt(DOME * DOME - DOME_EDGE * DOME_EDGE)
 
 /** Lids are about this thick, in eyeball radii. Whatever lies further away moves freely. */
 const LID = 0.065
@@ -25,6 +32,23 @@ export interface Eye {
   centre: Vec3
   radius: number
 }
+
+/** Millimetres below the edge of the upper lid, with its lashes, or above that of the lower one, and the share of light that is missing there. */
+const UPPER_SHADE = [[0, 0.95], [0.5, 0.82], [1.3, 0.62], [3, 0.37], [5, 0.17], [7.5, 0]] as const
+const LOWER_SHADE = [[0, 0.5], [0.5, 0.3], [1.3, 0.14], [3, 0]] as const
+
+function read(table: readonly (readonly [number, number])[], x: number): number {
+  let i = 1
+  while (i < table.length && table[i][0] < x) i++
+  if (i === table.length) return table[i - 1][1]
+  const [[x0, y0], [x1, y1]] = [table[i - 1], table[i]]
+  return y0 + ((y1 - y0) * Math.max(0, x - x0)) / (x1 - x0)
+}
+
+/** Share of the light that lids and lashes keep from the eyeball, at so many millimetres from the edge of either lid. */
+export const lidShade = (upper: number, lower: number): number => 1 - (1 - read(UPPER_SHADE, upper)) * (1 - read(LOWER_SHADE, lower))
+/** What is left of the light where they keep away all they can: a little, reddened by the skin around. */
+export const SHADED: Vec3 = [0.12, 0.06, 0.05]
 
 /** An eyeball for positions of all base vertices, at rest or posed. */
 export function eyeOf(model: BodyModel, positions: ArrayLike<number>, side: Side): Eye {

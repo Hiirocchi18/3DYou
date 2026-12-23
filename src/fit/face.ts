@@ -220,11 +220,16 @@ function groundOf(model: BodyModel, shape: BodyShape): number {
   return y
 }
 
+export type Gaze = { yaw: number; pitch: number }
+
+/** The direction of a gaze, in the frame of `headTurn`. */
+export const sightOf = ({ yaw, pitch }: Gaze, headTurn: Quat): Vec3 => rotate(headTurn, [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)])
+
 /**
  * Where the eyes look, from the centres of the irises: angles relative to the head, yaw towards the
  * avatar's own left, pitch up.
  */
-export function fitGaze(face: FaceResult, camera: PhotoCamera, eyes: { l: Vec3; r: Vec3 }, radius: number, headTurn: Quat): { yaw: number; pitch: number } {
+export function fitGaze(face: FaceResult, camera: PhotoCamera, eyes: { l: Vec3; r: Vec3 }, radius: number, headTurn: Quat): Gaze {
   const look: Vec3[] = []
   for (const [centre, id] of [[eyes.r, 468], [eyes.l, 473]] as const) {
     const ray = unit([(face.points[id * 3] - camera.cx) / camera.focal, -(face.points[id * 3 + 1] - camera.cy) / camera.focal, -1])

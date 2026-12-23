@@ -163,7 +163,8 @@ export function garmentMaterial(part: GarmentPart, around?: Surroundings): MeshP
   open = open.mul(mix(float(0.55), float(1), outside))
   // clothes of the photo hold some of its shade in their colours
   if (around) open = open.mul(maps && !('packed' in maps) ? mix(float(1), around.reach, oneMinus(around.photo).mul(0.6)) : around.reach)
-  material.colorNode = tint.mul(mix(float(0.72), float(1), outside))
+  const dry = tint.mul(mix(float(0.72), float(1), outside))
+  material.colorNode = around && part.exposed ? dry.mul(mix(float(1), float(part.exposed), around.photo)) : dry
   material.roughnessNode = saturate(max(rough, 0.03))
   material.aoNode = open
   material.normalNode = normalMap(vec3(slope.mul(0.5).add(0.5), 1))

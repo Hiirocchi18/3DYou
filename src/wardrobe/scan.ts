@@ -98,7 +98,7 @@ export function buildScan(source: ScanShape, form: Form, ease = 0): FittedGarmen
   const dress = source.slot === 'dress'
   return {
     id: source.id, slot: source.slot, layer: source.layer,
-    parts: [{ id: 'main', label: source.label, mesh, fabric, color: '#ffffff', twoSided: true }],
+    parts: [{ id: 'main', label: source.label, mesh, fabric, color: '#ffffff', twoSided: true, exposed: source.exposed }],
     hides: hiddenSkin(form, [mesh]),
     covers: { top: source.slot === 'top' || dress, bottom: source.slot === 'bottom' },
   }

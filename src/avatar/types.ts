@@ -68,6 +68,8 @@ export interface GarmentPart {
   maps?: SurfaceMaps
   /** Both faces are visible (open jackets, hems, skirts). */
   twoSided: boolean
+  /** Share of the light it gets in the light of the photo, see `ScanGarment`. */
+  exposed?: number
 }
 
 /** One wearable item fitted to one body. */
@@ -81,6 +83,14 @@ export interface FittedGarment {
   hides: Uint8Array
   /** Replaces the plain shoulders or legs of the base layer when true. */
   covers: { top: boolean; bottom: boolean }
+}
+
+/** A lamp, a window or the sun, mirrored in an eye. */
+export interface Glint {
+  /** Direction of the light in the avatar's world. */
+  towards: Vec3
+  /** Its colour times the size of the reflection on the eye in square millimetres. */
+  power: Vec3
 }
 
 /** Clothes measured in the photo, stored as offsets from the body so that they follow every shape change. */
@@ -100,6 +110,8 @@ export interface ScanGarment {
   weights: Float32Array
   maps: SurfaceMaps
   roughness: number
+  /** Share of the photo's light that shows the cloth as the photo does, 1 if left out. White cloth in the sun is brighter than any picture. */
+  exposed?: number
 }
 
 /**
@@ -163,9 +175,13 @@ export interface Scan {
   /** Light in the photo as 9 spherical harmonics per colour channel, in the avatar's world frame; `shadeWith` in render/ defines them. */
   light: Float32Array
   body: SurfaceMaps
-  eyes: { iris: Vec3; rim: Vec3; white: Vec3 }
-  /** Share of the photo's light that gets past lids and lips, per colour channel. Without it both count as half shaded. */
-  shade?: { eyes: Vec3; mouth: Vec3 }
+  /** `lashes` tells how dense and dark the line of lashes on the upper lids is, from 0 to 1. A half is usual. */
+  eyes: { iris: Vec3; rim: Vec3; white: Vec3; lashes?: number }
+  /**
+   * Share of the photo's light that gets past lids and lips, per colour channel, and what shines on the cornea of either
+   * eye. The left eye comes first. Without it eyes and mouth count as half shaded.
+   */
+  shade?: { eyes: [Vec3, Vec3]; mouth: Vec3; glints: [Glint | null, Glint | null] }
   /** Mean colours (linear RGB) measured in the photo. */
   tones: { skin: Vec3; lips: Vec3; hair: Vec3; brows: Vec3 }
   garments: ScanGarment[]

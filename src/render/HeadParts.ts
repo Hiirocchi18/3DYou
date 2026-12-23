@@ -1,10 +1,10 @@
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Group, Matrix4, Mesh, MeshPhysicalNodeMaterial, NormalBlending, type Node, type Texture } from 'three/webgpu'
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Group, Matrix4, Mesh, MeshPhysicalNodeMaterial, type Node, type Texture } from 'three/webgpu'
 import { clamp, float, mix, normalViewGeometry, positionLocal, smoothstep, texture, uniform, uv, varying, vec2, vec3, vec4 } from 'three/tsl'
-import { buildEyeOcclusionNodeMaterial, buildOralNodeMaterial, buildTearlineNodeMaterial } from '@vendor/charbaby/web/charbaby-materials-webgpu.js'
+import { buildOralNodeMaterial, buildTearlineNodeMaterial } from '@vendor/charbaby/web/charbaby-materials-webgpu.js'
 import type { AvatarSpec } from '@/avatar/spec'
 import type { Scan } from '@/avatar/types'
 import type { BodyModel } from '@/body/BodyModel'
-import { corneaAt, eyeOf, SIDES } from '@/body/eyes'
+import { eyeOf, SIDES } from '@/body/eyes'
 import type { Pack } from '@/core/pack'
 import type { Vec3 } from '@/core/vec'
 import type { BodySurface } from './BodySurface'
@@ -13,6 +13,7 @@ import { eyeGeometry, EyeMaterial } from './eyes'
 import type { HeadPackData } from './headPack'
 import { Lashes } from './Lashes'
 import { LidCurves } from './lids'
+import { LidShade } from './LidShade'
 import type { LightUniforms } from './lightUniforms'
 
 export interface HeadAssets {
@@ -23,11 +24,12 @@ export interface HeadAssets {
   eye: Texture
 }
 
-/** Points along each eyelid, upper and lower, where strips and lashes are attached. */
+/** Points along each lower lid that the line of tears follows. */
 const LID_STEPS = 24
 const TEAR_ROWS = 5
-/** Light behind lids and lips when nothing was measured. */
+/** Light behind the lips, and on the eyes apart from the shade of the lids, when nothing was measured. */
 const HALF: Vec3 = [0.55, 0.52, 0.5]
+const OPEN: Vec3 = [0.52, 0.46, 0.42]
 /**
  * Everything in and around the eyes and the mouth. All of it hangs on the head bone: jaw, lids and lips move
  * by face units, which are already part of the vertex positions these parts are bound to.
@@ -44,7 +46,7 @@ export class HeadParts {
   private readonly lashes = new Lashes()
   private readonly centres: Vec3[] = []
   private readonly tear: { geometry: BufferGeometry; positions: Float32Array; normals: Float32Array }
-  private readonly shade: { geometry: BufferGeometry; positions: Float32Array }
+  private readonly shade = new LidShade()
   private readonly browColor = uniform(new Color('#3a271b'))
   private readonly browAmount = uniform(1)
   private readonly materials: MeshPhysicalNodeMaterial[] = []
@@ -131,7 +133,9 @@ export class HeadParts {
     }
     this.add(this.lashes.geometry, this.lashes.material, 'lashes').renderOrder = 3
     this.tear = this.buildTear()
-    this.shade = this.buildShade()
+    const shade = this.add(this.shade.geometry, this.shade.material, 'eye shade')
+    shade.renderOrder = 0.5
+    shade.receiveShadow = false
   }
 
   private readonly mouthFront = uniform(0.1)
@@ -151,9 +155,9 @@ export class HeadParts {
     return mesh
   }
 
-  // --- strips along the lids ---
+  // --- tears ---
 
-  private strip(columns: number, rows: number, along: (c: number) => number, across: (r: number) => number) {
+  private strip(columns: number, rows: number) {
     const count = columns * rows * 2
     const positions = new Float32Array(count * 3)
     const normals = new Float32Array(count * 3)
@@ -163,8 +167,8 @@ export class HeadParts {
       for (let c = 0; c < columns; c++)
         for (let r = 0; r < rows; r++) {
           const i = (s * columns + c) * rows + r
-          uvs[i * 2] = along(c / (columns - 1))
-          uvs[i * 2 + 1] = across(r / (rows - 1))
+          uvs[i * 2] = c / (columns - 1)
+          uvs[i * 2 + 1] = r / (rows - 1)
           if (c < columns - 1 && r < rows - 1) index.push(i, i + 1, i + rows + 1, i, i + rows + 1, i + rows)
         }
     const geometry = new BufferGeometry()
@@ -177,7 +181,7 @@ export class HeadParts {
 
   /** The line of tears on the lower lid: a tiny concave fillet between lid and eyeball that catches light. */
   private buildTear() {
-    const strip = this.strip(LID_STEPS + 1, TEAR_ROWS, (c) => c, (r) => r)
+    const strip = this.strip(LID_STEPS + 1, TEAR_ROWS)
     const material = buildTearlineNodeMaterial({ name: 'Tears' }, { tearline_opacity: 0.5 })
     material.side = DoubleSide
     material.roughness = 0.12
@@ -189,26 +193,7 @@ export class HeadParts {
     return strip
   }
 
-  /** Soft shade that both lids and the lashes cast on the eyeball. */
-  private buildShade() {
-    const strip = this.strip(LID_STEPS * 2 + 1, 4, (c) => c, (r) => 1 - r)
-    const material = buildEyeOcclusionNodeMaterial({ name: 'Eye shade' }, {})
-    const at = uv()
-    // charbaby shades only below the upper lid; here the strip goes all around, strongest at the top
-    const upper = smoothstep(0, 0.08, at.x).mul(float(1).sub(smoothstep(0.42, 0.56, at.x)))
-    const strength = mix(at.y.mul(at.y).mul(0.5), at.y.pow(1.5).mul(0.9), upper)
-    material.blending = NormalBlending
-    material.premultipliedAlpha = false
-    material.colorNode = vec4(0.05, 0.022, 0.018, 1)
-    material.opacityNode = strength
-    material.side = DoubleSide
-    const mesh = this.add(strip.geometry, material, 'eye shade')
-    mesh.renderOrder = 0.5
-    mesh.receiveShadow = false
-    return strip
-  }
-
-  private placeStrips(): void {
+  private placeTears(): void {
     const { positions, normals } = this.tear
     const lid: Vec3 = [0, 0, 0]
     let w = 0
@@ -248,42 +233,6 @@ export class HeadParts {
     }
     this.tear.geometry.attributes.position.needsUpdate = true
     this.tear.geometry.attributes.normal.needsUpdate = true
-
-    const out = this.shade.positions
-    w = 0
-    for (let s = 0; s < 2; s++) {
-      const { centre, radius } = this.eyes[s]
-      const middle: Vec3 = [0, 0, 0]
-      for (let k = 0; k < 8; k++) {
-        this.lids.onLid(s, 2, k / 8, lid)
-        for (let c = 0; c < 3; c++) middle[c] += lid[c] / 8
-      }
-      for (let c = 0; c <= LID_STEPS * 2; c++) {
-        const upper = c <= LID_STEPS
-        const t = upper ? this.lids.along(s, 0, c / LID_STEPS) : this.lids.along(s, 1, 2 - c / LID_STEPS)
-        this.lids.onLid(s, 1.6, t, lid)
-        const reach = Math.hypot(middle[0] - lid[0], middle[1] - lid[1], middle[2] - lid[2])
-        for (let r = 0; r < 4; r++) {
-          // towards the middle of the opening, never past it
-          const go = Math.min(0.85, ((r / 3) * (upper ? 0.0074 : 0.0032)) / Math.max(reach, 1e-5))
-          const x = lid[0] + (middle[0] - lid[0]) * go - centre[0]
-          const y = lid[1] + (middle[1] - lid[1]) * go - centre[1]
-          const z = lid[2] + (middle[2] - lid[2]) * go - centre[2]
-          const l = Math.hypot(x, y, z)
-          const at = radius * 1.012 + 0.00025 + this.bulge(s, x / l, y / l, z / l) * radius
-          out[w++] = centre[0] + (x / l) * at
-          out[w++] = centre[1] + (y / l) * at
-          out[w++] = centre[2] + (z / l) * at
-        }
-      }
-    }
-    this.shade.geometry.attributes.position.needsUpdate = true
-  }
-
-  /** Height of the cornea above the ball in a given direction, so that strips do not cut through it. */
-  private bulge(side: number, x: number, y: number, z: number): number {
-    const e = this.eyes[side].mesh.matrix.elements
-    return corneaAt((x * e[8] + y * e[9] + z * e[10]) / this.eyes[side].radius)
   }
 
   // --- updates ---
@@ -329,7 +278,8 @@ export class HeadParts {
     this.browMeshes[this.brow].bound.place(this.live)
     for (const s of [0, 1]) this.placeEye(s, gaze, blink[s])
     this.lashes.place(this.lids, this.centres)
-    this.placeStrips()
+    this.placeTears()
+    this.shade.place(this.lids, this.eyes)
   }
 
   private placeEye(side: number, gaze: { yaw: number; pitch: number }, blink: number): void {
@@ -349,13 +299,14 @@ export class HeadParts {
     material.setTurn(gaze.yaw, gaze.pitch)
   }
 
-  /** What a photo shows of eyes and mouth. */
-  setScan(scan: Pick<Scan, 'eyes' | 'shade' | 'light'> | null): void {
+  /** What a photo shows of eyes, lashes and mouth. */
+  setScan(scan: Pick<Scan, 'eyes' | 'shade'> | null): void {
     this.mouthShade.value.setRGB(...(scan?.shade?.mouth ?? HALF))
-    for (const { material } of this.eyes) {
+    this.lashes.roots = scan?.eyes.lashes ?? 0.5
+    this.eyes.forEach(({ material }, s) => {
       material.setMeasured(scan?.eyes ?? null)
-      if (scan) material.setPhoto(scan.shade?.eyes ?? HALF, scan.light)
-    }
+      if (scan) material.setPhoto(scan.shade?.eyes[s] ?? OPEN, scan.shade?.glints[s] ?? null)
+    })
   }
 
   setLook(spec: Pick<AvatarSpec, 'eyes' | 'makeup'>, browColor: Vec3): void {
