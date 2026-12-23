@@ -1,0 +1,119 @@
+/** Clothes measured in the photo, worn like any other garment. */
+import type { FittedGarment, ScanGarment } from '@/avatar/types'
+import type { OutfitItem } from '@/avatar/spec'
+import { bind, line } from './build'
+import { metresPerUv, type ClothMesh, type Sheet } from './cloth-mesh'
+import { cutAlong } from './draft'
+import type { Form } from './form'
+import { foldHems } from './hems'
+import { hiddenSkin } from './layers'
+import { clothOf } from './prints'
+import { clothNormals, pushOut, touch } from './tailor'
+
+/** Everything of a photo garment that fitting needs. The pictures stay with the caller. */
+export interface ScanShape extends Omit<ScanGarment, 'maps'> {
+  /** How much of each vertex is cloth, 0 to 1, where the picture cuts the garment out of its mesh. */
+  cover: Float32Array | null
+  /** Tells apart garments that share an id. */
+  stamp: number
+}
+
+const shapes = new WeakMap<ScanGarment, ScanShape>()
+let stamps = 0
+
+/** Takes the pictures off a photo garment, and reads from them where its cloth ends. */
+export function shapeOfScan(source: ScanGarment): ScanShape {
+  const known = shapes.get(source)
+  if (known) return known
+  const { maps, ...rest } = source
+  const { width, height, data } = maps.color
+  const n = source.uvs.length / 2
+  const cover = new Float32Array(n)
+  const alpha = (x: number, y: number) => data[(Math.min(height - 1, Math.max(0, y)) * width + Math.min(width - 1, Math.max(0, x))) * 4 + 3]
+  let cut = false
+  for (let v = 0; v < n; v++) {
+    const [x, y] = [source.uvs[v * 2] * width - 0.5, (1 - source.uvs[v * 2 + 1]) * height - 0.5]
+    const [i, j] = [Math.floor(x), Math.floor(y)]
+    const [s, t] = [x - i, y - j]
+    cover[v] = ((alpha(i, j) * (1 - s) + alpha(i + 1, j) * s) * (1 - t) + (alpha(i, j + 1) * (1 - s) + alpha(i + 1, j + 1) * s) * t) / 255
+    if (cover[v] < 0.5) cut = true
+  }
+  const shape: ScanShape = { ...rest, cover: cut ? cover : null, stamp: ++stamps }
+  shapes.set(source, shape)
+  return shape
+}
+
+/** Where the picture ends the cloth. A little inside its border, so that the border itself never shows. */
+const EDGE = 0.6
+
+/**
+ * Cuts the mesh where its picture ends and turns the edge in, like a hem. A picture alone would end the cloth
+ * in a paper-thin, stepped line.
+ */
+function hemmed(mesh: ClothMesh, cover: Float32Array, form: Form): ClothMesh {
+  const { positions, uvs, indices } = mesh
+  const n = cover.length
+  const sheet: Sheet = { positions, uvs, indices, regions: new Array<string>(n).fill('main'), occlusion: new Float32Array(n) }
+  const cut = cutAlong(sheet, cover.map((x) => x - EDGE), '', null)
+  const { blend } = cut
+  if (!blend.length) return mesh
+  const cloth = foldHems(cut, { thick: 0.002, deep: 0.012 })
+  const count = cloth.regions.length
+  const bones = new Uint16Array(count * 4)
+  const weights = new Float32Array(count * 4)
+  const contacts = touch(cloth.positions, form.restTree)
+  const { ids, weights: bindWeights } = bind(form, contacts)
+  blend.forEach(([a, b, t], v) => {
+    // skinning hardly changes along one edge of so fine a mesh
+    const from = t < 0.5 ? a : b
+    for (let k = 0; k < 4; k++) {
+      bones[v * 4 + k] = mesh.bones[from * 4 + k]
+      weights[v * 4 + k] = mesh.weights[from * 4 + k]
+    }
+    if (a !== b) return
+    for (let k = 0; k < 3; k++) {
+      ids[v * 3 + k] = mesh.bindIds[a * 3 + k]
+      bindWeights[v * 3 + k] = mesh.bindWeights[a * 3 + k]
+    }
+  })
+  line(cloth, cut, bones, weights)
+  return { positions: cloth.positions, normals: clothNormals(cloth.positions, cloth.indices), uvs: cloth.uvs, indices: cloth.indices, bones, weights, shade: cloth.occlusion, bindIds: ids, bindWeights }
+}
+
+export function buildScan(source: ScanShape, form: Form, ease = 0): FittedGarment {
+  const { bindIds, bindWeights, offsets, indices } = source
+  const positions = new Float32Array(offsets.length)
+  // tighter or looser moves the measured offset, never through the body
+  const spread = 1 + 0.35 * Math.max(-1, Math.min(1, ease))
+  for (let i = 0; i < positions.length; i += 3)
+    for (let c = 0; c < 3; c++) {
+      let x = offsets[i + c] * spread
+      for (let k = 0; k < 3; k++) x += bindWeights[i + k] * form.base[bindIds[i + k] * 3 + c]
+      positions[i + c] = x
+    }
+  pushOut(positions, form.restTree, 0.002)
+  const whole: ClothMesh = { positions, normals: clothNormals(positions, indices), uvs: source.uvs, indices, bones: source.bones, weights: source.weights, shade: new Float32Array(positions.length / 3), bindIds, bindWeights }
+  const mesh = source.cover ? hemmed(whole, source.cover, form) : whole
+  const cloth = clothOf(source.slot === 'shoes' ? 'leather' : source.slot === 'bottom' ? 'twill' : 'jersey')
+  // the photo already shows the weave as far as it could be seen
+  const fabric = { ...cloth, roughness: source.roughness, bump: cloth.bump * 0.6, sheen: cloth.sheen * 0.5, scale: cloth.scale * metresPerUv(mesh) }
+  const dress = source.slot === 'dress'
+  return {
+    id: source.id, slot: source.slot, layer: source.layer,
+    parts: [{ id: 'main', label: source.label, mesh, fabric, color: '#ffffff', twoSided: true }],
+    hides: hiddenSkin(form, [mesh]),
+    covers: { top: source.slot === 'top' || dress, bottom: source.slot === 'bottom' },
+  }
+}
+
+/** Colour multiplies the photo, and a chosen fabric replaces its weave. */
+export function styleScan(garment: FittedGarment, item: OutfitItem, maps: ScanGarment['maps']): FittedGarment {
+  return {
+    ...garment,
+    parts: garment.parts.map((part) => {
+      const color = item.colors.main ?? '#ffffff'
+      const cloth = item.fabric ? clothOf(item.fabric, item.colors, color) : null
+      return { ...part, color, maps, ...(cloth ? { fabric: { ...cloth, scale: cloth.scale * metresPerUv(part.mesh) } } : {}) }
+    }),
+  }
+}
