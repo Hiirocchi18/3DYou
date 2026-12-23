@@ -1,0 +1,212 @@
+/** The head in the photo as a bed for hair: directions on the skull, natural fall and how far hair stands off. */
+import type { PhotoHairInput } from '@/avatar/types'
+import { BONE } from '@/body/skeleton'
+import { floatImage, percentile, plane, pullPush } from '@/core/image'
+import { smoothstep } from '@/core/linalg'
+import type { Vec3 } from '@/core/vec'
+import type { BodyField } from './field'
+import type { PhotoHair } from './photoView'
+import { skullOf, type Skull } from './scalp'
+
+/** How hair is combed: the side of the parting, how strongly it falls to both sides, forwards (+) or back (-). */
+export interface Comb {
+  part: number
+  sides: number
+  forward: number
+}
+
+const AROUND = 48
+const UP = 24
+
+export class PhotoHead {
+  readonly skull: Skull
+  /** Axes of the head in the photo: to its left, up, forwards. */
+  readonly axes: [Vec3, Vec3, Vec3]
+  /** How disordered the lines on the head are: 0 for smooth hair, 1 for curls and coils. */
+  mess = 0
+  /** Clipped so short that skin shows between the hairs. */
+  get cropped(): boolean {
+    return this.height < 0.006
+  }
+  private readonly shift: Vec3
+  /** Height of the outer surface of the hair over the skin, by direction on the skull. */
+  private readonly lift = plane(AROUND, UP)
+  comb: Comb = { part: 0, sides: 1.2, forward: 0 }
+  /** Typical distance of the hair's outer surface from the skin, in metres. */
+  height = 0.01
+
+  constructor(input: PhotoHairInput) {
+    this.skull = skullOf(input.rest)
+    const m = BONE.head * 16
+    const { matrices } = input
+    this.axes = [0, 1, 2].map((c) => [matrices[m + c * 4], matrices[m + c * 4 + 1], matrices[m + c * 4 + 2]] as Vec3) as [Vec3, Vec3, Vec3]
+    this.shift = [matrices[m + 12], matrices[m + 13], matrices[m + 14]]
+  }
+
+  /** Place relative to the skull: 1 on its ellipsoid, x to the left, y up, z forwards. */
+  place(x: number, y: number, z: number, out: Vec3): number {
+    const { axes, shift, skull } = this
+    const [dx, dy, dz] = [x - shift[0], y - shift[1], z - shift[2]]
+    for (let c = 0; c < 3; c++) out[c] = (axes[c][0] * dx + axes[c][1] * dy + axes[c][2] * dz - skull.center[c]) / skull.radii[c]
+    return Math.hypot(out[0], out[1], out[2])
+  }
+
+  /** Direction in which combed hair runs over the head at a place, along the skin with normal n. Not normalised. */
+  fall(q: Vec3, n: Vec3, comb: Comb, out: Vec3): Vec3 {
+    const { axes } = this
+    const l = Math.hypot(q[0], q[1], q[2]) || 1
+    const [x, y, z] = [q[0] / l, q[1] / l, q[2] / l]
+    const top = smoothstep(0.15, 0.9, y)
+    // behind the crown everything runs down and back, whatever the front does
+    const front = smoothstep(-0.55, -0.1, z)
+    const part = comb.part * (0.4 + 0.6 * front)
+    const side = Math.max(-1, Math.min(1, (x - part) * 7)) * comb.sides * top * (0.35 + 0.65 * front)
+    const along = (comb.forward * front - 1.3 * (1 - front)) * (0.25 + 0.75 * top)
+    for (let c = 0; c < 3; c++) out[c] = (c === 1 ? -1 : 0) + axes[0][c] * side + axes[2][c] * along
+    const d = out[0] * n[0] + out[1] * n[1] + out[2] * n[2]
+    for (let c = 0; c < 3; c++) out[c] -= d * n[c]
+    return out
+  }
+
+  /**
+   * Reads from the outline how far the hair stands off the skin, and completes the parts that face the camera or
+   * away from it.
+   */
+  measureLift(view: PhotoHair, field: BodyField, nearest: number): void {
+    const { size, camera, mask } = view
+    const lift = this.lift.data
+    const count = plane(AROUND, UP)
+    const q: Vec3 = [0, 0, 0]
+    const near = { gap: 0 }
+    const put = (around: number, up: number, h: number, w: number) => {
+      const i = Math.min(UP - 1, Math.floor(up * UP)) * AROUND + (Math.floor(around * AROUND) % AROUND)
+      if (w >= count.data[i]) {
+        lift[i] = w > count.data[i] ? h : Math.max(lift[i], h)
+        count.data[i] = w
+      }
+    }
+    const heights: number[] = []
+    for (let y = 0; y < size; y += 2)
+      for (let x = 0; x < size; x += 2) {
+        if (mask.data[y * size + x] < 0.5) continue
+        const d = view.approach(field, x + 0.5, y + 0.5, nearest, nearest + 0.5, near)
+        this.place(((x + 0.5 - camera.cx) / camera.focal) * d, ((camera.cy - y - 0.5) / camera.focal) * d, -d, q)
+        const l = Math.hypot(q[0], q[1], q[2])
+        if (near.gap < 0.001 || near.gap > 0.12 || q[1] / l < -0.35) continue
+        const around = (Math.atan2(q[0], q[2]) / (2 * Math.PI) + 1) % 1
+        const up = 0.5 + Math.asin(q[1] / l) / Math.PI
+        put(around, up, near.gap, 1)
+        // the far side is unknown: it mirrors what the outline shows
+        put((0.5 - around + 1) % 1, up, near.gap, 0.4)
+        if (q[1] / l > 0) heights.push(near.gap)
+      }
+    // The outline covers a rim of hair, so its outer half tells the height.
+    this.height = heights.length > 12 ? percentile(heights, 0.8) : 0.002
+    for (let i = 0; i < count.data.length; i++) if (!count.data[i]) lift[i] = this.height * 0.8
+    const known = plane(AROUND, UP)
+    for (let i = 0; i < count.data.length; i++) known.data[i] = Math.min(1, count.data[i] + 0.02)
+    pullPush({ ...floatImage(AROUND, UP, 1), data: lift }, known)
+    for (let round = 0; round < 9; round++) {
+      const old = lift.slice()
+      for (let y = 0; y < UP; y++)
+        for (let x = 0; x < AROUND; x++) {
+          const at = (dx: number, dy: number) => old[Math.min(UP - 1, Math.max(0, y + dy)) * AROUND + ((x + dx + AROUND) % AROUND)]
+          lift[y * AROUND + x] = (at(0, 0) * 2 + at(-1, 0) + at(1, 0) + at(0, -1) + at(0, 1)) / 6
+        }
+      // columns meet at the crown, where neighbours in the grid are the same place on the head
+      for (let y = UP - 5; y < UP; y++) {
+        const row = lift.subarray(y * AROUND, (y + 1) * AROUND)
+        const mean = row.reduce((a, b) => a + b, 0) / AROUND
+        const k = (y - UP + 6) / 6
+        for (let x = 0; x < AROUND; x++) row[x] += (mean - row[x]) * k
+      }
+    }
+  }
+
+  liftAt(q: Vec3): number {
+    const l = Math.hypot(q[0], q[1], q[2]) || 1
+    const u = ((Math.atan2(q[0], q[2]) / (2 * Math.PI) + 1) % 1) * AROUND - 0.5
+    const v = Math.min(UP - 1.001, Math.max(0, (0.5 + Math.asin(Math.max(-1, Math.min(1, q[1] / l))) / Math.PI) * UP - 0.5))
+    const x0 = Math.floor(u)
+    const y0 = Math.floor(v)
+    const tx = u - x0
+    const ty = v - y0
+    const at = (x: number, y: number) => this.lift.data[y * AROUND + ((x + AROUND) % AROUND)]
+    const least = Math.max(0.001, this.height * 0.35)
+    return Math.max(least, (at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty) + (at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty)
+  }
+
+  /** Finds the way of combing that best explains the lines in the photo, and turns it into expected directions. */
+  readComb(view: PhotoHair, field: BodyField, fringe: number): Float32Array {
+    const { size, camera, depth, mask, lines } = view
+    interface Spot { i: number; q: Vec3; n: Vec3; on: number }
+    const spots: Spot[] = []
+    const n: Vec3 = [0, 0, 0]
+    for (let y = 1; y < size - 1; y++)
+      for (let x = 1; x < size - 1; x++) {
+        const i = y * size + x
+        if (mask.data[i] < 0.3) continue
+        const d = depth.data[i]
+        const p = [((x + 0.5 - camera.cx) / camera.focal) * d, ((camera.cy - y - 0.5) / camera.focal) * d, -d]
+        const q: Vec3 = [0, 0, 0]
+        const l = this.place(p[0], p[1], p[2], q)
+        field.away(p[0], p[1], p[2], n)
+        spots.push({ i, q, n: [n[0], n[1], n[2]], on: (1 - smoothstep(1.35, 1.7, l)) * smoothstep(-0.75, -0.2, q[1] / l) })
+      }
+    const t: Vec3 = [0, 0, 0]
+    let best = -Infinity
+    const try1 = (comb: Comb, bonus: number) => {
+      let score = 0
+      let total = 0
+      for (let k = 0; k < spots.length; k += 5) {
+        const { i, q, n: normal, on } = spots[k]
+        if (on < 0.3) continue
+        this.fall(q, normal, comb, t)
+        const l3 = Math.hypot(t[0], t[1], t[2]) || 1
+        const l2 = Math.hypot(t[0], t[1])
+        const c = lines.data[i * 2]
+        const s = lines.data[i * 2 + 1]
+        const clear = Math.hypot(c, s)
+        if (l2 < 1e-6 || clear < 0.15) continue
+        // cosine of twice the angle between line and direction
+        const cos = (c * (t[0] * t[0] - t[1] * t[1]) + s * -2 * t[0] * t[1]) / (l2 * l2)
+        const w = l2 / l3
+        score += cos * w
+        total += clear * w
+      }
+      const value = (total ? score / total : 0) + bonus
+      if (value > best) {
+        best = value
+        this.comb = comb
+      }
+    }
+    let clear = 0
+    let sure = 0
+    for (const { i, on } of spots)
+      if (on > 0.5 && view.edge.data[i] > 3) {
+        clear += Math.hypot(lines.data[i * 2], lines.data[i * 2 + 1])
+        sure++
+      }
+    this.mess = sure > 50 ? 1 - smoothstep(0.35, 0.65, clear / sure) : 0
+    const parts = [-0.75, -0.55, -0.38, -0.22, -0.08, 0.08, 0.22, 0.38, 0.55, 0.75]
+    for (const part of parts) for (const forward of [-0.7, 0, 0.5]) try1({ part, sides: 1.6, forward }, -0.03 * Math.abs(part) - (forward > 0 ? 0.08 * (1 - fringe) : 0))
+    for (const part of [-3, 3]) for (const forward of [-1, 0, 1]) try1({ part, sides: 1.2, forward }, -0.06)
+    try1({ part: 0, sides: 0, forward: -2 }, -0.04)
+    try1({ part: 0, sides: 0.2, forward: 2 }, fringe > 0.5 ? 0 : -0.12)
+    const prior = new Float32Array(size * size * 2)
+    for (const { i, q, n: normal, on } of spots) {
+      this.fall(q, normal, this.comb, t)
+      const l = Math.hypot(t[0], t[1], t[2]) || 1
+      let x = (t[0] / l) * on
+      let y = (-t[1] / l) * on + 0.7 * (1 - on)
+      const m = Math.hypot(x, y)
+      if (m > 1) {
+        x /= m
+        y /= m
+      }
+      prior[i * 2] = x * 0.8
+      prior[i * 2 + 1] = y * 0.8
+    }
+    return prior
+  }
+}

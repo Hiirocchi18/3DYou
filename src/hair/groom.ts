@@ -1,0 +1,429 @@
+/**
+ * Turns strands from any source into what the view draws: fitted to the current body, changed by the sliders, with
+ * the light that reaches every point and the guides that move it. Runs in the worker and in Node.
+ */
+import type { Strands } from '@/avatar/types'
+import type { BodyModel } from '@/body/BodyModel'
+import { clamp, lerp, smoothstep } from '@/core/linalg'
+import type { Vec3 } from '@/core/vec'
+import { BodyField } from './field'
+import { lightTable } from './openness'
+import { hash, skullOf } from './scalp'
+import { hairLevels, type HairLevels } from './skin'
+import { POINTS, strandLength } from './strands'
+
+/** The sliders that change the geometry, each -1 to 1. */
+export interface HairShape {
+  length: number
+  volume: number
+  curl: number
+  frizz: number
+}
+export const PLAIN: HairShape = { length: 0, volume: 0, curl: 0, frizz: 0 }
+
+/** Most guides that the simulation moves. */
+export const GUIDES = 288
+/** Strands side by side in one row of the textures: 24 points each stay below 2048 texels. */
+export const PER_ROW = 85
+
+/** Hairs that lie flat on the scalp below the hairstyle, so that no bare skin shines through. */
+const COAT = { count: 14000, length: 0.024, radius: 0.0005, height: 0.0011 }
+
+export interface Groomed {
+  count: number
+  /** Every so many strands one belongs to the undercoat, the last of each group. 0 when there is none. */
+  every: number
+  rows: number
+  /** Per point: position at rest and distance from the root. */
+  points: Float32Array<ArrayBuffer>
+  /** Per point: square root of the linear colour, and share of the length. */
+  colors: Uint8Array<ArrayBuffer>
+  /** Per point: light that arrives from +x, +y, +z and from anywhere; then from -x, -y, -z. */
+  before: Uint8Array<ArrayBuffer>
+  behind: Uint8Array<ArrayBuffer>
+  /** Per strand: radius, length, random number, steps of the guides per metre. */
+  info: Float32Array<ArrayBuffer>
+  /** Per strand: three guides, and the weights of the first two as w0 * 1000 + w1 * 0.999. */
+  links: Float32Array<ArrayBuffer>
+  /** Scalp triangle of each strand. */
+  roots: Uint16Array
+  guides: Float32Array<ArrayBuffer>
+  levels: HairLevels
+  /** Mean brightness of the colours, for changes that keep the variation. */
+  mean: number
+  /** Mean colour at the roots. */
+  tone: Vec3
+  center: Vec3
+  reach: number
+}
+
+/** Moves strands from the body they were made on to another one. */
+export function fitStrands(strands: Strands, from: ArrayLike<number>, to: ArrayLike<number>): Float32Array<ArrayBuffer> {
+  const { count, points, roots } = strands
+  const out = Float32Array.from(strands.positions)
+  let same = true
+  for (let i = 0; i < 13380 * 3 && same; i++) same = Math.abs(from[i] - to[i]) < 1e-6
+  if (same) return out
+  const a = skullOf(from)
+  const b = skullOf(to)
+  const scale = a.radii.map((r, c) => b.radii[c] / r) as Vec3
+  const p: Vec3 = [0, 0, 0]
+  const off: Vec3 = [0, 0, 0]
+  for (let s = 0; s < count; s++) {
+    for (let c = 0; c < 3; c++) {
+      off[c] = 0
+      for (let k = 0; k < 3; k++) {
+        const v = roots[s * 3 + k] * 3 + c
+        off[c] += (to[v] - b.center[c] - (from[v] - a.center[c]) * scale[c]) / 3
+      }
+    }
+    for (let i = 0; i < points; i++) {
+      const o = (s * points + i) * 3
+      for (let c = 0; c < 3; c++) p[c] = out[o + c] - a.center[c]
+      // below the chin hair hangs as long as before, whatever the shape of the skull
+      const low = smoothstep(-1, -2.2, p[1] / a.radii[1])
+      for (let c = 0; c < 3; c++) {
+        const edge = c === 1 ? -a.radii[1] : p[c]
+        const scaled = c === 1 && p[1] < edge ? edge * scale[1] + (p[1] - edge) : p[c] * lerp(scale[c], c === 1 ? 1 : Math.max(1, scale[c]), low)
+        out[o + c] = b.center[c] + scaled + off[c] * (1 - 0.6 * low)
+      }
+    }
+  }
+  return out
+}
+
+const wide = POINTS * 3
+
+/** Applies the sliders in place and keeps the result out of the body. */
+export function shapeStrands(positions: Float32Array, count: number, field: BodyField, shape: HairShape, clear: Float32Array | null): void {
+  const smooth = new Float32Array(wide)
+  const detail = new Float32Array(wide)
+  const path = new Float32Array(wide)
+  const n: Vec3 = [0, 0, 0]
+  const { length, volume, curl, frizz } = shape
+  const still = !length && !volume && !curl && !frizz
+  for (let s = 0; s < count; s++) {
+    const a = s * wide
+    if (!still) {
+      let total = 0
+      for (let i = 1; i < POINTS; i++) total += Math.hypot(positions[a + i * 3] - positions[a + i * 3 - 3], positions[a + i * 3 + 1] - positions[a + i * 3 - 2], positions[a + i * 3 + 2] - positions[a + i * 3 - 1])
+      split(positions, a, smooth, detail)
+      const lock = Math.floor((positions[a] + 9) / 0.014) * 7919 + Math.floor((positions[a + 1] + 9) / 0.014) * 104729 + Math.floor((positions[a + 2] + 9) / 0.014) * 1299709
+      const own = hash(s + 77)
+      const share = length < 0 ? 1 + 0.82 * length * (0.94 + 0.12 * own) : 1 + 0.9 * length * (0.9 + 0.2 * own)
+      if (length) stretch(smooth, share, total)
+      const grown = total * share
+      // helix for added curls: neighbours share turn and phase, so that they form locks
+      const radius = curl > 0 ? Math.min(curl * (0.006 + 0.008 * hash(lock)), grown * 0.13) : 0
+      const turns = curl > 0 ? clamp(grown / (6.28 * Math.max(0.002, radius) * 0.9), 0.6, 3.6) : 0
+      const phase = hash(lock + 1) * 6.28
+      const keep = (curl < 0 ? 1 + 0.92 * curl : 1) * (frizz < 0 ? 1 + 0.45 * frizz : 1)
+      const fly = frizz > 0 ? frizz * (0.0015 + 0.007 * own ** 6) : 0
+      const [f1, f2, f3] = [hash(s * 3 + 5) * 6.28, hash(s * 3 + 6) * 6.28, 1.5 + 2.5 * hash(s * 3 + 7)]
+      for (let i = 0; i < POINTS; i++) {
+        const t = i / (POINTS - 1)
+        const o = i * 3
+        let [x, y, z] = [smooth[o], smooth[o + 1], smooth[o + 2]]
+        if (i > 0) {
+          const d = field.at(x, y, z)
+          field.away(x, y, z, n)
+          const along = t * grown
+          if (volume > 0) {
+            const lift = volume * smoothstep(0, 0.035, along) * (0.012 + 0.45 * clamp(d, 0, 0.04)) * Math.min(1, grown / 0.05)
+            x += n[0] * lift
+            y += n[1] * lift * (n[1] > 0 ? 1 : 0.3)
+            z += n[2] * lift
+          } else if (volume < 0) {
+            const sink = -volume * 0.7 * Math.max(0, Math.min(d, 0.05) - 0.002) * smoothstep(0, 0.02, along)
+            x -= n[0] * sink
+            y -= n[1] * sink * 0.5
+            z -= n[2] * sink
+          }
+        }
+        // detail comes back in the frame it was taken from
+        x += detail[o] * keep
+        y += detail[o + 1] * keep
+        z += detail[o + 2] * keep
+        if (radius && i > 0) {
+          const j = Math.min(POINTS - 2, i) * 3
+          const [tx, ty, tz] = [smooth[j + 3] - smooth[j - 3], smooth[j + 4] - smooth[j - 2], smooth[j + 5] - smooth[j - 1]]
+          const l = Math.hypot(tx, ty, tz) || 1
+          // across the strand: one direction out of the head, one along the skin
+          const dot = (n[0] * tx + n[1] * ty + n[2] * tz) / l
+          let [ux, uy, uz] = [n[0] - (tx / l) * dot, n[1] - (ty / l) * dot, n[2] - (tz / l) * dot]
+          const m = Math.hypot(ux, uy, uz) || 1
+          ux /= m
+          uy /= m
+          uz /= m
+          const [vx, vy, vz] = [(ty * uz - tz * uy) / l, (tz * ux - tx * uz) / l, (tx * uy - ty * ux) / l]
+          const w = radius * smoothstep(0, 0.35, t)
+          const angle = phase + t * turns * 6.28 + own * 0.5
+          const [c, q] = [Math.cos(angle) * w, Math.sin(angle) * w]
+          x += ux * c + vx * q
+          y += uy * c + vy * q
+          z += uz * c + vz * q
+        }
+        if (fly) {
+          x += Math.sin(f1 + t * f3 * 6.28) * fly * t
+          y += Math.sin(f2 + t * f3 * 5.3) * fly * t
+          z += Math.cos(f1 + f2 + t * f3 * 4.7) * fly * t
+        }
+        path[o] = x
+        path[o + 1] = y
+        path[o + 2] = z
+      }
+      positions.set(path, a)
+    }
+    for (let i = 1; i < POINTS; i++) {
+      const o = a + i * 3
+      const goal = clear ? clear[s * POINTS + i] : 0.0008
+      if (field.at(positions[o], positions[o + 1], positions[o + 2]) < goal) field.push(positions, o, goal)
+    }
+  }
+}
+
+/** Separates the way a strand falls from its curls. */
+function split(positions: Float32Array, a: number, smooth: Float32Array, detail: Float32Array): void {
+  for (let i = 0; i < wide; i++) smooth[i] = positions[a + i]
+  for (let round = 0; round < 10; round++)
+    for (let c = 0; c < 3; c++) {
+      let before = smooth[c]
+      for (let i = 1; i < POINTS - 1; i++) {
+        const k = i * 3 + c
+        const now = smooth[k]
+        smooth[k] = (before + 2 * now + smooth[k + 3]) / 4
+        before = now
+      }
+    }
+  for (let i = 0; i < wide; i++) detail[i] = positions[a + i] - smooth[i]
+}
+
+/** Makes a path shorter, or longer in the direction of its end, bending down more and more. */
+function stretch(path: Float32Array, share: number, total: number): void {
+  const old = path.slice()
+  const last = (POINTS - 1) * 3
+  const from = (POINTS - 6) * 3
+  let [dx, dy, dz] = [old[last] - old[from], old[last + 1] - old[from + 1], old[last + 2] - old[from + 2]]
+  const l = Math.hypot(dx, dy, dz) || 1
+  dx /= l
+  dy /= l
+  dz /= l
+  const fall = smoothstep(0.03, 0.12, total)
+  for (let i = 1; i < POINTS; i++) {
+    const f = (i / (POINTS - 1)) * share * (POINTS - 1)
+    if (f <= POINTS - 1) {
+      const k = Math.min(POINTS - 2, f | 0)
+      for (let c = 0; c < 3; c++) path[i * 3 + c] = old[k * 3 + c] + (old[k * 3 + 3 + c] - old[k * 3 + c]) * (f - k)
+    } else {
+      const extra = (f / (POINTS - 1) - 1) * total
+      const drop = fall * Math.min(1, extra / 0.12)
+      path[i * 3] = old[last] + dx * extra * (1 - 0.6 * drop)
+      path[i * 3 + 1] = old[last + 1] + (dy + (-1 - dy) * drop) * extra
+      path[i * 3 + 2] = old[last + 2] + dz * extra * (1 - 0.6 * drop)
+    }
+  }
+}
+
+export interface GroomJob {
+  strands: Strands
+  /** Base vertices at rest of the body that the strands were made on, and of the body that wears them. */
+  from: ArrayLike<number>
+  to: ArrayLike<number>
+  shape: HairShape
+  field: BodyField
+  /** Hair that never moves gets no guides. */
+  moves: boolean
+  /** Fills the scalp below the hair. */
+  coat: boolean
+}
+
+/**
+ * Adds hairs that follow the first centimetres of the hairstyle flat on the skin. They take hairline, parting and
+ * colour from the strands themselves, so they fit every source of hair.
+ */
+function undercoat(strands: Strands, body: ArrayLike<number>, field: BodyField): { strands: Strands; every: number } {
+  const { count } = strands
+  const starts = pieceStarts(strands.roots, strands.positions, count, body)
+  const rooted: number[] = []
+  for (let s = 0; s < count; s++) if (!starts[s]) rooted.push(s)
+  if (rooted.length < 2500) return { strands, every: 0 }
+  const every = Math.max(2, Math.ceil(count / COAT.count) + 1)
+  const total = Math.floor(count / (every - 1)) * every + (count % (every - 1))
+  const out: Strands = { count: total, points: POINTS, positions: new Float32Array(total * wide), colors: new Uint8Array(total * wide), radii: new Float32Array(total), roots: new Uint16Array(total * 3) }
+  const n: Vec3 = [0, 0, 0]
+  let from = 0
+  let coat = 0
+  for (let k = 0; k < total; k++) {
+    if (k % every < every - 1) {
+      out.positions.set(strands.positions.subarray(from * wide, (from + 1) * wide), k * wide)
+      out.colors.set(strands.colors.subarray(from * wide, (from + 1) * wide), k * wide)
+      out.radii[k] = strands.radii[from]
+      out.roots.set(strands.roots.subarray(from * 3, from * 3 + 3), k * 3)
+      from++
+      continue
+    }
+    const s = rooted[coat++ % rooted.length]
+    const own = strandLength(strands.positions, POINTS, s)
+    // nothing else covers the scalp between very short hairs
+    out.radii[k] = COAT.radius * (1.7 - 0.7 * smoothstep(0.01, 0.05, own))
+    out.roots.set(strands.roots.subarray(s * 3, s * 3 + 3), k * 3)
+    // hair that stands up is laid down, so that it covers as much skin as hair that is combed flat
+    const step = clamp(own * 0.8, 0.014, COAT.length) / (POINTS - 1)
+    const at = s * wide
+    const spot: Vec3 = [strands.positions[at], strands.positions[at + 1], strands.positions[at + 2]]
+    const way: Vec3 = [0, -0.3, 0]
+    for (let i = 0; i < POINTS; i++) {
+      const o = (k * POINTS + i) * 3
+      for (let c = 0; c < 3; c++) {
+        out.positions[o + c] = spot[c]
+        out.colors[o + c] = strands.colors[at + c] * 0.6
+      }
+      const a = at + Math.min(POINTS - 2, i) * 3
+      for (let c = 0; c < 3; c++) way[c] = way[c] * 0.6 + ((strands.positions[a + 3 + c] - strands.positions[a + c]) / step) * 0.4
+      field.away(spot[0], spot[1], spot[2], n)
+      const up = way[0] * n[0] + way[1] * n[1] + way[2] * n[2]
+      for (let c = 0; c < 3; c++) way[c] -= n[c] * up
+      const l = Math.hypot(way[0], way[1], way[2]) || 1
+      for (let c = 0; c < 3; c++) {
+        way[c] /= l
+        spot[c] += way[c] * step
+      }
+      const d = field.at(spot[0], spot[1], spot[2]) - COAT.height
+      for (let c = 0; c < 3; c++) spot[c] -= n[c] * d
+    }
+  }
+  return { strands: out, every }
+}
+
+export function groom(model: BodyModel, job: GroomJob): Groomed {
+  const { field } = job
+  if (job.strands.points !== POINTS) throw new Error(`Hair needs ${POINTS} points per strand`)
+  const fitted = fitStrands(job.strands, job.from, job.to)
+  // hair that lay closer than the margin at first may stay there, otherwise short hair would be lifted
+  const clear = new Float32Array(job.strands.count * POINTS)
+  for (let s = 0; s < job.strands.count; s++) for (let i = 0; i < POINTS; i++) clear[s * POINTS + i] = Math.min(0.0015, 0.0002 + i * 0.0003)
+  shapeStrands(fitted, job.strands.count, field, job.shape, clear)
+  const { strands, every } = job.coat ? undercoat({ ...job.strands, positions: fitted }, job.to, field) : { strands: { ...job.strands, positions: fitted }, every: 0 }
+  const { count } = strands
+  const positions = strands.positions as Float32Array<ArrayBuffer>
+
+  const rows = Math.max(1, Math.ceil(count / PER_ROW))
+  const texels = rows * PER_ROW * POINTS
+  const points = new Float32Array(texels * 4)
+  const colors = new Uint8Array(texels * 4)
+  const info = new Float32Array(rows * PER_ROW * 4)
+  const lengths = new Float32Array(count)
+  const tone: Vec3 = [0, 0, 0]
+  let mean = 0
+  const lo: Vec3 = [Infinity, Infinity, Infinity]
+  const hi: Vec3 = [-Infinity, -Infinity, -Infinity]
+  const starts = pieceStarts(strands.roots, positions, count, job.to)
+  for (let s = 0; s < count; s++) {
+    let along = starts[s]
+    for (let i = 0; i < POINTS; i++) {
+      const k = s * POINTS + i
+      const o = k * 3
+      if (i) along += Math.hypot(positions[o] - positions[o - 3], positions[o + 1] - positions[o - 2], positions[o + 2] - positions[o - 1])
+      for (let c = 0; c < 3; c++) {
+        const v = positions[o + c]
+        points[k * 4 + c] = v
+        if (v < lo[c]) lo[c] = v
+        if (v > hi[c]) hi[c] = v
+        // eight bits are few for dark hair: neighbouring strands round differently
+        colors[k * 4 + c] = clamp(Math.sqrt(strands.colors[o + c] / 255) * 255 + hash(o + c) - 0.5, 0, 255) + 0.5
+      }
+      points[k * 4 + 3] = along
+      colors[k * 4 + 3] = (255 * i) / (POINTS - 1)
+      mean += 0.2126 * strands.colors[o] + 0.7152 * strands.colors[o + 1] + 0.0722 * strands.colors[o + 2]
+    }
+    for (let c = 0; c < 3; c++) tone[c] += strands.colors[(s * POINTS + 1) * 3 + c] / 255 / Math.max(1, count)
+    lengths[s] = along
+    info[s * 4] = strands.radii[s]
+    info[s * 4 + 1] = along
+    info[s * 4 + 2] = hash(s * 13 + 3)
+  }
+  const { before, behind } = lightTable(positions, count, strands.radii, field, texels)
+  // neighbours stay neighbours while volume, curl or the body change, so the search is done once
+  const known = plans.get(job.strands)
+  const plan = known?.length === job.shape.length ? known : { length: job.shape.length, ...linkGuides(positions, lengths, starts, count, rows, job.moves) }
+  plans.set(job.strands, plan)
+  const links = plan.links.slice()
+  const guides = new Float32Array(plan.chosen.length * wide)
+  plan.chosen.forEach((s, g) => guides.set(positions.subarray(s * wide, s * wide + wide), g * wide))
+  if (guides.length)
+    for (let s = 0; s < count; s++) {
+      const guide = lengths[plan.chosen[links[s * 4]]]
+      info[s * 4 + 3] = (POINTS - 1) / Math.max(0.01, starts[s] ? guide : Math.max(lengths[s], guide))
+    }
+  const center = lo.map((v, c) => (count ? (v + hi[c]) / 2 : 0)) as Vec3
+  return {
+    count, every, rows, points, colors, before, behind, info, links, guides, tone, center, roots: strands.roots,
+    levels: hairLevels(model, job.to),
+    mean: mean / 255 / Math.max(1, count * POINTS),
+    reach: count ? Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 : 0.01,
+  }
+}
+
+/**
+ * Braids are laid from pieces that start far from the scalp. Returns how far along its braid each strand begins, 0
+ * for strands with a root.
+ */
+function pieceStarts(roots: Uint16Array, positions: Float32Array, count: number, body: ArrayLike<number>): Float32Array {
+  const starts = new Float32Array(count)
+  for (let s = 0; s < count; s++) {
+    let sum = 0
+    for (let c = 0; c < 3; c++) sum += (positions[s * wide + c] - (body[roots[s * 3] * 3 + c] + body[roots[s * 3 + 1] * 3 + c] + body[roots[s * 3 + 2] * 3 + c]) / 3) ** 2
+    // triangles of the scalp are up to two centimetres wide
+    if (sum > 0.022 ** 2) starts[s] = Math.sqrt(sum)
+  }
+  return starts
+}
+
+/** Which guides move which strands, by the strands they were found for. */
+const plans = new WeakMap<Strands, { length: number; chosen: number[]; links: Float32Array<ArrayBuffer> }>()
+
+/** Chooses guides spread over the hair, and the three that move each strand. */
+function linkGuides(positions: Float32Array, lengths: Float32Array, starts: Float32Array, count: number, rows: number, moves: boolean) {
+  const links = new Float32Array(rows * PER_ROW * 4)
+  const chosen: number[] = []
+  if (moves) {
+    // strands are stored in a spread order, so the first long ones cover the head
+    const limit = starts.some((v) => v > 0) ? count : Math.min(count, GUIDES * 12)
+    for (let s = 0; s < limit && chosen.length < GUIDES; s++) if (lengths[s] > 0.045 && !starts[s]) chosen.push(s)
+  }
+  const guides = new Float32Array(chosen.length * wide)
+  chosen.forEach((s, g) => guides.set(positions.subarray(s * wide, s * wide + wide), g * wide))
+  if (!chosen.length) return { chosen, links }
+  const G = chosen.length
+  const marks = [0, 12, POINTS - 1]
+  const spots = new Float32Array(G * 9)
+  for (let g = 0; g < G; g++) marks.forEach((m, k) => { for (let c = 0; c < 3; c++) spots[g * 9 + k * 3 + c] = guides[g * wide + m * 3 + c] })
+  const own = new Float32Array(9)
+  for (let s = 0; s < count; s++) {
+    marks.forEach((m, k) => { for (let c = 0; c < 3; c++) own[k * 3 + c] = positions[s * wide + m * 3 + c] })
+    if (starts[s]) {
+      // a piece belongs to the core it lies on
+      let [best, near] = [0, Infinity]
+      for (let g = 0; g < G; g++)
+        for (let i = 0; i < wide; i += 6) {
+          const d = (guides[g * wide + i] - own[3]) ** 2 + (guides[g * wide + i + 1] - own[4]) ** 2 + (guides[g * wide + i + 2] - own[5]) ** 2
+          if (d < near) [best, near] = [g, d]
+        }
+      links.set([best, best, best, 1000], s * 4)
+      continue
+    }
+    let [a, b, c] = [0, 0, 0]
+    let [da, db, dc] = [Infinity, Infinity, Infinity]
+    for (let g = 0; g < G; g++) {
+      let d = 0
+      for (let k = 0; k < 9 && d < dc; k++) d += (spots[g * 9 + k] - own[k]) ** 2
+      if (d < da) [a, b, c, da, db, dc] = [g, a, b, d, da, db]
+      else if (d < db) [b, c, db, dc] = [g, b, d, db]
+      else if (d < dc) [c, dc] = [g, d]
+    }
+    const [wa, wb, wc] = [1 / (da + 2e-5), 1 / (db + 2e-5), dc < Infinity ? 1 / (dc + 2e-5) : 0]
+    const sum = wa + wb + wc
+    links.set([a, b, c, Math.round((wa / sum) * 1000) + Math.min(0.999, (wb / sum) * 0.999)], s * 4)
+  }
+  return { chosen, links }
+}

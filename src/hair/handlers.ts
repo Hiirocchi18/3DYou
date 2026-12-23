@@ -1,0 +1,88 @@
+/** Heavy hair work, away from the page: grooming, catalogue styles, meshes and photos. */
+import { BodyModel } from '@/body/BodyModel'
+import type { Strands } from '@/avatar/types'
+import { transfer, type CallContext } from '@/core/rpc'
+import { BodyField } from './field'
+import type { HairPiece } from './fromMesh'
+import { groom, type Groomed, type HairShape } from './groom'
+import { loadStyle } from './library'
+import { Scalp } from './scalp'
+import { firstStrands, orderStrands, shuffled } from './strands'
+
+export type Layer = 'hair' | 'beard' | 'brows'
+
+export interface DressJob {
+  layer: Layer
+  /** Id of a catalogue style, or null to use `strands`. */
+  style: string | null
+  /** Strands and the body they belong to. Left out when they were sent before under the same key. */
+  key: string
+  strands?: Strands
+  from?: Float32Array
+  /** Base vertices at rest. */
+  body: Float32Array
+  shape: HairShape
+  /** Share of the strands to work on: fewer give a quick answer while a slider moves. */
+  share: number
+}
+
+export interface ConvertJob {
+  pieces: HairPiece[]
+  /** Base vertices at rest. */
+  body: Float32Array
+}
+
+export interface Dressed {
+  hair: Groomed
+  /** Grid of distances to the body, for the simulation. */
+  field: BodyField | null
+}
+
+let model: Promise<BodyModel> | undefined
+let scalp: Scalp | undefined
+const sources = new Map<Layer, { key: string; strands: Strands; from: Float32Array }>()
+/** The average body and the one worn last. */
+const fields: { body: Float32Array; field: BodyField }[] = []
+
+const body = async () => {
+  const m = await (model ??= BodyModel.load())
+  scalp ??= new Scalp(m)
+  return { model: m, scalp }
+}
+const fieldOf = (model: BodyModel, body: Float32Array): BodyField => {
+  const known = fields.find((f) => same(f.body, body))
+  if (known) return known.field
+  const field = BodyField.build(model, body)
+  if (fields.length > 1) fields.pop()
+  fields.push({ body, field })
+  return field
+}
+const same = (a: Float32Array, b: Float32Array) => a.length === b.length && a.every((v, i) => v === b[i])
+
+export const hairHandlers = {
+  async dress(job: DressJob, { check }: CallContext): Promise<Dressed> {
+    const { model, scalp } = await body()
+    let source = sources.get(job.layer)
+    if (source?.key !== job.key) {
+      const made = job.style ? await loadStyle(job.style, scalp, fieldOf(model, scalp.average)) : { strands: job.strands, from: job.from ?? scalp.average }
+      if (!made.strands) throw new Error('The strands of this hair are missing')
+      source = { key: job.key, strands: orderStrands(made.strands, shuffled(made.strands.count)), from: made.from }
+      sources.set(job.layer, source)
+    }
+    check()
+    const field = fieldOf(model, job.body)
+    check()
+    const strands = job.share < 1 ? firstStrands(source.strands, job.share) : source.strands
+    const hair = groom(model, { strands, from: source.from, to: job.body, shape: job.shape, field, moves: job.layer === 'hair', coat: job.layer === 'hair' })
+    const { points, colors, before, behind, info, links, guides } = hair
+    return transfer({ hair, field: job.layer === 'hair' ? field : null }, [points, colors, before, behind, info, links, guides].map((a) => a.buffer))
+  },
+
+  async convert({ pieces, body: rest }: ConvertJob, { check, progress }: CallContext): Promise<Strands> {
+    const { model, scalp } = await body()
+    const { strandsFromPieces } = await import('./fromMesh')
+    const strands = strandsFromPieces(pieces, { scalp, rest, field: fieldOf(model, rest) }, { check, onProgress: progress })
+    return transfer(strands, [strands.positions, strands.colors, strands.radii, strands.roots].map((a) => a.buffer))
+  },
+}
+export type HairHandlers = typeof hairHandlers

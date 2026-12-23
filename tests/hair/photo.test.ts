@@ -1,0 +1,120 @@
+import { describe, expect, it } from 'vitest'
+import type { PhotoHairInput, PhotoSurface } from '@/avatar/types'
+import { plane } from '@/core/image'
+import { triangulate } from '@/core/mesh'
+import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
+import { SKIN_BONE_COUNT } from '@/body/skeleton'
+import { strandsFromPhoto } from '@/hair/fromPhoto'
+import { strandLength } from '@/hair/strands'
+import { bed, buried, model, rooted, scalp } from './setup'
+
+const DISTANCE = 3
+const HEIGHT = 1.5
+const rest = Float32Array.from(bed.rest)
+const posed = rest.map((v, i) => v - [0, HEIGHT, DISTANCE][i % 3])
+
+/** A drawn picture instead of a photo: the body, hair as a cap or a curtain around the head, and brown lines on it. */
+function surface(camera: PhotoCamera, long: boolean): PhotoSurface {
+  const size = camera.width
+  const projected = projectPoints(camera, posed.slice())
+  const triangles = triangulate(model.quads)
+  const { inverse } = renderDepth(projected, triangles, size, size)
+  // the cap is the scalp, moved out by two centimetres
+  const cap = posed.slice()
+  const [cx, cy, cz] = [0, 1.58 - HEIGHT, -DISTANCE]
+  for (let i = 0; i < cap.length; i += 3) {
+    const d = [cap[i] - cx, cap[i + 1] - cy, cap[i + 2] - cz]
+    const l = Math.hypot(...d) || 1
+    for (let c = 0; c < 3; c++) cap[i + c] += (d[c] / l) * 0.02
+  }
+  const inHair = scalp.hairMask()
+  const hairy = (v: number) => inHair([scalp.places[v * 3], scalp.places[v * 3 + 1], scalp.places[v * 3 + 2]], [0, 0, 0]) > 0.5
+  const capTriangles = scalp.triangles.filter((_, i, all) => hairy(all[i - (i % 3)]))
+  const over = renderDepth(projectPoints(camera, cap), capTriangles, size, size).inverse
+  const [hair, person, skin, depth, none] = Array.from({ length: 5 }, () => plane(size, size))
+  const image = new Uint8ClampedArray(size * size * 4).fill(255)
+  const normals = new Float32Array(size * size * 3)
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x
+      const wide = ((x - camera.cx) / camera.focal) * DISTANCE
+      const high = ((camera.cy - y) / camera.focal) * DISTANCE + HEIGHT
+      const curtain = long && Math.abs(wide) > 0.07 && Math.abs(wide) < 0.115 && high < 1.6 && high > 1.33
+      const near = Math.max(over.data[i], curtain ? Math.max(1 / DISTANCE, inverse.data[i]) : 0)
+      const isHair = near > 0 && near >= inverse.data[i]
+      if (isHair) hair.data[i] = 1
+      else if (inverse.data[i]) skin.data[i] = 1
+      person.data[i] = hair.data[i] + skin.data[i]
+      const shown = Math.max(near, inverse.data[i])
+      depth.data[i] = shown ? 1 / shown : 0
+      const line = 0.7 + 0.3 * Math.sin(x * 1.7)
+      image.set(isHair ? [110 * line, 70 * line, 45 * line] : [205, 160, 140], i * 4)
+      normals[i * 3 + 2] = 1
+    }
+  return {
+    camera,
+    depth,
+    view: {
+      size,
+      crop: { cx: size / 2, cy: size / 2, half: size / 2 },
+      image: { width: size, height: size, data: image },
+      matte: person,
+      classes: { background: { ...person, data: person.data.map((v) => 1 - v) }, hair, faceSkin: skin, bodySkin: none, clothes: none, other: none },
+      normals: { width: size, height: size, data: normals },
+    },
+  }
+}
+
+function input(long: boolean): PhotoHairInput {
+  const matrices = new Float32Array(SKIN_BONE_COUNT * 16)
+  for (let b = 0; b < SKIN_BONE_COUNT; b++) matrices.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -HEIGHT, -DISTANCE, 1], b * 16)
+  return {
+    model,
+    head: surface({ width: 384, height: 384, focal: 2200, cx: 192, cy: 230 }, long),
+    body: surface({ width: 256, height: 256, focal: 380, cx: 128, cy: 40 }, long),
+    posed: posed.slice(),
+    rest,
+    matrices,
+    light: null,
+  }
+}
+
+const typical = (s: { positions: Float32Array; points: number; count: number }) => {
+  const all = Array.from({ length: s.count }, (_, i) => strandLength(s.positions, s.points, i)).sort((a, b) => a - b)
+  return all[Math.floor(all.length * 0.8)]
+}
+
+describe('hair from a photo', () => {
+  const grown = [false, true].map((long) => strandsFromPhoto(input(long), { strands: 6000, seed: 3 }).hair!)
+
+  it('covers the scalp and stays outside the head', () => {
+    for (const s of grown) {
+      expect(s.count).toBeGreaterThan(3000)
+      expect(s.positions.every(Number.isFinite)).toBe(true)
+      expect(rooted(s, bed.field)).toBeGreaterThan(0.98)
+      expect(buried(s.positions, bed.field, 0.004)).toBeLessThan(0.01)
+    }
+  })
+
+  it('grows as long as the picture shows, in its colour', () => {
+    const [short, long] = grown
+    expect(typical(short)).toBeLessThan(0.14)
+    expect(typical(long)).toBeGreaterThan(typical(short) * 1.5)
+    const sum = [0, 0, 0]
+    long.colors.forEach((v, i) => (sum[i % 3] += v))
+    expect(sum[0]).toBeGreaterThan(sum[1] * 1.3)
+    expect(sum[1]).toBeGreaterThan(sum[2])
+  })
+
+  it('gives the same strands for the same photo', () => {
+    const again = strandsFromPhoto(input(false), { strands: 6000, seed: 3 }).hair!
+    expect(again.count).toBe(grown[0].count)
+    expect(again.positions.every((v, i) => v === grown[0].positions[i])).toBe(true)
+  })
+
+  it('finds nothing when there is no hair in the picture', () => {
+    const bald = input(false)
+    for (const { view } of [bald.head, bald.body]) view.classes.hair.data.fill(0)
+    expect(strandsFromPhoto(bald).hair).toBeNull()
+  })
+})
