@@ -4,6 +4,7 @@
  * and hands. What the photo does not show stays with the fitted body.
  */
 import { SKIN_VERTS, type BodyModel, type Expression } from '@/body/BodyModel'
+import { eyeOf } from '@/body/eyes'
 import { BONES } from '@/body/skeleton'
 import { gaussianBlur, type Plane } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
@@ -15,7 +16,7 @@ import { innerSkin } from './inner'
 import { linkOutline, matchSurface, outlineOf, pullInside, signedDistance, targetOf, type Target } from './evidence'
 import { unpose } from './patch'
 import { displace, Planes } from './register'
-import { seat } from './seat'
+import { seat, type SeatInput } from './seat'
 import type { MeasuredSurface } from './surface'
 
 /** Landmark rings around the openings of eyes and mouth. */
@@ -141,8 +142,19 @@ export function fitSkin({ model, rest, posed, expression, matrices, triangles, c
   for (let i = 0; i < SKIN_VERTS * 3; i++) residual[i] = relaxed[i] - units[i] - rest[i]
   const rims = OPENINGS.map((ring) => ring.map((id) => rimOf(model, id)))
   completeResidual(model, residual, seen, rest, face ? rims.flat() : [])
-  seat(model, rest, residual, rims[2])
+  const corners = { l: [rimOf(model, 362), rimOf(model, 263)], r: [rimOf(model, 133), rimOf(model, 33)] } satisfies SeatInput['corners']
+  seat({ model, rest, residual, expression, iris: face && irisOf(face, camera, model, posed), corners, nose: rimOf(model, 2), lip: rimOf(model, 13) })
   return { seen, residual }
+}
+
+/** Radius of the irises in metres. A turned eye shows a narrower iris, but not a lower one. */
+function irisOf({ points }: FaceResult, { focal }: PhotoCamera, model: BodyModel, posed: Float32Array): number {
+  const across = (a: number, b: number) => Math.hypot(points[a * 3] - points[b * 3], points[a * 3 + 1] - points[b * 3 + 1]) / 2
+  const sizes = ([[468, 'r'], [473, 'l']] as const).map(([middle, side]) => {
+    const { centre, radius } = eyeOf(model, posed, side)
+    return (Math.max(across(middle + 1, middle + 3), across(middle + 2, middle + 4)) * (-centre[2] - radius * 0.86)) / focal
+  })
+  return (sizes[0] + sizes[1]) / 2
 }
 
 /** The vertex a landmark mostly lies on. */

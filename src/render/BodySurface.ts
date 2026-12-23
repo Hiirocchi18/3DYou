@@ -1,9 +1,12 @@
 import { SKIN_VERTS, VERTS, type BodyModel, type BodyShape, type Expression } from '@/body/BodyModel'
+import { eyeOf, glide, sight, SIDES, socketsOf, type Eye, type Side } from '@/body/eyes'
 import { FACE_UNITS } from '@/body/sliders'
 import { RenderSurface } from '@/body/surface'
 import { vertexNormals } from '@/core/mesh'
+import type { Vec3 } from '@/core/vec'
 
 const SHAPES = new WeakMap<BodyModel, Topology>()
+const AHEAD = sight(0, 0)
 
 /** Everything about the drawn skin that no slider changes. Shared by all avatars on one model. */
 interface Topology {
@@ -34,6 +37,7 @@ function build(model: BodyModel): Topology {
     model.express(probe, { [unit]: 1 })
     for (let v = 0; v < VERTS; v++) if (probe[v * 3] || probe[v * 3 + 1] || probe[v * 3 + 2]) touched[v] = 1
   }
+  for (const side of SIDES) for (const v of socketsOf(model)[side].vertices) touched[v] = 1
   const { stencil, pointCount, pointTris } = surface
   const moves = new Uint8Array(pointCount)
   const moving: number[] = []
@@ -109,6 +113,7 @@ export class BodySurface {
   readonly pointNormals: Float32Array
   readonly positions: Float32Array
   readonly normals: Float32Array
+  private eyes!: Record<Side, Eye>
 
   constructor(private readonly model: BodyModel) {
     let topology = SHAPES.get(model)
@@ -120,21 +125,27 @@ export class BodySurface {
     this.normals = new Float32Array(this.positions.length)
   }
 
-  setShape(shape: BodyShape, residual: Float32Array | null | undefined, expression: Expression): void {
+  setShape(shape: BodyShape, residual: Float32Array | null | undefined, expression: Expression, look: Vec3 = AHEAD): void {
     this.model.shape(shape, residual, this.rest)
-    this.live.set(this.rest)
-    this.model.express(this.live, expression)
+    this.eyes = { l: eyeOf(this.model, this.rest, 'l'), r: eyeOf(this.model, this.rest, 'r') }
+    this.act(expression, look)
     this.topology.surface.points(this.live, this.points)
     vertexNormals(this.points, this.topology.surface.pointTris, this.pointNormals)
     this.spread(this.topology.pointOf.length)
   }
 
+  /** Moves the base vertices, with lids that lie on eyes looking in the direction of `look`. */
+  private act(expression: Expression, look: Vec3): void {
+    this.live.set(this.rest)
+    this.model.express(this.live, expression)
+    glide(this.model, this.live, this.eyes, look)
+  }
+
   /** Updates only what face units can move: the first `topology.movingCorners` corners. */
-  express(expression: Expression): void {
+  express(expression: Expression, look: Vec3 = AHEAD): void {
     const { moving, start, index, weight, turning, tris, movingCorners } = this.topology
     const { live, points: p, pointNormals: n } = this
-    live.set(this.rest)
-    this.model.express(live, expression)
+    this.act(expression, look)
     for (let i = 0; i < moving.length; i++) {
       let x = 0
       let y = 0

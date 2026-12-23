@@ -22,7 +22,7 @@ interface Look {
   orbit?: number
   lift?: number
   zoom?: number
-  /** A light set, 'photo' by default. */
+  /** A light set, 'photo' by default. 'flat' shows the colours without any light on them. */
   light?: string
   backdrop?: string
   /** 'photo', 'rest' or the id of a pose. */
@@ -71,7 +71,7 @@ function where(part: keyof typeof PARTS): number[] {
   for (let v = 0; v < SKIN_VERTS; v++) {
     if (!PARTS[part].test(BONES[m.skinBones[v * 4]] ?? '')) continue
     // the inverse of the camera's turn
-    const p = [at[v * 3] - c.position[0], at[v * 3 + 1] - c.position[1] + view.root.position.y, at[v * 3 + 2] - c.position[2]]
+    const p = [at[v * 3] - c.position[0], at[v * 3 + 1] - c.position[1], at[v * 3 + 2] - c.position[2]]
     const t = [2 * (-y * p[2] + z * p[1]), 2 * (-z * p[0] + x * p[2]), 2 * (-x * p[1] + y * p[0])]
     const q = [p[0] + w * t[0] - y * t[2] + z * t[1], p[1] + w * t[1] - z * t[0] + x * t[2], p[2] + w * t[2] - x * t[1] + y * t[0]]
     const px = (c.cx + (c.focal * q[0]) / -q[2]) / c.width
@@ -106,8 +106,9 @@ Object.assign(window, {
   load: async (url: string) => dress(await unpackScan(new Uint8Array(await (await fetch(url)).arrayBuffer()))),
   see: async ({ shot = 'full', orbit = 0, lift = 0, zoom = 1, light = 'photo', backdrop = 'wall', pose = 'photo', width = 900, height = 1200, without = [] }: Look) => {
     if (!scan) throw new Error('Load a scan first')
-    Object.assign(spec.scene, { light, backdrop, depth: 0, grain: 0, vignette: 0 })
-    stage.setScene(spec.scene, scan.light)
+    const flat = light === 'flat'
+    Object.assign(spec.scene, { light: flat ? 'photo' : light, backdrop, depth: 0, grain: 0, vignette: 0 })
+    stage.setScene(spec.scene, flat ? Float32Array.from({ length: 27 }, (_, i) => (i < 3 ? 1 / 0.282095 : 0)) : scan.light)
     view.setHair(without.includes('hair') ? null : hair.object)
     const still = pose === 'photo'
     const held: Performance = {
@@ -118,14 +119,16 @@ Object.assign(window, {
     }
     view.apply(held)
     stage.show(shot, view, false)
-    const { camera } = stage
-    const { controls } = (stage as unknown as { rig: { controls: { target: typeof camera.position; update(): void } } }).rig
-    const d = camera.position.clone().sub(controls.target)
-    const around = Math.atan2(d.x, d.z) + (orbit * Math.PI) / 180
-    const above = Math.asin(d.y / d.length()) + (lift * Math.PI) / 180
-    const r = d.length() / zoom
-    camera.position.set(Math.sin(around) * Math.cos(above) * r, Math.sin(above) * r, Math.cos(around) * Math.cos(above) * r).add(controls.target)
-    controls.update()
+    if (orbit || lift || zoom !== 1) {
+      const { camera } = stage
+      const { controls } = (stage as unknown as { rig: { controls: { target: typeof camera.position; update(): void } } }).rig
+      const d = camera.position.clone().sub(controls.target)
+      const around = Math.atan2(d.x, d.z) + (orbit * Math.PI) / 180
+      const above = Math.asin(d.y / d.length()) + (lift * Math.PI) / 180
+      const r = d.length() / zoom
+      camera.position.set(Math.sin(around) * Math.cos(above) * r, Math.sin(above) * r, Math.cos(around) * Math.cos(above) * r).add(controls.target)
+      controls.update()
+    }
     hair.update(1 / 30, view.skin)
     stage.renderOnce(1 / 30)
     return blobUrl(await stage.still({ width, height }))
@@ -133,5 +136,7 @@ Object.assign(window, {
   where,
   size: () => [scan!.camera.width, scan!.camera.height],
   keep: async () => packScan(scan!),
+  /** For experiments in the console. */
+  parts: { stage, view, hair },
   ready: true,
 })

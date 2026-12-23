@@ -3,6 +3,7 @@ import { BufferAttribute, BufferGeometry, Mesh, type Object3D } from 'three/webg
 import type { AvatarSpec } from '@/avatar/spec'
 import type { Scan } from '@/avatar/types'
 import { averageShape, type BodyModel, type Expression } from '@/body/BodyModel'
+import { sight } from '@/body/eyes'
 import { BONE } from '@/body/skeleton'
 import { FACE_UNITS, type FaceUnit } from '@/body/sliders'
 import { BodySurface } from '@/render/BodySurface'
@@ -57,7 +58,7 @@ export class FaceRig {
     const residual = base.map((x, i) => x - rest[i])
     this.surface.setShape(plain, residual, {})
     this.head = new HeadParts(model, this.surface, stage.assets.head, stage.light)
-    this.head.setMeasured(scan?.eyes ?? null)
+    this.head.setScan(scan)
     this.head.setLook(spec, browTone)
     this.head.setBrows(browShape)
     this.head.setBody(this.surface.rest)
@@ -85,7 +86,7 @@ export class FaceRig {
   /** Shows one unit at full strength, or the resting face. */
   private show(unit: FaceUnit | null): void {
     if (!unit) {
-      this.surface.express(this.still.face)
+      this.surface.express(this.still.face, sight(this.still.gaze.yaw, this.still.gaze.pitch))
       this.head.update(this.still.gaze, this.still.blink)
       return
     }
@@ -100,7 +101,7 @@ export class FaceRig {
       } else if (unit.startsWith('eyeLookDown')) gaze.pitch = -LOOK
       else gaze.yaw = (unit === 'eyeLookOutLeft' || unit === 'eyeLookInRight' ? 1 : -1) * LOOK
     }
-    this.surface.express(face)
+    this.surface.express(face, sight(gaze.yaw, gaze.pitch))
     this.head.update(gaze, [face.eyeBlinkLeft ?? 0, face.eyeBlinkRight ?? 0])
   }
 

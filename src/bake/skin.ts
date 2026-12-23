@@ -5,7 +5,7 @@
 import type { SurfaceMaps } from '@/avatar/types'
 import { averageShape, SKIN_VERTS, type BodyModel } from '@/body/BodyModel'
 import type { RenderSurface } from '@/body/surface'
-import { gaussianBlur, linearToSrgb, morph, plane, rgba, type Rgba } from '@/core/image'
+import { gaussianBlur, linearToSrgb, luminance, morph, plane, rgba, type Rgba } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
 import { applyStencil, vertexNormals } from '@/core/mesh'
 import { rasterTriangles } from '@/core/raster'
@@ -38,6 +38,11 @@ export interface SkinBake {
 }
 
 const EPS = 0.004
+/** Skin may be this much lighter than its mean, in log units, before the rest counts as a highlight; and how much more is kept at most. */
+const LIGHT = 0.15
+const KEPT = 0.2
+/** Over this distance the colours at the edge of what the photo shows fade into the rest of the skin. */
+const FADE = 0.016
 const linear = Float32Array.from({ length: 256 }, (_, i) => {
   const c = i / 255
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
@@ -121,6 +126,10 @@ export function bakeSkin({ model, surface, points: base3, shot, detail, light, f
   const ratio = new Float64Array(surface.pointCount * 3)
   const known = new Float64Array(surface.pointCount)
   const from = lookup(base, size)
+  /** Brightness in the photo and of its light, and how certain it is that a highlight lies on skin. */
+  const bright = new Float32Array(size * size)
+  const lamp = new Float32Array(size * size)
+  const sheen = plane(size, size)
   rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
     const [a, b, c] = [pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2]]
     const px = b0 * points[a * 3] + b1 * points[b * 3] + b2 * points[c * 3]
@@ -153,6 +162,9 @@ export function bakeSkin({ model, surface, points: base3, shot, detail, light, f
     for (let k = 0; k < 3; k++) relief.data[o + k] = Math.round(127.5 * code[k] + 127.5)
     shot.color(at[0], at[1], rgb)
     shade(light, m[0], m[1], m[2], lit)
+    bright[pixel] = luminance(rgb[0], rgb[1], rgb[2])
+    lamp[pixel] = luminance(lit[0], lit[1], lit[2])
+    sheen.data[pixel] = w * own
     const q = from(pixel)
     let off = 0
     for (let k = 0; k < 3; k++) {
@@ -165,6 +177,7 @@ export function bakeSkin({ model, surface, points: base3, shot, detail, light, f
     const glare = Math.max(smoothstep(0.4, 0.75, off), smoothstep(0.3, 0.6, blue) * smoothstep(-0.35, 0, off))
     const gap = onScalp > 0.5 ? 0 : smoothstep(0.02, 0.12, strands) * smoothstep(-0.35, -0.8, off)
     doubt.data[pixel] = 1 - own * (1 - glare) * (1 - gap)
+    if (off > LIGHT) dull(rgb, off)
     for (let k = 0; k < 3; k++) color.data[o + k] = toByte(rgb[k])
     color.data[o + 3] = Math.round(w * 255)
     // beard, brows and deep shadow say nothing about the tone of the skin elsewhere
@@ -196,7 +209,7 @@ export function bakeSkin({ model, surface, points: base3, shot, detail, light, f
     return spreadValues(net, values, known.map((w) => w * texel * 3), 0.012, middle, 0.01)
   })
 
-  // keep away from strands, collars and glare: their colour bleeds into the pixels beside them
+  // keep away from strands, collars and highlights: their colour bleeds into the pixels beside them
   const margin = gaussianBlur(morph(doubt, size / 340), size / 700).data
   const extra = rgba(size, size)
   for (let i = 0; i < size * size; i++) {
@@ -204,29 +217,67 @@ export function bakeSkin({ model, surface, points: base3, shot, detail, light, f
     color.data[o + 3] *= 1 - smoothstep(0.1, 0.7, margin[i])
     const q = from(i)
     if (!color.data[o + 3]) for (let k = 0; k < 3; k++) color.data[o + k] = base.data[q + k]
-    extra.data[o] = color.data[o + 3]
     extra.data[o + 1] = 118
     extra.data[o + 2] = 255
     extra.data[o + 3] = 255
   }
+
+  const fill = new Float64Array(3)
+  const filled = (q: number, a: number, b: number, c: number, b0: number, b1: number, b2: number, of: Float32Array[]) => {
+    for (let k = 0; k < 3; k++) fill[k] = (linear[base.data[q + k]] + EPS) * Math.exp(b0 * of[k][a] + b1 * of[k][b] + b2 * of[k][c]) - EPS
+  }
+  // lips, beards, shaded folds: at the edge of the photo the fill starts with the colours that end there
+  const step3 = new Float64Array(surface.pointCount * 3)
+  const seen = new Float64Array(surface.pointCount)
+  rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
+    const o = pixel * 4
+    if (!color.data[o + 3]) return
+    const [a, b, c] = [pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2]]
+    filled(from(pixel), a, b, c, b0, b1, b2, fields)
+    let off = 0
+    for (let k = 0; k < 3; k++) {
+      rgb[k] = linear[color.data[o + k]]
+      off += Math.log((rgb[k] + EPS) / (tone[k] + EPS)) / 3
+    }
+    // a highlight that ends here must not run on
+    const w = (color.data[o + 3] / 255) * (1 - smoothstep(0.08, 0.35, off))
+    for (const [v, share] of [[a, b0 * w], [b, b1 * w], [c, b2 * w]]) {
+      for (let k = 0; k < 3; k++) step3[v * 3 + k] += share * Math.log((rgb[k] + EPS) / (fill[k] + EPS))
+      seen[v] += share
+    }
+  })
+  const edge = [0, 1, 2].map((k) => {
+    const values = Float64Array.from(seen, (w, i) => (w > 0 ? step3[i * 3 + k] / w : 0))
+    return spreadValues(net, values, seen.map((w) => w * texel * 25), FADE, 0, 1)
+  })
+  const whole = fields.map((field, k) => field.map((v, i) => v + edge[k][i]))
+
   const covered = new Uint8Array(size * size)
   rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
     const o = pixel * 4
     covered[pixel] = 1
     const w = color.data[o + 3] / 255
-    if (w >= 1) return
-    const q = from(pixel)
-    const [a, b, c] = [pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2]]
-    for (let k = 0; k < 3; k++) {
-      const field = fields[k]
-      const fill = (linear[base.data[q + k]] + EPS) * Math.exp(b0 * field[a] + b1 * field[b] + b2 * field[c]) - EPS
-      const own = linear[color.data[o + k]]
-      color.data[o + k] = toByte(w > 0 ? own * w + fill * (1 - w) : fill)
+    if (w < 1) {
+      filled(from(pixel), pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2], b0, b1, b2, whole)
+      for (let k = 0; k < 3; k++) color.data[o + k] = toByte(w > 0 ? linear[color.data[o + k]] * w + fill[k] * (1 - w) : fill[k])
     }
+    // what the light of the photo does not explain
+    if (sheen.data[pixel]) sheen.data[pixel] *= Math.max(0, bright[pixel] - lamp[pixel] * luminance(linear[color.data[o]], linear[color.data[o + 1]], linear[color.data[o + 2]]) - 0.004)
   })
+  const { data: gloss } = gaussianBlur(sheen, size / 2048)
+  for (let i = 0; i < size * size; i++) extra.data[i * 4] = Math.round(255 * Math.sqrt(Math.min(1, gloss[i])))
   for (let i = 3; i < color.data.length; i += 4) color.data[i] = 255
   for (const map of [color, relief]) grow(map, covered, Math.round(size / 256))
   return { color, normal: relief, extra }
+}
+
+/** Takes the white of a highlight out of a colour that is `off` lighter than usual. */
+function dull(rgb: Float32Array, off: number): void {
+  const before = luminance(rgb[0], rgb[1], rgb[2])
+  const after = before * Math.exp(LIGHT + KEPT * (1 - Math.exp((LIGHT - off) / KEPT)) - off)
+  const white = Math.min(before - after, 0.8 * Math.min(rgb[0], rgb[1], rgb[2]))
+  const k = after / (before - white)
+  for (let c = 0; c < 3; c++) rgb[c] = (rgb[c] - white) * k
 }
 
 let scalpCache: { model: BodyModel; share: Float32Array } | null = null

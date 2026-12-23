@@ -1,12 +1,12 @@
 import { BufferAttribute, BufferGeometry, Color, MeshPhysicalNodeMaterial, Vector3, type Node, type Texture } from 'three/webgpu'
-import { atan, cameraPosition, clamp, float, fwidth, length, log2, max, mix, modelWorldMatrixInverse, normalize, normalLocal, positionLocal, refract, smoothstep, texture, transformNormalToView, uniform, varying, vec2, vec3, vec4 } from 'three/tsl'
+import { atan, cameraPosition, clamp, dot, float, fwidth, length, log2, max, mix, modelWorldMatrixInverse, normalize, normalLocal, positionLocal, reflect, refract, smoothstep, texture, transformNormalToView, uniform, varying, vec2, vec3, vec4 } from 'three/tsl'
 import type { EyeSpec } from '@/avatar/spec'
+import { IRIS } from '@/body/eyes'
+import { luminance } from '@/core/image'
 import type { Vec3 } from '@/core/vec'
 import type { LightUniforms } from './lightUniforms'
 import { ScatterModel, warmShadow } from './ScatterModel'
 
-/** Radius of the iris in eyeball radii. The body's eyes are 15 mm balls, and a real iris is 11.8 mm wide. */
-export const IRIS = 0.386
 /** Curvature of the clear dome over the iris. Flatter than in life, so that closing lids clear it. */
 const DOME = 0.6
 /** Depth of the iris plane, seen from the centre of the ball. */
@@ -76,6 +76,10 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
     side: uniform(1),
     /** Eye turn, to keep the corners of the eye in place while the ball rotates. */
     turn: uniform(new Vector3(0, 0, 0)),
+    /** In the light of the photo: how much of it reaches the eye, where most of it comes from, and the colour of the reflex. */
+    shade: uniform(new Color(0.55, 0.52, 0.5)),
+    lamp: uniform(new Vector3(0, 0.45, 0.9)),
+    lampColor: uniform(new Color(1, 1, 1)),
   }
   private readonly iris: { color: Color; rim: Color } = { color: DEFAULT_IRIS.clone(), rim: new Color('#2a1a10') }
 
@@ -125,7 +129,7 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
     white = mix(white, vec3(0.6, 0.16, 0.12), veins.mul(0.34).mul(smoothstep(0.9, 1.9, surface)))
     white = mix(white, white.mul(vec3(1.02, 0.84, 0.76)), outerCorner.mul(0.55))
     white = mix(white, flesh, corner.mul(0.75))
-    this.colorNode = vec4(mix(white, irisLit, inIris), 1)
+    this.colorNode = vec4(mix(white, irisLit, inIris).mul(mix(vec3(1), u.shade, light.photo)), 1)
 
     // --- shape and gloss ---
     // the iris is a shallow bowl, so its far side catches the light that the cornea focuses
@@ -137,12 +141,28 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
     this.clearcoatNode = u.catchlight.mul(1.1).clamp(0, 1)
     this.clearcoatRoughnessNode = mix(float(0.09), float(0.025), smoothstep(1.35, 0.95, surface))
     // light scatters in the eyeball and glows a little through the iris
-    this.emissiveNode = irisLit.mul(inIris).mul(light.keyStrength.min(1.5)).mul(0.05).mul(float(1).sub(light.photo))
+    const glow = irisLit.mul(inIris).mul(light.keyStrength.min(1.5)).mul(0.05).mul(float(1).sub(light.photo))
+    // the light of the photo has no lamps to be mirrored, so the reflex in the cornea is drawn
+    const lamp = normalize(modelWorldMatrixInverse.mul(vec4(u.lamp, 0)).xyz)
+    const mirrored = clamp(dot(reflect(v.negate(), n), lamp), 0, 1)
+    const reflex = smoothstep(0.968, 0.99, mirrored).mul(0.5).add(smoothstep(0.86, 0.99, mirrored).mul(0.045)).mul(smoothstep(1.5, 1.05, surface))
+    this.emissiveNode = glow.add(u.lampColor.mul(reflex).mul(u.catchlight).mul(light.photo))
     this.receivedShadowNode = warmShadow(float(0.5)) as unknown as typeof this.receivedShadowNode
   }
 
   override setupLightingModel() {
     return new ScatterModel(vec3(0.34, 0.24, 0.2), { clearcoat: true, sheen: false })
+  }
+
+  /** The light of the photo: how much of it gets past the lids, and nine harmonics per colour. */
+  setPhoto(shade: Vec3, light: ArrayLike<number>): void {
+    const { u } = this
+    u.shade.value.setRGB(...shade)
+    const strength = (i: number) => luminance(light[i * 3], light[i * 3 + 1], light[i * 3 + 2])
+    // seldom does a light stand so far to the side that the eyes would not catch it
+    const base = Math.max(1e-3, strength(0))
+    u.lamp.value.set((1.4 * strength(3)) / base, 0.3 + Math.max(0, strength(1)) / base, 0.75 + Math.max(0, strength(2)) / base).normalize()
+    u.lampColor.value.setRGB(light[0], light[1], light[2]).multiplyScalar(1 / base).multiply(u.shade.value)
   }
 
   /** Colours measured in the photo, or null for an avatar without one. */

@@ -2,12 +2,14 @@ import { BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, G
 import { clamp, float, mix, normalViewGeometry, positionLocal, smoothstep, texture, uniform, uv, varying, vec2, vec3, vec4 } from 'three/tsl'
 import { buildEyeOcclusionNodeMaterial, buildOralNodeMaterial, buildTearlineNodeMaterial } from '@vendor/charbaby/web/charbaby-materials-webgpu.js'
 import type { AvatarSpec } from '@/avatar/spec'
+import type { Scan } from '@/avatar/types'
 import type { BodyModel } from '@/body/BodyModel'
+import { corneaAt, eyeOf, SIDES } from '@/body/eyes'
 import type { Pack } from '@/core/pack'
 import type { Vec3 } from '@/core/vec'
 import type { BodySurface } from './BodySurface'
 import { BoundMesh } from './BoundMesh'
-import { eyeGeometry, EyeMaterial, IRIS } from './eyes'
+import { eyeGeometry, EyeMaterial } from './eyes'
 import type { HeadPackData } from './headPack'
 import { Lashes } from './Lashes'
 import { LidCurves } from './lids'
@@ -21,13 +23,11 @@ export interface HeadAssets {
   eye: Texture
 }
 
-/** Vertices of the eyeballs in the base mesh. */
-const EYE_VERTICES = [14598, 14670] as const
-const EYE_VERTEX_COUNT = 72
-
 /** Points along each eyelid, upper and lower, where strips and lashes are attached. */
 const LID_STEPS = 24
 const TEAR_ROWS = 5
+/** Light behind lids and lips when nothing was measured. */
+const HALF: Vec3 = [0.55, 0.52, 0.5]
 /**
  * Everything in and around the eyes and the mouth. All of it hangs on the head bone: jaw, lids and lips move
  * by face units, which are already part of the vertex positions these parts are bound to.
@@ -78,13 +78,14 @@ export class HeadParts {
       const at = texture(map, uv())
       // the painted teeth are grey with heavy shadows; gums are told apart by their red
       const gum = smoothstep(0.03, 0.12, at.r.sub(at.g))
-      const enamel = mix(vec3(0.66, 0.56, 0.42), vec3(0.9, 0.85, 0.75), smoothstep(0.15, 0.6, at.g))
+      const enamel = mix(vec3(0.42, 0.33, 0.23), vec3(0.72, 0.65, 0.54), smoothstep(0.08, 0.6, at.g))
       const flesh = mix(at.rgb.mul(vec3(1.05, 0.75, 0.75)), vec3(0.42, 0.13, 0.12), 0.45)
       const base = kind === 'teeth' ? mix(enamel, flesh, gum) : mix(at.rgb, vec3(0.62, 0.24, 0.22), 0.55)
       // little light gets past the lips
       const inside = mix(float(0.22), float(1), smoothstep(-0.046, -0.012, depth.sub(this.mouthFront))).mul(this.gape)
+      const shaded = mix(vec3(inside.mul(inside), inside.mul(inside).mul(0.6), inside.mul(inside).mul(0.6)), vec3(inside), inside)
       material.map = null
-      material.colorNode = vec4(base.mul(mix(vec3(inside.mul(inside), inside.mul(inside).mul(0.6), inside.mul(inside).mul(0.6)), vec3(inside), inside)), 1)
+      material.colorNode = vec4(base.mul(shaded).mul(mix(vec3(1), this.mouthShade, light.photo)), 1)
       material.aoNode = inside
       if (kind === 'teeth') {
         material.roughnessNode = mix(float(0.16), float(0.35), gum)
@@ -136,6 +137,8 @@ export class HeadParts {
   private readonly mouthFront = uniform(0.1)
   /** Light that gets in between the lips: next to none until they part by a few millimetres. */
   private readonly gape = uniform(1)
+  /** Share of the light that gets past the lips in the photo. */
+  private readonly mouthShade = uniform(new Color(...HALF))
 
   private add(geometry: BufferGeometry, material: Mesh['material'], name: string, parent: Group = this.group): Mesh {
     const mesh = new Mesh(geometry, material)
@@ -280,10 +283,7 @@ export class HeadParts {
   /** Height of the cornea above the ball in a given direction, so that strips do not cut through it. */
   private bulge(side: number, x: number, y: number, z: number): number {
     const e = this.eyes[side].mesh.matrix.elements
-    const r = this.eyes[side].radius
-    const cos = (x * e[8] + y * e[9] + z * e[10]) / r
-    const off = Math.sqrt(Math.max(0, 1 - cos * cos))
-    return off > IRIS + 0.06 ? 0 : 0.062 * (1 - (off / (IRIS + 0.06)) ** 2)
+    return corneaAt((x * e[8] + y * e[9] + z * e[10]) / this.eyes[side].radius)
   }
 
   // --- updates ---
@@ -293,19 +293,11 @@ export class HeadParts {
     this.teeth.setBody(rest)
     this.tongue.setBody(rest)
     for (const { bound } of this.browMeshes) bound.setBody(rest)
-    const joints = this.model.jointVertices
-    for (const s of [0, 1]) {
-      const eye = this.eyes[s]
-      const list = joints[s === 0 ? 'eye_l' : 'eye_r']
-      eye.centre.fill(0)
-      for (const v of list) for (let c = 0; c < 3; c++) eye.centre[c] += rest[v * 3 + c] / list.length
-      let r = 0
-      for (let i = 0; i < EYE_VERTEX_COUNT; i++) {
-        const v = (EYE_VERTICES[s] + i) * 3
-        r += Math.hypot(rest[v] - eye.centre[0], rest[v + 1] - eye.centre[1], rest[v + 2] - eye.centre[2])
-      }
-      eye.radius = (r / EYE_VERTEX_COUNT) * 0.998
-    }
+    SIDES.forEach((side, s) => {
+      const { centre, radius } = eyeOf(this.model, rest, side)
+      this.centres[s].splice(0, 3, ...centre)
+      this.eyes[s].radius = radius * 0.998
+    })
     this.mouthFront.value = this.landmark(rest, 13, 2)
     this.closed = this.lipGap(rest)
     this.measured = false
@@ -357,8 +349,13 @@ export class HeadParts {
     material.setTurn(gaze.yaw, gaze.pitch)
   }
 
-  setMeasured(eyes: { iris: Vec3; rim: Vec3; white: Vec3 } | null): void {
-    for (const eye of this.eyes) eye.material.setMeasured(eyes)
+  /** What a photo shows of eyes and mouth. */
+  setScan(scan: Pick<Scan, 'eyes' | 'shade' | 'light'> | null): void {
+    this.mouthShade.value.setRGB(...(scan?.shade?.mouth ?? HALF))
+    for (const { material } of this.eyes) {
+      material.setMeasured(scan?.eyes ?? null)
+      if (scan) material.setPhoto(scan.shade?.eyes ?? HALF, scan.light)
+    }
   }
 
   setLook(spec: Pick<AvatarSpec, 'eyes' | 'makeup'>, browColor: Vec3): void {

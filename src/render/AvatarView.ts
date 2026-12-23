@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Group, Vector
 import { newAvatar, type AvatarSpec } from '@/avatar/spec'
 import type { FittedGarment, GarmentPart, Performance, Scan } from '@/avatar/types'
 import { SKIN_VERTS, type BodyModel, type BodyShape, type Expression } from '@/body/BodyModel'
+import { sight } from '@/body/eyes'
 import { BONE, makeRig, restPose, skinMatrices, solvePose, type Joints, type Rig } from '@/body/skeleton'
 import type { FaceUnit } from '@/body/sliders'
 import type { Vec3 } from '@/core/vec'
@@ -128,7 +129,7 @@ export class AvatarView {
       normal: scan.body.normal && rgbaTexture(scan.body.normal, false),
       extra: scan.body.extra && rgbaTexture(scan.body.extra, false),
     }
-    this.head.setMeasured(scan?.eyes ?? null)
+    this.head.setScan(scan)
     this.skinId = ''
     this.applyLook()
     old?.color.dispose()
@@ -152,7 +153,7 @@ export class AvatarView {
     this.skinId = source
     const request = ++this.request
     if (source === 'photo') {
-      this.material.setMaps(this.scanMaps)
+      this.material.setMaps(this.scanMaps, scan?.light)
       this.skinMap?.dispose()
       this.skinMap = null
       this.ready = Promise.resolve()
@@ -265,7 +266,7 @@ export class AvatarView {
       this.gaze.yaw = yaw
       this.gaze.pitch = pitch
       for (const unit in face) shown[unit] = face[unit as FaceUnit] ?? 0
-      this.surface.express(face)
+      this.surface.express(face, sight(yaw, pitch))
       const moved = this.surface.topology.movingCorners * 3
       const { position, normal } = this.geometry.attributes as Record<string, BufferAttribute>
       for (const attribute of [position, normal]) {
@@ -339,7 +340,12 @@ export class AvatarView {
   }
 
   get photoCamera(): Scan['camera'] | null {
-    return this.scan?.camera ?? null
+    if (!this.scan) return null
+    const { camera } = this.scan
+    const [x, y, z] = camera.position
+    // soles lift the avatar off the floor, and its photographer with it
+    const { position } = this.root
+    return { ...camera, position: [x + position.x, y + position.y, z + position.z] }
   }
 
   dispose(): void {

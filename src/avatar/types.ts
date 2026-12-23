@@ -30,7 +30,7 @@ export interface RigMesh {
 export interface SurfaceMaps {
   color: Rgba
   normal: Rgba | null
-  /** Red: how much of the colour was seen in the photo (255) rather than filled in (0). Green: roughness. Blue: occlusion. */
+  /** Green: roughness. Blue: occlusion. Red, on skin only: square root of the highlights in the photo, which were taken out of the colour. */
   extra: Rgba | null
 }
 
@@ -164,6 +164,8 @@ export interface Scan {
   light: Float32Array
   body: SurfaceMaps
   eyes: { iris: Vec3; rim: Vec3; white: Vec3 }
+  /** Share of the photo's light that gets past lids and lips, per colour channel. Without it both count as half shaded. */
+  shade?: { eyes: Vec3; mouth: Vec3 }
   /** Mean colours (linear RGB) measured in the photo. */
   tones: { skin: Vec3; lips: Vec3; hair: Vec3; brows: Vec3 }
   garments: ScanGarment[]

@@ -12,13 +12,14 @@ import type { BodyPackData } from '@/body/pack'
 import { BONE, makeRig, SIDES } from '@/body/skeleton'
 import { RenderSurface } from '@/body/surface'
 import { buildAdjacency, smoothValues, vertexNormals } from '@/core/mesh'
+import { smoothstep } from '@/core/linalg'
 import { readPack, writePack, type PackArray } from '@/core/pack'
 import { rasterUv } from '@/core/raster'
 import { len, rotate, sub, type Vec3 } from '@/core/vec'
 import { MASK_PLANES, MASK_SIZE, type HeadPackData, type MaskPlane } from '@/render/headPack'
 import { ImageCoder, type Pixels } from './lib/browser'
 import { SOURCES } from './lib/makehuman'
-import { readClo, readCloMesh } from './lib/mhclo'
+import { fitClo, readClo, readCloMesh } from './lib/mhclo'
 
 const OUT = 'public/assets/head'
 const ASSETS = `${SOURCES}/makehuman-assets`
@@ -41,10 +42,20 @@ model.uvQuads.forEach((t, i) => {
 
 // --- accessories ---
 const parts: HeadPackData['parts'] = {}
-function addPart(id: string, path: string) {
+function addPart(id: string, path: string, reshape?: (points: Float64Array, faces: number[][]) => void) {
   const clo = readClo(path)
   if (!clo.notes.some((n) => /CC0/i.test(n))) throw new Error(`${path} does not state its licence`)
   const mesh = readCloMesh(clo)
+  if (reshape) {
+    const before = fitClo(clo, base, base, 10)
+    const after = before.slice()
+    reshape(after, [...mesh.groups.values()].flatMap((g) => g.faces))
+    // offsets count in decimetres of the body the part was made for
+    clo.scale.forEach((axis, c) => {
+      const k = axis ? Math.abs(base[axis.a * 3 + c] - base[axis.b * 3 + c]) / axis.size : 0.1
+      for (let i = c; i < after.length; i += 3) clo.offsets[i] += (after[i] - before[i]) / k
+    })
+  }
   const wedge = new Map<string, number>()
   const vertex: number[] = []
   const uvs: number[] = []
@@ -73,7 +84,50 @@ function addPart(id: string, path: string) {
   arrays[`${id}.tris`] = Uint16Array.from(tris)
   console.log(id, vertex.length, 'vertices', tris.length / 3, 'triangles')
 }
-addPart('teeth', `${ASSETS}/teeth/teeth_base/teeth_base.mhclo`)
+
+/**
+ * The library's front teeth show 6 mm of crown, real ones about 10. Teeth grow from their roots, further at the
+ * front, and the edge of the gum steps back a little.
+ */
+function longerCrowns(points: Float64Array, faces: number[][]): void {
+  const piece = Array.from({ length: points.length / 3 }, (_, i) => i)
+  const root = (i: number): number => (piece[i] === i ? i : (piece[i] = root(piece[i])))
+  for (const face of faces) for (const v of face) piece[root(v)] = root(face[0])
+  const pieces = new Map<number, number[]>()
+  piece.forEach((_, v) => pieces.set(root(v), [...(pieces.get(root(v)) ?? []), v]))
+  const ordered = [...pieces.values()].sort((a, b) => b.length - a.length)
+  const y = (v: number) => points[v * 3 + 1]
+  const z = (v: number) => points[v * 3 + 2]
+  const teeth = ordered.slice(1).map((list) => {
+    const high = Math.max(...list.map(y))
+    const low = Math.min(...list.map(y))
+    return { list, high, low, front: Math.max(...list.map(z)), x: list.reduce((s, v) => s + points[v * 3], 0) / list.length, upper: false }
+  })
+  // teeth of both jaws stand in pairs one above the other
+  for (const t of teeth) {
+    const partner = teeth.filter((o) => Math.abs(o.x - t.x) < 0.006 && Math.abs(o.front - t.front) < 0.006 && o !== t).sort((a, b) => Math.abs(b.high - t.high) - Math.abs(a.high - t.high))[0]
+    t.upper = !partner || t.high > partner.high
+  }
+  if (teeth.length !== 32 || teeth.filter((t) => t.upper).length !== 16) throw new Error('The teeth are not what they were')
+  const foremost = Math.max(...teeth.map((t) => t.front))
+  const share = (front: number) => 1 - smoothstep(0.004, 0.028, foremost - front)
+  for (const v of ordered[0]) {
+    let near = teeth[0]
+    let least = Infinity
+    for (const t of teeth) for (const o of t.list) {
+      const d = Math.hypot(points[v * 3] - points[o * 3], y(v) - y(o), z(v) - z(o))
+      if (d < least) [least, near] = [d, t]
+    }
+    // only the edge that lies on a crown
+    points[v * 3 + 1] += (near.upper ? 0.0016 : -0.0013) * share(near.front) * (1 - smoothstep(0.0015, 0.006, least))
+  }
+  for (const t of teeth) {
+    const longer = 1 + (t.upper ? 0.25 : 0.06) * share(t.front)
+    const from = t.upper ? t.high : t.low
+    for (const v of t.list) points[v * 3 + 1] = from + (y(v) - from) * longer
+  }
+}
+addPart('teeth', `${ASSETS}/teeth/teeth_base/teeth_base.mhclo`, longerCrowns)
 addPart('tongue', `${ASSETS}/tongue/tongue01/tongue01.mhclo`)
 const BROWS: [string, string][] = [
   ['001', 'Soft arch'],

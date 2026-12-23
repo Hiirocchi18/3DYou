@@ -15,6 +15,8 @@ const GROUPS = new Set(['forehead', 'brows', 'eyes', 'nose', 'mouth', 'cheeks', 
 const HEAD_SHAPES = ['headOval', 'headRound', 'headSquare', 'headRectangular', 'headTriangular', 'headHeart', 'headDiamond', 'headFat']
 /** Units the landmarks cannot see, or that would explain away identity. */
 const UNSEEN = new Set<FaceUnit>(['tongueOut', 'cheekPuff', 'jawForward', 'eyeLookDownLeft', 'eyeLookDownRight', 'eyeLookInLeft', 'eyeLookInRight', 'eyeLookOutLeft', 'eyeLookOutRight', 'eyeLookUpLeft', 'eyeLookUpRight'])
+/** What the reading reports for a calm face. Taken at its word, relaxed eyes would open far too wide. */
+const CALM: Partial<Record<FaceUnit, number>> = { eyeSquintLeft: 0.35, eyeSquintRight: 0.35, eyeBlinkLeft: 0.12, eyeBlinkRight: 0.12 }
 /** The face outline: less exact than features, because it slides along the cheek when the head turns. */
 const OVAL = new Set([10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109])
 const LANDMARKS = 468
@@ -64,7 +66,10 @@ export function fitFace({ model, face, camera, shape, rig, world, depth }: FaceI
   const moves = units.map((u) => blend(probes.unit(u)))
   const cols = 6 + sliders.length + units.length
   const values = new Float64Array(cols)
-  const start = Float64Array.from(units, (u) => Math.min(1, face.expression[u] ?? 0))
+  const start = Float64Array.from(units, (u) => {
+    const calm = CALM[u] ?? 0
+    return Math.min(1, Math.max(0, (face.expression[u] ?? 0) - calm) / (1 - calm))
+  })
   units.forEach((_, k) => (values[6 + sliders.length + k] = start[k]))
   sliders.forEach((s, k) => (values[6 + k] = shape.details[s.id] ?? 0))
 

@@ -95,11 +95,11 @@ export async function packScan(scan: Scan, { raw }: PackScanOptions = {}): Promi
   }
   arrays.residual = packMetres(scan.residual, FINE)
   arrays.light = scan.light
-  const { id, shape, pose, expression, gaze, camera, eyes, tones, notes } = scan
+  const { id, shape, pose, expression, gaze, camera, eyes, shade, tones, notes } = scan
   return shut(
     {
       version: SCAN_VERSION,
-      id, shape, pose, expression, gaze, camera, eyes, tones, notes, garments,
+      id, shape, pose, expression, gaze, camera, eyes, shade, tones, notes, garments,
       residual: scan.residual.length / 3,
       photo: await putPicture(scan.photo, 'photo', 'photo', arrays, raw),
       body: await putMaps(scan.body, 'body', arrays, raw),
@@ -167,6 +167,7 @@ export async function unpackScan(bytes: Uint8Array): Promise<Scan> {
   for (const [i, g] of from.garments.entries()) garments.push(await getGarment(g, `garment${i}`, arrays, budget))
   const gaze = fields(from.gaze)
   const eyes = fields(from.eyes)
+  const shade = fields(from.shade)
   const tones = fields(from.tones)
   const tone = (v: unknown, fallback: Vec3) => vec3(v, 4, fallback).map((x) => Math.max(0, x)) as Vec3
   return {
@@ -181,6 +182,7 @@ export async function unpackScan(bytes: Uint8Array): Promise<Scan> {
     light: finite(take(arrays.light, Float32Array, 27, 'The light of the photo'), 27, 1000, 'The light of the photo'),
     body: await getMaps(from.body, 'body', arrays, budget),
     eyes: { iris: tone(eyes.iris, [0.09, 0.05, 0.03]), rim: tone(eyes.rim, [0.03, 0.02, 0.012]), white: tone(eyes.white, [0.6, 0.56, 0.52]) },
+    shade: { eyes: tone(shade.eyes, [0.6, 0.6, 0.6]), mouth: tone(shade.mouth, [0.5, 0.5, 0.5]) },
     tones: { skin: tone(tones.skin, [0.5, 0.3, 0.2]), lips: tone(tones.lips, [0.4, 0.15, 0.13]), hair: tone(tones.hair, [0.03, 0.02, 0.01]), brows: tone(tones.brows, [0.03, 0.02, 0.01]) },
     garments,
     hair: getStrands(from.hair, 'hair', arrays),

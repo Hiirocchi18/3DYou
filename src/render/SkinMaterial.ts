@@ -2,6 +2,7 @@ import { Color, FrontSide, MeshPhysicalNodeMaterial, type Node, type Texture, ty
 import { clamp, dot, exp, float, floor, Fn, fract, length, max, mix, normalize, normalMap, normalViewGeometry, pow, sin, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl'
 import { buildSkinNodeMaterial } from '@vendor/charbaby/web/charbaby-materials-webgpu.js'
 import type { AvatarSpec } from '@/avatar/spec'
+import { luminance } from '@/core/image'
 import type { Vec3 } from '@/core/vec'
 import type { HeadPackData } from './headPack'
 import type { LightUniforms } from './lightUniforms'
@@ -11,7 +12,7 @@ import { plainTexture } from './textures'
 export interface SkinMaps {
   color: Texture
   normal: Texture | null
-  /** Red: seen in the photo, green: roughness, blue: occlusion. */
+  /** Red: highlights of the photo (square root), green: roughness, blue: occlusion. */
   extra: Texture | null
 }
 
@@ -70,8 +71,10 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     drawnRelief: uniform(1),
     normalStrength: uniform(0),
     scatter: uniform(1),
+    /** Colour of the highlights in the photo. */
+    glint: uniform(new Color(1, 1, 1)),
   }
-  private readonly blank = { normal: plainTexture(128, 128, 255), extra: plainTexture(255, 118, 255), color: plainTexture(200, 160, 140, true) }
+  private readonly blank = { normal: plainTexture(128, 128, 255), extra: plainTexture(0, 118, 255), color: plainTexture(200, 160, 140, true) }
   private readonly colorNodes: TextureNode[] = []
   private readonly normalNodes: TextureNode[] = []
   private readonly extraNodes: TextureNode[] = []
@@ -189,7 +192,9 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     this.scatterWidth = vec3(0.52, 0.2, 0.1).mul(zone.a.mul(0.95).add(0.2)).mul(u.scatter)
     // only ears are thin enough to glow; around eyes and mouth the thickness ends in a cavity
     const lift = clamp(color.div(max(seen, vec3(0.02))), 0, 3)
-    this.emissiveNode = (graph.emissiveNode as Node<'vec3'>).mul(lift).mul(studio).mul(onFace.select(float(0.16), float(1)))
+    const glow = (graph.emissiveNode as Node<'vec3'>).mul(lift).mul(studio).mul(onFace.select(float(0.16), float(1)))
+    // the photo's own highlights belong to its own light only
+    this.emissiveNode = glow.add(u.glint.mul(extra.r.mul(extra.r)).mul(light.photo))
     this.receivedShadowNode = warmShadow(float(0.75)) as unknown as typeof this.receivedShadowNode
 
     // the graph has texture nodes of its own for the maps that change with the person
@@ -213,7 +218,8 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     return new ScatterModel(this.scatterWidth, { clearcoat: true, sheen: true }, this.occlusion)
   }
 
-  setMaps(maps: SkinMaps | null): void {
+  /** `light` is the light of the photo, whose highlights are in the maps. */
+  setMaps(maps: SkinMaps | null, light: ArrayLike<number> | null = null): void {
     const { blank, u } = this
     const put = (nodes: TextureNode[], value: Texture) => nodes.forEach((node) => (node.value = value))
     put(this.colorNodes, maps?.color ?? blank.color)
@@ -221,6 +227,10 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     put(this.extraNodes, maps?.extra ?? blank.extra)
     u.normalStrength.value = maps?.normal ? 1 : 0
     u.drawnRelief.value = maps?.normal ? 0.25 : 1
+    if (light) {
+      const [r, g, b] = [light[0], light[1], light[2]]
+      u.glint.value.setRGB(r, g, b).multiplyScalar(1 / Math.max(1e-3, luminance(r, g, b)))
+    }
   }
 
   setLook(skin: AvatarSpec['skin'], makeup: AvatarSpec['makeup'], brows: Vec3): void {

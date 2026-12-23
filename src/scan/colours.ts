@@ -14,8 +14,13 @@ const WHITE: Vec3 = [0.56, 0.52, 0.49]
 const IRIS: Vec3 = [0.105, 0.047, 0.02]
 const RIM: Vec3 = [0.023, 0.01, 0.005]
 /** Radius of an iris in pixels below which its colour is a guess, and from which it is certain. */
-const BLURRED = 3.2
-const SHARP = 6.5
+const BLURRED = 1.6
+const SHARP = 3.6
+/** Colour of enamel, and how much of it a mouth shows to be measured, as a share of the face's width. */
+const ENAMEL: Vec3 = [0.6, 0.53, 0.43]
+const PARTED = 0.035
+/** Light on eyes and teeth when the photo does not show enough of them. */
+const HALF: Vec3 = [0.55, 0.52, 0.5]
 
 /** Centre of an iris, the two points at its sides, and the opening between the lids. */
 const EYES = [
@@ -32,6 +37,7 @@ type Ring = [number, number][]
 
 export interface FaceColours {
   eyes: Scan['eyes']
+  shade: { eyes: Vec3; mouth: Vec3 }
   lips: Vec3 | null
   brows: Vec3 | null
   /** Radius of the irises in pixels of the detail image. */
@@ -120,6 +126,16 @@ export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light:
   const iris = clean(between(irises, 0.25, 0.75), IRIS)
   const darkest = iris.map((v) => v * 0.55) as Vec3
   const rim = mix(clean(between(rims, 0.1, 0.5), RIM), darkest, 0.5).map((v, c) => Math.min(v, iris[c] * 0.8)) as Vec3
+  /** How much of the light arrives at something of a known colour. */
+  const shadeOf = (seen: Vec3 | null, color: Vec3): Vec3 => (seen ? (seen.map((v, c) => Math.min(1.1, Math.max(0.03, v / (color[c] * Math.max(0.3, lit[c]))))) as Vec3) : [...HALF])
+  const onEyes = mix(HALF, shadeOf(seenWhite, WHITE), sure)
+
+  // teeth, or the dark between them: what the opening of the mouth shows at its brightest
+  const opening = OPENINGS[2].map(at)
+  const width = Math.hypot(at(234)[0] - at(454)[0], at(234)[1] - at(454)[1])
+  const within: Vec3[] = []
+  if (Math.hypot(at(13)[0] - at(14)[0], at(13)[1] - at(14)[1]) > PARTED * width) each(scaled(opening, 0.8), (rgb) => within.push(rgb))
+  const inMouth = shadeOf(between(within, 0.7, 0.95), ENAMEL)
 
   const lips: Vec3[] = []
   const outer = LIPS.map(at)
@@ -130,5 +146,5 @@ export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light:
   const brows: Vec3[] = []
   for (const ring of BROWS) each(ring.map(at), (rgb, x, y) => brows.push(own(rgb, x, y)))
 
-  return { eyes: { iris, rim, white: [...WHITE] }, lips: between(lips, 0.2, 0.8), brows: between(brows, 0.02, 0.3), sharpness: radius }
+  return { eyes: { iris, rim, white: [...WHITE] }, shade: { eyes: onEyes, mouth: inMouth }, lips: between(lips, 0.2, 0.8), brows: between(brows, 0.02, 0.3), sharpness: radius }
 }
