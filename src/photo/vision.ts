@@ -10,13 +10,15 @@ import { guidedFilter, resizePlane, type Plane, type Rgba } from '@/core/image'
 import { assetUrl } from '@/core/load'
 import { loadModel } from './models'
 import { pixelsPerMetre } from './scale'
-import type { ClassMap, Crop, FaceResult, NormalMap, PersonBox, PosePoint, Reading } from './types'
+import type { ClassMap, Crop, Detail, FaceResult, NormalMap, PersonBox, PosePoint, Reading } from './types'
 
 export type VisionStep = 'person' | 'outline' | 'face' | 'hands' | 'classes' | 'surface'
 export type OnStep = (step: VisionStep, share: number) => void
 
 const BODY_SIZE = 1024
 const HEAD_SIZE = 768
+/** Longest side of the part of the photo that textures are taken from. */
+const DETAIL_SIZE = 4096
 
 // ---------- pixels ----------
 
@@ -42,6 +44,21 @@ function cut(photo: Source, crop: Crop, size: number): { canvas: OffscreenCanvas
   if (top > 0) g.drawImage(canvas, 0, top, size, 1, 0, 0, size, top)
   if (bottom < size) g.drawImage(canvas, 0, bottom - 1, size, 1, 0, bottom, size, size - bottom)
   return { canvas, image: g.getImageData(0, 0, size, size) }
+}
+
+/** The part of the photo around the person, at the photo's own sharpness. */
+function closeUp(photo: Source, left: number, top: number, right: number, bottom: number): Detail {
+  const margin = Math.max(right - left, bottom - top) * 0.03
+  const x = Math.max(0, Math.floor(left - margin))
+  const y = Math.max(0, Math.floor(top - margin))
+  const w = Math.min(photo.width, Math.ceil(right + margin)) - x
+  const h = Math.min(photo.height, Math.ceil(bottom + margin)) - y
+  const scale = Math.min(1, DETAIL_SIZE / Math.max(w, h))
+  const canvas = new OffscreenCanvas(Math.round(w * scale), Math.round(h * scale))
+  const g = canvas.getContext('2d', { willReadFrequently: true })!
+  g.imageSmoothingQuality = 'high'
+  g.drawImage(photo, x, y, w, h, 0, 0, canvas.width, canvas.height)
+  return { x, y, scale: canvas.width / w, image: g.getImageData(0, 0, canvas.width, canvas.height) }
 }
 
 /** Planar RGB (or BGR) tensor data from an RGBA image. */
@@ -427,6 +444,7 @@ export async function readPhoto(photo: Source, { person, focal = null, onStep = 
     face,
     hands,
     focal,
+    detail: closeUp(photo, left, top, right, bottom),
     body: { crop: bodyCrop, size: BODY_SIZE, image: bodyImage, matte: bodyMatte, classes: bodyClasses, normals: bodyNormals },
     head: { crop: headCrop, size: HEAD_SIZE, image: headImage, matte: headMatte, classes: headClasses, normals: headNormals },
   }

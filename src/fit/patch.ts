@@ -21,6 +21,8 @@ export class Patch {
   readonly binding: Binding
   private readonly base: Uint32Array
   private readonly stencils: Stencil[] = []
+  /** Points on the plane of symmetry. */
+  private readonly middle: number[] = []
 
   constructor(model: BodyModel, quads: ArrayLike<number>, levels: number) {
     const local = new Map<number, number>()
@@ -57,7 +59,13 @@ export class Patch {
         this.binding.ids[i * 3 + k] = this.base[three[k][0]]
         this.binding.weights[i * 3 + k] = three[k][1]
       }
+      if (three[0][1] > 0.999 && model.mirror[this.binding.ids[i * 3]] === this.binding.ids[i * 3]) this.middle.push(i)
     })
+  }
+
+  /** Height at rest of the lowest point between the legs. */
+  crotch(rest: ArrayLike<number>): number {
+    return this.middle.reduce((low, v) => Math.min(low, rest[v * 3 + 1]), Infinity)
   }
 
   /** Smooth points for positions (or any xyz) on the 19158 base vertices. */

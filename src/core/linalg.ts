@@ -160,6 +160,13 @@ export function levenbergMarquardt(
       }
     }
     for (let a = 0; a < n; a++) for (let b = 0; b < a; b++) jtj[a * n + b] = jtj[b * n + a]
+    // what stands at a limit and wants to go on stays there, and the others are solved without it
+    for (let a = 0; a < n; a++) {
+      const stuck = (lower && x[a] <= lower[a] && jtr[a] < 0) || (upper && x[a] >= upper[a] && jtr[a] > 0)
+      if (!stuck) continue
+      jtr[a] = 0
+      for (let b = 0; b < n; b++) if (b !== a) jtj[a * n + b] = jtj[b * n + a] = 0
+    }
     let improved = false
     for (let attempt = 0; attempt < 8; attempt++) {
       const damped = jtj.slice()

@@ -2,15 +2,7 @@
 import { distanceTo, gaussianBlur, samplePlane, type Plane, type Rgba } from '@/core/image'
 import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
 import { smoothstep } from '@/core/linalg'
-import type { NormalMap, Reading, View } from '@/photo/types'
-
-/** The part of the photo with the person in it, as sharp as the photo is. Pixel = (photo pixel - origin) x scale. */
-export interface Detail {
-  x: number
-  y: number
-  scale: number
-  image: Rgba
-}
+import type { Detail, NormalMap, Reading, View } from '@/photo/types'
 
 /** Materials in the order of `Shot.material`. */
 export const HAIR = 0
@@ -70,6 +62,11 @@ export class Shot {
     out[0] = this.camera.cx + this.camera.focal * px * inv
     out[1] = this.camera.cy - this.camera.focal * py * inv
     out[2] = inv
+  }
+
+  /** Pixel of the whole photo for a pixel of the detail image. */
+  toPhoto(x: number, y: number): [number, number] {
+    return [x / this.detail.scale + this.detail.x, y / this.detail.scale + this.detail.y]
   }
 
   /** 1 when nothing lies in front of a point, fading to 0 beside things that do. */

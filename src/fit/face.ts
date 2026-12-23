@@ -3,7 +3,7 @@
  * units, all at once, so that a smile in the photo ends up in the expression and not in the bones.
  */
 import type { BodyModel, BodyShape, Expression } from '@/body/BodyModel'
-import { BONE, type Pose, type Rig, type WorldPose } from '@/body/skeleton'
+import { BONE, type Rig, type WorldPose } from '@/body/skeleton'
 import { FACE_UNITS, SLIDERS, type FaceUnit } from '@/body/sliders'
 import { samplePlane, type Plane } from '@/core/image'
 import { solveBoxed } from '@/core/linalg'
@@ -34,7 +34,6 @@ export interface FaceInput {
   camera: PhotoCamera
   shape: BodyShape
   rig: Rig
-  pose: Pose
   world: WorldPose
   /** Depth measured in the head view, with the camera of that view. */
   depth?: { map: Plane; camera: PhotoCamera; toView: (x: number, y: number) => [number, number] }

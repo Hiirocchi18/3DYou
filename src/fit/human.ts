@@ -76,10 +76,11 @@ export class Human {
   constructor(
     readonly model: BodyModel,
     readonly start: BodyShape,
-    vertices: ArrayLike<number> = [],
+    /** Spread of build controls that differs from the usual one. */
+    spread: Partial<Record<keyof typeof MACRO_KNOBS, number>> = {},
   ) {
     this.jointNames = Object.keys(model.jointVertices)
-    this.probe(vertices)
+    this.probe([])
     const knob = (name: string, prior: number, sigma: number, low = -Infinity, high = Infinity, step = 1e-3) => {
       this.index.set(name, this.knobs.length)
       this.knobs.push({ name, prior, sigma, low, high, step })
@@ -97,7 +98,7 @@ export class Human {
       }
     for (const [name, sigma] of Object.entries(MACRO_KNOBS)) {
       const at = start.macros[name as keyof typeof MACRO_KNOBS]
-      knob(`macro.${name}`, at, sigma, name === 'age' ? 0.5 : 0, 1, 4e-3)
+      knob(`macro.${name}`, at, spread[name as keyof typeof MACRO_KNOBS] ?? sigma, name === 'age' ? 0.5 : 0, 1, 4e-3)
     }
     for (const [id, sigma] of Object.entries(DETAIL_KNOBS)) knob(`detail.${id}`, start.details[id] ?? 0, sigma, -1, 1, 4e-3)
   }

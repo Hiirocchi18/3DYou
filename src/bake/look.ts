@@ -1,0 +1,235 @@
+/**
+ * Reads the photo into the unrolled limbs: which cells it shows, in which colour, with which folds, as part of
+ * which garment, and what sits there only once (a zip, a logo, an open collar) and must not be repeated.
+ */
+import type { Patch } from '@/fit/patch'
+import { linearToLab } from '@/core/image'
+import { smoothstep } from '@/core/linalg'
+import type { FoundGarment } from '@/fit/garments'
+import type { Crop } from '@/photo/types'
+import { shade } from './light'
+import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
+import type { Roll, Unrolled } from './unroll'
+
+/** What the photo shows on one roll. */
+export interface Look {
+  roll: Roll
+  /** 1 where the photo shows this place well. */
+  known: Uint8Array
+  /** 1 where it is shown so directly that nothing else may cover it. */
+  firm: Uint8Array
+  /** Place in the detail image. */
+  x: Float32Array
+  y: Float32Array
+  /** Slopes of the seen surface against the mesh, around and along the limb. */
+  around: Float32Array
+  along: Float32Array
+  /** Number of the garment, -1 for skin. */
+  label: Int8Array
+  /** Light that falls on the place in the photo. */
+  lit: Float32Array
+  /** Own colour without that light, linear and as Lab. */
+  own: Float32Array
+  lab: Float32Array
+}
+
+/** Weakest light that is taken away. Below it the measurement says more about shadows than about the cloth. */
+const DARKEST = 0.4
+
+export interface LookInput {
+  patch: Patch
+  unrolled: Unrolled
+  /** Camera-space points and normals of the clothes layer. */
+  points: Float32Array
+  normals: Float32Array
+  shot: Shot
+  light: Float32Array
+  garments: FoundGarment[]
+  crop: Crop
+  /** Pixels of the detail image near a visible hand, where skin says nothing about openings in the cloth. */
+  hands: Uint8Array
+}
+
+/** Reads the photo into the rolls. */
+export function readLook(input: LookInput): Look[] {
+  const looks = input.unrolled.rolls.map((roll) => lookOf(roll, input))
+  input.garments.forEach((_, g) => brighten(looks, g))
+  return looks
+}
+
+const luminance = (rgb: Float32Array, i: number) => 0.21 * rgb[i * 3] + 0.72 * rgb[i * 3 + 1] + 0.07 * rgb[i * 3 + 2]
+
+/** What is brighter in the photo than its cloth usually is does not lie in the shade, whatever the measured light says. */
+function brighten(looks: Look[], garment: number): void {
+  const values: number[] = []
+  for (const { known, label, own } of looks) for (let i = 0; i < known.length; i += 3) if (known[i] && label[i] === garment) values.push(luminance(own, i))
+  if (!values.length) return
+  const usual = values.sort((a, b) => a - b)[values.length >> 1]
+  for (const { known, label, own, lit, lab } of looks)
+    for (let i = 0; i < known.length; i++) {
+      if (label[i] !== garment || !lit[i * 3]) continue
+      const seen = [0, 1, 2].map((k) => own[i * 3 + k] * lit[i * 3 + k])
+      const s = smoothstep(usual, 1.6 * usual, 0.21 * seen[0] + 0.72 * seen[1] + 0.07 * seen[2])
+      if (s <= 0) continue
+      for (let k = 0; k < 3; k++) {
+        const o = i * 3 + k
+        if (lit[o] < 1) lit[o] += (1 - lit[o]) * s
+        own[o] = Math.min(1, seen[k] / lit[o])
+      }
+      lab.set(linearToLab(own[i * 3], own[i * 3 + 1], own[i * 3 + 2]), i * 3)
+    }
+}
+
+function lookOf(roll: Roll, { patch, points, normals, shot, light, garments, crop, hands }: LookInput): Look {
+  const { columns, rows, triangle, b1, b2 } = roll
+  const cells = columns * rows
+  const out: Look = {
+    roll,
+    known: new Uint8Array(cells),
+    firm: new Uint8Array(cells),
+    x: new Float32Array(cells),
+    y: new Float32Array(cells),
+    around: new Float32Array(cells),
+    along: new Float32Array(cells),
+    label: new Int8Array(cells).fill(-1),
+    lit: new Float32Array(cells * 3).fill(1),
+    own: new Float32Array(cells * 3),
+    lab: new Float32Array(cells * 3),
+  }
+  const T = patch.triangles
+  const place = new Float32Array(cells * 3)
+  const normal = new Float32Array(cells * 3)
+  for (let i = 0; i < cells; i++) {
+    const t = triangle[i]
+    if (t < 0) continue
+    const w = [1 - b1[i] - b2[i], b1[i], b2[i]]
+    for (let k = 0; k < 3; k++) {
+      const v = T[t * 3 + k] * 3
+      for (let c = 0; c < 3; c++) {
+        place[i * 3 + c] += w[k] * points[v + c]
+        normal[i * 3 + c] += w[k] * normals[v + c]
+      }
+    }
+    const l = Math.hypot(normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]) || 1
+    for (let c = 0; c < 3; c++) normal[i * 3 + c] /= l
+  }
+  const at = new Float64Array(3)
+  const m = new Float64Array(3)
+  const share = new Float32Array(4)
+  const rgb = [0, 0, 0]
+  const lit = [0, 0, 0]
+  const size = garments[0]?.share.width ?? 1
+  const toView = (shot.image.width && size / (2 * crop.half)) || 1
+  const first = new Uint8Array(cells)
+  for (let i = 0; i < cells; i++) {
+    if (triangle[i] < 0) continue
+    const [px, py, pz] = [place[i * 3], place[i * 3 + 1], place[i * 3 + 2]]
+    const [nx, ny, nz] = [normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]]
+    shot.place(px, py, pz, at)
+    out.x[i] = at[0]
+    out.y[i] = at[1]
+    const facing = -(nx * px + ny * py + nz * pz) / Math.hypot(px, py, pz)
+    if (facing < 0.42 || shot.visible(at[0], at[1], at[2], 0.008) < 0.5) continue
+    if (shot.material(at[0], at[1], share) < 0.6) continue
+    if (share[HAIR] > 0.25 || share[CLOTH] + share[OTHER] + share[SKIN] < 0.5) continue
+    // which garment
+    const [u, v] = shot.toPhoto(at[0], at[1])
+    const j = Math.min(size - 1, Math.max(0, Math.floor((v - crop.cy + crop.half) * toView))) * size + Math.min(size - 1, Math.max(0, Math.floor((u - crop.cx + crop.half) * toView)))
+    let best = 0.5
+    garments.forEach((g, k) => {
+      if (g.share.data[j] > best) [best, out.label[i]] = [g.share.data[j], k]
+    })
+    if (out.label[i] < 0 && (hands[(at[1] | 0) * shot.image.width + (at[0] | 0)] || share[SKIN] < 0.5)) continue
+    first[i] = 1
+    out.firm[i] = facing > 0.6 ? 1 : 0
+    // relief and own colour
+    shot.normal(at[0], at[1], m)
+    const r = (i / columns) | 0
+    const c = i % columns
+    const right = r * columns + ((c + 1) % columns)
+    const left = r * columns + ((c + columns - 1) % columns)
+    const a = direction(place, triangle, left, right, nx, ny, nz)
+    const mn = Math.max(0.25, m[0] * nx + m[1] * ny + m[2] * nz)
+    if (a) {
+      // second direction: down the limb, at right angles to the first
+      const b = [a[1] * nz - a[2] * ny, a[2] * nx - a[0] * nz, a[0] * ny - a[1] * nx]
+      out.around[i] = clip((m[0] * a[0] + m[1] * a[1] + m[2] * a[2]) / mn)
+      out.along[i] = clip((m[0] * b[0] + m[1] * b[1] + m[2] * b[2]) / mn)
+    }
+    shot.color(at[0], at[1], rgb)
+    shade(light, m[0], m[1], m[2], lit)
+    for (let k = 0; k < 3; k++) {
+      out.lit[i * 3 + k] = Math.max(DARKEST, lit[k])
+      out.own[i * 3 + k] = Math.min(1, Math.max(0.0015, rgb[k] / out.lit[i * 3 + k]))
+    }
+    out.lab.set(linearToLab(out.own[i * 3], out.own[i * 3 + 1], out.own[i * 3 + 2]), i * 3)
+  }
+  // a calm edge: cells that stand alone or in thin strips are not worth copying
+  const cover = Float32Array.from(triangle, (t) => (t >= 0 ? 1 : 0))
+  const near = blur(Float32Array.from(first), columns, rows, 4)
+  const all = blur(cover, columns, rows, 4)
+  for (let i = 0; i < cells; i++) {
+    out.known[i] = first[i] && near[i] > 0.6 * all[i] ? 1 : 0
+    out.firm[i] &= out.known[i]
+  }
+  return out
+}
+
+const clip = (v: number) => Math.min(1.2, Math.max(-1.2, v))
+
+/** Unit direction from one cell to another, within the surface. */
+function direction(place: Float32Array, triangle: Int32Array, from: number, to: number, nx: number, ny: number, nz: number): [number, number, number] | null {
+  if (triangle[from] < 0 || triangle[to] < 0) return null
+  let x = place[to * 3] - place[from * 3]
+  let y = place[to * 3 + 1] - place[from * 3 + 1]
+  let z = place[to * 3 + 2] - place[from * 3 + 2]
+  const d = x * nx + y * ny + z * nz
+  x -= d * nx
+  y -= d * ny
+  z -= d * nz
+  const l = Math.hypot(x, y, z)
+  return l > 1e-7 ? [x / l, y / l, z / l] : null
+}
+
+/** Blur that wraps around the limb, with a radius around it and one along it, in cells. */
+export function blur(src: Float32Array, columns: number, rows: number, radius: number, tall = radius): Float32Array {
+  let now = src
+  const reach = Math.min(radius, (columns - 1) >> 1)
+  const sums = new Float64Array(columns)
+  for (let pass = 0; pass < 2; pass++) {
+    const across = new Float32Array(src.length)
+    for (let o = 0; o < src.length; o += columns) {
+      let sum = now[o]
+      for (let k = 1; k <= reach; k++) sum += now[o + k] + now[o + columns - k]
+      let next = reach + 1 < columns ? reach + 1 : 0
+      let last = columns - reach
+      if (last === columns) last = 0
+      for (let c = 0; c < columns; c++) {
+        across[o + c] = sum / (2 * reach + 1)
+        sum += now[o + next] - now[o + last]
+        if (++next === columns) next = 0
+        if (++last === columns) last = 0
+      }
+    }
+    const out = new Float32Array(src.length)
+    sums.fill(0)
+    let n = 0
+    for (let r = 0; r < Math.min(rows, tall); r++, n++) for (let c = 0; c < columns; c++) sums[c] += across[r * columns + c]
+    for (let r = 0; r < rows; r++) {
+      if (r + tall < rows) {
+        const o = (r + tall) * columns
+        for (let c = 0; c < columns; c++) sums[c] += across[o + c]
+        n++
+      }
+      if (r - tall - 1 >= 0) {
+        const o = (r - tall - 1) * columns
+        for (let c = 0; c < columns; c++) sums[c] -= across[o + c]
+        n--
+      }
+      const o = r * columns
+      for (let c = 0; c < columns; c++) out[o + c] = sums[c] / n
+    }
+    now = out
+  }
+  return now
+}

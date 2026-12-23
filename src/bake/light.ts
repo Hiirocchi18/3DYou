@@ -2,8 +2,10 @@
  * The light in the photo, measured on the person: every colour group (skin, each cloth) is taken to have one
  * colour of its own, and what remains is explained by light from all directions as nine spherical harmonics.
  */
+import { byteToLinear, linearToLab, type Plane } from '@/core/image'
 import { solveSPD } from '@/core/linalg'
-import type { Vec3 } from '@/core/vec'
+import { qInv, rotate, type Quat, type Vec3 } from '@/core/vec'
+import type { View } from '@/photo/types'
 
 /** What a matte surface answers to each coefficient; the counterpart of `shadeWith` in render/lights. */
 const RESPONSE = [0.282095, 0.488603 * (2 / 3), 0.488603 * (2 / 3), 0.488603 * (2 / 3), 1.092548 / 4, 1.092548 / 4, 0.315392 / 4, 1.092548 / 4, 0.546274 / 4]
@@ -30,6 +32,35 @@ export function shade(light: ArrayLike<number>, x: number, y: number, z: number,
     for (let i = 0; i < 9; i++) s += light[i * 3 + c] * scratch[i]
     out[c] = s
   }
+}
+
+/** The same light described in another frame. `turn` takes directions from the frame of `light` to the new one. */
+export function turnLight(light: ArrayLike<number>, turn: Quat): Float32Array {
+  const back = qInv(turn)
+  const a = new Float64Array(81)
+  const sums = [0, 1, 2].map(() => new Float64Array(9))
+  const b = new Float64Array(9)
+  const lit = [0, 0, 0]
+  const count = 90
+  for (let i = 0; i < count; i++) {
+    const y = 1 - (2 * i + 1) / count
+    const r = Math.sqrt(1 - y * y)
+    const to: Vec3 = [r * Math.cos(i * 2.39996), y, r * Math.sin(i * 2.39996)]
+    const from = rotate(back, to)
+    shade(light, from[0], from[1], from[2], lit)
+    responses(to[0], to[1], to[2], b)
+    for (let j = 0; j < 9; j++) {
+      for (let c = 0; c < 3; c++) sums[c][j] += b[j] * lit[c]
+      for (let k = 0; k < 9; k++) a[j * 9 + k] += b[j] * b[k]
+    }
+  }
+  const out = new Float32Array(27)
+  sums.forEach((r, c) => {
+    // a rotation never mixes bands, so nine numbers always suffice and the fit is exact
+    const x = solveSPD(a.slice(), r)
+    if (x) for (let j = 0; j < 9; j++) out[j * 3 + c] = x[j]
+  })
+  return out
 }
 
 export interface LightSamples {
@@ -129,11 +160,47 @@ export function measureLight({ normals, colors, groups, groupCount }: LightSampl
   return { light, albedo }
 }
 
+/** Number of cloth colours that are told apart, and how much their lightness counts. */
+const CLOTHS = 5
+const LIGHTNESS = 0.18
+
+/** Light on a person: skin is one group, the clothes are split by colour. The first own colour is that of the skin. */
+export function lightOn(view: View, mask: Plane): MeasuredLight {
+  const { size, normals: map, classes, image } = view
+  const normals: number[] = []
+  const colors: number[] = []
+  const groups: number[] = []
+  const features: number[] = []
+  const cloths: number[] = []
+  for (let y = 0; y < size; y += 4)
+    for (let x = 0; x < size; x += 4) {
+      const i = y * size + x
+      if (mask.data[i] < 0.95 || map.data[i * 3 + 2] < 0.15) continue
+      const skin = classes.bodySkin.data[i] + classes.faceSkin.data[i]
+      const cloth = classes.clothes.data[i]
+      if (skin < 0.85 && cloth < 0.85) continue
+      const rgb = [0, 1, 2].map((c) => byteToLinear(image.data[i * 4 + c]))
+      if (skin <= cloth) {
+        // the lit and the shaded side of one cloth differ in brightness, not in hue
+        const sum = rgb[0] + rgb[1] + rgb[2] + 0.02
+        features.push(linearToLab(rgb[0], rgb[1], rgb[2])[0] * LIGHTNESS, (rgb[0] / sum) * 120, (rgb[2] / sum) * 120)
+        cloths.push(groups.length)
+      }
+      normals.push(map.data[i * 3], map.data[i * 3 + 1], map.data[i * 3 + 2])
+      colors.push(...rgb)
+      groups.push(0)
+    }
+  const found = cluster(features, cloths.length, CLOTHS)
+  cloths.forEach((i, k) => (groups[i] = 1 + found.groups[k]))
+  return measureLight({ normals, colors, groups, groupCount: CLOTHS + 1 })
+}
+
 /** Groups colours by similarity. `features` holds three numbers per item. Returns the group of every item. */
 export function cluster(features: ArrayLike<number>, count: number, k: number, rounds = 12): { groups: Uint8Array; centres: Float64Array } {
   const centres = new Float64Array(k * 3)
   const groups = new Uint8Array(count)
   const away = new Float64Array(count).fill(Infinity)
+  if (!count) return { groups, centres }
   let next = 0
   for (let g = 0; g < k; g++) {
     // each new centre is the item that is worst explained so far; the first is the middle item

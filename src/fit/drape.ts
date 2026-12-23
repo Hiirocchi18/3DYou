@@ -105,13 +105,12 @@ export function drape(patch: Patch, points: Float32Array, edges: Edges): Float32
     if (ARM.test(name)) arm[i >> 2] += patch.weights[i]
     else if (LEG.test(name)) leg[i >> 2] += patch.weights[i]
   }
-  let crotch = Infinity
+  const crotch = patch.crotch(points)
   let top = 0
   let ankle = 0.1
   let shoulder = 0
   for (let v = 0; v < n; v++) {
-    const [x, y] = [Math.abs(points[v * 3]), points[v * 3 + 1]]
-    if (x < 0.015 && arm[v] < 0.5) crotch = Math.min(crotch, y)
+    const y = points[v * 3 + 1]
     if (arm[v] < 0.5) top = Math.max(top, y)
     if (arm[v] > 0.45 && arm[v] < 0.55) shoulder = Math.max(shoulder, y)
   }

@@ -56,6 +56,14 @@ export interface FaceResult {
   expression: Expression
 }
 
+/** The part of the photo with the person in it, as sharp as the photo is. Pixel = (photo pixel - origin) x scale. */
+export interface Detail {
+  x: number
+  y: number
+  scale: number
+  image: Rgba
+}
+
 /** Everything the networks report about the person in the photo. */
 export interface Reading {
   width: number
@@ -67,6 +75,7 @@ export interface Reading {
   hands: { l: Float32Array | null; r: Float32Array | null }
   body: View
   head: View
+  detail: Detail
   /** Focal length as a multiple of the longer photo side, when the camera recorded it. */
   focal: number | null
 }

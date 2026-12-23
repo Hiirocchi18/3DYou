@@ -14,9 +14,9 @@ import { spreadValues } from '@/fit/register'
 import { OPENINGS } from '@/fit/skin'
 import { aboveHairline, skullOf } from '@/hair/scalp'
 import type { Vec3 } from '@/core/vec'
-import type { FaceResult } from '@/photo/types'
+import type { Detail, FaceResult } from '@/photo/types'
 import { shade } from './light'
-import { HAIR, SKIN, type Detail, type Shot } from './shot'
+import { HAIR, SKIN, type Shot } from './shot'
 import { encodeNormal, uvGradients } from './tangent'
 
 export interface SkinBake {

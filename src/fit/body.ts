@@ -26,6 +26,8 @@ export interface BodyFit {
 
 export interface BodyOptions {
   start: BodyShape
+  /** How far the build (narrow or broad shoulders) may move away from the start: little when the person named it. */
+  frameSpread?: number
   /** Standing height in metres, or null when the person did not say. */
   height: number | null
   onRound?: (round: number, rounds: number) => void
@@ -198,7 +200,7 @@ function spreadTriangles(model: BodyModel, positions: Float32Array, spacing: num
   return Uint32Array.from(out)
 }
 
-export function fitBody(model: BodyModel, reading: Reading, { start, height, onRound = () => {} }: BodyOptions): BodyFit {
+export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread = 0.12, height, onRound = () => {} }: BodyOptions): BodyFit {
   const { pose, body, width, height: tall } = reading
   const { crop, size } = body
   const ppm0 = pixelsPerMetre(pose)
@@ -217,7 +219,10 @@ export function fitBody(model: BodyModel, reading: Reading, { start, height, onR
   const cloth = shrink(body.classes.clothes)
   const inside = shrink(mask)
 
-  const human = new Human(model, start)
+  // a photo does not tell the size of a person, only their proportions
+  const tallness = height ?? 1.7 + 0.13 * (start.macros.frame - 0.5)
+
+  const human = new Human(model, start, { frame: frameSpread })
   const full = new Float32Array(SKIN_VERTS * 3)
   const triangles = spreadTriangles(model, model.shape(start), 0.045)
   const { face, hands } = reading
@@ -333,7 +338,8 @@ export function fitBody(model: BodyModel, reading: Reading, { start, height, onR
 
     const residuals = (v: Float64Array, out: Float64Array) => {
       const state = human.evaluate(v)
-      const pxm = focal / Math.exp(v[2])
+      // a fixed scale: with the scale of the moment, a smaller person would make every error look smaller
+      const pxm = ppm0
       let n = 0
       for (const [i, k] of priors) out[n++] = (v[i] - k.prior) / k.sigma
       for (const [id, place, sigma] of POINTS) {
@@ -360,7 +366,7 @@ export function fitBody(model: BodyModel, reading: Reading, { start, height, onR
         const direction = unit(sub(placeOf(state, to), placeOf(state, from)))
         out[n++] = (round.limbs * Math.sqrt(visibility(a, b)) * (direction[2] - landmarkZ[k])) / sigma
       })
-      out[n++] = height === null ? 0 : (state.joints.head_top[1] - height) / 0.004
+      out[n++] = (state.joints.head_top[1] - tallness) / (height === null ? 0.03 : 0.004)
       const lean = uprightOf(state)
       out[n++] = Math.atan2(lean[2], lean[1]) / 0.12
       out[n++] = Math.atan2(lean[0], lean[1]) / 0.12
