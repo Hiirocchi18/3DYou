@@ -1,0 +1,363 @@
+.measure {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: 26px 16px;
+  overflow: hidden auto;
+}
+
+.tag {
+  width: min(920px, 100%);
+}
+
+.back {
+  position: absolute;
+  top: 10px;
+  left: 26px;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: auto minmax(280px, 1fr);
+  gap: 30px;
+  align-items: center;
+}
+
+.frame {
+  position: relative;
+  justify-self: center;
+  width: min(46vw, 480px, calc(min(68dvh, 640px) * var(--aspect)));
+  aspect-ratio: var(--aspect);
+  border-radius: 4px;
+  background: var(--paper-2);
+  overflow: hidden;
+}
+
+.photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.noPreview {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 24px;
+  color: var(--ink-2);
+  text-align: center;
+}
+
+.marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.outline path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 5;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  animation: draw 1200ms ease-out both;
+}
+
+.outline path + path {
+  stroke: #16130f;
+  stroke-width: 1.6;
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.points,
+.hand path + path {
+  fill: none;
+  stroke: #ffd533;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  animation: appear 500ms ease-out both;
+}
+
+.hand path:first-child {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.85);
+  stroke-width: 1.6;
+}
+
+.hand path + path {
+  stroke-width: 4.5;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.tapeMark {
+  animation: appear 300ms ease-out both;
+}
+
+.tapeMark path {
+  fill: none;
+  stroke-linejoin: round;
+}
+
+.tapeEdge {
+  stroke: rgb(22 19 15 / 0.75);
+}
+
+.tapeBand {
+  stroke: #ffd533;
+}
+
+.tapeTicks {
+  stroke: #16130f;
+}
+
+.tapeMark rect {
+  fill: #fff;
+  stroke: #16130f;
+  stroke-width: 1;
+}
+
+.tapeMark text {
+  fill: #16130f;
+  font-family: var(--font-text);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.sweep {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 22%;
+  background: linear-gradient(transparent, rgb(255 255 255 / 0.34));
+  border-bottom: 2px solid #fff;
+  animation: sweep 3.4s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+}
+
+@keyframes sweep {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(455%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sweep {
+    display: none;
+  }
+}
+
+.person {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: rgb(255 213 51 / 0.12);
+  box-shadow: 0 0 0 1px var(--tape-ink), 0 0 0 4px var(--tape), 0 0 0 5px var(--tape-ink);
+}
+
+.person:hover {
+  background: rgb(255 213 51 / 0.34);
+}
+
+.person span {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  padding: 4px 9px;
+  border-radius: 5px;
+  background: #fff;
+  color: #16130f;
+  font-size: 14px;
+  font-weight: 650;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.side {
+  display: grid;
+  gap: 18px;
+  align-content: center;
+}
+
+.side h1 {
+  font-size: 29px;
+  outline: none;
+}
+
+.height {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 118px;
+  gap: 8px;
+  align-items: start;
+}
+
+.height > fieldset {
+  margin-top: 27px;
+}
+
+.builds {
+  display: grid;
+  gap: 6px;
+}
+
+.small {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.text {
+  font-size: 16px;
+}
+
+.go {
+  display: grid;
+  gap: 8px;
+  text-align: center;
+}
+
+.buttons {
+  display: grid;
+  gap: 8px;
+}
+
+.tips {
+  display: grid;
+  gap: 6px;
+  padding-left: 18px;
+  color: var(--ink-2);
+  list-style: disc;
+}
+
+.face {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+}
+
+.face:has(input:focus-visible) {
+  border-radius: var(--radius-control);
+  outline: 3px solid var(--ink);
+  outline-offset: 4px;
+}
+
+.faceDrop {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-control);
+  background: var(--paper-2);
+  color: var(--ink-2);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.faceDrop:hover {
+  background: var(--paper-3);
+}
+
+.faceDrop img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.faceLabel {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.now {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.steps {
+  display: grid;
+  gap: 7px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.steps li {
+  position: relative;
+  padding-left: 24px;
+}
+
+.steps li::before {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 3px;
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1.5px var(--ink-2);
+}
+
+.steps li[data-state='done']::before {
+  background: var(--ink-2);
+}
+
+.steps li[data-state='now'] {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.steps li[data-state='now']::before {
+  background: var(--tape);
+  box-shadow: 0 0 0 1.5px var(--ink);
+}
+
+@media (max-width: 760px) {
+  .measure {
+    padding: 22px 12px;
+  }
+
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .frame {
+    width: min(100%, calc(max(42dvh, 230px) * var(--aspect)));
+  }
+
+  .side h1 {
+    font-size: 25px;
+  }
+}
+
+@media (max-width: 440px) {
+  .tag > div {
+    padding-inline: 18px;
+  }
+
+  .builds div {
+    grid-template-columns: 1fr 1fr;
+    grid-auto-flow: row;
+  }
+
+  .steps {
+    display: none;
+  }
+}

@@ -1,0 +1,109 @@
+/** Keeps the open avatar in this browser while somebody works on it, and saves on request. */
+import { create } from 'zustand'
+import type { StoreApi } from 'zustand'
+import type { AvatarState } from '@/avatar/store'
+import { services } from './services'
+import type { StudioSession } from './session'
+import { useSettings } from './settings'
+
+export type SaveState = { state: 'never' } | { state: 'dirty' } | { state: 'saving' } | { state: 'saved'; at: number } | { state: 'failed'; message: string }
+
+export const useSaving = create<{ save: SaveState }>()(() => ({ save: { state: 'never' } }))
+
+/** The version in this browser that the open avatar came from. */
+let opened: { id: string; at: number } | null = null
+
+/** Call before a project from this browser is opened, so that it does not look unsaved. */
+export function openedFromBrowser(id: string, at: number): void {
+  opened = { id, at }
+}
+
+/** Call after a project was deleted, so that nothing claims it is still there. */
+export function deletedFromBrowser(id: string): void {
+  if (opened?.id !== id) return
+  opened = null
+  useSaving.setState({ save: { state: 'never' } })
+}
+
+const initial = (id: string): SaveState => (opened?.id === id ? { state: 'saved', at: opened.at } : { state: 'never' })
+
+/** Rest after the last change before anything is written, in milliseconds. */
+const QUIET = 1800
+/** Pictures for the list of projects are made at most this often. */
+const PICTURE_EVERY = 45_000
+
+export class Saver {
+  private timer: ReturnType<typeof setTimeout> | undefined
+  private running: Promise<boolean> | null = null
+  private picture: { id: string; at: number; blob: Blob | null } | null = null
+  private readonly stop: (() => void)[] = []
+
+  constructor(
+    private readonly store: StoreApi<AvatarState>,
+    private readonly session: () => StudioSession | null,
+  ) {
+    useSaving.setState({ save: initial(store.getState().id) })
+    this.stop.push(
+      store.subscribe((now, before) => {
+        if (now.id !== before.id) return useSaving.setState({ save: initial(now.id) })
+        if (now.spec === before.spec && now.hair === before.hair) return
+        useSaving.setState({ save: { state: 'dirty' } })
+        this.plan()
+      }),
+      useSettings.subscribe((now, before) => {
+        if (now.autosave && !before.autosave) this.plan()
+        if (!now.autosave) clearTimeout(this.timer)
+      }),
+    )
+  }
+
+  private plan(): void {
+    clearTimeout(this.timer)
+    if (useSettings.getState().autosave) this.timer = setTimeout(() => void this.save(), QUIET)
+  }
+
+  /** The open avatar as a project, with a small picture of it. */
+  async project(fresh = false) {
+    const { id, spec, scan, hair } = this.store.getState()
+    const old = this.picture
+    const session = this.session()
+    if (session && (fresh || old?.id !== id || Date.now() - old.at > PICTURE_EVERY)) {
+      const blob = await session.still({ width: 240, height: 320 }).catch(() => old?.blob ?? null)
+      this.picture = { id, at: Date.now(), blob }
+    }
+    return { id, spec, scan, hair: { ...hair }, thumbnail: this.picture?.id === id ? this.picture.blob : null }
+  }
+
+  /** True when the newest version is in this browser. */
+  async save(fresh = false): Promise<boolean> {
+    clearTimeout(this.timer)
+    // two writes at the same time could end in the wrong order
+    if (this.running) await this.running
+    this.running = this.write(fresh)
+    try {
+      return await this.running
+    } finally {
+      this.running = null
+    }
+  }
+
+  private async write(fresh: boolean): Promise<boolean> {
+    const { spec } = this.store.getState()
+    useSaving.setState({ save: { state: 'saving' } })
+    try {
+      const { saveLocal } = await services.project()
+      const { saved } = await saveLocal(await this.project(fresh))
+      opened = { id: this.store.getState().id, at: saved }
+      useSaving.setState({ save: this.store.getState().spec === spec ? { state: 'saved', at: saved } : { state: 'dirty' } })
+      return true
+    } catch (error) {
+      useSaving.setState({ save: { state: 'failed', message: error instanceof Error ? error.message : 'The project could not be saved in this browser.' } })
+      return false
+    }
+  }
+
+  dispose(): void {
+    clearTimeout(this.timer)
+    for (const stop of this.stop) stop()
+  }
+}

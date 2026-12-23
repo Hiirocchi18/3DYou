@@ -1,0 +1,429 @@
+.studio {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 76px 348px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: 'tabs panel stage';
+  background: var(--paper);
+}
+
+/* --- stage --- */
+
+.stage {
+  position: relative;
+  grid-area: stage;
+  min-width: 0;
+  min-height: 0;
+  background: var(--wall);
+  overflow: hidden;
+  container: stage / size;
+}
+
+.host,
+.host canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.host canvas {
+  display: block;
+  touch-action: none;
+}
+
+.trouble {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  background: var(--wall);
+  text-align: center;
+}
+
+.trouble h2 {
+  font-size: 24px;
+}
+
+.trouble p {
+  max-width: 46ch;
+}
+
+.troubleButtons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* --- top bar --- */
+
+.top {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 12;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  pointer-events: none;
+}
+
+.top > * {
+  pointer-events: auto;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: var(--control);
+  padding: 0 6px 0 14px;
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+
+.wordmark {
+  font: 850 19px/1 var(--font-display);
+  font-stretch: 150%;
+  letter-spacing: -0.02em;
+}
+
+/* an invisible copy of the text gives the field the width of its words */
+.name {
+  position: relative;
+  display: inline-grid;
+  min-width: 48px;
+  max-width: 220px;
+  border-left: 1px solid var(--line);
+}
+
+.name::after {
+  content: attr(data-value) ' ';
+  visibility: hidden;
+  height: 0;
+  padding: 0 10px;
+  overflow: hidden;
+  white-space: pre;
+  font-size: 15px;
+}
+
+.name input {
+  width: 100%;
+  min-width: 0;
+  height: calc(var(--control) - 8px);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 15px;
+  text-overflow: ellipsis;
+}
+
+.name input:hover,
+.name input:focus {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.group,
+.more {
+  display: flex;
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+
+.more {
+  position: relative;
+}
+
+.save {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: var(--control);
+  padding: 0 13px 0 11px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 14px;
+  transition: background var(--fast);
+}
+
+.save:hover:not(:disabled) {
+  background: var(--paper-2);
+}
+
+.save svg {
+  width: 18px;
+  height: 18px;
+}
+
+.save[data-state='saved'] svg {
+  color: var(--ok);
+}
+
+.save[data-state='failed'] {
+  color: var(--warn);
+}
+
+.export {
+  box-shadow: var(--shadow);
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 5;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  margin: 0;
+  padding: 6px;
+  border-radius: var(--radius);
+  background: var(--paper);
+  box-shadow: var(--shadow-high);
+  list-style: none;
+}
+
+.menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--control);
+  padding: 0 14px 0 10px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  text-align: left;
+}
+
+.menu button:hover {
+  background: var(--paper-2);
+}
+
+.menu svg {
+  width: 18px;
+  height: 18px;
+  color: var(--ink-2);
+}
+
+/* --- tabs --- */
+
+.tabs {
+  display: flex;
+  flex-direction: column;
+  grid-area: tabs;
+  gap: 2px;
+  padding: 12px 6px;
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.tab {
+  position: relative;
+  display: grid;
+  flex: none;
+  justify-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 11px 0 9px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink-2);
+  font: 650 13px/1 var(--font-text);
+}
+
+.tab svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.8;
+}
+
+.tab:hover {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+
+.tab[aria-selected='true'] {
+  background: var(--tape);
+  color: var(--tape-ink);
+}
+
+/* --- panel --- */
+
+.panel {
+  grid-area: panel;
+  min-width: 0;
+  padding: 0 18px 32px;
+  background: var(--paper);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--paper-3) transparent;
+}
+
+.panel:focus {
+  outline: 0;
+}
+
+/* --- narrow stages --- */
+
+@container stage (max-width: 760px) {
+  .top {
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .actions {
+    gap: 6px;
+  }
+
+  .name,
+  .wideOnly,
+  .exportLabel {
+    display: none;
+  }
+
+  .export {
+    width: var(--control);
+    padding: 0;
+  }
+}
+
+@container stage (max-width: 480px) {
+  .top {
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .actions {
+    gap: 4px;
+  }
+
+  .save {
+    justify-content: center;
+    width: var(--control);
+    padding: 0;
+  }
+
+  .save span {
+    display: none;
+  }
+}
+
+/* the wordmark gives way before any tool does */
+@container stage (max-width: 400px) {
+  .brand {
+    display: none;
+  }
+
+  .actions {
+    justify-content: space-between;
+    width: 100%;
+  }
+}
+
+@media (max-width: 999px) {
+  .studio {
+    grid-template-columns: 64px 300px minmax(0, 1fr);
+  }
+}
+
+/* phones and narrow panes: stage, tabs, sheet */
+@media (max-width: 760px) {
+  .studio {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 50% auto minmax(0, 1fr);
+    grid-template-areas: 'stage' 'tabs' 'panel';
+  }
+
+  .tabs {
+    flex-direction: row;
+    gap: 0;
+    padding: 6px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    overflow: auto hidden;
+  }
+
+  .tab {
+    flex: 1 0 auto;
+    gap: 3px;
+    width: auto;
+    min-width: 52px;
+    padding: 7px 8px 6px;
+    font-size: 13px;
+  }
+
+  .tab svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .panel {
+    padding-inline: 14px;
+  }
+}
+
+/* all seven tabs stay in sight on the smallest phones */
+@media (max-width: 379px) {
+  .tabs {
+    padding-inline: 2px;
+  }
+
+  .tab {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 0;
+    font-size: 12px;
+    letter-spacing: -0.01em;
+  }
+}
+
+/* phones on their side keep the panel beside the stage */
+@media (max-height: 480px) and (min-width: 600px) {
+  .studio {
+    grid-template-columns: 58px minmax(240px, 40%) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: 'tabs panel stage';
+  }
+
+  .tabs {
+    flex-direction: column;
+    padding: 6px 4px;
+    border-right: 1px solid var(--line);
+    border-bottom: 0;
+    overflow: hidden auto;
+  }
+
+  .tab {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    padding: 7px 0 6px;
+  }
+}

@@ -1,5 +1,5 @@
 import { ChevronDown, CircleCheck, Info, TriangleAlert, X } from 'lucide-react'
-import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useLayoutEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react'
 import { IconButton } from './Button'
 import css from './kit.module.css'
 
@@ -54,18 +54,29 @@ export function SwingTag({ className = '', children }: { className?: string; chi
 export function Dialog({ title, open, onClose, actions, children }: { title: string; open: boolean; onClose: () => void; actions?: ReactNode; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()
-  useEffect(() => {
+  const wanted = useRef(open)
+  // before the element leaves the page, so that the focus can go back to where it was
+  useLayoutEffect(() => {
     const dialog = ref.current
-    if (!dialog) return
-    if (open && !dialog.open) dialog.showModal()
-    if (!open && dialog.open) dialog.close()
+    wanted.current = open
+    if (!open || !dialog) return
+    dialog.showModal()
+    return () => {
+      wanted.current = false
+      dialog.close()
+    }
   }, [open])
   return (
     <dialog
       ref={ref}
       className={css.dialog}
       aria-labelledby={id}
-      onClose={onClose}
+      onCancel={(e) => {
+        e.preventDefault()
+        onClose()
+      }}
+      // some browsers close it by force; closing it from here is no news
+      onClose={() => wanted.current && !ref.current?.open && onClose()}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
@@ -75,9 +86,11 @@ export function Dialog({ title, open, onClose, actions, children }: { title: str
           <div className={css.dialogClose}>
             <IconButton label="Close" icon={X} onClick={onClose} />
           </div>
-          <div className={css.dialogBody}>
-            <h2 id={id}>{title}</h2>
-            {children}
+          <div className={css.dialogFrame}>
+            <div className={css.dialogBody}>
+              <h2 id={id}>{title}</h2>
+              {children}
+            </div>
             {actions && <div className={css.dialogActions}>{actions}</div>}
           </div>
         </SwingTag>

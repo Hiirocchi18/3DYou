@@ -1,0 +1,37 @@
+import { wear, type OutfitItem } from '@/avatar/spec'
+import type { GarmentSlot, Scan } from '@/avatar/types'
+import { WARDROBE, type GarmentInfo } from '@/wardrobe'
+
+const byId = new Map(WARDROBE.map((g) => [g.id, g]))
+export const garmentInfo = (id: string): GarmentInfo | undefined => byId.get(id)
+export const garmentLabel = (id: string, scan: Scan | null): string => byId.get(id)?.label ?? scan?.garments.find((g) => g.id === id)?.label ?? 'Garment'
+export const garmentSlot = (id: string, scan: Scan | null): GarmentSlot => byId.get(id)?.slot ?? scan?.garments.find((g) => g.id === id)?.slot ?? 'top'
+
+/** From the skin outwards. */
+const RANK: Record<GarmentSlot, number> = { socks: 0, top: 1, bottom: 2, dress: 2, shoes: 3, outer: 4, glasses: 5, accessory: 5, hat: 6 }
+/** What has to come off for a new piece. Tops can be layered on request. */
+const REPLACES: Record<GarmentSlot, GarmentSlot[]> = {
+  top: ['top', 'dress'], bottom: ['bottom', 'dress'], dress: ['dress', 'top', 'bottom'], outer: ['outer'], shoes: ['shoes'], socks: ['socks'], hat: ['hat'], glasses: ['glasses'], accessory: [],
+}
+
+/** Puts a piece on. With `layer` it goes over tops and dresses that are already worn. */
+export function putOn(outfit: readonly OutfitItem[], garment: string, scan: Scan | null, layer = false): OutfitItem[] {
+  const slot = garmentSlot(garment, scan)
+  const off = layer && (slot === 'top' || slot === 'outer') ? [] : REPLACES[slot]
+  const kept = outfit.filter((item) => item.garment !== garment && !off.includes(garmentSlot(item.garment, scan)))
+  let at = kept.length
+  while (at > 0 && RANK[garmentSlot(kept[at - 1].garment, scan)] > RANK[slot]) at--
+  return [...kept.slice(0, at), wear(garment), ...kept.slice(at)]
+}
+
+export const takeOff = (outfit: readonly OutfitItem[], garment: string): OutfitItem[] => outfit.filter((item) => item.garment !== garment)
+
+/** Moves a piece one place outwards (+1) or inwards (-1). */
+export function moveLayer(outfit: readonly OutfitItem[], garment: string, by: 1 | -1): OutfitItem[] {
+  const at = outfit.findIndex((item) => item.garment === garment)
+  const to = at + by
+  if (at < 0 || to < 0 || to >= outfit.length) return [...outfit]
+  const next = [...outfit]
+  ;[next[at], next[to]] = [next[to], next[at]]
+  return next
+}

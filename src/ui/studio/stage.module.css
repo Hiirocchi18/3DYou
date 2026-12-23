@@ -1,0 +1,361 @@
+.keys {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.keys:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: -6px;
+}
+
+/* --- views --- */
+
+.shots {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  display: grid;
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  transform: translateY(-50%);
+}
+
+.shots [data-on] {
+  background: var(--tape);
+  color: var(--tape-ink);
+}
+
+/* --- transport --- */
+
+.transport {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 24px);
+  padding: 4px 14px 4px 4px;
+  border-radius: var(--radius);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  transform: translateX(-50%);
+}
+
+.clip {
+  min-width: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  font-weight: 600;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scrub {
+  flex: 1 1 200px;
+  width: 200px;
+  min-width: 60px;
+  height: 28px;
+  margin: 0;
+  background: transparent;
+  appearance: none;
+  cursor: pointer;
+}
+
+.scrub::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--paper-3);
+}
+
+.scrub::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--paper-3);
+}
+
+.scrub::-webkit-slider-thumb {
+  width: 4px;
+  height: 20px;
+  margin-top: -8px;
+  border-radius: 2px;
+  background: var(--ink);
+  appearance: none;
+}
+
+.scrub::-moz-range-thumb {
+  width: 4px;
+  height: 20px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--ink);
+}
+
+.clock {
+  flex: none;
+  min-width: 82px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* --- messages --- */
+
+.working {
+  position: absolute;
+  top: calc(var(--control) + 28px);
+  left: 16px;
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  max-width: min(360px, calc(100% - 90px));
+}
+
+.busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 8px;
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.said {
+  position: absolute;
+  bottom: 78px;
+  left: 50%;
+  z-index: 3;
+  width: max-content;
+  max-width: min(420px, calc(100% - 32px));
+  transform: translateX(-50%);
+}
+
+.working > [role='alert'] > *,
+.said > * {
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+
+/* --- comparing --- */
+
+.compare {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.photoSide {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 calc(100% - var(--share) * 100%) 0 0);
+  overflow: hidden;
+}
+
+.photoFrame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+.photoFrame canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.wipeLine {
+  position: absolute;
+  inset-block: 0;
+  left: calc(var(--share) * 100%);
+  width: 4px;
+  margin-left: -2px;
+  background: var(--tape);
+  box-shadow: 0 0 0 1px var(--tape-ink);
+  pointer-events: none;
+}
+
+.wipeLine::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 30px;
+  height: 44px;
+  border-radius: 6px;
+  background: repeating-linear-gradient(90deg, transparent 0 7px, var(--tape-ink) 7px 8.5px) 2px 50% / 100% 40% no-repeat, var(--tape);
+  box-shadow: 0 0 0 1px var(--tape-ink);
+  transform: translate(-50%, -50%);
+}
+
+.sideLabel {
+  position: absolute;
+  bottom: 76px;
+  left: calc(var(--share) * 100%);
+  padding: 3px 10px;
+  border-radius: 6px;
+  background: var(--paper);
+  font-weight: 600;
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.sideLabel[data-side='photo'] {
+  transform: translateX(calc(-100% - 12px));
+}
+
+.sideLabel[data-side='avatar'] {
+  transform: translateX(12px);
+}
+
+/* the whole stage is the slider, so that the line can be caught anywhere */
+.wipe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+}
+
+.compare:has(.wipe:focus-visible) .wipeLine::after {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.endCompare {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  box-shadow: var(--shadow);
+  transform: translateX(-50%);
+}
+
+/* --- posing --- */
+
+.handles {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.handle {
+  position: absolute;
+  top: -22px;
+  left: -22px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.handle[hidden] {
+  display: none;
+}
+
+.handle span {
+  width: 16px;
+  height: 16px;
+  border: 3px solid var(--tape);
+  border-radius: 50%;
+  background: var(--tape-ink);
+  box-shadow: 0 0 0 1px var(--tape-ink);
+  transition: transform var(--fast);
+}
+
+.handle:hover span,
+.handle:active span {
+  transform: scale(1.35);
+}
+
+.handle:active {
+  cursor: grabbing;
+}
+
+.handle:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: -6px;
+}
+
+.poseTools {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  width: max-content;
+  max-width: calc(100% - 20px);
+  padding: 4px;
+  border-radius: var(--radius);
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  transform: translateX(-50%);
+}
+
+@container stage (max-width: 480px) or (max-height: 460px) {
+  .shots {
+    right: 8px;
+  }
+
+  .shots button {
+    width: 36px;
+    height: 36px;
+  }
+
+  .transport {
+    right: 56px;
+    bottom: 8px;
+    left: 8px;
+    width: auto;
+    max-width: none;
+    transform: none;
+  }
+
+  .clock {
+    display: none;
+  }
+
+  .scrub {
+    flex-basis: 80px;
+  }
+
+  .said {
+    bottom: 66px;
+  }
+
+  .poseTools {
+    bottom: 8px;
+  }
+}
+
+/* the stage is half as high as a phone: six buttons share what the bar above leaves */
+@media (max-width: 760px) {
+  .shots {
+    top: 60px;
+    transform: none;
+  }
+
+  .shots button {
+    height: clamp(34px, calc((50dvh - 70px) / 6), 44px);
+    min-height: 0;
+  }
+}

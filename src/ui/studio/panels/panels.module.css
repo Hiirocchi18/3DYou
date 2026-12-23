@@ -1,0 +1,550 @@
+.head {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  min-height: 62px;
+  margin-inline: -18px;
+  padding: 12px 18px 8px;
+  background: var(--paper);
+}
+
+.head h2 {
+  font-size: 27px;
+  line-height: 1.1;
+  transition: font-stretch var(--fast);
+}
+
+.backTo {
+  height: 32px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+
+.start {
+  justify-self: start;
+}
+
+.first {
+  margin-bottom: 18px;
+}
+
+.note {
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.problem {
+  color: var(--warn);
+  font-size: 14px;
+}
+
+.link {
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.remarkBox {
+  margin-bottom: 18px;
+}
+
+.remarks {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* --- body --- */
+
+.units {
+  width: 128px;
+}
+
+.measures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 8px;
+  min-height: 92px;
+  margin: 0;
+}
+
+.measures dt {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.measures dd {
+  margin: 0;
+  font: 700 17px/1.3 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- words that can be chosen: expressions, looks --- */
+
+.words {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.word {
+  min-height: var(--control);
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--paper-2);
+  font-weight: 550;
+  font-size: 14px;
+}
+
+.word:hover,
+.look:hover {
+  background: var(--paper-3);
+}
+
+.word[aria-pressed='true'],
+.look[aria-pressed='true'],
+.skinPhoto[aria-pressed='true'],
+.toggleButton[aria-pressed='true'] {
+  box-shadow: 0 0 0 1px var(--ink), 0 0 0 4px var(--tape), 0 0 0 5px var(--ink);
+}
+
+.looks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.look {
+  display: grid;
+  align-content: start;
+  gap: 1px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--paper-2);
+  text-align: left;
+}
+
+.look span {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.units52 {
+  display: grid;
+  gap: 14px;
+}
+
+.units52 h4 {
+  margin-top: 6px;
+  font-size: 14px;
+}
+
+/* --- pictures in cards --- */
+
+.lock {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, rgb(255 255 255 / 0.22), transparent 45%, rgb(0 0 0 / 0.25));
+}
+
+.lock img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photoCard,
+.noneCard {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 6px;
+  color: var(--ink-2);
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.photoCard {
+  background: var(--wall);
+  color: var(--ink);
+}
+
+.noneCard::before {
+  content: '';
+  width: 42%;
+  aspect-ratio: 1;
+  border: 2px solid var(--ink-2);
+  border-radius: 50%;
+  background: linear-gradient(45deg, transparent calc(50% - 1px), var(--ink-2) 0 calc(50% + 1px), transparent 0);
+}
+
+/* --- outfit --- */
+
+.rail {
+  position: relative;
+  margin-inline: -18px;
+  padding: 10px 18px 6px;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--paper-3) transparent;
+}
+
+.rail ol {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  min-width: 100%;
+  width: max-content;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* the bar the hangers hang on */
+.rail ol::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 0;
+  left: 0;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+
+.rail button {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  width: 84px;
+  padding: 0 4px 6px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.rail button svg {
+  width: 40px;
+  height: 26px;
+  margin-bottom: -6px;
+}
+
+.rail button img,
+.rail .cloth,
+.rail .photoCard {
+  position: static;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--radius-small);
+  background: var(--paper-2);
+  object-fit: contain;
+}
+
+.rail button:hover img {
+  background: var(--paper-3);
+}
+
+.rail button[aria-pressed='true'] img,
+.rail button[aria-pressed='true'] .cloth,
+.rail button[aria-pressed='true'] .photoCard {
+  box-shadow: 0 0 0 1px var(--ink), 0 0 0 4px var(--tape), 0 0 0 5px var(--ink);
+}
+
+.rail button > span:last-child {
+  margin-top: 6px;
+}
+
+.rail .cloth {
+  object-fit: cover;
+}
+
+.garmentTag {
+  --shadow: 0 4px 14px rgb(22 19 15 / 0.14);
+
+  margin-top: 6px;
+}
+
+/* the panel is paper too, so the tag needs a tone of its own once shadows no longer show */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .garmentTag {
+    --paper: #21272d;
+    --paper-2: #303841;
+    --paper-3: #3d4752;
+  }
+}
+
+:root[data-theme='dark'] .garmentTag {
+  --paper: #21272d;
+  --paper-2: #303841;
+  --paper-3: #3d4752;
+}
+
+.tagBody {
+  display: grid;
+  gap: 16px;
+}
+
+.tagHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tagHead h4 {
+  font: 700 18px/1.2 var(--font-display);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.layers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.layers button {
+  flex: 1;
+}
+
+.goods {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  gap: 12px 10px;
+}
+
+.good,
+.tile {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.good img,
+.good .cloth,
+.good .photoCard {
+  position: static;
+  display: grid;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-control);
+  background: var(--paper-2);
+  object-fit: contain;
+}
+
+.good .cloth {
+  object-fit: cover;
+}
+
+.good:hover img {
+  background: var(--paper-3);
+}
+
+.good[aria-pressed='true'] img,
+.good[aria-pressed='true'] .cloth,
+.good[aria-pressed='true'] .photoCard {
+  box-shadow: 0 0 0 1px var(--ink), 0 0 0 4px var(--tape), 0 0 0 5px var(--ink);
+}
+
+.good[aria-pressed='true'],
+.tile[aria-pressed='true'],
+.lamp[aria-pressed='true'],
+.wall[aria-pressed='true'] {
+  font-weight: 650;
+}
+
+/* --- skins --- */
+
+.skins {
+  display: grid;
+  gap: 12px;
+}
+
+.skinRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.skin {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.18);
+}
+
+.skin[aria-pressed='true'] {
+  box-shadow: 0 0 0 1px var(--ink), 0 0 0 4px var(--tape), 0 0 0 5px var(--ink);
+}
+
+.skinPhoto,
+.toggleButton {
+  min-height: var(--control);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--paper-2);
+  font-weight: 600;
+}
+
+/* --- movement --- */
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  gap: 12px 10px;
+}
+
+.tile > :first-child {
+  width: 100%;
+  border-radius: var(--radius-control);
+}
+
+.tile[aria-pressed='true'] > :first-child {
+  box-shadow: 0 0 0 1px var(--ink), 0 0 0 4px var(--tape), 0 0 0 5px var(--ink);
+}
+
+.posing {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+
+.posing p {
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+.handNow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+}
+
+/* --- scene --- */
+
+.lamps,
+.walls {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
+  gap: 12px 8px;
+}
+
+.lamp,
+.wall {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.lamp > span {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15);
+}
+
+.wall > span {
+  width: 100%;
+  height: 56px;
+  border-radius: var(--radius-small);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+}
+
+.wall[data-none] > span {
+  background: repeating-conic-gradient(var(--paper-3) 0 25%, var(--paper-2) 0 50%) 0 0 / 14px 14px;
+}
+
+.lamp[aria-pressed='true'] > span,
+.wall[aria-pressed='true'] > span,
+.wall[data-on] > span {
+  box-shadow: 0 0 0 1px var(--ink), 0 0 0 4px var(--tape), 0 0 0 5px var(--ink);
+}
+
+.wall input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.wall:has(input:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 5px;
+  border-radius: var(--radius-small);
+}
+
+@media (pointer: coarse) {
+  .skin {
+    width: 44px;
+    height: 44px;
+  }
+
+  .skinRow {
+    gap: 12px;
+  }
+
+  .backTo {
+    height: 44px;
+  }
+}
+
+@media (max-width: 760px) {
+  .head {
+    min-height: 50px;
+    margin-inline: -14px;
+    padding: 8px 14px 4px;
+  }
+
+  .head h2 {
+    font-size: 23px;
+  }
+
+  .rail {
+    margin-inline: -14px;
+    padding-inline: 14px;
+  }
+}

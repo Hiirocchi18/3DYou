@@ -1,0 +1,124 @@
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  min-height: calc(var(--control) - 6px);
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: var(--paper-2);
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.chip:hover {
+  background: var(--paper-3);
+  color: var(--ink);
+}
+
+.chip[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.strip {
+  position: relative;
+  display: block;
+  width: 100%;
+  background: var(--paper-2);
+  overflow: hidden;
+}
+
+.strip img {
+  width: 600%;
+  max-width: none;
+  height: 100%;
+  object-fit: fill;
+}
+
+/* without its picture a movement is still known by its name */
+.strip img[hidden] {
+  display: none;
+}
+
+/* the first picture is the most telling one; the others follow in time */
+@media (prefers-reduced-motion: no-preference) {
+  :is(label, button):hover .strip img,
+  :is(label, button):focus-within .strip img,
+  button:focus-visible .strip img {
+    animation: strip 900ms steps(6) infinite;
+  }
+}
+
+@keyframes strip {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.between {
+  justify-content: space-between;
+}
+
+.spinner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.spinner svg {
+  animation: turn 1s linear infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.text {
+  display: grid;
+  gap: 6px;
+}
+
+.textLabel {
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.textInput {
+  width: 100%;
+  min-height: var(--control);
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+}
+
+.textInput:hover {
+  border-color: var(--ink-2);
+}
+
+.textInput[aria-invalid] {
+  border-color: var(--warn);
+}
+
+.textHint {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.textHint[data-error] {
+  color: var(--warn);
+}

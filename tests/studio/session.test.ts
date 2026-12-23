@@ -1,0 +1,190 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { newAvatar, wear, type OutfitItem } from '@/avatar/spec'
+import { createAvatarStore } from '@/avatar/store'
+import type { FittedGarment } from '@/avatar/types'
+import { newPose } from '@/motion/fk'
+import type { Engine } from '@/studio/engine'
+import { StudioSession } from '@/studio/session'
+import { createStudioState } from '@/studio/state'
+import { averageShape } from '@/body/BodyModel'
+import { PerspectiveCamera, Group } from 'three/webgpu'
+
+vi.mock('@/studio/measure', () => ({ measureBody: () => ({ height: 1.7, chest: 0.9, waist: 0.7, hips: 0.95, insideLeg: 0.78, shoulders: 0.4 }) }))
+
+interface Fitting {
+  items: OutfitItem[]
+  signal: AbortSignal
+  finish: () => void
+  fail: (error: Error) => void
+}
+
+/** The engine as a list of what it was asked to do. */
+function fakes() {
+  const log: string[] = []
+  const fittings: Fitting[] = []
+  const frames = new Set<(dt: number) => void>()
+  const lost = new Set<() => void>()
+  const note = (name: string) => vi.fn((..._: unknown[]) => void log.push(name))
+  const stage = {
+    canvas: { clientWidth: 800, clientHeight: 900 }, camera: new PerspectiveCamera(),
+    show: note('show'), setScene: note('light'), dispose: note('dispose stage'), still: vi.fn(), record: vi.fn(async () => new Blob()),
+    onFrame: (f: (dt: number) => void) => (frames.add(f), () => frames.delete(f)),
+    onLost: (f: () => void) => (lost.add(f), () => lost.delete(f)),
+  }
+  const view = {
+    root: new Group(), rig: {}, basePositions: new Float32Array(9), skin: {}, ready: Promise.resolve(),
+    setShape: note('shape'), setScan: note('scan'), setLook: note('look'), setHair: note('hair object'), setScalp: note('scalp'), setGarments: note('garments'), garmentMesh: () => null, apply: note('apply'),
+  }
+  const performer = {
+    playing: true, time: 0, duration: 2, setRig: note('rig'), setLife: note('life'), setAdjust: note('adjust'), setSpeed: note('speed'), seek: note('seek'), finish: vi.fn(), lookAt: vi.fn(),
+    play: vi.fn(async (id: string) => void log.push(`play ${id}`)), hold: vi.fn(async () => void log.push('hold')), hand: vi.fn(async (side: string, id: string | null) => void log.push(`hand ${side} ${id}`)),
+    update: () => ({ pose: newPose(), face: {}, gaze: { yaw: 0, pitch: 0 }, planted: { l: true, r: true } }),
+  }
+  const hair = { object: {}, setSpec: vi.fn(async () => void log.push('hair')), setBody: note('hair body'), update: vi.fn(), dispose: note('dispose hair'), onScalp: null }
+  const fitOutfit = (items: OutfitItem[], _: unknown, { signal }: { signal: AbortSignal }) =>
+    new Promise<FittedGarment[]>((resolve, reject) => {
+      log.push(`fit ${items.map((i) => i.garment).join('+')}`)
+      signal.addEventListener('abort', () => reject(new DOMException('', 'AbortError')))
+      fittings.push({ items, signal, fail: reject, finish: () => resolve(items.map((i) => ({ id: i.garment, parts: [] }) as unknown as FittedGarment)) })
+    })
+  const engine = {
+    stage: async () => stage, body: async () => ({ shape: () => new Float32Array(9) }), view: () => view, performer: () => performer, hair: () => hair,
+    fitOutfit, followBody: note('follow'), soleDepth: () => 0.03, cloth: () => ({ active: false, parts: [] }),
+  } as unknown as Engine
+  return { engine, log, fittings, stage, view, performer, hair, lost, frame: (dt = 0.016) => frames.forEach((f) => f(dt)) }
+}
+
+const tick = () => vi.advanceTimersByTimeAsync(0)
+let f: ReturnType<typeof fakes>
+let store: ReturnType<typeof createAvatarStore>
+let status: ReturnType<typeof createStudioState>
+
+async function open() {
+  const opening = StudioSession.open({} as HTMLCanvasElement, { engine: f.engine, store, status })
+  await tick()
+  f.fittings.at(-1)?.finish()
+  await tick()
+  const session = await opening
+  f.log.length = 0
+  return session
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  f = fakes()
+  store = createAvatarStore()
+  store.setState({ spec: { ...newAvatar(), outfit: [wear('classic-tee')] } })
+  status = createStudioState()
+})
+
+const change = (key: string, recipe: Parameters<ReturnType<typeof store.getState>['edit']>[1], done = true) => {
+  store.getState().edit(key, recipe, done)
+  f.frame()
+}
+
+describe('a session', () => {
+  it('opens dressed, raised by its soles', async () => {
+    await open()
+    f.frame()
+    expect(f.view.root.position.y).toBeCloseTo(0.03)
+    expect(Object.values(status.getState().parts).every((p) => p.state === 'ready')).toBe(true)
+  })
+
+  it('does nothing when nothing changed, and only what a change needs', async () => {
+    await open()
+    f.frame()
+    expect(f.log).toEqual(['apply'])
+    f.log.length = 0
+    change('scene', ({ scene }) => ({ scene: { ...scene, exposure: 1 } }))
+    expect(f.log).toEqual(['light', 'apply'])
+    f.log.length = 0
+    change('skin', ({ skin }) => ({ skin: { ...skin, shine: 1 } }))
+    expect(f.log).toEqual(['look', 'apply'])
+  })
+
+  it('takes clothes along with a body slider and cuts them once it rests', async () => {
+    await open()
+    for (let i = 0; i < 10; i++) {
+      change('body', () => ({ body: { ...averageShape(), details: { a: i / 10 } } }), i === 9)
+      await vi.advanceTimersByTimeAsync(50)
+    }
+    expect(f.log.filter((l) => l === 'follow')).toHaveLength(10)
+    expect(f.log.filter((l) => l.startsWith('fit'))).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(400)
+    expect(f.log.filter((l) => l.startsWith('fit'))).toHaveLength(1)
+  })
+
+  it('cancels a fitting that is out of date', async () => {
+    await open()
+    change('a', () => ({ outfit: [wear('hoodie')] }))
+    await tick()
+    const old = f.fittings.at(-1)!
+    change('b', () => ({ outfit: [wear('sundress')] }))
+    expect(old.signal.aborted).toBe(true)
+    await vi.advanceTimersByTimeAsync(400)
+    expect(f.fittings.at(-1)!.items[0].garment).toBe('sundress')
+    f.fittings.at(-1)!.finish()
+    await tick()
+    expect(f.view.setGarments).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'sundress' })])
+    expect(status.getState().parts.outfit.state).toBe('ready')
+  })
+
+  it('wears the rest when one garment is broken, and does not try for ever', async () => {
+    await open()
+    change('a', () => ({ outfit: [wear('hoodie'), wear('sundress')] }))
+    for (let i = 0; i < 12; i++) {
+      await vi.advanceTimersByTimeAsync(300)
+      const now = f.fittings.at(-1)!
+      if (now.items.some((x) => x.garment === 'sundress')) now.fail(new Error('404'))
+      else now.finish()
+    }
+    expect(f.view.setGarments).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'hoodie' })])
+    expect(status.getState().message?.tone).toBe('warn')
+    const { length } = f.fittings
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(f.fittings).toHaveLength(length)
+  })
+
+  it('reports a hair style that fails and goes on', async () => {
+    await open()
+    f.hair.setSpec.mockRejectedValueOnce(new Error('404'))
+    change('hair', ({ hair }) => ({ hair: { ...hair, style: 'bob' } }))
+    await tick()
+    expect(status.getState().parts.hair.state).toBe('failed')
+    change('hair', ({ hair }) => ({ hair: { ...hair, style: 'pixie' } }))
+    await tick()
+    expect(status.getState().parts.hair.state).toBe('ready')
+  })
+
+  it('plays clips, holds poses and moves hands', async () => {
+    await open()
+    change('clip', ({ motion }) => ({ motion: { ...motion, clip: 'walk' } }))
+    expect(f.log).toContain('play walk')
+    change('clip', ({ motion }) => ({ motion: { ...motion, clip: 'pose', adjust: { hip: [0, 1, 0] } } }))
+    expect(f.log).toContain('hold')
+    change('hand', ({ motion }) => ({ motion: { ...motion, hands: { l: 'fist', r: null } } }))
+    expect(f.log).toContain('hand l fist')
+    expect(f.log).not.toContain('hand r null')
+  })
+
+  it('tells when the graphics device is gone, and stops completely when disposed', async () => {
+    const session = await open()
+    f.lost.forEach((l) => l())
+    expect(status.getState().phase).toBe('lost')
+    session.dispose()
+    session.dispose()
+    expect(f.log.filter((l) => l === 'dispose stage')).toHaveLength(1)
+    f.log.length = 0
+    change('scene', ({ scene }) => ({ scene: { ...scene, exposure: 2 } }))
+    expect(f.log).toEqual([])
+  })
+
+  it('leaves nothing behind when the page changes its mind while loading', async () => {
+    const abort = new AbortController()
+    const opening = StudioSession.open({} as HTMLCanvasElement, { engine: f.engine, store, status, signal: abort.signal })
+    abort.abort()
+    await expect(opening).rejects.toThrow()
+    expect(f.log).toContain('dispose stage')
+  })
+})

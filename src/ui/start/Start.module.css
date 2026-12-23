@@ -24,7 +24,7 @@
   position: absolute;
   left: max(5vw, 20px);
   top: calc(64px + 9vh);
-  width: min(56vw, 900px);
+  width: min(calc(85vw - 430px), 900px);
   color: #fff;
   font-family: var(--font-display);
   font-size: clamp(44px, calc((85vw - 440px) / 6.7), 128px);
@@ -70,6 +70,22 @@
 
 .route {
   background: var(--paper);
+}
+
+.credits {
+  margin-top: 16px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.credits:focus-visible {
+  outline-color: #fff;
 }
 
 .hanger {

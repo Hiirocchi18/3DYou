@@ -15,6 +15,8 @@ export interface TapeSliderProps {
   format?: (value: number) => string
   parse?: (text: string) => number
   hint?: string
+  /** What the two ends of the tape mean. */
+  ends?: [string, string]
   disabled?: boolean
   /** Runs while the value changes; done is true once the change is finished. */
   onChange: (value: number, done: boolean) => void
@@ -22,7 +24,7 @@ export interface TapeSliderProps {
 
 const decimals = (step: number) => Math.min(4, Math.max(0, Math.ceil(-Math.log10(step) - 1e-9)))
 
-export function TapeSlider({ label, value, min, max, step = 0.01, unit, home, format, parse, hint, disabled, onChange }: TapeSliderProps) {
+export function TapeSlider({ label, value, min, max, step = 0.01, unit, home, format, parse, hint, ends, disabled, onChange }: TapeSliderProps) {
   const id = useId()
   const [draft, setDraft] = useState<string | null>(null)
   const show = format ?? ((v: number) => v.toFixed(decimals(step)))
@@ -82,8 +84,8 @@ export function TapeSlider({ label, value, min, max, step = 0.01, unit, home, fo
             type="button"
             className={css.home}
             style={{ '--home': share(home) } as CSSProperties}
-            aria-label={`Reset ${label.toLowerCase()} to ${show(home)}`}
-            title="Back to the photo’s value"
+            aria-label={`Put ${label.toLowerCase()} back to ${show(home)}`}
+            title={`Back to ${show(home)}`}
             disabled={disabled}
             onClick={() => onChange(home, true)}
           >
@@ -93,6 +95,12 @@ export function TapeSlider({ label, value, min, max, step = 0.01, unit, home, fo
           </button>
         )}
       </div>
+      {ends && (
+        <span className={css.ends} aria-hidden>
+          <span>{ends[0]}</span>
+          <span>{ends[1]}</span>
+        </span>
+      )}
       {hint && <span className={css.hint}>{hint}</span>}
     </div>
   )

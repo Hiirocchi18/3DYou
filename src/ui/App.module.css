@@ -1,0 +1,60 @@
+.front {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+}
+
+.front::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--wall);
+}
+
+.front[data-open] {
+  pointer-events: none;
+}
+
+.front[data-open]::before {
+  display: none;
+}
+
+.curtain {
+  --hem: 0%;
+}
+
+.opening {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.tag {
+  width: min(360px, 100%);
+}
+
+.message {
+  display: grid;
+  gap: 14px;
+}
+
+.message h1 {
+  font-size: 25px;
+}
+
+.message p {
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.broken {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: var(--wall);
+}

@@ -229,6 +229,20 @@
   }
 }
 
+.ends {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: -2px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.tape .hint {
+  grid-column: 1 / -1;
+}
+
 /* Segmented control */
 .segmented {
   display: grid;
@@ -557,6 +571,14 @@ select.input {
 }
 
 /* Dialog */
+
+/* what closes the dialog stays in sight, however long the rest is */
+.dialogFrame {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  max-height: calc(100dvh - 102px);
+}
+
 .dialog {
   width: min(440px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
@@ -572,8 +594,12 @@ select.input {
 
 .dialogBody {
   display: grid;
+  grid-auto-rows: max-content;
   gap: 16px;
-  max-height: calc(100dvh - 130px);
+  align-content: start;
+  /* room for selection rings and focus rings, which reach over the edge */
+  margin: -6px -8px;
+  padding: 6px 8px;
   overflow-y: auto;
 }
 
@@ -582,12 +608,28 @@ select.input {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+  padding-top: 18px;
 }
 
 .dialogClose {
   position: absolute;
   top: 8px;
   right: 24px;
+}
+
+/* over a dimmed room, a tag in the darkest tone would lose its edges */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .dialog {
+    --paper: #21272d;
+    --paper-2: #303841;
+    --paper-3: #3d4752;
+  }
+}
+
+:root[data-theme='dark'] .dialog {
+  --paper: #21272d;
+  --paper-2: #303841;
+  --paper-3: #3d4752;
 }
 
 /* Progress */

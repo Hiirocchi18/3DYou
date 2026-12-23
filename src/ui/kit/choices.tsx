@@ -72,7 +72,7 @@ export function Swatches({ label, quietLabel, value, colours, custom = true, onC
             <input
               type="color"
               aria-label={`${label}: pick any colour`}
-              value={value}
+              value={value || '#808080'}
               ref={(input) => {
                 const finish = () => input && onChange(input.value, true)
                 input?.addEventListener('change', finish)
