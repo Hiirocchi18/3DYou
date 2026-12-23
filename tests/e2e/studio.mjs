@@ -1,30 +1,41 @@
 /* global process, URL, window, document, performance, setTimeout, clearTimeout, console */
 /**
- * Walks through the built site the way a visitor without a photo would. Run after `npm run build`:
- *   node tests/e2e/studio.mjs [folder]      (default dist; needs Playwright with Chromium installed globally)
- * Fails when a request leaves the site, when anything is logged as an error, or when a step does not work.
+ * Walks through the built site the way a visitor would. Run after `npm run build`:
+ *   node tests/e2e/studio.mjs [folder] [photo]
+ * The folder is dist by default. With the path of a full-body photo the photo is measured as well, which takes
+ * minutes without a graphics card. Pictures of the photo run go to the folder in SHOTS, if that is set.
+ * Needs Playwright with Chromium installed globally.
+ *
+ * The server below behaves like GitHub Pages: a sub-path, and no special headers. Fails when a request leaves the
+ * site, when anything is logged as an error, when too much is loaded up front, or when a step does not work.
  */
 import assert from 'node:assert/strict'
-import { createReadStream, existsSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { extname, join, normalize, resolve } from 'node:path'
 
 const { chromium } = createRequire(import.meta.url)('playwright')
-const root = resolve(process.argv[2] ?? 'dist')
+const root = resolve(process.argv[2] || 'dist')
+const photo = process.argv[3] ? resolve(process.argv[3]) : null
+if (photo && !existsSync(photo)) throw new Error(`No photo at ${photo}.`)
 if (!existsSync(join(root, 'index.html'))) throw new Error(`No built site in ${root}. Run "npm run build" first.`)
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.wasm': 'application/wasm', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' }
 // under a sub-path, as on GitHub Pages
 const BASE = '/3dyou/'
+/** Every file that was handed out, with its size. */
+const served = []
 const server = createServer((request, response) => {
   const path = decodeURIComponent(new URL(request.url, 'http://x').pathname)
   if (!path.startsWith(BASE)) return response.writeHead(404).end()
   const file = join(root, normalize(path.slice(BASE.length)) || '.')
   const target = file.startsWith(root) && existsSync(file) ? (statSync(file).isDirectory() ? join(file, 'index.html') : file) : null
   if (!target || !existsSync(target)) return response.writeHead(404).end()
-  response.writeHead(200, { 'content-type': TYPES[extname(target)] ?? 'application/octet-stream', 'content-length': statSync(target).size, 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp' })
+  const { size, mtime } = statSync(target)
+  served.push({ path: target.slice(root.length + 1), size })
+  response.writeHead(200, { 'content-type': TYPES[extname(target)] ?? 'application/octet-stream', 'content-length': size, 'last-modified': mtime.toUTCString() })
   createReadStream(target).pipe(response)
 })
 await new Promise((done) => server.listen(0, '127.0.0.1', done))
@@ -47,7 +58,13 @@ try {
   })
   const page = await context.newPage()
   page.setDefaultTimeout(180_000)
-  page.on('console', (message) => message.type() === 'error' && errors.push(`${step}: ${message.text()}`))
+  page.on('console', (message) => {
+    if (message.type() !== 'error') return
+    const text = message.text()
+    // MediaPipe sends its notes to the error channel, and without a server the browser reports every attempt
+    if (text.startsWith('INFO: ') || (step.startsWith('offline') && text.includes('net::ERR_'))) return
+    errors.push(`${step}: ${text} ${message.location().url}`)
+  })
   page.on('pageerror', (error) => errors.push(`${step}: ${error.message}`))
   const begin = (name) => {
     step = name
@@ -66,7 +83,17 @@ try {
   const undo = page.getByRole('button', { name: 'Undo', exact: true })
   const stage = page.locator('[aria-roledescription="3D view"]')
 
+  begin('first load')
   await page.goto(`${origin}${BASE}?webgl=1`)
+  await page.getByRole('button', { name: 'Start without a photo' }).waitFor()
+  await page.waitForLoadState('networkidle')
+  // the service worker reloads the page once to add the headers that the networks need for threads
+  await page.waitForFunction(() => window.crossOriginIsolated)
+  const code = served.filter(({ path }) => /\.(html|js|css|woff2)$/.test(path) && !path.startsWith('sw.js'))
+  const heavy = served.filter(({ path }) => /^(models|runtime|assets\/.*\.pack)/.test(path))
+  assert.deepEqual(heavy, [], 'Large files were loaded before they were needed')
+  console.log(`  ${code.length} files of code, ${Math.round(served.reduce((sum, f) => sum + f.size, 0) / 1000)} kB with the copies for offline use`)
+
   await page.getByRole('button', { name: 'Start without a photo' }).click()
   await stage.waitFor()
 
@@ -101,10 +128,11 @@ try {
   await page.getByRole('button', { name: 'Redo', exact: true }).click()
 
   begin('save')
-  await page.getByRole('textbox', { name: 'Name of this avatar' }).fill('Robin').catch(() => {})
   await page.getByRole('button', { name: /saving and projects/i }).click()
+  await page.getByRole('dialog').getByLabel('Name').fill('Robin')
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()])
   const saved = join(tmpdir(), `3dyou-e2e-${process.pid}.3dyou`)
+  assert.equal(file.suggestedFilename(), 'Robin.3dyou')
   await file.saveAs(saved)
   await page.getByRole('button', { name: /saving and projects/i }).click()
   await page.getByRole('button', { name: 'Save in this browser' }).click()
@@ -126,7 +154,21 @@ try {
   await page.getByRole('button', { name: 'Open a project' }).click()
   await page.locator('[data-project-file]').setInputFiles(saved)
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  rmSync(saved)
   assert.match((await stage.getAttribute('aria-label')) ?? '', /hoodie/i)
+
+  assert.deepEqual(served.filter(({ path }) => path.startsWith('models')), [], 'The networks were loaded without a photo')
+
+  if (photo) await withPhoto({ page, begin, stage })
+
+  begin('offline')
+  server.close()
+  server.closeAllConnections()
+  await page.goto(`${origin}${BASE}?webgl=1`)
+  await page.getByRole('button', { name: 'Open a project' }).click()
+  await page.getByRole('dialog').getByRole('listitem').first().getByRole('button').first().click()
+  await stage.waitFor()
+  assert.doesNotMatch((await page.locator('body').textContent()) ?? '', /could not be/, 'Something is missing offline')
 
   assert.deepEqual(strangers, [], 'Requests left the site')
   assert.deepEqual(errors, [], 'Errors were logged')
@@ -137,4 +179,54 @@ try {
 } finally {
   await browser.close()
   server.close()
+}
+
+/** The way from a photo to the studio, and back again from the saved file. */
+async function withPhoto({ page, begin, stage }) {
+  const { SHOTS } = process.env
+  const shot = (name) => SHOTS && page.screenshot({ path: join(SHOTS, `${name}.png`) })
+  begin('photo')
+  await page.goto(`${origin}${BASE}?webgl=1`)
+  await page.locator('input[type=file]').first().setInputFiles(photo)
+  await page.getByLabel('Your height').waitFor()
+  await shot('photo-1-questions')
+  const from = Date.now()
+  await page.getByRole('button', { name: 'Take my measurements' }).click()
+  // several people in the picture: any of them will do
+  const people = page.getByRole('heading', { name: 'Who should it be?' })
+  const failed = page.locator('main [role=alert]')
+  for (let before = ''; !(await stage.isVisible()); await page.waitForTimeout(1000)) {
+    if (await people.isVisible()) await page.getByRole('button', { name: /^Person 1/ }).last().click()
+    assert.equal(await failed.count(), 0, await failed.first().textContent({ timeout: 100 }).catch(() => ''))
+    assert.ok(Date.now() - from < 20 * 60_000, 'Measuring took longer than 20 minutes')
+    const now = (await page.locator('[role=status]').first().textContent({ timeout: 5000 }).catch(() => '')) ?? ''
+    if (now !== before) console.log(`  ${Math.round((Date.now() - from) / 1000)} s ${now}`)
+    before = now
+  }
+  await page.waitForTimeout(4000)
+  await shot('photo-2-studio')
+  const label = (await stage.getAttribute('aria-label')) ?? ''
+  assert.match(label, /pose of the photo/i)
+
+  begin('compare')
+  await page.getByRole('button', { name: 'Compare with the photo' }).first().click()
+  await page.getByRole('slider', { name: /how much of the photo/i }).waitFor()
+  await page.waitForTimeout(4000)
+  await shot('photo-3-compare')
+  await page.getByRole('button', { name: 'Stop comparing' }).click()
+
+  begin('photo project')
+  await page.getByRole('button', { name: /saving and projects/i }).click()
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()])
+  const saved = join(tmpdir(), `3dyou-e2e-photo-${process.pid}.3dyou`)
+  await file.saveAs(saved)
+  console.log(`  project file ${(statSync(saved).size / 1e6).toFixed(1)} MB`)
+  await page.goto(`${origin}${BASE}?webgl=1`)
+  await page.getByRole('button', { name: 'Open a project' }).click()
+  await page.locator('[data-project-file]').setInputFiles(saved)
+  await stage.waitFor()
+  rmSync(saved)
+  assert.equal(await stage.getAttribute('aria-label'), label)
+  await page.waitForTimeout(4000)
+  await shot('photo-4-again')
 }

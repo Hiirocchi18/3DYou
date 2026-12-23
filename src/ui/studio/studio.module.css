@@ -302,6 +302,10 @@
     gap: 6px;
   }
 
+  .brand {
+    padding-inline: 14px;
+  }
+
   .name,
   .wideOnly,
   .exportLabel {
@@ -349,7 +353,7 @@
 
 @media (max-width: 999px) {
   .studio {
-    grid-template-columns: 64px 300px minmax(0, 1fr);
+    grid-template-columns: 64px 320px minmax(0, 1fr);
   }
 }
 

@@ -1,5 +1,5 @@
 import { FolderOpen, ImageUp, Sparkles, UserRound } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { Button, SwingTag } from '@/ui/kit'
 import { Curtain } from './Curtain'
 import { StandingFigure } from './StandingFigure'
@@ -11,6 +11,27 @@ export function Start({ onPhoto, onBlank, onExample, onProject, onCredits }: { o
     const file = files?.[0]
     if (file) onPhoto(file)
   }
+  // a photo that misses the frame still counts; without this the browser would leave the page and show the file
+  const dropped = useEffectEvent((e: DragEvent) => {
+    e.preventDefault()
+    setOver(false)
+    take(e.dataTransfer?.files ?? null)
+  })
+  useEffect(() => {
+    const drag = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return
+      e.preventDefault()
+      setOver(e.type === 'dragover')
+    }
+    window.addEventListener('dragover', drag)
+    window.addEventListener('dragleave', drag)
+    window.addEventListener('drop', dropped)
+    return () => {
+      window.removeEventListener('dragover', drag)
+      window.removeEventListener('dragleave', drag)
+      window.removeEventListener('drop', dropped)
+    }
+  }, [])
   return (
     <div className={css.start}>
       <div className={css.booth}>
@@ -43,20 +64,7 @@ export function Start({ onPhoto, onBlank, onExample, onProject, onCredits }: { o
             </svg>
             <SwingTag>
               <div className={css.form}>
-                <label
-                  className={css.drop}
-                  data-over={over || undefined}
-                  onDragOver={(e) => {
-                    e.preventDefault()
-                    setOver(true)
-                  }}
-                  onDragLeave={() => setOver(false)}
-                  onDrop={(e) => {
-                    e.preventDefault()
-                    setOver(false)
-                    take(e.dataTransfer.files)
-                  }}
-                >
+                <label className={css.drop} data-over={over || undefined}>
                   <StandingFigure className={css.figure} />
                   <input type="file" accept="image/*" aria-label="Choose a full-body photo" onChange={(e) => take(e.target.files)} />
                 </label>

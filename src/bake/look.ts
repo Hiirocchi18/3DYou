@@ -2,10 +2,11 @@
  * Reads the photo into the unrolled limbs: which cells it shows, in which colour, with which folds, as part of
  * which garment, and what sits there only once (a zip, a logo, an open collar) and must not be repeated.
  */
-import type { Patch } from '@/fit/patch'
-import { linearToLab } from '@/core/image'
+import { distanceTo, linearToLab } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
 import type { FoundGarment } from '@/fit/garments'
+import { isArm, isLeg, TRUNK, type Shell } from '@/fit/shell'
+import { ARM_L, ARM_R } from '@/fit/worn'
 import type { Crop } from '@/photo/types'
 import { shade } from './light'
 import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
@@ -17,7 +18,9 @@ export interface Look {
   /** 1 where the photo shows this place well. */
   known: Uint8Array
   /** 1 where it is shown so directly that nothing else may cover it. */
-  firm: Uint8Array
+  /** The picture is a mixture here: cloth with skin, background or another garment. */
+  mixed: Uint8Array
+    firm: Uint8Array
   /** Place in the detail image. */
   x: Float32Array
   y: Float32Array
@@ -31,13 +34,18 @@ export interface Look {
   /** Own colour without that light, linear and as Lab. */
   own: Float32Array
   lab: Float32Array
+  /** Own colour, averaged over a centimetre of the same garment. */
+  soft: Float32Array
 }
 
 /** Weakest light that is taken away. Below it the measurement says more about shadows than about the cloth. */
 const DARKEST = 0.4
+/** Cloth that turns further away from the camera than this (cosine) is only a smear, and beyond the second it may be replaced. */
+const SEEN = 0.5
+const FIRM = 0.66
 
 export interface LookInput {
-  patch: Patch
+  shell: Shell
   unrolled: Unrolled
   /** Camera-space points and normals of the clothes layer. */
   points: Float32Array
@@ -48,13 +56,89 @@ export interface LookInput {
   crop: Crop
   /** Pixels of the detail image near a visible hand, where skin says nothing about openings in the cloth. */
   hands: Uint8Array
+  /** Limb per pixel of the view in which the garments were found. */
+  limbs: Uint8Array
 }
 
 /** Reads the photo into the rolls. */
 export function readLook(input: LookInput): Look[] {
-  const looks = input.unrolled.rolls.map((roll) => lookOf(roll, input))
+  const arms = aroundArms(input)
+  const looks = input.unrolled.rolls.map((roll) => lookOf(roll, input, arms))
   input.garments.forEach((_, g) => brighten(looks, g))
+  looks.forEach(withoutScraps)
+  looks.forEach(soften)
   return looks
+}
+
+/** A sleeve is wider than the arm in it. This close to one, what lies in front of the trunk may be the sleeve. */
+function aroundArms({ limbs, garments, crop, shot, points }: LookInput): Uint8Array {
+  const size = garments[0]?.share.width ?? 1
+  const arm = Float32Array.from(limbs, (l) => (l === ARM_L || l === ARM_R ? 1 : 0))
+  if (size * size !== arm.length) return new Uint8Array(size * size)
+  const depth = points.reduce((sum, v, i) => (i % 3 === 2 ? sum - v : sum), 0) / (points.length / 3)
+  const scale = shot.toPhoto(1, 0)[0] - shot.toPhoto(0, 0)[0]
+  const reach = ((0.018 * shot.camera.focal * scale) / depth) * (size / (2 * crop.half))
+  const far = distanceTo({ width: size, height: size, data: arm })
+  return Uint8Array.from(far.data, (d) => (d < reach ? 1 : 0))
+}
+
+/** Largest share of a leg or sleeve that counts as a scrap. */
+const SCRAP = 0.12
+
+/**
+ * A stripe down the side of a leg shows up in the photo here and there, right where the cloth turns away. Such scraps
+ * of another colour look like stains, so the plain cloth goes on instead.
+ */
+function withoutScraps({ roll, known, firm, label, lab }: Look): void {
+  if (!isArm(roll.part) && !isLeg(roll.part)) return
+  const { columns: W, rows: H } = roll
+  for (const g of new Set(label)) {
+    const mine: number[] = []
+    for (let i = 0; i < known.length; i++) if (known[i] && label[i] === g) mine.push(i)
+    if (g < 0 || mine.length < 500) continue
+    const usual = [0, 1, 2].map((k) => mine.map((i) => lab[i * 3 + k]).sort((a, b) => a - b)[mine.length >> 1])
+    const odd = new Uint8Array(known.length)
+    // other light makes cloth brighter or darker, but hardly gives it another colour
+    for (const i of mine) if (Math.hypot(lab[i * 3 + 1] - usual[1], lab[i * 3 + 2] - usual[2]) > 14) odd[i] = 1
+    const seen = new Uint8Array(known.length)
+    for (const start of mine) {
+      if (!odd[start] || seen[start]) continue
+      const group = [start]
+      seen[start] = 1
+      let edge = false
+      for (let q = 0; q < group.length; q++) {
+        const c = group[q] % W
+        const r = (group[q] / W) | 0
+        for (let dr = -2; dr <= 2; dr++)
+          for (let dc = -2; dc <= 2; dc++) {
+            const j = Math.min(H - 1, Math.max(0, r + dr)) * W + ((c + dc + W) % W)
+            if (!known[j]) edge = true
+            else if (odd[j] && !seen[j] && label[j] === g) {
+              seen[j] = 1
+              group.push(j)
+            }
+          }
+      }
+      if (!edge || group.length > SCRAP * mine.length) continue
+      for (const i of group)
+        for (let dr = -3; dr <= 3; dr++)
+          for (let dc = -3; dc <= 3; dc++) {
+            const j = Math.min(H - 1, Math.max(0, ((i / W) | 0) + dr)) * W + (((i % W) + dc + W) % W)
+            if (label[j] === g) known[j] = firm[j] = 0
+          }
+    }
+  }
+}
+
+function soften({ roll: { columns, rows }, known, label, own, soft }: Look): void {
+  for (const g of new Set(label)) {
+    const mask = Float32Array.from(label, (l, i) => (l === g && known[i] ? 1 : 0))
+    const amount = blur(mask, columns, rows, 2)
+    for (let k = 0; k < 3; k++) {
+      const sum = blur(mask.map((m, i) => m * own[i * 3 + k]), columns, rows, 2)
+      for (let i = 0; i < mask.length; i++) if (mask[i]) soft[i * 3 + k] = Math.max(1e-3, sum[i] / amount[i])
+    }
+  }
 }
 
 const luminance = (rgb: Float32Array, i: number) => 0.21 * rgb[i * 3] + 0.72 * rgb[i * 3 + 1] + 0.07 * rgb[i * 3 + 2]
@@ -80,12 +164,13 @@ function brighten(looks: Look[], garment: number): void {
     }
 }
 
-function lookOf(roll: Roll, { patch, points, normals, shot, light, garments, crop, hands }: LookInput): Look {
+function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, garments, crop, hands }: LookInput, arms: Uint8Array): Look {
   const { columns, rows, triangle, b1, b2 } = roll
   const cells = columns * rows
   const out: Look = {
     roll,
     known: new Uint8Array(cells),
+    mixed: new Uint8Array(cells),
     firm: new Uint8Array(cells),
     x: new Float32Array(cells),
     y: new Float32Array(cells),
@@ -95,8 +180,10 @@ function lookOf(roll: Roll, { patch, points, normals, shot, light, garments, cro
     lit: new Float32Array(cells * 3).fill(1),
     own: new Float32Array(cells * 3),
     lab: new Float32Array(cells * 3),
+    soft: new Float32Array(cells * 3),
   }
-  const T = patch.triangles
+  const T = shell.triangles
+  const { skirt } = unrolled
   const place = new Float32Array(cells * 3)
   const normal = new Float32Array(cells * 3)
   for (let i = 0; i < cells; i++) {
@@ -129,19 +216,30 @@ function lookOf(roll: Roll, { patch, points, normals, shot, light, garments, cro
     out.x[i] = at[0]
     out.y[i] = at[1]
     const facing = -(nx * px + ny * py + nz * pz) / Math.hypot(px, py, pz)
-    if (facing < 0.42 || shot.visible(at[0], at[1], at[2], 0.008) < 0.5) continue
+    if (facing < SEEN || shot.visible(at[0], at[1], at[2], 0.008) < 0.5) continue
     if (shot.material(at[0], at[1], share) < 0.6) continue
     if (share[HAIR] > 0.25 || share[CLOTH] + share[OTHER] + share[SKIN] < 0.5) continue
     // which garment
     const [u, v] = shot.toPhoto(at[0], at[1])
     const j = Math.min(size - 1, Math.max(0, Math.floor((v - crop.cy + crop.half) * toView))) * size + Math.min(size - 1, Math.max(0, Math.floor((u - crop.cx + crop.half) * toView)))
+    if (arms[j] && roll.part === TRUNK) continue
     let best = 0.5
     garments.forEach((g, k) => {
       if (g.share.data[j] > best) [best, out.label[i]] = [g.share.data[j], k]
     })
     if (out.label[i] < 0 && (hands[(at[1] | 0) * shot.image.width + (at[0] | 0)] || share[SKIN] < 0.5)) continue
+    // a skirt is nothing but skirt: what else shows up there hangs in front of it, and none of it is on the legs
+    if (skirt && (roll.part === TRUNK ? i >= skirt.row * columns && out.label[i] !== skirt.garment : isLeg(roll.part) && out.label[i] === skirt.garment)) {
+      out.label[i] = -1
+      continue
+    }
     first[i] = 1
-    out.firm[i] = facing > 0.6 ? 1 : 0
+    if (out.label[i] >= 0) {
+      const { data } = garments[out.label[i]].share
+      const here = Math.min(data[j], data[Math.max(0, j - 2)], data[Math.min(data.length - 1, j + 2)], data[Math.max(0, j - 2 * size)], data[Math.min(data.length - 1, j + 2 * size)])
+      out.mixed[i] = here < 0.85 || share[CLOTH] + share[OTHER] < 0.85 ? 1 : 0
+    }
+    out.firm[i] = facing > FIRM ? 1 : 0
     // relief and own colour
     shot.normal(at[0], at[1], m)
     const r = (i / columns) | 0

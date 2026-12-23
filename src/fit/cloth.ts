@@ -5,15 +5,15 @@
  */
 import type { BodyModel } from '@/body/BodyModel'
 import type { Plane } from '@/core/image'
-import { applyStencil, subdivideQuads } from '@/core/mesh'
+import { applyStencil, subdivideQuads, vertexNormals } from '@/core/mesh'
 import type { PhotoCamera } from '@/core/raster'
-import type { View } from '@/photo/types'
 import { drape } from './drape'
 import type { Edges } from './edges'
-import { linkOutline, matchSurface, outlineOf, pullInside, signedDistance, targetOf, type Target } from './evidence'
+import { linkOutline, matchSurface, outlineOf, pullInside, signedDistance, targetOf, type OutlinePoint, type Target } from './evidence'
 import { Patch } from './patch'
 import { displace, Planes, spreadValues } from './register'
 import { materialMap, measureSurface, viewCamera, type MeasuredSurface } from './surface'
+import { limbAnd, limbsOf, outlineOfClothes, TORSO, type Worn } from './worn'
 
 export interface ClothFit {
   patch: Patch
@@ -21,6 +21,7 @@ export interface ClothFit {
   body: Float32Array
   points: Float32Array
   surface: MeasuredSurface
+  outline: OutlinePoint[]
 }
 
 export interface ClothInput {
@@ -30,15 +31,15 @@ export interface ClothInput {
   posed: Float32Array
   matrices: Float32Array
   skinTriangles: Uint32Array
-  view: View
-  mask: Plane
+  worn: Worn
   camera: PhotoCamera
 }
 
 /** Below this height at rest (metres) things a person carries count as shoes. */
 const ANKLE = 0.16
 
-export function fitCloth({ model, rest, posed, matrices, skinTriangles, view, mask, camera }: ClothInput): ClothFit {
+export function fitCloth({ model, rest, posed, matrices, skinTriangles, worn, camera }: ClothInput): ClothFit {
+  const { view, mask } = worn
   const cam = viewCamera(camera, view.crop, view.size)
   const coarse = new Patch(model, model.tights, 1)
   const coarseRest = coarse.points(rest)
@@ -48,8 +49,8 @@ export function fitCloth({ model, rest, posed, matrices, skinTriangles, view, ma
   const n0 = coarse.normals(x0)
   const edges = coarse.edges(x0)
   const materials = materialMap(view.classes)
-  const outline = outlineOf({ view, materials }, mask, camera)
-  const accept = (material: number, v: number) => material === 2 || material === 3 || (material === 4 && coarseRest[v * 3 + 1] < ANKLE)
+  const outline = outlineOfClothes(outlineOf({ view, materials }, mask, camera), worn)
+  const accept = limbAnd(limbsOf(coarse.bones, coarse.weights), (material, v) => material === 2 || material === 3 || (material === 4 && coarseRest[v * 3 + 1] < ANKLE))
 
   // how far the cloth stands off, from the outline, spread around the limbs
   const sum = new Float32Array(coarse.count)
@@ -75,25 +76,11 @@ export function fitCloth({ model, rest, posed, matrices, skinTriangles, view, ma
   const { classes } = view
   const trust: Plane = {
     ...mask,
-    data: mask.data.map((m, i) => m * Math.min(1, classes.clothes.data[i] + classes.bodySkin.data[i] + (materials[i] === 4 ? classes.other.data[i] : 0))),
+    data: mask.data.map((m, i) => (worn.carried[i] ? 0 : m * Math.min(1, classes.clothes.data[i] + (worn.limbs[i] === TORSO ? classes.bodySkin.data[i] : 0) + (materials[i] === 4 ? classes.other.data[i] : 0)))),
   }
   const signed = signedDistance(mask)
   const broad = targetOf(surface, trust, 0.012)
-  const follow = (patch: Patch, from: Float32Array, net: Edges, target: Target, plan: [number, number, number][]) => {
-    let points = from
-    let offset: Float32Array | null = null
-    const hold = net.area.map((a) => a * 0.02)
-    for (const [length, reach, step] of plan) {
-      const normals = patch.normals(points)
-      const planes = new Planes()
-      matchSurface(planes, target, points, normals, patch.triangles, net, { reach, weight: 1 })
-      for (const l of linkOutline(outline, cam, points, normals, patch.triangles, step, (m) => m === 2 || m === 3 || m === 4)) planes.vertex(l.vertex, l.nx, l.ny, l.nz, 0, 1.5 * net.area[l.vertex])
-      pullInside(planes, signed, cam, points, net, 1.5)
-      offset = displace(from, net, planes, { length, bend: 0.2 }, offset, hold)
-      points = from.map((v, i) => v + offset![i])
-    }
-    return points
-  }
+  const follow = (patch: Patch, from: Float32Array, net: Edges, target: Target, plan: Step[]) => settleOn({ camera: cam, outline, signed, triangles: patch.triangles, net, bones: patch.bones, weights: patch.weights, hold: net.area.map((a) => a * 0.02) }, from, target, plan)
   const shaped = follow(coarse, x1, edges, broad, [[0.05, 0.12, 0.08], [0.025, 0.1, 0.05], [0.012, 0.08, 0.04], [0.007, 0.06, 0.03]])
 
   // a finer mesh for folds and hems
@@ -104,7 +91,43 @@ export function fitCloth({ model, rest, posed, matrices, skinTriangles, view, ma
   const start = applyStencil(up, lift, 3).map((v, i) => v + body[i])
   const fineEdges = patch.edges(start)
   const folded = follow(patch, start, fineEdges, targetOf(surface, trust, 0.006), [[0.004, 0.04, 0.03], [0.003, 0.03, 0.02]])
-  return { patch, body, points: outside(folded, body, patch.normals(body), 0.0025), surface }
+  return { patch, body, points: outside(folded, body, patch.normals(body), 0.0025), surface, outline }
+}
+
+/** Stiffness of the cloth, and how far measured surface and outline may lie from it, all in metres. */
+type Step = [length: number, reach: number, outline: number]
+
+interface Settling {
+  /** Camera for the pixels of the view. */
+  camera: PhotoCamera
+  outline: OutlinePoint[]
+  /** Distance to the outline of the person. */
+  signed: Plane
+  triangles: Uint32Array
+  net: Edges
+  bones: ArrayLike<number>
+  weights: ArrayLike<number>
+  /** Pull back to the start per point. */
+  hold: Float32Array
+  /** 0 for points that may lie outside the outline. */
+  inside?: Float32Array
+}
+
+/** Moves a surface step by step to the measured one, and its contour to the outline. */
+export function settleOn({ camera, outline, signed, triangles, net, bones, weights, hold, inside }: Settling, from: Float32Array, target: Target, plan: Step[]): Float32Array {
+  const near = limbAnd(limbsOf(bones, weights), (m) => m > 1)
+  let points = from
+  let offset: Float32Array | null = null
+  for (const [length, reach, step] of plan) {
+    const normals = vertexNormals(points, triangles)
+    const planes = new Planes()
+    matchSurface(planes, target, points, normals, triangles, net, { reach, weight: 1 })
+    for (const l of linkOutline(outline, camera, points, normals, triangles, step, near)) planes.vertex(l.vertex, l.nx, l.ny, l.nz, 0, 1.5 * net.area[l.vertex])
+    pullInside(planes, signed, camera, points, net, 1.5, 0.5, inside)
+    offset = displace(from, net, planes, { length, bend: 0.2 }, offset, hold)
+    points = from.map((v, i) => v + offset![i])
+  }
+  return points
 }
 
 /** Pushes points out of the body, along its normals, until they stand `gap` metres off. */

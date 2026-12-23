@@ -6,7 +6,8 @@
 import { linearToLab } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
 import { blur, type Look } from './look'
-import { CELL, TRUNK } from './unroll'
+import { TRUNK } from '@/fit/shell'
+import { CELL } from './unroll'
 
 export interface Back {
   /** Garment per cell, -1 for skin, on the visible and on the hidden side. */
@@ -25,7 +26,10 @@ interface End {
   wide: number[]
 }
 
-export function backOf(look: Look, usual: number[][]): Back {
+export const emptyBack = (): Back => ({ label: new Int8Array(1).fill(-2), tone: new Float32Array(3) })
+
+/** From the row of a skirt on there is nothing else. */
+export function backOf(look: Look, usual: number[][], skirt: { row: number; garment: number } | null = null): Back {
   const { roll, known, label: seen, own } = look
   const { columns: W, rows: H, triangle, arc, girth } = roll
   const cells = W * H
@@ -105,7 +109,7 @@ export function backOf(look: Look, usual: number[][]): Back {
       if (triangle[i] < 0 || label[i] > -2) continue
       const way = gap.count >= W ? (arc[i] / Math.max(1e-6, girth[r])) * total : distance(arc, girth[r], from, i)
       const t = total > 0 ? way / total : 0.5
-      const g = sectionAt(plan, r, t)
+      const g = skirt && r >= skirt.row ? skirt.garment : sectionAt(plan, r, t)
       label[i] = g
       const [a, b] = pair(r, g)
       if (!a && !b) continue
@@ -118,9 +122,51 @@ export function backOf(look: Look, usual: number[][]): Back {
       }
     }
   }
+  if (roll.part === TRUNK) neckline(look, label)
   holes(look, label, tone)
   settle(look, label, tone)
   return { label, tone }
+}
+
+/** Cells between a bare arm and the edge of a sleeveless top. */
+const ARMHOLE = 12
+
+/** A top without sleeves ends a little before the arm, on the hidden side as well. */
+export function openArms({ roll: { columns: W, rows: H, triangle }, known }: Look, { label }: Back, arms: [Back, Back]): void {
+  const bare = arms.map(({ label: l }) => {
+    const top = l.subarray(0, l.length / 5).filter((v) => v > -2)
+    return top.length > 50 && top.filter((v) => v < 0).length > 0.8 * top.length
+  })
+  if (!bare[0] && !bare[1]) return
+  const hole = new Float32Array(W * H)
+  for (let c = 0; c < W; c++) {
+    // the left arm of the person is on the right half
+    if (!bare[c >= W / 2 ? 0 : 1]) continue
+    let begun = false
+    for (let r = 0; r < H * 0.7; r++) {
+      if (triangle[r * W + c] >= 0) begun = true
+      else if (begun) hole[r * W + c] = 1
+    }
+  }
+  const near = blur(hole, W, H, ARMHOLE >> 1)
+  for (let i = 0; i < label.length; i++) if (near[i] > 0.02 && label[i] >= 0 && !known[i]) label[i] = -1
+}
+
+/** A boot has no gap below its upper edge. */
+export function closeBoots({ roll: { columns: W, rows: H, triangle } }: Look, { label, tone }: Back, shoe: number): void {
+  for (let c = 0; c < W; c++) {
+    let above = -1
+    let run = 0
+    for (let r = 0; r < H; r++) {
+      const i = r * W + c
+      if (label[i] === shoe) {
+        if (++run > 5) above = i
+      } else if (above >= 0 && triangle[i] >= 0 && label[i] < 0) {
+        label[i] = shoe
+        for (let k = 0; k < 3; k++) tone[i * 3 + k] = tone[above * 3 + k]
+      } else run = 0
+    }
+  }
 }
 
 /** Longest stretch along the body that is bridged, in cells. */
@@ -166,7 +212,7 @@ export function usualTones(looks: Look[], garments: number): number[][] {
 }
 
 /** Metres over which the edge of the visible part blends into the hidden one. A stripe ends, a shadow fades. */
-const fade = (e: End) => 0.03 - 0.022 * smoothstep(8, 24, apart(e.near, e.wide))
+const fade = (e: End) => 0.06 - 0.052 * smoothstep(8, 24, apart(e.near, e.wide))
 
 /** How different two linear colours look. Lightness counts less, because light changes it. */
 function apart(a: ArrayLike<number>, b: ArrayLike<number>): number {
@@ -186,9 +232,13 @@ function agreed(a: End | null, b: End | null, usual: number[], collar: number, s
   const settle = (e: End | null): End | null => {
     if (!e) return null
     const off = apart(e.wide, usual)
-    if (off < 4) return e
-    const s = Math.max(doubt, collar, smoothstep(0.55, 0.35, share(e.wide))) * smoothstep(4, 14, off)
-    return { ...e, wide: e.wide.map((v, k) => v * (1 - s) + usual[k] * s) }
+    // small differences are light that was left over, large ones a stripe or a block of colour
+    const s = Math.max(0.8 * smoothstep(14, 7, off), Math.max(doubt, collar, smoothstep(0.55, 0.35, share(e.wide))) * smoothstep(4, 14, off))
+    // a narrow stripe at the side of a leg ends there, and a collar does not colour the nape
+    const stripe = smoothstep(10, 18, apart(e.near, usual)) * smoothstep(0.35, 0.2, share(e.near))
+    const wide = Math.max(s, stripe)
+    const near = collar * smoothstep(8, 18, apart(e.near, usual))
+    return { ...e, wide: e.wide.map((v, k) => v * (1 - wide) + usual[k] * wide), near: e.near.map((v, k) => v * (1 - near) + usual[k] * near) }
   }
   return [settle(a), settle(b)]
 }
@@ -240,6 +290,9 @@ function calmLabels(values: (number | null)[]): (number | null)[] {
   return full
 }
 
+/** Rows from the top of a roll within which an arm can leave the trunk. Bare skin further down is a waist. */
+const ARMPIT = 125
+
 interface Section {
   label: number
   from: number
@@ -264,6 +317,12 @@ function sections(profile: (number | null)[]): Section[] {
       list.splice(k, 1)
     } else if (above) above.to = s.to
     else below.from = s.from
+  }
+  // skin between two pieces of the same garment is the opening for an arm, not a gap that runs around
+  for (let k = 1; k + 1 < list.length; k++) {
+    if (list[k].label >= 0 || list[k - 1].label !== list[k + 1].label || list[k].to - list[k].from > 75 || list[k].from > ARMPIT) continue
+    list[k - 1].to = list[k + 1].to
+    list.splice(k--, 2)
   }
   if (list.length) list[0].from = 0
   return list
@@ -301,6 +360,54 @@ function sectionAt(plan: Border[], r: number, t: number): number {
   const s = smoothstep(0, 1, t)
   for (let k = plan.length - 1; k > 0; k--) if (r >= plan[k].left + s * (plan[k].right - plan[k].left)) return plan[k].label
   return plan[0]?.label ?? -1
+}
+
+/** Rows that a collar at the back rises above the shoulder joint. */
+const COLLAR = 28
+/** Rows from the top in which the neckline is looked for. */
+const NECK = 60
+
+/** The neckline goes on around the back from where the photo shows it on both sides, instead of up to the ears. */
+export function neckline({ roll, known }: Pick<Look, 'roll' | 'known'>, label: Int8Array): void {
+  const { columns: W, rows: H, triangle } = roll
+  if (H <= NECK) return
+  const top = Array.from({ length: W }, (_, c) => {
+    for (let r = 0; r < NECK; r++) if (known[r * W + c]) return r
+    return -1
+  })
+  const gap = widest(Uint8Array.from(top, (t) => (t >= 0 ? 1 : 0)), 0, W)
+  if (!gap || gap.count < W * 0.25) return
+  // a high collar that closes in front is as high behind
+  const middle = (gap.start + (gap.count >> 1) + (W >> 1)) % W
+  let first = 0
+  while (first < NECK && triangle[first * W + middle] < 0) first++
+  const throat = [0, 2, 4, 6].map((d) => label[(first + d) * W + middle])
+  if (throat.every((l) => l >= 0)) return
+  const borders = [-1, 1].map((side) => {
+    const rows: number[] = []
+    for (let d = 0; d < 8; d++) {
+      const c = side < 0 ? (gap.start - 1 - d + W) % W : (gap.start + gap.count + d) % W
+      for (let r = 0; r < NECK; r++)
+        if (known[r * W + c] && label[r * W + c] >= 0) {
+          rows.push(r)
+          break
+        }
+    }
+    return rows.sort((a, b) => a - b)[rows.length >> 1] ?? -1
+  })
+  if (borders.some((b) => b < 0)) return
+  // the armholes tell where the shoulders are
+  let shoulder = 0
+  for (let r = NECK >> 2; r < H && !shoulder; r++) for (let c = 0; c < W; c++) if (triangle[r * W + c] < 0 && triangle[(r >> 1) * W + c] >= 0) shoulder = r
+  if (!shoulder) return
+  const back = Math.max(0, shoulder - COLLAR)
+  for (let k = 0; k < gap.count; k++) {
+    const t = (k + 1) / (gap.count + 1)
+    const between = borders[0] + (borders[1] - borders[0]) * smoothstep(0, 1, t)
+    const line = between + (back - between) * smoothstep(0, 0.3, t) * smoothstep(1, 0.7, t)
+    const c = (gap.start + k) % W
+    for (let r = 0; r < line; r++) if (!known[r * W + c] && label[r * W + c] >= 0) label[r * W + c] = -1
+  }
 }
 
 /** Small hidden places inside the visible part (behind a hand, in a deep fold) blend the tones around them. */

@@ -90,6 +90,16 @@ async function textures(source: ExportSource, options: ModelOptions, onProgress:
   return new Blob([zipSync(Object.fromEntries(files.map(({ name, bytes }) => [`${plainName(name)}.png`, [bytes, { level: 0 }] as [Uint8Array, { level: 0 }]]))) as Uint8Array<ArrayBuffer>], { type: 'application/zip' })
 }
 
+/** Mesh2Hair's curve document as text. The entry in HAIR_EXPORTS hands out the object itself, which no file can hold. */
+async function curves({ hair }: ExportSource): Promise<Blob> {
+  const strands = hair?.strands()
+  if (!strands?.count) throw new Error('This avatar wears no hair that could be exported.')
+  const [{ serializeStrandCloudToJSON }, { toCloud }] = await Promise.all([import('@/hair/mesh2hair.js'), import('@/hair/exports')])
+  // strands are already in metres where the body stands
+  const made: unknown = serializeStrandCloudToJSON(toCloud(strands, 12000), null, 12000, null, 'blenderZUpMeters', 0.0165, null, null, { sourceMeshFrame: { normalizationScale: 1, normalizationOffset: [0, 0, 0] } })
+  return new Blob([typeof made === 'string' ? made : JSON.stringify(made)], { type: 'application/json' })
+}
+
 /** What the export dialog offers besides pictures and films, which come from the stage itself. */
 export const FORMATS: ExportFormat[] = [
   { id: 'glb', label: 'GLB', hint: 'The complete avatar with skeleton, face and movements, for Blender, Unity, Unreal, Godot and the web.', extension: 'glb', kind: 'model', run: file('glb', false) },
@@ -97,7 +107,7 @@ export const FORMATS: ExportFormat[] = [
   { id: 'obj', label: 'OBJ', hint: 'Shape and textures in the pose of now, for ZBrush and other sculpting programs. A zip with all files.', extension: 'zip', kind: 'model', run: file('obj', true) },
   { id: 'stl', label: 'STL', hint: 'One closed, uncoloured body for a 3D printer, 18 cm tall, in the pose of now. Fine hair and thin edges get thicker. It needs supports.', extension: 'stl', kind: 'model', run: print },
   { id: 'textures', label: 'Textures', hint: 'Skin, eyes and clothes as PNG pictures for painting over: colour, relief, and gloss.', extension: 'zip', kind: 'image', run: textures },
-  ...HAIR_EXPORTS,
+  ...HAIR_EXPORTS.map((format): ExportFormat => (format.id === 'json' ? { ...format, run: curves } : format)),
 ]
 
 /** Offers a file for saving under a clean name. */

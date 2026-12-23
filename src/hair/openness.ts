@@ -4,14 +4,20 @@
  * gives soft self-shadow for every light without a shadow map of single strands.
  */
 import { percentile } from '@/core/image'
+import { clamp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import type { BodyField } from './field'
 import { POINTS } from './strands'
 
-const CELL = 0.009
+/** Metres per cell at best, so that locks shade each other, and most cells, which keeps long hair fast. */
+const FINEST = 0.0055
+const MOST = 450000
 /** Share of points that count as the outside of the hair, and the light that reaches them. */
 const OUTSIDE = 0.16
 const LIT = 0.12
+
+/** Share of soft light at a point whose mean openness is `sky`. The hair material does the same sum. */
+export const hairShade = (sky: number): number => clamp(smoothstep(0.02, 0.55, sky) * 2.1 + 0.12, 0, 1)
 
 export function lightTable(positions: Float32Array, count: number, radii: Float32Array, field: BodyField, texels: number) {
   const before = new Uint8Array(texels * 4)
@@ -28,50 +34,55 @@ export function lightTable(positions: Float32Array, count: number, radii: Float3
     }
   // the body around the hair throws shade as well
   const pad = 0.05
-  const size = lo.map((v, c) => Math.min(140, Math.ceil((hi[c] - v + 2 * pad) / CELL) + 1)) as Vec3
+  const span = lo.map((v, c) => hi[c] - v + 2 * pad)
+  const cell = Math.max(FINEST, Math.cbrt((span[0] * span[1] * span[2]) / MOST))
+  const size = span.map((v) => Math.min(200, Math.ceil(v / cell) + 1)) as Vec3
   const origin = lo.map((v) => v - pad) as Vec3
   const [nx, ny, nz] = size
   const slab = nx * ny
   const cells = slab * nz
   let dense: Float32Array = new Float32Array(cells)
   for (let s = 0; s < count; s++) {
-    const w = (2 * radii[s]) / (CELL * CELL)
+    const w = (2 * radii[s]) / (cell * cell)
     for (let i = 1; i < POINTS; i++) {
       const o = (s * POINTS + i) * 3
       const [ax, ay, az] = [positions[o - 3], positions[o - 2], positions[o - 1]]
       const [bx, by, bz] = [positions[o], positions[o + 1], positions[o + 2]]
       const length = Math.hypot(bx - ax, by - ay, bz - az)
-      const steps = Math.min(8, Math.ceil(length / CELL))
+      const steps = Math.min(8, Math.ceil(length / cell))
       for (let k = 0; k < steps; k++) {
         const t = (k + 0.5) / steps
-        const x = ((ax + (bx - ax) * t - origin[0]) / CELL + 0.5) | 0
-        const y = ((ay + (by - ay) * t - origin[1]) / CELL + 0.5) | 0
-        const z = ((az + (bz - az) * t - origin[2]) / CELL + 0.5) | 0
+        const x = ((ax + (bx - ax) * t - origin[0]) / cell + 0.5) | 0
+        const y = ((ay + (by - ay) * t - origin[1]) / cell + 0.5) | 0
+        const z = ((az + (bz - az) * t - origin[2]) / cell + 0.5) | 0
         if (x < nx && y < ny && z < nz) dense[x + nx * y + slab * z] += (w * length) / steps
       }
     }
   }
   dense = blur(dense, size)
   const solid = new Float32Array(cells)
-  for (let z = 0, i = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++, i++) if (field.at(origin[0] + x * CELL, origin[1] + y * CELL, origin[2] + z * CELL) < -CELL * 1.4) solid[i] = 2.5
+  for (let z = 0, i = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++, i++) if (field.at(origin[0] + x * cell, origin[1] + y * cell, origin[2] + z * cell) < -cell * 1.4) solid[i] = 2.5
   const hair = follow(dense, size)
   const skin = follow(solid, size)
 
   // How dark hair gets inside depends on how the strands were made, so it is measured against its own outside.
   const sample: number[] = []
-  for (let i = 1; i < total; i += Math.max(1, Math.floor(total / 6000))) {
-    const j = Math.round((positions[i * 3] - origin[0]) / CELL) + nx * Math.round((positions[i * 3 + 1] - origin[1]) / CELL) + slab * Math.round((positions[i * 3 + 2] - origin[2]) / CELL)
+  // the step shares no factor with the points of a strand, otherwise every sample would be the same point of its strand
+  let stride = Math.max(1, Math.floor(total / 6000)) | 1
+  if (stride % 3 === 0) stride += 2
+  for (let i = 1; i < total; i += stride) {
+    const j = Math.round((positions[i * 3] - origin[0]) / cell) + nx * Math.round((positions[i * 3 + 1] - origin[1]) / cell) + slab * Math.round((positions[i * 3 + 2] - origin[2]) / cell)
     if (i % POINTS > 3) sample.push(Math.min(...hair.map((g) => g[j])))
   }
-  const k = Math.min(0.7, LIT / Math.max(0.05, percentile(sample, OUTSIDE)))
+  const k = sample.length ? Math.min(0.7, LIT / Math.max(0.05, percentile(sample, OUTSIDE))) : 0.7
   // the six values of a cell lie side by side, so that a point reads few places in memory
   const lit = new Float32Array(cells * 6)
   for (let g = 0; g < 6; g++) for (let i = 0, a = hair[g], b = skin[g]; i < cells; i++) lit[i * 6 + g] = Math.exp(-Math.min(9, a[i] * k) - b[i])
 
   for (let i = 0; i < total; i++) {
-    const fx = Math.max(0, (positions[i * 3] - origin[0]) / CELL)
-    const fy = Math.max(0, (positions[i * 3 + 1] - origin[1]) / CELL)
-    const fz = Math.max(0, (positions[i * 3 + 2] - origin[2]) / CELL)
+    const fx = Math.max(0, (positions[i * 3] - origin[0]) / cell)
+    const fy = Math.max(0, (positions[i * 3 + 1] - origin[1]) / cell)
+    const fz = Math.max(0, (positions[i * 3 + 2] - origin[2]) / cell)
     const x = Math.min(nx - 2, fx | 0)
     const y = Math.min(ny - 2, fy | 0)
     const z = Math.min(nz - 2, fz | 0)

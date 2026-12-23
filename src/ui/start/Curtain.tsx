@@ -1,7 +1,9 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { useEffect, useEffectEvent, type CSSProperties, type ReactNode } from 'react'
 import css from './Curtain.module.css'
 
 const PER_SIDE = 11
+/** The slowest fold has come to rest after this long, in milliseconds. */
+const OPENING = 1250
 
 /** Folds of slightly uneven width. The middle ones move first and push the others to the side. */
 const folds = (() => {
@@ -20,8 +22,15 @@ const folds = (() => {
 
 /** A photo booth curtain. Children are printed on the cloth and fold up with it. */
 export function Curtain({ open, className = '', children, onOpened }: { open: boolean; className?: string; children?: ReactNode; onOpened?: () => void }) {
+  const opened = useEffectEvent(() => onOpened?.())
+  // a timer, because a curtain that fades, or a page in the background, never reports the end of the folds
+  useEffect(() => {
+    if (!open) return
+    const timer = setTimeout(opened, OPENING)
+    return () => clearTimeout(timer)
+  }, [open])
   return (
-    <div className={`${css.curtain} ${open ? css.open : ''} ${className}`} aria-hidden onTransitionEnd={(e) => open && e.target === e.currentTarget.children[1] && onOpened?.()}>
+    <div className={`${css.curtain} ${open ? css.open : ''} ${className}`} aria-hidden>
       <div className={css.rail} />
       {folds.map((f) => (
         <div key={f.x} className={css.fold} style={{ '--x': f.x, '--w': f.w, '--to': f.to, '--lag': f.lag } as CSSProperties}>

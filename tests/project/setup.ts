@@ -30,6 +30,7 @@ export function madeUpScan(id = 'scan-1'): Scan {
     photo: picture(60, 80),
     shape: { macros: { ...averageShape().macros, weight: 0.62, age: 0.7 }, details: { shoulders: 0.4, chest: -0.2 } },
     residual: Float32Array.from({ length: VERTS * 3 }, (_, i) => Math.sin(i * 0.01) * 0.004),
+    shade: { eyes: [0.55, 0.5, 0.45], mouth: [0.4, 0.42, 0.44] },
     pose: { hip: [0, 1, 0.01], q: Array.from({ length: BONE_COUNT }, (_, i) => [Math.sin(i * 0.1), 0, 0, Math.cos(i * 0.1)]) },
     expression: { mouthSmileLeft: 0.4 },
     gaze: { yaw: 0.1, pitch: -0.05 },

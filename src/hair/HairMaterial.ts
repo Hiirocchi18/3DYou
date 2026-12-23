@@ -51,7 +51,7 @@ class FibreModel extends LightingModel {
     const body = color.mul(clamp(facing.mul(0.62).add(0.48), 0.05, 1.1)).mul(cosL.mul(0.75).add(0.25)).mul(lit).mul(1.12)
     const wide = mix(float(1.45), float(0.75), shine.mul(0.5).add(0.5))
     const strength = mix(float(0.25), float(1.75), shine.mul(0.5).add(0.5))
-    const surface = lobe(half.add(0.055).add(jitter), wide.mul(0.085)).mul(same.mul(0.75).add(0.25)).mul(0.17)
+    const surface = lobe(half.add(0.055).add(jitter), wide.mul(0.085)).mul(same.mul(0.75).add(0.25)).mul(0.11)
     const inner = lobe(half.sub(0.085).add(jitter), wide.mul(0.17)).mul(same.mul(same)).mul(0.55)
     const through = lobe(half.sub(0.03), float(0.16)).mul(pow(float(1).sub(same), 2.5)).mul(1.5)
     // the cone of light only shows where the hair faces the lamp, else it would glow through the head
@@ -68,7 +68,7 @@ class FibreModel extends LightingModel {
     const color = diffuseColor.rgb as Node<'vec3'>
     // in the light of the photo a visible strand has to look as it was photographed
     const shade = mix(sky.mul(1.15).add(0.1), smoothSky(sky), photo)
-    const gleam = float(1).sub(photo).mul(shine.mul(0.03).add(0.05)).mul(sky)
+    const gleam = float(1).sub(photo).mul(shine.mul(0.02).add(0.028)).mul(sky)
     reflectedLight.indirectDiffuse.addAssign(irradiance.add(iblIrradiance).mul(1 / Math.PI).mul(color.mul(clamp(shade, 0, 1))).add(radiance.mul(gleam)))
   }
 }

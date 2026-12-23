@@ -1,0 +1,460 @@
+/**
+ * Skirts, dresses and long tops hang across both legs, so they get a shape of their own: a tube that takes over from
+ * the second skin just above the crotch. It starts as cloth hanging from the hips, is brought to the outline and the
+ * folds of the photo, never cuts into the legs, and ends exactly at the hem.
+ */
+import type { BodyModel } from '@/body/BodyModel'
+import { samplePlane, type Plane } from '@/core/image'
+import { clamp, lerp, smoothstep } from '@/core/linalg'
+import { triangulate, vertexNormals } from '@/core/mesh'
+import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
+import { contactTree, type ContactTree } from '@/wardrobe/tree'
+import { settleOn, type ClothFit } from './cloth'
+import { edgesOf } from './edges'
+import { linkOutline, signedDistance, targetOf } from './evidence'
+import { skinPoints } from './human'
+import { unpose } from './patch'
+import { spreadValues } from './register'
+import { joinSkirt, LEG_L, LEG_R, TRUNK, type Shell } from './shell'
+import { TORSO, type Worn } from './worn'
+
+/** Height above the crotch where the tube begins, in metres. */
+const ABOVE = 0.055
+/** What is worn below it reaches this far up from the crotch, as a share of the crotch's height. */
+const WAIST = 0.27
+/** Rough size of the faces, in metres. */
+const CELL = 0.008
+/** Smallest distance between the legs and the cloth. */
+const ROOM = 0.004
+const TURNS = 72
+
+export interface SkirtInput {
+  model: BodyModel
+  shell: Shell
+  cloth: ClothFit
+  /** The smooth body and the cloth around it at rest, one point per point of the shell. */
+  body: Float32Array
+  outer: Float32Array
+  /** Base vertices at rest. */
+  rest: Float32Array
+  matrices: Float32Array
+  worn: Worn
+  /** Camera for the pixels of the view. */
+  camera: PhotoCamera
+  /** Share of each pixel that shows the garment, and its lowest point at rest in metres. */
+  share: Plane
+  hem: number
+}
+
+export interface SkirtFit {
+  shell: Shell
+  body: Float32Array
+  outer: Float32Array
+  /** Camera-space points. */
+  points: Float32Array
+  /** Height at rest where the tube begins. */
+  from: number
+}
+
+export function fitSkirt(input: SkirtInput): SkirtFit | null {
+  const { model, shell, cloth, body, outer, rest, matrices, worn, camera, share } = input
+  const level = shell.crotch + ABOVE
+  const heightOf = (t: number) => {
+    const q = (t >> 1) * 4
+    return (body[shell.quads[q] * 3 + 1] + body[shell.quads[q + 1] * 3 + 1] + body[shell.quads[q + 2] * 3 + 1] + body[shell.quads[q + 3] * 3 + 1]) / 4
+  }
+  const kept = Uint8Array.from(shell.partOf, (p, t) => (p === TRUNK && heightOf(t) > level ? 1 : 0))
+  const loop = edgeLoop(shell, kept)
+  if (loop.length < 40) return null
+
+  // the way around: an angle about a fixed axis, 0 at the back
+  const [cx, cz] = middleOf(loop, body)
+  const turnOf = (x: number, z: number) => Math.atan2(cx - x, cz - z)
+  const angles = unwrapped(loop.map((v) => turnOf(outer[v * 3], outer[v * 3 + 2])))
+  const way = Math.sign(angles[loop.length] - angles[0])
+  if (Math.abs(Math.abs(angles[loop.length] - angles[0]) - 2 * Math.PI) > 0.5) return null
+
+  const low = Math.max(0.02, input.hem - 0.07)
+  const legs = hull(body, shell, low, level + 0.02, cx, cz)
+  const girth = loop.reduce((s, v, i) => s + Math.hypot(outer[v * 3] - outer[loop[(i + 1) % loop.length] * 3], outer[v * 3 + 2] - outer[loop[(i + 1) % loop.length] * 3 + 2]), 0)
+  const columns = clamp(Math.round(girth / CELL), 90, 200)
+  const rows = Math.max(4, Math.round((level - low) / CELL))
+  const radius = loop.map((v) => Math.hypot(outer[v * 3] - cx, outer[v * 3 + 2] - cz))
+  const top = (angle: number) => alongLoop(angles, angle, way, (i) => [radius[i], outer[loop[i] * 3 + 1]])
+
+  // cloth hanging straight down from the widest point above
+  const count = loop.length + columns * (rows + 1)
+  const points = new Float32Array(count * 3)
+  loop.forEach((v, i) => points.set(outer.subarray(v * 3, v * 3 + 3), i * 3))
+  const at = (row: number, column: number) => loop.length + row * columns + (((column % columns) + columns) % columns)
+  for (let k = 0; k < columns; k++) {
+    const angle = angles[0] + way * ((k + 0.5) / columns) * 2 * Math.PI
+    const [r0, y0] = top(angle)
+    let r = r0
+    for (let j = 0; j <= rows; j++) {
+      const y = lerp(y0 - 0.6 * CELL, low, j / rows)
+      r = Math.max(r, legs(angle, y) + ROOM)
+      points.set([cx - Math.sin(angle) * r, y, cz - Math.cos(angle) * r], at(j, k) * 3)
+    }
+  }
+  const faces = weave(angles, loop.length, columns, rows, way, at)
+  const quads = Uint32Array.from(faces.flatMap((f) => [f[0], f[1], f[2], f[3] ?? f[2]]))
+  const triangles = trianglesOf(faces)
+  const skin = skinOf(model, rest, points, shell, loop, level, columns, (i) => Math.hypot(points[i * 3] - cx, points[i * 3 + 2] - cz) - legs(turnOf(points[i * 3], points[i * 3 + 2]), points[i * 3 + 1]))
+
+  // to the outline of the garment, and then to its folds
+  const garment = (x: number, y: number) => samplePlane(share, x, y)
+  // a sleeve of the same dress beside the hip says nothing about its width
+  const outline = cloth.outline.filter((p) => p.material >> 3 === TORSO && garment(p.x - p.nx * 5, p.y - p.ny * 5) > 0.5)
+  const start = skinPoints(points, skin.bones, skin.weights, matrices, new Float32Array(count * 3))
+  const net = edgesOf(quads, start, count)
+  const normals = vertexNormals(start, triangles)
+  const sum = new Float32Array(count)
+  const weight = new Float32Array(count)
+  for (const l of linkOutline(outline, camera, start, normals, triangles, 0.25, (_, v) => v >= loop.length)) {
+    const turn = l.nx * normals[l.vertex * 3] + l.ny * normals[l.vertex * 3 + 1] + l.nz * normals[l.vertex * 3 + 2]
+    sum[l.vertex] += clamp(l.gap / Math.max(0.5, turn), -0.2, 0.25)
+    weight[l.vertex]++
+  }
+  const known = sum.map((h, i) => (i < loop.length ? 0 : weight[i] ? h / weight[i] : 0))
+  const ease = spreadValues(net, known, weight.map((w, i) => (i < loop.length ? 40 : 6 * w) * net.area[i]), 0.06, 0, 0.004)
+  const eased = start.map((v, i) => v + normals[i] * ease[(i / 3) | 0])
+  const minimum = (at: Float32Array) => clear(at, points, skin, matrices, loop.length, legs, turnOf, cx, cz)
+  const trust: Plane = { ...share, data: share.data.map((s, i) => (worn.carried[i] ? 0 : s * worn.mask.data[i])) }
+  const free = net.area.map((a, i) => (i < loop.length ? a * 60 : a * 0.02))
+  const settled = settleOn({ camera, outline, signed: signedDistance(worn.mask), triangles, net, bones: skin.bones, weights: skin.weights, hold: free, inside: points.filter((_, i) => i % 3 === 1).map((y) => (y > input.hem ? 1 : 0)) }, minimum(eased), targetOf(cloth.surface, trust, 0.008), [[0.03, 0.12, 0.1], [0.012, 0.09, 0.05], [0.006, 0.06, 0.03]])
+  const shaped = minimum(settled)
+  shaped.set(start.subarray(0, loop.length * 3))
+
+  // the part above the hem
+  const hem = hemOf(shaped, triangles, columns, rows, camera, share, worn, at)
+  const flat = unpose(shaped, skin.bones, skin.weights, matrices)
+  const own = columns * (rows + 1)
+  const final = { rest: new Float32Array(own * 3), posed: new Float32Array(own * 3), bones: new Uint16Array(own * 4), weights: new Float32Array(own * 4), ids: new Uint16Array(own * 3), shares: new Float32Array(own * 3) }
+  for (let j = 0; j <= rows; j++)
+    for (let k = 0; k < columns; k++) {
+      const i = j * columns + k
+      // rows spread evenly down to the hem
+      const place = (j / rows) * Math.max(1, hem[k])
+      const row = Math.min(rows - 1, Math.floor(place))
+      const t = place - row
+      const [a, b] = [at(row, k), at(row + 1, k)]
+      for (let c = 0; c < 3; c++) {
+        final.rest[i * 3 + c] = lerp(flat[a * 3 + c], flat[b * 3 + c], t)
+        final.posed[i * 3 + c] = lerp(shaped[a * 3 + c], shaped[b * 3 + c], t)
+        final.ids[i * 3 + c] = skin.ids[(t < 0.5 ? a : b) * 3 + c]
+        final.shares[i * 3 + c] = skin.shares[(t < 0.5 ? a : b) * 3 + c]
+      }
+      for (let c = 0; c < 4; c++) {
+        final.bones[i * 4 + c] = skin.bones[(t < 0.5 ? a : b) * 4 + c]
+        final.weights[i * 4 + c] = skin.weights[(t < 0.5 ? a : b) * 4 + c]
+      }
+    }
+  const { uv, uvFaces } = layoutOf(angles, loop, columns, rows, girth, final.rest, outer, faces)
+  const place = (i: number) => (i < loop.length ? loop[i] : shell.count + i - loop.length)
+  const waist = shell.crotch * (1 + WAIST)
+  const joined = joinSkirt(shell, (t) => kept[t] > 0, (t) => heightOf(t) < waist, { points: own, faces: faces.map((f) => f.map(place)), bones: final.bones, weights: final.weights, binding: { ids: final.ids, weights: final.shares }, uv, uvFaces })
+
+  // legs and seat below the skirt lie on the body
+  const n = joined.shell.count
+  const out = { body: new Float32Array(n * 3), outer: new Float32Array(n * 3), points: new Float32Array(n * 3) }
+  const heights = new Float32Array(columns)
+  for (let k = 0; k < columns; k++) heights[k] = final.rest[(rows * columns + k) * 3 + 1]
+  const hemAt = (x: number, z: number) => {
+    const t = (((turnOf(x, z) - angles[0]) * way) / (2 * Math.PI) + 2) % 1
+    return heights[Math.min(columns - 1, Math.floor(t * columns))]
+  }
+  joined.from.forEach((v, i) => {
+    if (v < 0) {
+      const o = (i - shell.count) * 3
+      for (let c = 0; c < 3; c++) {
+        out.body[i * 3 + c] = out.outer[i * 3 + c] = final.rest[o + c]
+        out.points[i * 3 + c] = final.posed[o + c]
+      }
+      return
+    }
+    const covered = joined.inner[i] ? smoothstep(-0.02, 0.01, body[v * 3 + 1] - hemAt(body[v * 3], body[v * 3 + 2])) : 0
+    for (let c = 0; c < 3; c++) {
+      out.body[i * 3 + c] = body[v * 3 + c]
+      out.outer[i * 3 + c] = lerp(outer[v * 3 + c], body[v * 3 + c], covered)
+      out.points[i * 3 + c] = lerp(cloth.points[v * 3 + c], cloth.body[v * 3 + c], covered)
+    }
+  })
+  return { shell: joined.shell, ...out, from: level }
+}
+
+/** The closed line of edges below the kept part of the trunk, in the direction of its faces. */
+function edgeLoop({ quads, partOf }: Shell, kept: Uint8Array): number[] {
+  const size = 0x100000
+  const owner = new Map<number, number>()
+  for (let q = 0; q < quads.length / 4; q++) for (let k = 0; k < 4; k++) owner.set(quads[q * 4 + k] * size + quads[q * 4 + ((k + 1) % 4)], q)
+  const next = new Map<number, number>()
+  for (let q = 0; q < quads.length / 4; q++) {
+    if (!kept[q * 2]) continue
+    for (let k = 0; k < 4; k++) {
+      const [a, b] = [quads[q * 4 + k], quads[q * 4 + ((k + 1) % 4)]]
+      const other = owner.get(b * size + a)
+      if (other !== undefined && !kept[other * 2] && (partOf[other * 2] === TRUNK || partOf[other * 2] === LEG_L || partOf[other * 2] === LEG_R)) next.set(a, b)
+    }
+  }
+  let best: number[] = []
+  const seen = new Set<number>()
+  for (const start of next.keys()) {
+    const run: number[] = []
+    let v: number | undefined = start
+    while (v !== undefined && !seen.has(v)) {
+      seen.add(v)
+      run.push(v)
+      v = next.get(v)
+    }
+    if (v === start && run.length > best.length) best = run
+  }
+  return best
+}
+
+function middleOf(loop: number[], points: Float32Array): [number, number] {
+  let [z0, z1] = [Infinity, -Infinity]
+  for (const v of loop) {
+    z0 = Math.min(z0, points[v * 3 + 2])
+    z1 = Math.max(z1, points[v * 3 + 2])
+  }
+  return [0, (z0 + z1) / 2]
+}
+
+/** Angles without jumps, with the first one again at the end. */
+function unwrapped(angles: number[]): number[] {
+  const out = [angles[0]]
+  for (let i = 1; i <= angles.length; i++) {
+    let d = angles[i % angles.length] - angles[i - 1]
+    if (d > Math.PI) d -= 2 * Math.PI
+    if (d < -Math.PI) d += 2 * Math.PI
+    out.push(out[i - 1] + d)
+  }
+  return out
+}
+
+/** Values between the points of the loop. */
+function alongLoop(angles: number[], angle: number, way: number, value: (i: number) => number[]): number[] {
+  const n = angles.length - 1
+  for (let i = 0; i < n; i++) {
+    const [a, b] = [(angles[i] - angle) * way, (angles[i + 1] - angle) * way]
+    if (a <= 0 && b > 0) {
+      const t = -a / (b - a)
+      const [p, q] = [value(i), value((i + 1) % n)]
+      return p.map((v, c) => lerp(v, q[c], t))
+    }
+  }
+  return value(0)
+}
+
+/** Outermost distance of trunk and legs from an axis per height and direction, bridged where the body is hollow. */
+export function hull(points: Float32Array, { partOf, triangles }: Pick<Shell, 'partOf' | 'triangles'>, low: number, high: number, cx: number, cz: number): (angle: number, y: number) => number {
+  const step = 0.01
+  const rows = Math.max(2, Math.ceil((high - low) / step) + 1)
+  const cos = Array.from({ length: TURNS }, (_, k) => -Math.cos((k / TURNS) * 2 * Math.PI))
+  const sin = Array.from({ length: TURNS }, (_, k) => -Math.sin((k / TURNS) * 2 * Math.PI))
+  const support = new Float32Array(rows * TURNS).fill(-1)
+  const seen = new Set<number>()
+  for (let t = 0; t < partOf.length; t++) {
+    if (partOf[t] !== TRUNK && partOf[t] !== LEG_L && partOf[t] !== LEG_R) continue
+    for (let c = 0; c < 3; c++) seen.add(triangles[t * 3 + c])
+  }
+  for (const v of seen) {
+    const row = (points[v * 3 + 1] - low) / step
+    const [x, z] = [points[v * 3] - cx, points[v * 3 + 2] - cz]
+    for (let r = Math.max(0, Math.floor(row)); r <= Math.min(rows - 1, Math.floor(row) + 1); r++) for (let k = 0; k < TURNS; k++) support[r * TURNS + k] = Math.max(support[r * TURNS + k], x * sin[k] + z * cos[k])
+  }
+  const reach = new Float32Array(rows * TURNS)
+  for (let r = 0; r < rows; r++)
+    for (let k = 0; k < TURNS; k++) {
+      let least = Infinity
+      for (let d = -17; d <= 17; d++) {
+        const s = support[r * TURNS + ((k + d + TURNS) % TURNS)]
+        if (s > 0) least = Math.min(least, s / -cos[(d + TURNS) % TURNS])
+      }
+      reach[r * TURNS + k] = least === Infinity ? 0 : least
+    }
+  return (angle, y) => {
+    const row = clamp((y - low) / step, 0, rows - 1.001)
+    const r = Math.floor(row)
+    const turn = (((angle / (2 * Math.PI)) % 1) + 1) * TURNS
+    const k = Math.floor(turn)
+    const one = (q: number) => lerp(reach[q * TURNS + (k % TURNS)], reach[q * TURNS + ((k + 1) % TURNS)], turn - k)
+    return lerp(one(r), one(r + 1), row - r)
+  }
+}
+
+/** Faces between the loop and the first row, and of the regular rows below. */
+function weave(angles: number[], loop: number, columns: number, rows: number, way: number, at: (row: number, column: number) => number): number[][] {
+  const faces: number[][] = []
+  const ring = (j: number) => angles[0] + way * ((j + 0.5) / columns) * 2 * Math.PI
+  let i = 0
+  let j = 0
+  while (i < loop || j < columns) {
+    // the side that lags behind takes the next step
+    const loopNext = i < loop ? (angles[i + 1] - angles[0]) * way : Infinity
+    const ringNext = j < columns ? (ring(j + 1) - angles[0]) * way : Infinity
+    if (loopNext <= ringNext) faces.push([(i + 1) % loop, i++ % loop, at(0, j)])
+    else faces.push([i % loop, at(0, j), at(0, ++j)])
+  }
+  for (let r = 0; r < rows; r++) for (let k = 0; k < columns; k++) faces.push([at(r, k + 1), at(r, k), at(r + 1, k), at(r + 1, k + 1)])
+  return faces
+}
+
+export const trianglesOf = (faces: number[][]) => Uint32Array.from(faces.flatMap((f) => (f.length === 4 ? [f[0], f[1], f[2], f[0], f[2], f[3]] : f)))
+
+interface Skin {
+  bones: Uint16Array
+  weights: Float32Array
+  ids: Uint16Array
+  shares: Float32Array
+}
+
+/**
+ * Bones and base vertices for the tube. Close to the body it moves with the thigh it lies on, evened out between the
+ * two; where it stands off it follows the skirt helper. `slack` is the distance from the legs.
+ */
+function skinOf(model: BodyModel, rest: Float32Array, points: Float32Array, shell: Shell, loop: number[], level: number, columns: number, slack: (i: number) => number): Skin {
+  const n = points.length / 3
+  const first = loop.length
+  const out: Skin = { bones: new Uint16Array(n * 4), weights: new Float32Array(n * 4), ids: new Uint16Array(n * 3), shares: new Float32Array(n * 3) }
+  loop.forEach((v, i) => {
+    out.bones.set(shell.bones.subarray(v * 4, v * 4 + 4), i * 4)
+    out.weights.set(shell.weights.subarray(v * 4, v * 4 + 4), i * 4)
+    out.ids.set(shell.binding.ids.subarray(v * 3, v * 3 + 3), i * 3)
+    out.shares.set(shell.binding.weights.subarray(v * 3, v * 3 + 3), i * 3)
+  })
+  const trees = [model.tights, model.skirt].map((quads): [ContactTree, Uint32Array] => {
+    const list = triangulate(quads)
+    return [contactTree(rest, list), list]
+  })
+  const B = model.skinBones.reduce((m, b) => Math.max(m, b), 0) + 1
+  let dense = new Float32Array((n - first) * B)
+  for (let i = first; i < n; i++) {
+    const y = points[i * 3 + 1]
+    // below the crotch the second skin splits, so its share as a carrier has ended by then
+    const carried = y < level - 0.75 * ABOVE ? 1 : 0
+    const loose = smoothstep(0.02, 0.08, slack(i)) * smoothstep(level, level - 1.5 * ABOVE, y)
+    trees.forEach(([tree, list], k) => {
+      const share = k ? loose : 1 - loose
+      if ((share <= 0 && k !== carried) || !tree.closest(points[i * 3], y, points[i * 3 + 2], 0.6)) return
+      const w = [1 - tree.u - tree.v, tree.u, tree.v]
+      w.forEach((s, c) => {
+        const v = list[tree.face + c]
+        for (let b = 0; b < 4; b++) dense[(i - first) * B + model.skinBones[v * 4 + b]] += share * s * model.skinWeights[v * 4 + b]
+        if (k !== carried) return
+        out.ids[i * 3 + c] = v
+        out.shares[i * 3 + c] = s
+      })
+    })
+  }
+  // even it out between the two legs, more so further down
+  const rows = (n - first) / columns
+  for (let round = 0; round < 12; round++) {
+    const next = dense.slice()
+    for (let r = 1; r < rows; r++) {
+      const strength = 0.7 * smoothstep(0, 6, r)
+      for (let k = 0; k < columns; k++) {
+        const around = [r * columns + ((k + 1) % columns), r * columns + ((k + columns - 1) % columns), (r - 1) * columns + k, Math.min(rows - 1, r + 1) * columns + k]
+        const o = (r * columns + k) * B
+        for (let b = 0; b < B; b++) next[o + b] = lerp(dense[o + b], (dense[around[0] * B + b] + dense[around[1] * B + b] + dense[around[2] * B + b] + dense[around[3] * B + b]) / 4, strength)
+      }
+    }
+    dense = next
+  }
+  for (let i = first; i < n; i++) {
+    const own = dense.subarray((i - first) * B, (i - first + 1) * B)
+    const four = [...own.keys()].filter((b) => own[b] > 0).sort((a, b) => own[b] - own[a]).slice(0, 4)
+    const total = four.reduce((sum, b) => sum + own[b], 0)
+    four.forEach((b, k) => {
+      out.bones[i * 4 + k] = b
+      out.weights[i * 4 + k] = own[b] / total
+    })
+  }
+  return out
+}
+
+/** Keeps the cloth off the legs: at rest, where they stand side by side, it has to lie outside their hull. */
+function clear(posed: Float32Array, start: Float32Array, skin: Skin, matrices: Float32Array, loop: number, legs: (angle: number, y: number) => number, turnOf: (x: number, z: number) => number, cx: number, cz: number): Float32Array {
+  const flat = unpose(posed, skin.bones, skin.weights, matrices)
+  for (let i = 0; i < flat.length / 3; i++) {
+    if (i < loop) {
+      for (let c = 0; c < 3; c++) flat[i * 3 + c] = start[i * 3 + c]
+      continue
+    }
+    const [x, y, z] = [flat[i * 3] - cx, flat[i * 3 + 1], flat[i * 3 + 2] - cz]
+    const r = Math.hypot(x, z)
+    const least = legs(turnOf(flat[i * 3], flat[i * 3 + 2]), y) + ROOM
+    if (r >= least || r < 1e-5) continue
+    flat[i * 3] = cx + (x / r) * least
+    flat[i * 3 + 2] = cz + (z / r) * least
+  }
+  return skinPoints(flat, skin.bones, skin.weights, matrices, new Float32Array(flat.length))
+}
+
+/** Row of the hem per column, as a fraction: measured where the photo shows it, and closed evenly around the back. */
+function hemOf(points: Float32Array, triangles: Uint32Array, columns: number, rows: number, camera: PhotoCamera, share: Plane, worn: Worn, at: (row: number, column: number) => number): Float32Array {
+  const view = projectPoints(camera, points)
+  const { inverse } = renderDepth(view, triangles, camera.width, camera.height)
+  const normals = vertexNormals(points, triangles)
+  const found = new Float32Array(columns).fill(-1)
+  for (let k = 0; k < columns; k++) {
+    let last = -1
+    for (let j = 0; j <= rows; j++) {
+      const v = at(j, k) * 3
+      const [x, y, inv] = [view[v], view[v + 1], view[v + 2]]
+      const facing = -(normals[v] * points[v] + normals[v + 1] * points[v + 1] + normals[v + 2] * points[v + 2]) / Math.hypot(points[v], points[v + 1], points[v + 2])
+      if (facing < 0.3 || !(x > 1 && y > 1 && x < camera.width - 1 && y < camera.height - 1)) continue
+      if (1 / inv > 1 / inverse.data[Math.floor(y) * camera.width + Math.floor(x)] + 0.02 || worn.carried[Math.floor(y) * camera.width + Math.floor(x)]) continue
+      if (samplePlane(share, x, y) <= 0.5) continue
+      last = j
+      if (j === rows) break
+      // the exact place between this row and the next one
+      const w = at(j + 1, k) * 3
+      const [a, b] = [samplePlane(share, x, y), samplePlane(share, view[w], view[w + 1])]
+      if (b < 0.5) last = j + (a - 0.5) / (a - b)
+    }
+    found[k] = last
+  }
+  return closeHem(found)
+}
+
+/** Fills unknown places of a closed line evenly and takes jumps and steps out of it. */
+export function closeHem(found: Float32Array): Float32Array {
+  const n = found.length
+  const known: number[] = []
+  found.forEach((h, k) => {
+    if (h < 0) return
+    // a hand or a lock of hair in front of the hem hides it
+    const near = Array.from({ length: 11 }, (_, d) => found[(k + d - 5 + n) % n]).filter((v) => v >= 0).sort((a, b) => a - b)
+    const middle = near[near.length >> 1]
+    if (near.length > 3 && Math.abs(h - middle) < 2.5) known.push(k)
+  })
+  if (!known.length) return new Float32Array(n).fill(Math.max(1, ...found))
+  let out = new Float32Array(n)
+  known.forEach((k, i) => {
+    const next = known[(i + 1) % known.length]
+    const way = ((next - k + n - 1) % n) + 1
+    for (let d = 0; d < way; d++) out[(k + d) % n] = lerp(found[k], found[next], smoothstep(0, 1, d / way))
+  })
+  for (let round = 0; round < 10; round++) out = out.map((h, k) => 0.5 * h + 0.25 * (out[(k + 1) % n] + out[(k + n - 1) % n]))
+  return out
+}
+
+/** A flat rectangle: around the hips from left to right, the height from bottom to top. */
+function layoutOf(angles: number[], loop: number[], columns: number, rows: number, girth: number, rest: Float32Array, outer: Float32Array, faces: number[][]): { uv: Float32Array; uvFaces: number[][] } {
+  const n = loop.length
+  const uv: number[] = []
+  const way = Math.sign(angles[n] - angles[0])
+  const across = (share: number) => (way > 0 ? share : 1 - share) * girth
+  for (let i = 0; i <= n; i++) uv.push(across(((angles[i] - angles[0]) * way) / (2 * Math.PI)), outer[loop[i % n] * 3 + 1])
+  for (let j = 0; j <= rows; j++) for (let k = 0; k <= columns; k++) uv.push(across((k + 0.5) / columns), rest[(j * columns + (k % columns)) * 3 + 1])
+  const of = (i: number, last: boolean) => (i < n ? (last && i === 0 ? n : i) : n + 1 + Math.floor((i - n) / columns) * (columns + 1) + (last && (i - n) % columns === 0 ? columns : (i - n) % columns))
+  // corners of the last column belong to the far side of the rectangle
+  const late = (i: number) => (i < n ? i / n : (((i - n) % columns) + 0.5) / columns)
+  const uvFaces = faces.map((face) => {
+    const most = Math.max(...face.map(late))
+    return face.map((i) => of(i, most > 0.6))
+  })
+  return { uv: Float32Array.from(uv), uvFaces }
+}

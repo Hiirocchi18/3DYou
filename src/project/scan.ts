@@ -18,7 +18,7 @@ const FINE = 1e-6
 const HAIR = 2e-5
 
 const SLOTS: readonly GarmentSlot[] = ['top', 'bottom', 'dress', 'outer', 'shoes', 'socks', 'hat', 'glasses', 'accessory']
-const NOTES: readonly ScanNote[] = ['feet-hidden', 'legs-hidden', 'hands-hidden', 'face-small', 'face-hidden', 'side-view', 'back-view', 'low-resolution', 'hat', 'mask']
+const NOTES: readonly ScanNote[] = ['feet-hidden', 'legs-hidden', 'hands-hidden', 'face-small', 'face-hidden', 'side-view', 'back-view', 'low-resolution', 'hat', 'mask', 'close-up-unused']
 const MOST = { garments: 16, vertices: 400_000, triangles: 800_000, strands: 150_000, points: 64 }
 
 function putStrands(strands: Strands, key: string, arrays: Arrays) {
@@ -169,6 +169,9 @@ export async function unpackScan(bytes: Uint8Array): Promise<Scan> {
   const eyes = fields(from.eyes)
   const shade = fields(from.shade)
   const tones = fields(from.tones)
+  const body = await getMaps(from.body, 'body', arrays, budget)
+  // before highlights had a place of their own, red said what the photo had seen: shown as light it would blind
+  if (!from.shade && body.extra) for (let i = 0; i < body.extra.data.length; i += 4) body.extra.data[i] = 0
   const tone = (v: unknown, fallback: Vec3) => vec3(v, 4, fallback).map((x) => Math.max(0, x)) as Vec3
   return {
     id: from.id,
@@ -180,7 +183,7 @@ export async function unpackScan(bytes: Uint8Array): Promise<Scan> {
     gaze: { yaw: number(gaze.yaw, -1.5, 1.5, 0), pitch: number(gaze.pitch, -1.5, 1.5, 0) },
     camera: getCamera(from.camera),
     light: finite(take(arrays.light, Float32Array, 27, 'The light of the photo'), 27, 1000, 'The light of the photo'),
-    body: await getMaps(from.body, 'body', arrays, budget),
+    body,
     eyes: { iris: tone(eyes.iris, [0.09, 0.05, 0.03]), rim: tone(eyes.rim, [0.03, 0.02, 0.012]), white: tone(eyes.white, [0.6, 0.56, 0.52]) },
     shade: { eyes: tone(shade.eyes, [0.6, 0.6, 0.6]), mouth: tone(shade.mouth, [0.5, 0.5, 0.5]) },
     tones: { skin: tone(tones.skin, [0.5, 0.3, 0.2]), lips: tone(tones.lips, [0.4, 0.15, 0.13]), hair: tone(tones.hair, [0.03, 0.02, 0.01]), brows: tone(tones.brows, [0.03, 0.02, 0.01]) },

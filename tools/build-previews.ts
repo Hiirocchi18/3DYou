@@ -46,7 +46,9 @@ try {
     names.add(name)
     bytes += data.length
   }
-  for (const old of readdirSync(OUT)) if (!names.has(old)) rmSync(`${OUT}/${old}`)
+  // pictures of hair and clothes come from tools/lib/hair/thumbnails.ts and tools/lib/wardrobe/shelf.ts,
+  // those of the examples are pictures taken in the studio
+  for (const old of readdirSync(OUT)) if (!names.has(old) && !/^(hair|garment|example)-/.test(old)) rmSync(`${OUT}/${old}`)
   console.log(`${names.size} previews, ${Math.round(bytes / 1024)} kB, ${(bytes / names.size / 1024).toFixed(1)} kB each`)
 } finally {
   await browser.close()

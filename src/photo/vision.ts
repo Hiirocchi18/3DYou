@@ -10,15 +10,18 @@ import { guidedFilter, resizePlane, type Plane, type Rgba } from '@/core/image'
 import { assetUrl } from '@/core/load'
 import { loadModel } from './models'
 import { pixelsPerMetre } from './scale'
-import type { ClassMap, Crop, Detail, FaceResult, NormalMap, PersonBox, PosePoint, Reading } from './types'
+import type { ClassMap, Crop, Detail, FaceResult, NormalMap, PersonBox, Portrait, PosePoint, Reading } from './types'
 
 export type VisionStep = 'person' | 'outline' | 'face' | 'hands' | 'classes' | 'surface'
 export type OnStep = (step: VisionStep, share: number) => void
 
 const BODY_SIZE = 1024
 const HEAD_SIZE = 768
-/** Longest side of the part of the photo that textures are taken from. */
+/** Longest side of the part of the photo that textures are taken from: the whole person, and only the head. */
 const DETAIL_SIZE = 4096
+const PORTRAIT_SIZE = 2400
+/** Side of the square around a head, as a multiple of the distance from chin to forehead. */
+const HEADROOM = 2.75
 
 // ---------- pixels ----------
 
@@ -47,13 +50,13 @@ function cut(photo: Source, crop: Crop, size: number): { canvas: OffscreenCanvas
 }
 
 /** The part of the photo around the person, at the photo's own sharpness. */
-function closeUp(photo: Source, left: number, top: number, right: number, bottom: number): Detail {
+function closeUp(photo: Source, left: number, top: number, right: number, bottom: number, most = DETAIL_SIZE): Detail {
   const margin = Math.max(right - left, bottom - top) * 0.03
   const x = Math.max(0, Math.floor(left - margin))
   const y = Math.max(0, Math.floor(top - margin))
   const w = Math.min(photo.width, Math.ceil(right + margin)) - x
   const h = Math.min(photo.height, Math.ceil(bottom + margin)) - y
-  const scale = Math.min(1, DETAIL_SIZE / Math.max(w, h))
+  const scale = Math.min(1, most / Math.max(w, h))
   const canvas = new OffscreenCanvas(Math.round(w * scale), Math.round(h * scale))
   const g = canvas.getContext('2d', { willReadFrequently: true })!
   g.imageSmoothingQuality = 'high'
@@ -163,6 +166,36 @@ async function matteOf(image: Rgba): Promise<Plane> {
   const { width: w, height: h } = image
   const { data } = await run('matte', planar(image, 1 / 127.5, -1), [1, 3, h, w])
   return { width: w, height: h, data }
+}
+
+/** Outline of the person in a square of the photo, on the pixels of `size`. The network looks at `seen` pixels. */
+async function outlineIn(photo: Source, crop: Crop, size: number, seen: number): Promise<Plane> {
+  const matte = resizePlane(await matteOf(cut(photo, crop, seen).image), size, size)
+  for (let i = 0; i < matte.data.length; i++) matte.data[i] = Math.min(1, Math.max(0, matte.data[i]))
+  return matte
+}
+
+/** Landmarks and expression of the face in a square of the photo, or null when there is none. */
+async function faceIn(photo: Source, crop: Crop): Promise<FaceResult | null> {
+  const model = await loadModel('face')
+  const task = await mediapipeTask((api, files) =>
+    api.FaceLandmarker.createFromOptions(files, { baseOptions: { modelAssetBuffer: model.slice(), delegate: 'CPU' }, runningMode: 'IMAGE', numFaces: 1, outputFaceBlendshapes: true }),
+  )
+  const { faceLandmarks, faceBlendshapes } = task.detect(cut(photo, crop, 768).canvas)
+  task.close()
+  if (!faceLandmarks.length) return null
+  const points = new Float32Array(478 * 3)
+  faceLandmarks[0].forEach((p, i) => points.set([crop.cx + (p.x * 2 - 1) * crop.half, crop.cy + (p.y * 2 - 1) * crop.half, p.z * 2 * crop.half], i * 3))
+  const units = new Map(faceBlendshapes[0]?.categories.map((c) => [c.categoryName, c.score]))
+  return { points, expression: Object.fromEntries(FACE_UNITS.filter((u) => units.has(u)).map((u) => [u, units.get(u)!])) as Partial<Record<FaceUnit, number>> }
+}
+
+/** The network that tells skin, hair and cloth apart. To be closed after use. */
+async function openSegmenter(): Promise<ImageSegmenter> {
+  const model = await loadModel('classes')
+  return mediapipeTask((api, files) =>
+    api.ImageSegmenter.createFromOptions(files, { baseOptions: { modelAssetBuffer: model.slice(), delegate: 'CPU' }, runningMode: 'IMAGE', outputCategoryMask: false, outputConfidenceMasks: true }),
+  )
 }
 
 async function normalsOf(image: Rgba): Promise<NormalMap> {
@@ -287,6 +320,20 @@ const boxOf = (points: NormalizedLandmark[], w: number, h: number): PersonBox =>
   return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y }
 }
 
+/** The first person's points in the photo. `place` turns shares of what the network saw into photo pixels. */
+const posePoints = ({ landmarks, worldLandmarks }: PoseLandmarkerResult, place: (u: number, v: number) => [number, number]): PosePoint[] =>
+  landmarks[0].map((p, i) => {
+    const [x, y] = place(p.x, p.y)
+    const w = worldLandmarks[0][i]
+    return { x, y, world: [w.x, w.y, w.z], visibility: p.visibility ?? 1 }
+  })
+
+/** A square around the head, from ears and nose. */
+function headOf(pose: PosePoint[]): Crop {
+  const points = [pose[7], pose[8], pose[0]]
+  return { cx: points.reduce((sum, p) => sum + p.x, 0) / 3, cy: points.reduce((sum, p) => sum + p.y, 0) / 3, half: 0.24 * pixelsPerMetre(pose) }
+}
+
 function shrink(photo: Source, side: number): OffscreenCanvas {
   const k = Math.min(1, side / Math.max(photo.width, photo.height))
   const canvas = new OffscreenCanvas(Math.round(photo.width * k), Math.round(photo.height * k))
@@ -331,11 +378,7 @@ export async function readPhoto(photo: Source, { person, focal = null, onStep = 
   const found = await findPeople(close.canvas, 1)
   if (!found.landmarks.length) throw new PhotoError('nobody', 'We could not read the pose in this photo.')
   const toPhoto = (crop: Crop, u: number, v: number): [number, number] => [crop.cx + (u * 2 - 1) * crop.half, crop.cy + (v * 2 - 1) * crop.half]
-  const pose: PosePoint[] = found.landmarks[0].map((p, i) => {
-    const [x, y] = toPhoto(rough, p.x, p.y)
-    const w = found.worldLandmarks[0][i]
-    return { x, y, world: [w.x, w.y, w.z], visibility: p.visibility ?? 1 }
-  })
+  const pose = posePoints(found, (u, v) => toPhoto(rough, u, v))
   const ppm = pixelsPerMetre(pose)
   check()
 
@@ -359,38 +402,17 @@ export async function readPhoto(photo: Source, { person, focal = null, onStep = 
   const [left, top] = toPhoto(rough, x0 / 512, y0 / 512)
   const [right, bottom] = toPhoto(rough, (x1 + 1) / 512, (y1 + 1) / 512)
   const bodyCrop: Crop = { cx: (left + right) / 2, cy: (top + bottom) / 2, half: Math.max(bottom - top, right - left) * 0.54 }
-  const ears = [pose[7], pose[8], pose[0]]
-  const headCrop: Crop = { cx: ears.reduce((s, p) => s + p.x, 0) / 3, cy: ears.reduce((s, p) => s + p.y, 0) / 3, half: 0.24 * ppm }
+  const headCrop = headOf(pose)
   const bodyImage = cut(photo, bodyCrop, BODY_SIZE).image
   const headImage = cut(photo, headCrop, HEAD_SIZE).image
-  const outline = async (crop: Crop, image: Rgba) => {
-    const matte = resizePlane(await matteOf(cut(photo, crop, crop === headCrop ? 512 : 768).image), image.width, image.height)
-    for (let i = 0; i < matte.data.length; i++) matte.data[i] = Math.min(1, Math.max(0, matte.data[i]))
-    return matte
-  }
-  const bodyMatte = await outline(bodyCrop, bodyImage)
+  const bodyMatte = await outlineIn(photo, bodyCrop, BODY_SIZE, 768)
   onStep('outline', 0.6)
-  const headMatte = await outline(headCrop, headImage)
+  const headMatte = await outlineIn(photo, headCrop, HEAD_SIZE, 512)
   check()
 
   // 3. face and hands
   onStep('face', 0)
-  const faceModel = await loadModel('face')
-  const faceTask = await mediapipeTask((api, files) =>
-    api.FaceLandmarker.createFromOptions(files, { baseOptions: { modelAssetBuffer: faceModel.slice(), delegate: 'CPU' }, runningMode: 'IMAGE', numFaces: 1, outputFaceBlendshapes: true }),
-  )
-  const faceSeen = faceTask.detect(cut(photo, headCrop, 768).canvas)
-  faceTask.close()
-  let face: FaceResult | null = null
-  if (faceSeen.faceLandmarks.length) {
-    const points = new Float32Array(478 * 3)
-    faceSeen.faceLandmarks[0].forEach((p, i) => {
-      const [x, y] = toPhoto(headCrop, p.x, p.y)
-      points.set([x, y, p.z * 2 * headCrop.half], i * 3)
-    })
-    const units = new Map(faceSeen.faceBlendshapes[0]?.categories.map((c) => [c.categoryName, c.score]))
-    face = { points, expression: Object.fromEntries(FACE_UNITS.filter((u) => units.has(u)).map((u) => [u, units.get(u)!])) as Partial<Record<FaceUnit, number>> }
-  }
+  const face = await faceIn(photo, headCrop)
   check()
 
   onStep('hands', 0)
@@ -417,10 +439,7 @@ export async function readPhoto(photo: Source, { person, focal = null, onStep = 
 
   // 4. what is skin, hair and cloth
   onStep('classes', 0)
-  const classModel = await loadModel('classes')
-  const segmenter = await mediapipeTask((api, files) =>
-    api.ImageSegmenter.createFromOptions(files, { baseOptions: { modelAssetBuffer: classModel.slice(), delegate: 'CPU' }, runningMode: 'IMAGE', outputCategoryMask: false, outputConfidenceMasks: true }),
-  )
+  const segmenter = await openSegmenter()
   const bodyClasses = readClasses(segmenter, photo, bodyCrop, bodyImage, tiles(bodyCrop, BODY_SIZE, [[0, -0.5, 0.5], [0, 0, 0.5], [0, 0.5, 0.5], [0, -0.68, 0.32]]))
   onStep('classes', 0.7)
   const headClasses = readClasses(segmenter, photo, headCrop, headImage, tiles(headCrop, HEAD_SIZE, [[0, -0.1, 0.7]]))
@@ -448,4 +467,43 @@ export async function readPhoto(photo: Source, { person, focal = null, onStep = 
     body: { crop: bodyCrop, size: BODY_SIZE, image: bodyImage, matte: bodyMatte, classes: bodyClasses, normals: bodyNormals },
     head: { crop: headCrop, size: HEAD_SIZE, image: headImage, matte: headMatte, classes: headClasses, normals: headNormals },
   }
+}
+
+/** Reads a closer photo of a face. */
+export async function readPortrait(photo: Source, { focal = null, onStep = () => {}, check = () => {} }: ReadOptions = {}): Promise<Portrait> {
+  const { width, height } = photo
+  // first in the whole photo, then again in a square around the head
+  onStep('person', 0)
+  let rough = await faceIn(photo, { cx: width / 2, cy: height / 2, half: Math.max(width, height) / 2 })
+  if (!rough) {
+    // a face that fills only a small part of the photo is found by way of the body
+    const found = await findPeople(shrink(photo, 1280), 1)
+    if (found.landmarks.length) rough = await faceIn(photo, headOf(posePoints(found, (u, v) => [u * width, v * height])))
+  }
+  if (!rough) throw new PhotoError('nobody', 'We could not find a face in this photo.')
+  check()
+  const at = (id: number) => [0, 1, 2].map((c) => rough.points[id * 3 + c])
+  const [forehead, chin, right, left, nose] = [10, 152, 234, 454, 1].map(at)
+  const tall = Math.hypot(forehead[0] - chin[0], forehead[1] - chin[1], forehead[2] - chin[2])
+  const crop: Crop = { cx: (right[0] + left[0] + nose[0]) / 3, cy: (right[1] + left[1] + nose[1]) / 3, half: (tall * HEADROOM) / 2 }
+  onStep('face', 0)
+  const face = (await faceIn(photo, crop)) ?? rough
+  check()
+  onStep('outline', 0)
+  const { image } = cut(photo, crop, HEAD_SIZE)
+  const matte = await outlineIn(photo, crop, HEAD_SIZE, 768)
+  check()
+  onStep('classes', 0)
+  const segmenter = await openSegmenter()
+  const classes = readClasses(segmenter, photo, crop, image, tiles(crop, HEAD_SIZE, [[0, -0.1, 0.7]]))
+  segmenter.close()
+  check()
+  let runs = 0
+  onStep('surface', 0)
+  const normals = await readNormals(photo, crop, HEAD_SIZE, tiles(crop, HEAD_SIZE, [[0, 0.02, 0.56]]), () => {
+    onStep('surface', ++runs / 2)
+    check()
+  })
+  const detail = closeUp(photo, Math.max(0, crop.cx - crop.half), Math.max(0, crop.cy - crop.half), Math.min(width, crop.cx + crop.half), Math.min(height, crop.cy + crop.half), PORTRAIT_SIZE)
+  return { width, height, face, focal, detail, head: { crop, size: HEAD_SIZE, image, matte, classes, normals } }
 }

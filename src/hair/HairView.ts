@@ -82,7 +82,8 @@ export class HairView {
     if (!hair?.count || !this.spec) return { color: [0.05, 0.035, 0.025], amount: 0 }
     const tint = tintOf(this.spec)
     const tone = tint.color ?? hair.tone
-    return { color: tone.map((v) => v * 0.6) as Vec3, amount: 0.75 }
+    // the skin of clipped hair has its colour from the photo already, long hair hides the scalp in its shade
+    return { color: tone.map((v) => v * 0.6) as Vec3, amount: hair.every ? 0.94 : this.spec.style === 'photo' ? 0.3 : 0.75 }
   }
 
   /**
@@ -188,8 +189,7 @@ export class HairView {
 
   /** Once per picture, after the skeleton has moved. `skin` holds the 56 skin matrices of the avatar. */
   update(dt: number, skin: Float32Array): void {
-    const { camera, quality, renderer } = this.stage
-    const height = renderer.domElement.height
+    const { quality } = this.stage
     const { hair } = this.layers
     const { sim } = this
     if (sim && this.spec?.physics) {
@@ -198,7 +198,7 @@ export class HairView {
     for (const layer of LAYERS) {
       const { mesh } = this.layers[layer]
       mesh.setKeep(KEEP[quality])
-      mesh.update(skin, camera, height)
+      mesh.update(skin)
     }
   }
 

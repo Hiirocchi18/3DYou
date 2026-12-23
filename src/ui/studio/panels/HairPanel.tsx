@@ -10,19 +10,20 @@ import { HAIR_COLOURS } from '@/ui/colours'
 import { Button, Cards, Chips, Disclosure, Section, Swatches, TapeProgress, Toggle, type CardItem } from '@/ui/kit'
 import { useSession } from '../session'
 import { PanelHead, Tape } from './common'
+import { PhotoPiece } from './PhotoPiece'
 import css from './panels.module.css'
 
 type Filter = 'all' | 'short' | 'medium' | 'long'
 let lastFilter: Filter = 'all'
 
-const card = ({ id, label, thumbnail, color }: HairStyleInfo): CardItem<string> => ({ value: id, label, picture: <Lock thumbnail={thumbnail} color={color} /> })
+const card = ({ id, label, color }: HairStyleInfo): CardItem<string> => ({ value: id, label, picture: <Lock thumbnail={`assets/previews/hair-${id}.webp`} color={color} /> })
 
 /** The colour of the hair stands in for a picture that is missing or on its way. */
-function Lock({ thumbnail, color }: { thumbnail: string | null; color: string }) {
+function Lock({ thumbnail, color }: { thumbnail: string; color: string }) {
   const [broken, setBroken] = useState(false)
   return (
-    <span className={css.lock} style={thumbnail && !broken ? undefined : { backgroundColor: color }}>
-      {thumbnail && !broken && <img src={assetUrl(thumbnail)} alt="" loading="lazy" draggable={false} onError={() => setBroken(true)} />}
+    <span className={css.lock} style={broken ? { backgroundColor: color } : undefined}>
+      {!broken && <img src={assetUrl(thumbnail)} alt="" loading="lazy" draggable={false} onError={() => setBroken(true)} />}
     </span>
   )
 }
@@ -35,7 +36,7 @@ export function HairPanel() {
   const styles = HAIR_STYLES.filter((s) => s.kind === 'hair' && (filter === 'all' || s.length === filter))
   const bald = hair.style === 'none'
   const items: CardItem<string>[] = [
-    ...(scan?.hair ? [{ value: 'photo', label: 'From your photo', picture: <span className={css.photoCard}>Your hair</span> }] : []),
+    ...(scan?.hair ? [{ value: 'photo', label: 'From your photo', picture: <PhotoPiece part="hair" /> }] : []),
     ...Object.keys(own).map((id) => ({ value: id, label: 'From your mesh', picture: <span className={css.photoCard}>Your mesh</span> })),
     { value: 'none', label: 'No hair', picture: <span className={css.noneCard} /> },
     ...styles.map(card),
@@ -92,7 +93,7 @@ export function HairPanel() {
           quietLabel
           size={84}
           value={hair.beard}
-          items={[...(scan?.beard ? [{ value: 'photo', label: 'From your photo', picture: <span className={css.photoCard}>Your beard</span> }] : []), { value: 'none', label: 'No beard', picture: <span className={css.noneCard} /> }, ...beards.map(card)]}
+          items={[...(scan?.beard ? [{ value: 'photo', label: 'From your photo', picture: <PhotoPiece part="beard" /> }] : []), { value: 'none', label: 'No beard', picture: <span className={css.noneCard} /> }, ...beards.map(card)]}
           onChange={(beard) => patch('hair', { beard }, true, `beard ${beard}`)}
         />
       </Section>
@@ -102,7 +103,7 @@ export function HairPanel() {
           quietLabel
           size={84}
           value={hair.brows}
-          items={[{ value: 'photo', label: scan ? 'From your photo' : 'Of the skin', picture: <span className={css.photoCard}>{scan ? 'Your brows' : 'As painted'}</span> }, ...brows.map(card)]}
+          items={[{ value: 'photo', label: scan ? 'From your photo' : 'Of the skin', picture: scan ? <PhotoPiece part="brows" /> : <span className={css.photoCard}>As painted</span> }, ...brows.map(card)]}
           onChange={(b) => patch('hair', { brows: b }, true, `brows ${b}`)}
         />
       </Section>
@@ -141,7 +142,7 @@ function MeshHair() {
 
   return (
     <Disclosure title="Turn a hair mesh into strands">
-      <p className={css.note}>Bring hair you made elsewhere as a GLB or OBJ file. Mesh2Hair reads its strips or its solid shape and grows strands from it.</p>
+      <p className={css.note}>Bring hair you made elsewhere as a GLB or OBJ file. Mesh2Hair reads its strips or its solid shape and grows strands from it. The file must hold only the hair: a head in it would grow hair too.</p>
       {share === null ? (
         <Button icon={Upload} disabled={!session} onClick={() => input.current?.click()}>
           Choose a hair mesh

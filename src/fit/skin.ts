@@ -30,7 +30,7 @@ const FINGER = /^(thumb|index|middle|ring|pinky)/
 const HEAD = /^(head|neck)/
 
 /** How much of every skin vertex follows the bones with these names. */
-function weightOf(model: BodyModel, names: RegExp): Float32Array {
+export function weightOf(model: BodyModel, names: RegExp): Float32Array {
   const out = new Float32Array(SKIN_VERTS)
   for (let i = 0; i < SKIN_VERTS * 4; i++) if (names.test(BONES[model.skinBones[i]] ?? '')) out[i >> 2] += model.skinWeights[i]
   return out
@@ -53,9 +53,11 @@ export interface SkinInput {
   triangles: Uint32Array
   camera: PhotoCamera
   head: MeasuredSurface
-  body: MeasuredSurface
-  bodyMask: Plane
+  /** Without it only the head is brought to the photo, however neck and shoulders are held there. */
+  body: { surface: MeasuredSurface; mask: Plane } | null
   face: FaceResult | null
+  /** How much of each vertex is known from a better photo already and stays where it is, 0 to 1. */
+  kept?: Float32Array | null
 }
 
 /** Skin pixels, without the openings of eyes and mouth. */
@@ -76,28 +78,22 @@ export function skinTrust({ view }: MeasuredSurface, face: FaceResult | null): P
   return trust
 }
 
-export function fitSkin({ model, rest, posed, expression, matrices, triangles, camera, head, body, bodyMask, face }: SkinInput): SkinFit {
+export function fitSkin({ model, rest, posed, expression, matrices, triangles, camera, head, body, face, kept }: SkinInput): SkinFit {
   const start = posed.slice(0, SKIN_VERTS * 3)
   const edges = edgesOf(model.quads, start, SKIN_VERTS)
-  const headTrust = skinTrust(head, face)
-  const bodyTrust = skinTrust(body, face)
-  const targets: [Target, number][] = [
-    [targetOf(head, headTrust, 0.004), 1],
-    [targetOf(body, bodyTrust, 0.008), 0.5],
-  ]
-  const outline = outlineOf(body, bodyMask, camera)
+  const targets: [Target, number][] = [[targetOf(head, skinTrust(head, face), 0.004), 1]]
+  if (body) targets.push([targetOf(body.surface, skinTrust(body.surface, face), 0.008), 0.5])
+  const outline = body && outlineOf(body.surface, body.mask, camera)
   const headOutline = outlineOf(head, head.view.matte, camera)
   const seen = new Float32Array(SKIN_VERTS)
   // the front of the head is free: lids, lips and the insides of eyes, nose and mouth move as one piece
   const free = model.joints(rest).head
   // fingers are too thin to be told apart by the surface: they keep the pose that the landmarks gave them
-  const share = weightOf(model, FINGER).map((f) => 1 - smoothstep(0.1, 0.5, f))
+  const share = body ? weightOf(model, FINGER).map((f) => 1 - smoothstep(0.1, 0.5, f)) : weightOf(model, /^head$/).map((h) => smoothstep(0.4, 0.8, h))
   // the head view cuts through arms and shoulders, so its outline only counts for head and neck
-  const onHead = weightOf(model, HEAD)
-  const borders: [Plane, PhotoCamera, Float32Array][] = [
-    [signedDistance(head.view.matte), head.camera, onHead],
-    [signedDistance(bodyMask), body.camera, share],
-  ]
+  const onHead = body ? weightOf(model, HEAD) : share
+  const borders: [Plane, PhotoCamera, Float32Array][] = [[signedDistance(head.view.matte), head.camera, onHead]]
+  if (body) borders.push([signedDistance(body.mask), body.surface.camera, share])
   const inner = innerSkin(model)
   let points = start
   let offset: Float32Array | null = null
@@ -116,12 +112,14 @@ export function fitSkin({ model, rest, posed, expression, matrices, triangles, c
         const v = face.points[id * 3 + 1] - camera.cy
         const ids = [0, 1, 2].map((k) => model.faceIds[id * 3 + k])
         const shares = [0, 1, 2].map((k) => model.faceWeights[id * 3 + k])
+        const weight = 6e-5 * (kept ? 1 - ids.reduce((sum, v, k) => sum + kept[v] * shares[k], 0) : 1)
+        if (weight < 1e-7) continue
         const l1 = Math.hypot(camera.focal, u)
         const l2 = Math.hypot(camera.focal, v)
-        planes.blend(ids, shares, camera.focal / l1, 0, u / l1, 0, 6e-5)
-        planes.blend(ids, shares, 0, camera.focal / l2, -v / l2, 0, 6e-5)
+        planes.blend(ids, shares, camera.focal / l1, 0, u / l1, 0, weight)
+        planes.blend(ids, shares, 0, camera.focal / l2, -v / l2, 0, weight)
       }
-    for (const l of linkOutline(outline, body.camera, points, normals, triangles, reach, (material, v) => material === 2 && share[v] > 0.5)) planes.vertex(l.vertex, l.nx, l.ny, l.nz, 0, edges.area[l.vertex])
+    if (outline) for (const l of linkOutline(outline, body.surface.camera, points, normals, triangles, reach, (material, v) => material === 2 && share[v] > 0.5)) planes.vertex(l.vertex, l.nx, l.ny, l.nz, 0, edges.area[l.vertex])
     for (const l of linkOutline(headOutline, head.camera, points, normals, triangles, reach, (material, v) => material === 2 && onHead[v] > 0.5)) planes.vertex(l.vertex, l.nx, l.ny, l.nz, 0, edges.area[l.vertex])
     for (const [signed, cam, part] of borders) pullInside(planes, signed, cam, points, edges, 1.5, 0.5, part)
     for (let i = 0; i < SKIN_VERTS; i++) {
@@ -131,7 +129,7 @@ export function fitSkin({ model, rest, posed, expression, matrices, triangles, c
     }
     // offsets fade out over about 12 cm where nothing is seen
     const fade = (length / 0.12) ** 2
-    const hold = edges.area.map((a, i) => (rest[i * 3 + 1] > free[1] && rest[i * 3 + 2] > free[2] ? 0 : a * (fade + 4 * (1 - share[i]))))
+    const hold = edges.area.map((a, i) => a * ((rest[i * 3 + 1] > free[1] && rest[i * 3 + 2] > free[2] ? 0 : fade + 4 * (1 - share[i])) + (kept ? 12 * kept[i] : 0)))
     offset = displace(start, edges, planes, { length, bend: 0.2 }, offset, hold)
     points = start.map((v, i) => v + offset![i])
   }
@@ -140,8 +138,10 @@ export function fitSkin({ model, rest, posed, expression, matrices, triangles, c
   const units = model.express(new Float32Array(rest.length), expression)
   const residual = new Float32Array(rest.length)
   for (let i = 0; i < SKIN_VERTS * 3; i++) residual[i] = relaxed[i] - units[i] - rest[i]
+  if (kept) for (let i = 0; i < SKIN_VERTS * 3; i++) residual[i] *= 1 - kept[(i / 3) | 0]
   const rims = OPENINGS.map((ring) => ring.map((id) => rimOf(model, id)))
   completeResidual(model, residual, seen, rest, face ? rims.flat() : [])
+  if (kept) return { seen, residual }
   const corners = { l: [rimOf(model, 362), rimOf(model, 263)], r: [rimOf(model, 133), rimOf(model, 33)] } satisfies SeatInput['corners']
   seat({ model, rest, residual, expression, iris: face && irisOf(face, camera, model, posed), corners, nose: rimOf(model, 2), lip: rimOf(model, 13) })
   return { seen, residual }

@@ -1,7 +1,7 @@
 /** The head in the photo as a bed for hair: directions on the skull, natural fall and how far hair stands off. */
 import type { PhotoHairInput } from '@/avatar/types'
 import { BONE } from '@/body/skeleton'
-import { floatImage, percentile, plane, pullPush } from '@/core/image'
+import { percentile, plane } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import type { BodyField } from './field'
@@ -17,6 +17,8 @@ export interface Comb {
 
 const AROUND = 48
 const UP = 24
+/** Steps around the outline of the head. */
+const RIM = 72
 
 export class PhotoHead {
   readonly skull: Skull
@@ -61,7 +63,7 @@ export class PhotoHead {
     const front = smoothstep(-0.55, -0.1, z)
     const part = comb.part * (0.4 + 0.6 * front)
     const side = Math.max(-1, Math.min(1, (x - part) * 7)) * comb.sides * top * (0.35 + 0.65 * front)
-    const along = (comb.forward * front - 1.3 * (1 - front)) * (0.25 + 0.75 * top)
+    const along = (comb.forward * front - 1.3 * (1 - front)) * (0.25 * smoothstep(-0.45, -0.05, y) + 0.75 * top)
     for (let c = 0; c < 3; c++) out[c] = (c === 1 ? -1 : 0) + axes[0][c] * side + axes[2][c] * along
     const d = out[0] * n[0] + out[1] * n[1] + out[2] * n[2]
     for (let c = 0; c < 3; c++) out[c] -= d * n[c]
@@ -69,58 +71,55 @@ export class PhotoHead {
   }
 
   /**
-   * Reads from the outline how far the hair stands off the skin, and completes the parts that face the camera or
-   * away from it.
+   * Reads from the outline how far the hair stands off the skin. A photo shows this only along one line around the
+   * head, so the same profile is carried on towards the camera and away from it, the way hair has one volume from
+   * front to back.
    */
   measureLift(view: PhotoHair, field: BodyField, nearest: number): void {
     const { size, camera, mask } = view
-    const lift = this.lift.data
-    const count = plane(AROUND, UP)
+    const { axes, shift, skull } = this
+    const middle = [0, 1, 2].map((c) => shift[c] + axes[0][c] * skull.center[0] + axes[1][c] * skull.center[1] + axes[2][c] * skull.center[2])
     const q: Vec3 = [0, 0, 0]
     const near = { gap: 0 }
-    const put = (around: number, up: number, h: number, w: number) => {
-      const i = Math.min(UP - 1, Math.floor(up * UP)) * AROUND + (Math.floor(around * AROUND) % AROUND)
-      if (w >= count.data[i]) {
-        lift[i] = w > count.data[i] ? h : Math.max(lift[i], h)
-        count.data[i] = w
-      }
-    }
-    const heights: number[] = []
+    const around: number[][] = Array.from({ length: RIM }, () => [])
+    const high: number[] = []
     for (let y = 0; y < size; y += 2)
       for (let x = 0; x < size; x += 2) {
         if (mask.data[y * size + x] < 0.5) continue
         const d = view.approach(field, x + 0.5, y + 0.5, nearest, nearest + 0.5, near)
-        this.place(((x + 0.5 - camera.cx) / camera.focal) * d, ((camera.cy - y - 0.5) / camera.focal) * d, -d, q)
-        const l = Math.hypot(q[0], q[1], q[2])
+        const p = [((x + 0.5 - camera.cx) / camera.focal) * d, ((camera.cy - y - 0.5) / camera.focal) * d]
+        const l = this.place(p[0], p[1], -d, q)
         if (near.gap < 0.001 || near.gap > 0.12 || q[1] / l < -0.35) continue
-        const around = (Math.atan2(q[0], q[2]) / (2 * Math.PI) + 1) % 1
-        const up = 0.5 + Math.asin(q[1] / l) / Math.PI
-        put(around, up, near.gap, 1)
-        // the far side is unknown: it mirrors what the outline shows
-        put((0.5 - around + 1) % 1, up, near.gap, 0.4)
-        if (q[1] / l > 0) heights.push(near.gap)
+        const turn = Math.atan2(p[1] - middle[1], p[0] - middle[0]) / (2 * Math.PI) + 1
+        around[Math.floor(turn * RIM) % RIM].push(near.gap)
+        if (q[1] / l > 0) high.push(near.gap)
       }
-    // The outline covers a rim of hair, so its outer half tells the height.
-    this.height = heights.length > 12 ? percentile(heights, 0.8) : 0.002
-    for (let i = 0; i < count.data.length; i++) if (!count.data[i]) lift[i] = this.height * 0.8
-    const known = plane(AROUND, UP)
-    for (let i = 0; i < count.data.length; i++) known.data[i] = Math.min(1, count.data[i] + 0.02)
-    pullPush({ ...floatImage(AROUND, UP, 1), data: lift }, known)
-    for (let round = 0; round < 9; round++) {
-      const old = lift.slice()
-      for (let y = 0; y < UP; y++)
-        for (let x = 0; x < AROUND; x++) {
-          const at = (dx: number, dy: number) => old[Math.min(UP - 1, Math.max(0, y + dy)) * AROUND + ((x + dx + AROUND) % AROUND)]
-          lift[y * AROUND + x] = (at(0, 0) * 2 + at(-1, 0) + at(1, 0) + at(0, -1) + at(0, 1)) / 6
-        }
-      // columns meet at the crown, where neighbours in the grid are the same place on the head
-      for (let y = UP - 5; y < UP; y++) {
-        const row = lift.subarray(y * AROUND, (y + 1) * AROUND)
-        const mean = row.reduce((a, b) => a + b, 0) / AROUND
-        const k = (y - UP + 6) / 6
-        for (let x = 0; x < AROUND; x++) row[x] += (mean - row[x]) * k
+    // The outline covers a rim of hair, so its outer part tells the height.
+    this.height = high.length > 12 ? percentile(high, 0.8) : 0.002
+    // The outermost hairs are strays. Where no hair passes the outline of the head it lies close.
+    let rim = around.map((list, i) => (list.length > 3 ? Math.min(0.07, percentile(list, 0.88)) : i / RIM > 0.5 ? Math.min(this.height * 0.6, 0.012) : 0.002))
+    for (let round = 0; round < 3; round++) rim = rim.map((v, i) => (rim[(i + RIM - 1) % RIM] + 2 * v + rim[(i + 1) % RIM]) / 4)
+    const top = rim.slice(Math.round(RIM * 0.07), Math.round(RIM * 0.43))
+    const pole = (top.reduce((a, b) => a + b, 0) / top.length) * 0.85
+    for (let y = 0; y < UP; y++)
+      for (let x = 0; x < AROUND; x++) {
+        const turn = ((x + 0.5) / AROUND) * 2 * Math.PI
+        const rise = ((y + 0.5) / UP - 0.5) * Math.PI
+        const d = [Math.sin(turn) * Math.cos(rise) * skull.radii[0], Math.sin(rise) * skull.radii[1], Math.cos(turn) * Math.cos(rise) * skull.radii[2]]
+        const c = [0, 1, 2].map((k) => axes[0][k] * d[0] + axes[1][k] * d[1] + axes[2][k] * d[2])
+        const flat = Math.hypot(c[0], c[1]) / (Math.hypot(c[0], c[1], c[2]) || 1)
+        const at = (Math.atan2(c[1], c[0]) / (2 * Math.PI) + 1) * RIM - 0.5
+        const i = Math.floor(at)
+        const side = rim[i % RIM] + (rim[(i + 1) % RIM] - rim[i % RIM]) * (at - i)
+        // the nape is cut closer than the crown
+        const low = 1 - 0.55 * smoothstep(0.1, -0.6, Math.sin(rise))
+        // towards the camera it lies flatter, otherwise it would stand over the face like a visor
+        const deep = c[2] > 0 ? Math.min(pole, 0.8 * pole + 0.003) * low : pole * low
+        // at the hairline of the forehead every hair starts from the skin
+        const s = Math.hypot(d[0], d[1], d[2]) || 1
+        const brow = smoothstep(0.35, 0.7, d[2] / s) * (1 - smoothstep(0.55, 0.9, d[1] / s))
+        this.lift.data[y * AROUND + x] = (deep + (side - deep) * flat * flat) * (1 - 0.5 * brow)
       }
-    }
   }
 
   liftAt(q: Vec3): number {
@@ -132,7 +131,7 @@ export class PhotoHead {
     const tx = u - x0
     const ty = v - y0
     const at = (x: number, y: number) => this.lift.data[y * AROUND + ((x + AROUND) % AROUND)]
-    const least = Math.max(0.001, this.height * 0.35)
+    const least = Math.max(0.001, this.height * 0.2)
     return Math.max(least, (at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty) + (at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty)
   }
 
@@ -170,7 +169,8 @@ export class PhotoHead {
         if (l2 < 1e-6 || clear < 0.15) continue
         // cosine of twice the angle between line and direction
         const cos = (c * (t[0] * t[0] - t[1] * t[1]) + s * -2 * t[0] * t[1]) / (l2 * l2)
-        const w = l2 / l3
+        // partings differ only on top, the sides fall down for all of them
+        const w = (l2 / l3) * (0.25 + 2 * smoothstep(0.45, 0.8, q[1] / Math.hypot(q[0], q[1], q[2])))
         score += cos * w
         total += clear * w
       }
@@ -188,8 +188,8 @@ export class PhotoHead {
         sure++
       }
     this.mess = sure > 50 ? 1 - smoothstep(0.35, 0.65, clear / sure) : 0
-    const parts = [-0.75, -0.55, -0.38, -0.22, -0.08, 0.08, 0.22, 0.38, 0.55, 0.75]
-    for (const part of parts) for (const forward of [-0.7, 0, 0.5]) try1({ part, sides: 1.6, forward }, -0.03 * Math.abs(part) - (forward > 0 ? 0.08 * (1 - fringe) : 0))
+    const parts = Array.from({ length: 19 }, (_, i) => (i - 9) / 12)
+    for (const part of parts) for (const forward of [-0.7, 0, 0.5]) try1({ part, sides: 1.6, forward }, -0.01 * Math.abs(part) - (forward > 0 ? 0.08 * (1 - fringe) : 0))
     for (const part of [-3, 3]) for (const forward of [-1, 0, 1]) try1({ part, sides: 1.2, forward }, -0.06)
     try1({ part: 0, sides: 0, forward: -2 }, -0.04)
     try1({ part: 0, sides: 0.2, forward: 2 }, fringe > 0.5 ? 0 : -0.12)

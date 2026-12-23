@@ -66,24 +66,30 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
   for (const s of spots) if (s.place.moustache + s.place.chin + s.place.cheeks + s.place.neck > 0.05) seen.set(s.vertex, looks(s.light, s.red))
   const cells = [...seen].map(([v, k]) => ({ x: scalp.average[v * 3], y: scalp.average[v * 3 + 1], z: scalp.average[v * 3 + 2], k }))
   const where = (_: Vec3, p: Vec3) => {
-    let sum = 0.02 * onChin
+    // where the photo shows nothing the beard fades out
+    let sum = 0.01 * onChin
     let weight = 0.02
+    let own = 0
     for (const c of cells) {
       // the far side of a turned face mirrors the near side
       const w = Math.exp(-((Math.abs(c.x) - Math.abs(p[0])) ** 2 + (c.y - p[1]) ** 2 + (c.z - p[2]) ** 2) / 0.00003) * (c.x * p[0] < 0 ? 0.1 : 1)
       sum += w * c.k
       weight += w
+      if (c.x * p[0] >= 0) own += w
     }
-    return smoothstep(0.3, 0.75, sum / weight) * lerp(0.6, 1, full)
+    // the skin of the far side was not photographed, so a thick beard would stand on bare skin there
+    return smoothstep(0.3, 0.75, sum / weight) * lerp(0.6, 1, full) * lerp(0.3, 1, smoothstep(0.1, 0.8, own / weight))
   }
   const rest = BodyField.build(input.model, input.rest, { below: 0.4, step: 0.006 })
-  const length = lerp(0.0028, 0.012, full)
+  // the skin already shows the beard, the hairs only give it depth and an outline
+  const length = lerp(0.002, 0.0068, full)
   const beard = growBeard(scalp, face, input.rest, rest, {
     parts: { moustache: onLip, chin: 1, cheeks: 1, neck: 0.8 },
     lengths: { moustache: Math.min(length, 0.009), chin: length * 1.25, cheeks: length * 0.8, neck: length * 0.5 },
-    count: Math.round(lerp(7000, 11000, full)),
-    curl: 0.4 + 0.4 * full,
-    radius: 0.00008,
+    count: Math.round(lerp(8000, 14000, full)),
+    curl: 0.3 + 0.4 * full,
+    radius: 0.00006,
+    stand: 0.6,
   }, seed + 11, where)
   if (!beard) return null
 

@@ -19,6 +19,8 @@ import { copyPose, newPose } from '@/motion/fk'
 import type { Performer } from '@/motion'
 import type { AvatarView, Shot, Stage } from '@/render'
 import { adjustToPose, changesBetween, sameCut, type Shown } from './changes'
+import { fitPerson, photographerView, type Fit } from './framing'
+import { photoPart, type PhotoPart, type PhotoSquare } from './photoParts'
 import type { Engine } from './engine'
 import { measureBody } from '@/body/measure'
 import type { Part, StudioState } from './state'
@@ -40,12 +42,6 @@ export interface SessionOptions {
 
 const isAbort = (error: unknown) => error instanceof DOMException && error.name === 'AbortError'
 
-/** Tells the renderer that a new frame begins. The counter is internal to three.js, hence the careful way to it. */
-function nextFrame(stage: Stage): void {
-  const renderer = stage.renderer as unknown as { _nodes?: { nodeFrame?: { update?: () => void } } }
-  renderer._nodes?.nodeFrame?.update?.()
-}
-
 export class StudioSession {
   readonly stage: Stage
   readonly model: BodyModel
@@ -66,6 +62,8 @@ export class StudioSession {
   private heights: { key: string; at: number[] } | null = null
   private cloths: Cloth[] = []
   private lift = 0
+  /** How the photo is framed while comparing, and what for. */
+  private framed: { key: string; fit: Fit } | null = null
 
   private residual: { of: Scan | null; share: number; values: Float32Array | null } = { of: null, share: 1, values: null }
   private readonly face: Expression = {}
@@ -432,6 +430,7 @@ export class StudioSession {
       }
     }
     this.hair.update(dt, view.skin)
+    if (comparing) this.framePhoto()
   }
 
   /** The expression of the photo, the one set by hand, and blinks on top. */
@@ -449,25 +448,54 @@ export class StudioSession {
   show(shot: Shot, animate = true): void {
     this.options.status.setState({ shot })
     this.room(shot)
-    this.stage.show(shot, this.view, animate)
+    if (shot === 'full') this.showWhole(animate)
+    else this.stage.show(shot, this.view, animate)
   }
 
-  /** Leaves space above and below the figure for the bars that lie on the stage. The photo has to be met exactly. */
-  private room(shot: Shot | 'photo'): void {
+  /**
+   * The whole figure. In the pose of the photo it is seen from where the photographer stood, only framed closer: the
+   * same perspective is half of the likeness, and comparing with the photo then does not jump to another place.
+   */
+  private showWhole(animate: boolean): void {
+    const { view, stage } = this
+    const { scan, spec } = this.options.store.getState()
+    const camera = scan && spec.motion.clip === 'photo' ? view.photoCamera : null
+    if (!camera) return stage.show('full', view, animate)
+    const from = photographerView(camera, view.landmarks())
+    // the stage reads nothing but these two from a view when it frames a picture
+    stage.show('photo', Object.create(view, { photoCamera: { value: from } }) as AvatarView, animate)
+  }
+
+  /** Leaves space above and below the figure for the bars that lie on the stage. */
+  private room(shot: Shot): void {
     const { camera, canvas } = this.stage
+    if (shot === 'photo') return
+    if (this.framed) camera.clearViewOffset()
+    this.framed = null
     const h = canvas.clientHeight
-    const bars = h < 480 ? 64 : 76
+    const bars = h < 480 ? 72 : 82
     // a whole figure fills 86 % of the height by itself
-    const zoom = shot === 'photo' || !h ? 1 : Math.min(1, Math.max(0.6, (h - 2 * bars) / (0.862 * h)))
+    const zoom = !h ? 1 : Math.min(1, Math.max(0.6, (h - 2 * bars) / (0.862 * h)))
     if (camera.zoom === zoom) return
     camera.zoom = zoom
     camera.updateProjectionMatrix()
   }
 
-  /**
-   * A picture of the stage in any size. Stage.still alone is not enough: its passes draw once per frame count of the
-   * renderer, so between two frames they would hand back what is on screen, squeezed into the shape of the picture.
-   */
+  /** While comparing, the person fills the stage. The camera crops its picture instead of moving, which would shift the perspective. */
+  private framePhoto(): void {
+    const { camera, canvas } = this.stage
+    const { clientWidth: width, clientHeight: height } = canvas
+    const { photoCamera } = this.view
+    if (!photoCamera || !height) return
+    const key = `${width} ${height} ${camera.fov.toFixed(4)}`
+    if (this.framed?.key === key) return
+    const fit = fitPerson(photoCamera, this.view.landmarks(), { width, height }, height / 2 / Math.tan((camera.fov * Math.PI) / 360) / photoCamera.focal)
+    this.framed = { key, fit }
+    camera.zoom = fit.scale
+    camera.setViewOffset(width, height, fit.x, fit.y, width, height)
+  }
+
+  /** A picture of the stage in any size. */
   still(options: Parameters<Stage['still']>[0]): Promise<Blob> {
     const make = async () => {
       const { stage } = this
@@ -475,11 +503,11 @@ export class StudioSession {
       const { zoom } = camera
       // the bars around the stage are not in the picture, so it needs no room for them
       camera.zoom = 1
-      nextFrame(stage)
+      if (camera.view) camera.view.enabled = false
       const made = stage.still(options)
       camera.zoom = zoom
+      if (camera.view) camera.view.enabled = this.framed !== null
       camera.updateProjectionMatrix()
-      nextFrame(stage)
       stage.renderOnce()
       return made
     }
@@ -518,8 +546,8 @@ export class StudioSession {
       if (scan.pose.q.length === BONE_COUNT) this.performer.hold(scan.pose, 0)
       this.performer.finish()
       this.frame(0)
-      this.room('photo')
       this.stage.show('photo', this.view, false)
+      this.framePhoto()
     } else {
       this.move(this.shown.spec, scan, true)
       this.show('full')
@@ -529,11 +557,18 @@ export class StudioSession {
   /** Where the photo lies on the canvas while comparing, in CSS pixels. */
   photoFrame(): { left: number; top: number; width: number; height: number } | null {
     const { scan } = this.options.store.getState()
-    if (!scan) return null
+    if (!scan || !this.framed) return null
     const { clientWidth: w, clientHeight: h } = this.stage.canvas
     const { camera } = scan
-    const scale = h / 2 / Math.tan((this.stage.camera.fov * Math.PI) / 360) / camera.focal
-    return { left: w / 2 - camera.cx * scale, top: h / 2 - camera.cy * scale, width: camera.width * scale, height: camera.height * scale }
+    const { fit } = this.framed
+    const scale = (fit.scale * h) / 2 / Math.tan((this.stage.camera.fov * Math.PI) / 360) / camera.focal
+    return { left: w / 2 - camera.cx * scale - fit.x, top: h / 2 - camera.cy * scale - fit.y, width: camera.width * scale, height: camera.height * scale }
+  }
+
+  /** Where something the person wears is in the photo. */
+  photoPart(part: PhotoPart): PhotoSquare | null {
+    const { scan } = this.options.store.getState()
+    return scan && photoPart(scan, this.view.rig, part)
   }
 
   /** Plays a movement that has ended once more. */

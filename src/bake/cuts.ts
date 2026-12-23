@@ -1,0 +1,204 @@
+/** Which cells of the rolled out photo belong to a garment, with a margin below the garments that lie over it. */
+import type { FoundGarment } from '@/fit/garments'
+import { isFoot, LEG_L, LEG_R, TRUNK } from '@/fit/shell'
+import { emptyBack, type Back } from './back'
+import { blur, type Look } from './look'
+import { emptyFill, type Fill } from './quilt'
+import { CELL, rowAt, type Roll, type Unrolled } from './unroll'
+
+/** How far garments go on below the ones above them, in metres. */
+const OVERLAP = 0.08
+/** Height of the waist as a multiple of that of the crotch. */
+const WAIST = 1.27
+
+/** One roll of one garment: which cells it covers and where their picture comes from. */
+export interface Cut {
+  /** 0 outside, 1 seen or filled, 2 below another garment. */
+  cover: Uint8Array
+  /** Cells below the hem of the garment above. */
+  under: Uint8Array
+  fill: Fill
+  /** The cell whose tone each cell takes, -1 where the copied place keeps its own. */
+  as: Int32Array
+  /** How much of the cloth around each cell is there, 0 to 1. The garment ends at a half. */
+  mask: Float32Array
+}
+
+function copyFill(f: Fill): Fill {
+  return { c1: f.c1.slice(), r1: f.r1.slice(), c2: f.c2.slice(), r2: f.r2.slice(), flips: f.flips.slice(), share: f.share.slice(), other: f.other.slice() }
+}
+
+/** Cells of one garment on every roll, with a margin below the garments that lie over it. */
+export function cutsOf(index: number, garment: FoundGarment, all: FoundGarment[], backs: Back[], fills: Fill[], unrolled: Unrolled, looks: Look[], crotch: number): Cut[] {
+  const above = all.map((g) => g.layer > garment.layer)
+  const tones: [part: number, cell: number, from: number][] = []
+  const cuts = looks.map(({ roll }, part): Cut => {
+    const { columns: W, rows: H } = roll
+    const { label } = backs[part]
+    const cover = Uint8Array.from(label, (l) => (l === index ? 1 : 0))
+    const under = new Uint8Array(W * H)
+    let fill = fills[part]
+    // feet are rolled out along the foot: "above" means nothing there
+    if (!isFoot(part)) {
+      const reach = Math.round(OVERLAP / CELL)
+      for (let c = 0; c < W; c++)
+        for (let r = 1; r < H; r++) {
+          const hem = r * W + c
+          if (label[hem] !== index || label[hem - W] < 0 || !above[label[hem - W]]) continue
+          if (fill === fills[part]) fill = copyFill(fill)
+          for (let d = 1; d <= reach && r - d >= 0; d++) {
+            const i = hem - d * W
+            if (label[i] < 0 || !above[label[i]]) break
+            let from = hem + (d - 1) * W
+            if (from >= W * H || label[from] !== index) from = hem
+            cover[i] = 2
+            under[i] = d
+            point(fill, i, fills[part], from)
+            tones.push([part, i, from])
+          }
+        }
+    }
+    return { cover, under, fill, as: Int32Array.from(label, (_, i) => i), mask: new Float32Array(0) }
+  })
+  // below a dress or a long top it reaches the waist on the seat
+  if (garment.slot === 'bottom' && (unrolled.skirt?.garment ?? index) === index) raise(index, above, cuts, backs, fills, looks, crotch)
+  for (const [part, i, from] of tones) cuts[part].as[i] = from
+  cuts.forEach((cut, part) => finish(cut, looks[part], fills[part]))
+  return cuts
+}
+
+/** Cells around which the edge of a garment is evened out. Hems are lines, not staircases. */
+const EVEN = 4
+/** How far cloth is mirrored outwards over the uncertain cells at an edge, in cells. */
+const REACH = 12
+
+/**
+ * The edge of a garment as an even line, and clean cloth up to it and beyond: right at the edge the picture mixes
+ * cloth with skin and background, so these cells take what lies as far inside.
+ */
+function finish(cut: Cut, { roll, mixed }: Look, own: Fill): void {
+  const { columns: W, rows: H, triangle } = roll
+  if (triangle.length < 2) {
+    cut.mask = new Float32Array(1)
+    return
+  }
+  const there = blur(Float32Array.from(triangle, (t) => (t < 0 ? 0 : 1)), W, H, EVEN)
+  cut.mask = blur(Float32Array.from(cut.cover, (v) => (v ? 1 : 0)), W, H, EVEN).map((v, i) => v / Math.max(1e-3, there[i]))
+  const good = Uint8Array.from(cut.cover, (v, i) => (v && !(v === 1 && mixed[i]) && cut.fill.share[i] >= 0 ? 1 : 0))
+  if (!good.includes(1)) return
+  const nearest = new Int32Array(W * H).fill(-1)
+  const steps = new Uint8Array(W * H)
+  let front: number[] = []
+  good.forEach((g, i) => {
+    if (!g) return
+    nearest[i] = i
+    front.push(i)
+  })
+  const wrapped = (d: number) => ((((d + W / 2) % W) + W) % W) - W / 2
+  const away = (i: number, j: number) => wrapped((i % W) - (j % W)) ** 2 + (((i / W) | 0) - ((j / W) | 0)) ** 2
+  const from = cut.fill === own ? own : copyFill(cut.fill)
+  if (cut.fill === own) cut.fill = copyFill(own)
+  for (let step = 1; step <= REACH && front.length; step++) {
+    const next: number[] = []
+    for (const i of front) {
+      const row = i - (i % W)
+      for (const j of [row + ((i + 1) % W), row + ((i + W - 1) % W), i - W, i + W]) {
+        if (j < 0 || j >= W * H || triangle[j] < 0 || good[j]) continue
+        if (nearest[j] >= 0 && (steps[j] < step || away(j, nearest[j]) <= away(j, nearest[i]))) continue
+        if (nearest[j] < 0) next.push(j)
+        nearest[j] = nearest[i]
+        steps[j] = step
+      }
+    }
+    front = next
+  }
+  for (let i = 0; i < W * H; i++) {
+    if (good[i] || nearest[i] < 0 || (cut.mask[i] < 0.05 && !cut.cover[i])) continue
+    const n = nearest[i]
+    const r = 2 * ((n / W) | 0) - ((i / W) | 0)
+    const c = ((((n % W) - wrapped((i % W) - (n % W))) % W) + W) % W
+    const twin = r >= 0 && r < H && good[r * W + c] ? r * W + c : n
+    point(cut.fill, i, from, twin)
+    cut.as[i] = cut.as[twin]
+  }
+}
+
+const point = (to: Fill, i: number, from: Fill, j: number) => {
+  for (const key of ['c1', 'r1', 'c2', 'r2', 'flips', 'share', 'other'] as const) to[key][i] = from[key][j]
+}
+
+/** Trousers and skirts reach the waist, even when a long top hides their upper end. */
+function raise(index: number, above: boolean[], cuts: Cut[], backs: Back[], fills: Fill[], looks: Look[], crotch: number): void {
+  const trunk = looks[TRUNK].roll
+  const { columns: W, rows: H } = trunk
+  const waist = Math.round(rowAt(trunk, WAIST * crotch))
+  const { label } = backs[TRUNK]
+  for (let c = 0; c < W; c++) {
+    let hem = -1
+    for (let r = Math.max(0, waist); r < H && hem < 0; r++) if (cuts[TRUNK].cover[r * W + c]) hem = r
+    if (hem === waist) continue
+    if (cuts[TRUNK].fill === fills[TRUNK]) cuts[TRUNK].fill = copyFill(fills[TRUNK])
+    const { fill, cover, under } = cuts[TRUNK]
+    for (let r = Math.max(0, waist); r < (hem < 0 ? H : hem); r++) {
+      const i = r * W + c
+      if (label[i] < 0 || !above[label[i]]) continue
+      if (hem >= 0) {
+        // go on mirroring what is there
+        const from = Math.min(H - 1, 2 * hem - r) * W + c
+        const j = cover[from] ? from : hem * W + c
+        point(fill, i, fill, j)
+        cuts[TRUNK].as[i] = cuts[TRUNK].as[j]
+      } else {
+        const leg = c >= W / 2 ? LEG_L : LEG_R
+        const { columns, rows } = looks[leg].roll
+        const across = Math.min(columns - 1, Math.floor(((c + 0.5) / W) * columns))
+        let start = -1
+        for (let q = 0; q < rows && start < 0; q++) if (backs[leg].label[q * columns + across] === index) start = q
+        if (start < 0) continue
+        const down = Math.min(rows - 1, start + H - r)
+        const from = (backs[leg].label[down * columns + across] === index ? down : start) * columns + across
+        point(fill, i, fills[leg], from)
+        if (!fill.other[i]) fill.other[i] = leg + 1
+        cuts[TRUNK].as[i] = -1
+      }
+      cover[i] = 2
+      under[i] = 40
+    }
+  }
+}
+
+
+interface Leg {
+  part: number
+  roll: Roll
+  back: Back
+  fill: Fill
+}
+
+/** Under a skirt the photo shows nothing of the seat: what is worn on the legs goes on up to the waist, mirrored. */
+export function seatOf({ columns: W, rows: H, triangle }: Roll, legs: Leg[]): { back: Back; fill: Fill } {
+  if (triangle.length < 2) return { back: emptyBack(), fill: emptyFill(1) }
+  const back: Back = { label: Int8Array.from(triangle, (t) => (t < 0 ? -2 : -1)), tone: new Float32Array(W * H * 3).fill(0.3) }
+  const fill = emptyFill(W * H)
+  for (let c = 0; c < W; c++) {
+    const leg = legs[c >= W / 2 ? 0 : 1]
+    const { columns, rows } = leg.roll
+    if (rows < 2) continue
+    const across = Math.min(columns - 1, Math.floor(((c + 0.5) / W) * columns))
+    let start = 0
+    while (start < rows && leg.back.label[start * columns + across] < -1) start++
+    if (start >= rows || leg.back.label[start * columns + across] < 0) continue
+    const label = leg.back.label[start * columns + across]
+    for (let r = 0; r < H; r++) {
+      const i = r * W + c
+      if (triangle[i] < 0) continue
+      const down = Math.min(rows - 1, start + H - 1 - r)
+      const from = (leg.back.label[down * columns + across] === label ? down : start) * columns + across
+      back.label[i] = label
+      for (let k = 0; k < 3; k++) back.tone[i * 3 + k] = leg.back.tone[from * 3 + k]
+      point(fill, i, leg.fill, from)
+      if (!fill.other[i]) fill.other[i] = leg.part + 1
+    }
+  }
+  return { back, fill }
+}

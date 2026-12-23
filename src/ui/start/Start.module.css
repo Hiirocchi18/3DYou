@@ -180,13 +180,14 @@
 .advice span {
   color: var(--ink-2);
   font-size: 14px;
+  text-wrap: balance;
 }
 
 @media (max-width: 860px) {
   .print {
     top: 84px;
     width: calc(100vw - 40px);
-    font-size: clamp(40px, 12.6vw, 84px);
+    font-size: clamp(36px, 11.6vw, 84px);
   }
   .content {
     grid-template-columns: minmax(0, 460px);
@@ -196,10 +197,10 @@
   }
   .hanger {
     grid-row: 1;
-    padding-top: calc(84px + clamp(40px, 12.6vw, 84px) * 2.9);
+    padding-top: calc(84px + clamp(36px, 11.6vw, 84px) * 2.9);
   }
   .string {
-    height: calc(84px + clamp(40px, 12.6vw, 84px) * 2.9 + 22px);
+    height: calc(84px + clamp(36px, 11.6vw, 84px) * 2.9 + 22px);
     opacity: 0;
   }
   .lead {
@@ -207,6 +208,14 @@
   }
   .curtain {
     --hem: 60px;
+  }
+}
+
+/* on a small phone the button that starts everything stays in sight */
+@media (max-width: 860px) and (max-height: 700px) {
+  .drop {
+    height: 34vh;
+    min-height: 180px;
   }
 }
 

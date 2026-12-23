@@ -17,6 +17,8 @@ export interface BeardShape {
   curl: number
   /** Strand radius in metres. */
   radius: number
+  /** How far hairs stand off the skin compared with the usual, 0 to 1. */
+  stand?: number
 }
 
 export function growBeard(scalp: Scalp, face: Face, rest: ArrayLike<number>, field: BodyField, shape: BeardShape, seed: number, where?: RootMask): Strands | null {
@@ -44,13 +46,16 @@ export function growBeard(scalp: Scalp, face: Face, rest: ArrayLike<number>, fie
     const sum = place.moustache + place.chin + place.cheeks + place.neck || 1
     let length = 0
     for (const k of ['moustache', 'chin', 'cheeks', 'neck'] as const) length += (place[k] / sum) * shape.lengths[k]
-    length *= 0.6 + 0.6 * rand()
+    // towards its edges a beard gets shorter before it gets thinner
+    length *= (0.6 + 0.6 * rand()) * (where ? 0.4 + 0.6 * where(p, spot) : 1)
     const side = p[0] / wide
     // moustache hairs part under the nose and sweep to the corners; the rest falls and leans to the chin
     const m = place.moustache / sum
     const t: Vec3 = [m * Math.sign(side) * smoothstep(0.02, 0.22, Math.abs(side)) * 1.5 - (1 - m) * side * 0.25, -1, (1 - m) * 0.25]
     const d = t[0] * n[0] + t[1] * n[1] + t[2] * n[2]
-    const stand = lerp(0.9, 0.42, smoothstep(0.002, 0.012, length))
+    const stand = lerp(0.9, 0.42, smoothstep(0.002, 0.012, length)) * (shape.stand ?? 1)
+    // only longer hairs hang, short ones keep to the skin below the jaw as well
+    const sag = 0.5 * smoothstep(0.004, 0.012, length)
     // hairs of one lock lean the same way
     const cell = Math.floor(p[0] / 0.006) * 7919 + Math.floor(p[1] / 0.006) * 104729 + Math.floor(p[2] / 0.006) * 1299709
     const v: Vec3 = [0, 0, 0]
@@ -69,7 +74,7 @@ export function growBeard(scalp: Scalp, face: Face, rest: ArrayLike<number>, fie
       const f = i / (POINTS - 1)
       const swing = shape.curl * 0.9
       p[0] = pos[o] + (v[0] + Math.sin(phase + f * 9) * swing * f) * step
-      p[1] = pos[o + 1] + (v[1] - f * 0.5) * step
+      p[1] = pos[o + 1] + (v[1] - f * sag) * step
       p[2] = pos[o + 2] + (v[2] + Math.cos(phase + f * 8) * swing * f) * step
     }
     out.radii[s] = shape.radius * (0.75 + 0.5 * rand())

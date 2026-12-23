@@ -18,46 +18,47 @@ export interface PictureJob {
 /**
  * Fills the space between the islands of a texture with their colours, or seams would show as soon as a
  * program shrinks the picture. Averages over ever larger blocks reach across any gap and compress well.
+ * The cover is filled as well: a cut-out garment would otherwise come apart along its seams.
  */
 export function fillGaps(data: Uint8Array, covered: Uint8Array, width: number, height: number): void {
   const levels: { w: number; h: number; sum: Float32Array }[] = []
   let [w, h] = [Math.max(1, width >> 1), Math.max(1, height >> 1)]
-  let sum = new Float32Array(w * h * 4)
+  let sum = new Float32Array(w * h * 5)
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
       const i = y * width + x
       if (!covered[i]) continue
-      const o = (Math.min(h - 1, y >> 1) * w + Math.min(w - 1, x >> 1)) * 4
-      for (let c = 0; c < 3; c++) sum[o + c] += data[i * 4 + c]
-      sum[o + 3]++
+      const o = (Math.min(h - 1, y >> 1) * w + Math.min(w - 1, x >> 1)) * 5
+      for (let c = 0; c < 4; c++) sum[o + c] += data[i * 4 + c]
+      sum[o + 4]++
     }
   levels.push({ w, h, sum })
   while (w > 1 || h > 1) {
     const from = levels[levels.length - 1]
     ;[w, h] = [Math.max(1, w >> 1), Math.max(1, h >> 1)]
-    sum = new Float32Array(w * h * 4)
+    sum = new Float32Array(w * h * 5)
     for (let y = 0; y < from.h; y++)
       for (let x = 0; x < from.w; x++) {
-        const i = (y * from.w + x) * 4
-        const n = from.sum[i + 3]
+        const i = (y * from.w + x) * 5
+        const n = from.sum[i + 4]
         if (!n) continue
-        const o = (Math.min(h - 1, y >> 1) * w + Math.min(w - 1, x >> 1)) * 4
+        const o = (Math.min(h - 1, y >> 1) * w + Math.min(w - 1, x >> 1)) * 5
         // every block counts once, however many pixels it has
-        for (let c = 0; c < 3; c++) sum[o + c] += from.sum[i + c] / n
-        sum[o + 3]++
+        for (let c = 0; c < 4; c++) sum[o + c] += from.sum[i + c] / n
+        sum[o + 4]++
       }
     levels.push({ w, h, sum })
   }
-  for (const level of levels) for (let i = 0; i < level.sum.length; i += 4) if (level.sum[i + 3]) for (let c = 0; c < 3; c++) level.sum[i + c] /= level.sum[i + 3]
+  for (const level of levels) for (let i = 0; i < level.sum.length; i += 5) if (level.sum[i + 4]) for (let c = 0; c < 4; c++) level.sum[i + c] /= level.sum[i + 4]
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
       const i = y * width + x
       if (covered[i]) continue
       for (let k = 0; k < levels.length; k++) {
         const { w: lw, h: lh, sum: s } = levels[k]
-        const o = (Math.min(lh - 1, y >> (k + 1)) * lw + Math.min(lw - 1, x >> (k + 1))) * 4
-        if (!s[o + 3]) continue
-        for (let c = 0; c < 3; c++) data[i * 4 + c] = s[o + c]
+        const o = (Math.min(lh - 1, y >> (k + 1)) * lw + Math.min(lw - 1, x >> (k + 1))) * 5
+        if (!s[o + 4]) continue
+        for (let c = 0; c < 4; c++) data[i * 4 + c] = s[o + c]
         break
       }
     }

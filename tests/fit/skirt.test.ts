@@ -1,0 +1,117 @@
+import { readFileSync } from 'node:fs'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { averageShape, BodyModel } from '@/body/BodyModel'
+import type { BodyPackData } from '@/body/pack'
+import { plane, rgba } from '@/core/image'
+import { readPack } from '@/core/pack'
+import { projectPoints, type PhotoCamera } from '@/core/raster'
+import type { ClothFit } from '@/fit/cloth'
+import type { MeasuredSurface } from '@/fit/surface'
+import { Patch, unpose } from '@/fit/patch'
+import { FOOT_L, shellOf } from '@/fit/shell'
+import { closeHem, fitSkirt, hull, type SkirtFit } from '@/fit/skirt'
+import type { Worn } from '@/fit/worn'
+
+const SIZE = 256
+
+describe('the line of a hem', () => {
+  it('closes evenly around the side the photo does not show', () => {
+    const found = Float32Array.from({ length: 100 }, (_, k) => (k > 25 && k < 75 ? 20 + (k - 50) * 0.04 : -1))
+    // a hand hides it at one place
+    found[40] = 3
+    const hem = closeHem(found)
+    hem.forEach((h, k) => expect(Math.abs(h - hem[(k + 1) % 100])).toBeLessThan(0.5))
+    expect(Math.min(...hem)).toBeGreaterThan(18)
+    expect(Math.max(...hem)).toBeLessThan(22)
+  })
+})
+
+describe('a skirt', () => {
+  let fit: SkirtFit
+  let crotch: number
+  let before: { shell: ReturnType<typeof shellOf>; body: Float32Array }
+  beforeAll(async () => {
+    const read = async <T>(name: string) => readPack<T>(new Uint8Array(readFileSync(`public/assets/${name}.pack`)))
+    const model = new BodyModel(await read<BodyPackData>('body'))
+    const suit = await read<{ arrays: Record<string, ArrayLike<number>> }>('suit')
+    const rest = model.shape(averageShape())
+    // nobody moves: every bone only carries the body in front of the camera
+    const matrices = new Float32Array(16 * 56)
+    for (let b = 0; b < 56; b++) matrices.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -0.85, -3, 1], b * 16)
+    const fine = new Patch(model, model.tights, 2)
+    const posed = fine.pose(fine.points(rest), matrices)
+    const smooth = unpose(posed, fine.bones, fine.weights, matrices)
+    const shell = shellOf(fine, suit.arrays.suitPiece as Uint8Array, { uv: suit.arrays.suitUv as Float32Array, corners: suit.arrays.suitCorners as Uint32Array }, smooth)
+    crotch = shell.crotch
+    const camera: PhotoCamera = { width: SIZE, height: SIZE, focal: 380, cx: SIZE / 2, cy: SIZE / 2 }
+    // the photo shows cloth down to 12 cm below the crotch
+    const hem = crotch - 0.12
+    const [, y] = projectPoints(camera, Float32Array.of(0, hem - 0.85, -2.9))
+    const share = plane(SIZE, SIZE)
+    share.data.forEach((_, i) => (share.data[i] = Math.floor(i / SIZE) < y ? 1 : 0))
+    const mask = plane(SIZE, SIZE)
+    mask.data.fill(1)
+    const empty = () => plane(SIZE, SIZE)
+    const view = { size: SIZE, crop: { cx: 128, cy: 128, half: 128 }, image: rgba(SIZE, SIZE), matte: mask, normals: { width: SIZE, height: SIZE, data: new Float32Array(SIZE * SIZE * 3) }, classes: { background: empty(), hair: empty(), bodySkin: empty(), faceSkin: empty(), clothes: share, other: empty() } } as unknown as Worn['view']
+    const surface = { camera, depth: empty(), view, model: empty(), materials: new Uint8Array(SIZE * SIZE) } as unknown as MeasuredSurface
+    const cloth: ClothFit = { patch: fine, body: posed, points: posed, surface, outline: [] }
+    const worn: Worn = { view, mask, carried: new Uint8Array(SIZE * SIZE), limbs: new Uint8Array(SIZE * SIZE).fill(1) }
+    before = { shell, body: smooth }
+    fit = fitSkirt({ model, shell, cloth, body: smooth, outer: smooth, rest, matrices, worn, camera, share, hem })!
+  }, 60000)
+
+  it('is one closed tube with a single edge at the bottom', () => {
+    expect(fit).not.toBeNull()
+    const { triangles, partOf, count } = fit.shell
+    expect(partOf.length).toBe(triangles.length / 3)
+    const first = before.shell.count
+    const edges = new Map<string, number>()
+    for (let t = 0; t < partOf.length; t++) {
+      const v = [0, 1, 2].map((k) => triangles[t * 3 + k])
+      if (!v.some((i) => i >= first && fit.shell.pieces[t] === 5)) continue
+      v.forEach((a, k) => {
+        const b = v[(k + 1) % 3]
+        const key = a < b ? `${a} ${b}` : `${b} ${a}`
+        edges.set(key, (edges.get(key) ?? 0) + 1)
+      })
+    }
+    expect(edges.size).toBeGreaterThan(1000)
+    expect(count).toBeGreaterThan(first)
+    const open = [...edges].filter(([, n]) => n === 1).map(([key]) => key.split(' ').map(Number))
+    expect([...edges.values()].every((n) => n <= 2)).toBe(true)
+    // every open edge lies at the hem or where the tube joins the trunk
+    for (const [a, b] of open) {
+      const y = (fit.outer[a * 3 + 1] + fit.outer[b * 3 + 1]) / 2
+      expect(Math.min(Math.abs(y - (crotch - 0.12)), Math.abs(y - fit.from))).toBeLessThan(0.03)
+    }
+  })
+
+  it('never cuts into the legs', () => {
+    const { shell, body } = before
+    const reach = hull(body, shell, 0.3, fit.from, 0, 0)
+    for (let i = 0; i < fit.shell.count; i++) {
+      const y = fit.outer[i * 3 + 1]
+      const mine = fit.shell.triangles.indexOf(i)
+      if (mine < 0 || fit.shell.pieces[(mine / 3) | 0] !== 5 || y > fit.from - 0.03) continue
+      const [x, z] = [fit.outer[i * 3], fit.outer[i * 3 + 2]]
+      expect(Math.hypot(x, z)).toBeGreaterThan(reach(Math.atan2(-x, -z), y) - 0.002)
+    }
+  })
+
+  it('carries whole numbers of weight and texture corners inside its own piece', () => {
+    const { bones, weights, uv, corners, pieces, partOf } = fit.shell
+    for (let i = 0; i < fit.shell.count; i++) {
+      let sum = 0
+      for (let k = 0; k < 4; k++) sum += weights[i * 4 + k]
+      expect(sum).toBeCloseTo(1, 3)
+    }
+    expect(bones.every((b) => b < 56)).toBe(true)
+    expect(partOf.every((p) => p <= FOOT_L + 2)).toBe(true)
+    // no triangle spans the seam
+    for (let t = 0; t < pieces.length; t++) {
+      if (pieces[t] !== 5) continue
+      const u = [0, 1, 2].map((k) => uv[corners[t * 3 + k] * 2])
+      expect(Math.max(...u) - Math.min(...u)).toBeLessThan(0.08)
+    }
+  })
+})

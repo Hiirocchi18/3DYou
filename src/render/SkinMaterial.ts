@@ -12,7 +12,7 @@ import { plainTexture } from './textures'
 export interface SkinMaps {
   color: Texture
   normal: Texture | null
-  /** Red: highlights of the photo (square root), green: roughness, blue: occlusion. */
+  /** Red: highlights of the photo (square root), green: share of the photo's light that gets there, blue: occlusion. */
   extra: Texture | null
 }
 
@@ -74,7 +74,7 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     /** Colour of the highlights in the photo. */
     glint: uniform(new Color(1, 1, 1)),
   }
-  private readonly blank = { normal: plainTexture(128, 128, 255), extra: plainTexture(0, 118, 255), color: plainTexture(200, 160, 140, true) }
+  private readonly blank = { normal: plainTexture(128, 128, 255), extra: plainTexture(0, 0, 255), color: plainTexture(200, 160, 140, true) }
   private readonly colorNodes: TextureNode[] = []
   private readonly normalNodes: TextureNode[] = []
   private readonly extraNodes: TextureNode[] = []
@@ -104,7 +104,7 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
 
     // --- charbaby's skin graph ---
     const graph = buildSkinNodeMaterial(
-      { name: 'Skin', map: blank.color, normalMap: blank.normal, roughnessMap: blank.extra, roughness: 1, side: FrontSide },
+      { name: 'Skin', map: blank.color, normalMap: blank.normal, roughnessMap: plainTexture(0, 118, 255), roughness: 1, side: FrontSide },
       { micro_normal_tile: Math.round(base.head.uvScale.head / 0.019), sss_strength: 0.7, cavity_ao_strength: 0.5, oil_specular_strength: 0.11, sss_falloff_rgb: [0.98, 0.36, 0.2] },
       { pbr_packed: body, micro_normal: base.relief },
       light,
@@ -144,10 +144,7 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     color = mix(color, u.lips.mul(mix(float(1), shade, 0.8)), lips.mul(u.lipsAmount).mul(0.92))
     color = mix(color, u.liner, liner.mul(u.linerAmount))
     const crease = mix(float(1), clamp(grain.mul(0.5).add(mix(float(0.75), float(0.68), studio)), 0.7, 1.12), u.relief.mul(0.22))
-    // the inside of the mouth has a place of its own in the map
-    const inMouth = at.x.greaterThan(0.7).and(at.y.lessThan(0.146)).select(float(1), float(0))
-    // occlusion is part of the colours measured in the photo, but it never sees the cheeks from inside
-    this.colorNode = vec4(color.mul(crease).mul(mix(float(1), float(0.12), inMouth.mul(light.photo))), 1)
+    this.colorNode = vec4(color.mul(crease), 1)
 
     // --- relief ---
     // light and dark in a skin photo mostly follow creases, so the colour map also gives shape
@@ -188,9 +185,12 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     const extra = texture(blank.extra, at)
     this.extraNodes.push(extra)
     // hollows are lit by light that has bounced off skin, so they turn red rather than grey
-    // some light always gets into the mouth
+    // the inside of the mouth has a place of its own in the map, and some light always gets there
+    const inMouth = at.x.greaterThan(0.7).and(at.y.lessThan(0.146)).select(float(1), float(0))
     const open = max(zone.g.mul(extra.b), inMouth.mul(0.3))
-    this.occlusion = mix(vec3(1), pow(vec3(open), vec3(0.82, 1.02, 1.08)), studio)
+    // for the photo's own light it was worked out exactly; colours taken from the photo hold their shade already
+    const measuredOpen = mix(open, extra.g, u.normalStrength.greaterThan(0).select(float(1), float(0)))
+    this.occlusion = pow(vec3(mix(open, measuredOpen, light.photo)), vec3(0.82, 1.02, 1.08))
     this.scatterWidth = vec3(0.52, 0.2, 0.1).mul(zone.a.mul(0.95).add(0.2)).mul(u.scatter)
     // only ears are thin enough to glow; around eyes and mouth the thickness ends in a cavity
     const lift = clamp(color.div(max(seen, vec3(0.02))), 0, 3)

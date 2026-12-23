@@ -3,7 +3,7 @@
  * units, all at once, so that a smile in the photo ends up in the expression and not in the bones.
  */
 import type { BodyModel, BodyShape, Expression } from '@/body/BodyModel'
-import { BONE, type Rig, type WorldPose } from '@/body/skeleton'
+import { BONE, PARENT, type Rig, type WorldPose } from '@/body/skeleton'
 import { FACE_UNITS, SLIDERS, type FaceUnit } from '@/body/sliders'
 import { samplePlane, type Plane } from '@/core/image'
 import { solveBoxed } from '@/core/linalg'
@@ -24,8 +24,10 @@ const LANDMARKS = 468
 export interface FaceFit {
   shape: BodyShape
   expression: Expression
-  /** Camera-space turn and shift of the head relative to the body fit. */
+  /** The pose with the head where the photo shows it, which can be a little off the end of the neck. */
   world: WorldPose
+  /** Size of the head as a share of the size that the controls give it. */
+  size: number
   /** Mean distance between landmarks and model in metres, across the view. */
   error: number
 }
@@ -39,9 +41,11 @@ export interface FaceInput {
   world: WorldPose
   /** Depth measured in the head view, with the camera of that view. */
   depth?: { map: Plane; camera: PhotoCamera; toView: (x: number, y: number) => [number, number] }
+  /** Offsets of a face that is known from a better photo. Only its position and expression are looked for then. */
+  known?: Float32Array | null
 }
 
-export function fitFace({ model, face, camera, shape, rig, world, depth }: FaceInput): FaceFit {
+export function fitFace({ model, face, camera, shape, rig, world, depth, known }: FaceInput): FaceFit {
   const vertices: number[] = []
   for (let i = 0; i < LANDMARKS * 3; i++) vertices.push(model.faceIds[i])
   const probes = model.subset(vertices)
@@ -56,10 +60,11 @@ export function fitFace({ model, face, camera, shape, rig, world, depth }: FaceI
   const rest = blend(probes.evaluate(shape))
   const lift = groundOf(model, shape)
   for (let i = 1; i < rest.length; i += 3) rest[i] -= lift
+  if (known) blend(Float32Array.from({ length: vertices.length * 3 }, (_, i) => known[vertices[(i / 3) | 0] * 3 + (i % 3)])).forEach((v, i) => (rest[i] += v))
   const origin = ungrounded.head
 
   // columns: 6 for the head's movement, then controls (both signs share one column), then units
-  const sliders = SLIDERS.filter((s) => GROUPS.has(s.group) || HEAD_SHAPES.includes(s.id))
+  const sliders = known ? [] : SLIDERS.filter((s) => GROUPS.has(s.group) || HEAD_SHAPES.includes(s.id))
   const units = FACE_UNITS.filter((u) => !UNSEEN.has(u))
   const positive = sliders.map((s) => blend(probes.control(s.id, 1)))
   const negative = sliders.map((s) => (s.neg ? blend(probes.control(s.id, -1)) : null))
@@ -197,8 +202,13 @@ export function fitFace({ model, face, camera, shape, rig, world, depth }: FaceI
   const q = world.q.map((r) => [...r] as Quat)
   const p = world.p.map((r) => [...r] as Vec3)
   q[head] = qMul(turn, rig.rest[head])
-  p[head] = at
-  return { shape: { macros: shape.macros, details }, expression, world: { q, p }, error: error / LANDMARKS }
+  // A head that lies deeper looks the same as a smaller one. Heads differ in size more than necks stretch, so the depth
+  // is that of the neck. Everything is scaled around the camera, which leaves the picture as it is.
+  const neck = PARENT[head]
+  const end = add(p[neck], rotate(q[neck], rig.offset[head]))
+  const size = Math.min(1.1, Math.max(0.9, end[2] / at[2]))
+  p[head] = mul(at, size)
+  return { shape: { macros: shape.macros, details }, expression, world: { q, p }, size, error: error / LANDMARKS }
 }
 
 /** How far the soles of a shape lie above the origin of the ungrounded subset positions. */

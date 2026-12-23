@@ -13,7 +13,7 @@ import { clothNormals, pushOut, touch } from './tailor'
 /** Everything of a photo garment that fitting needs. The pictures stay with the caller. */
 export interface ScanShape extends Omit<ScanGarment, 'maps'> {
   /** How much of each vertex is cloth, 0 to 1, where the picture cuts the garment out of its mesh. */
-  cover: Float32Array | null
+  cover: Float32Array
   /** Tells apart garments that share an id. */
   stamp: number
 }
@@ -30,21 +30,19 @@ export function shapeOfScan(source: ScanGarment): ScanShape {
   const n = source.uvs.length / 2
   const cover = new Float32Array(n)
   const alpha = (x: number, y: number) => data[(Math.min(height - 1, Math.max(0, y)) * width + Math.min(width - 1, Math.max(0, x))) * 4 + 3]
-  let cut = false
   for (let v = 0; v < n; v++) {
     const [x, y] = [source.uvs[v * 2] * width - 0.5, (1 - source.uvs[v * 2 + 1]) * height - 0.5]
     const [i, j] = [Math.floor(x), Math.floor(y)]
     const [s, t] = [x - i, y - j]
     cover[v] = ((alpha(i, j) * (1 - s) + alpha(i + 1, j) * s) * (1 - t) + (alpha(i, j + 1) * (1 - s) + alpha(i + 1, j + 1) * s) * t) / 255
-    if (cover[v] < 0.5) cut = true
   }
-  const shape: ScanShape = { ...rest, cover: cut ? cover : null, stamp: ++stamps }
+  const shape: ScanShape = { ...rest, cover, stamp: ++stamps }
   shapes.set(source, shape)
   return shape
 }
 
 /** Where the picture ends the cloth. A little inside its border, so that the border itself never shows. */
-const EDGE = 0.6
+const EDGE = 0.58
 
 /**
  * Cuts the mesh where its picture ends and turns the edge in, like a hem. A picture alone would end the cloth
@@ -93,10 +91,10 @@ export function buildScan(source: ScanShape, form: Form, ease = 0): FittedGarmen
     }
   pushOut(positions, form.restTree, 0.002)
   const whole: ClothMesh = { positions, normals: clothNormals(positions, indices), uvs: source.uvs, indices, bones: source.bones, weights: source.weights, shade: new Float32Array(positions.length / 3), bindIds, bindWeights }
-  const mesh = source.cover ? hemmed(whole, source.cover, form) : whole
+  const mesh = hemmed(whole, source.cover, form)
   const cloth = clothOf(source.slot === 'shoes' ? 'leather' : source.slot === 'bottom' ? 'twill' : 'jersey')
   // the photo already shows the weave as far as it could be seen
-  const fabric = { ...cloth, roughness: source.roughness, bump: cloth.bump * 0.6, sheen: cloth.sheen * 0.5, scale: cloth.scale * metresPerUv(mesh) }
+  const fabric = { ...cloth, roughness: source.roughness, bump: cloth.bump * (source.slot === 'shoes' ? 0.12 : 0.6), sheen: cloth.sheen * 0.5, scale: cloth.scale * metresPerUv(mesh) }
   const dress = source.slot === 'dress'
   return {
     id: source.id, slot: source.slot, layer: source.layer,

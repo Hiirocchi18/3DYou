@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defaultClientConditions, type Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
+import { withCsp } from './src/project/csp'
 
 const dir = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
@@ -37,7 +38,8 @@ export default defineConfig({
   // Relative URLs let the same build run at a domain root, under a GitHub Pages
   // sub-path, or from any static file host.
   base: './',
-  plugins: [react(), runtimes()],
+  // the policy belongs to the build alone, because the development server needs inline scripts
+  plugins: [react(), runtimes(), { name: 'csp', apply: 'build', transformIndexHtml: withCsp }],
   resolve: {
     alias: { '@': dir('./src'), '@vendor': dir('./vendor') },
     // ONNX Runtime then loads its WebAssembly from RUNTIMES instead of bundling a second copy

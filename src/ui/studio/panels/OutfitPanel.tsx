@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useAvatar } from '@/avatar/store'
 import type { Hex, OutfitItem } from '@/avatar/spec'
 import type { GarmentSlot, Scan } from '@/avatar/types'
@@ -9,9 +9,12 @@ import { Button, Chips, IconButton, Section, Select, Swatches, SwingTag, TapeSli
 import { FABRICS, PRINTS, WARDROBE } from '@/wardrobe'
 import { garmentInfo, garmentLabel, garmentSlot, moveLayer, putOn, takeOff } from '../garments'
 import { fromPercent, PanelHead, percent } from './common'
+import { PhotoPiece } from './PhotoPiece'
 import css from './panels.module.css'
 
 type Shelf = 'photo' | 'tops' | 'bottoms' | 'dresses' | 'jackets' | 'shoes' | 'extras'
+/** Pieces that came to the wardrobe after its shelf pictures were taken; theirs lie with the other previews. */
+const LATER = new Set(['check-shirt', 'roll-neck', 'cardigan', 'blazer', 'bomber', 'chinos', 'chino-shorts', 'midi-skirt', 'jersey-dress', 'low-tops', 'leather-sneakers', 'cap', 'glasses', 'sunglasses'])
 const SHELVES: { value: Exclude<Shelf, 'photo'>; label: string; slots: GarmentSlot[] }[] = [
   { value: 'tops', label: 'Tops', slots: ['top'] },
   { value: 'bottoms', label: 'Trousers and skirts', slots: ['bottom'] },
@@ -140,22 +143,10 @@ function Cloth({ item: { garment, fabric, colors }, slot }: { item: OutfitItem; 
   )
 }
 
-/** Clothes from the photo are shown by a cut-out of their own cloth. */
 function Picture({ id, scan }: { id: string; scan: Scan | null }) {
   const info = garmentInfo(id)
-  const canvas = useRef<HTMLCanvasElement>(null)
-  const source = info ? null : scan?.garments.find((g) => g.id === id)
-  useEffect(() => {
-    if (!source || !canvas.current) return
-    const { color } = source.maps
-    const whole = document.createElement('canvas')
-    whole.width = color.width
-    whole.height = color.height
-    whole.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(color.data), color.width, color.height), 0, 0)
-    canvas.current.getContext('2d')?.drawImage(whole, 0, 0, 96, 96)
-  }, [source])
-  if (info) return <img src={assetUrl(info.thumbnail)} alt="" loading="lazy" draggable={false} />
-  return <canvas ref={canvas} width={96} height={96} className={css.cloth} aria-hidden />
+  if (info) return <img src={assetUrl(LATER.has(id) ? `assets/previews/garment-${id}.webp` : info.thumbnail)} alt="" loading="lazy" draggable={false} />
+  return <PhotoPiece part={garmentSlot(id, scan)} className={css.cloth} />
 }
 
 /** Everything that can be changed about one piece, printed on its tag. */

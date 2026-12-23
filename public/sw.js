@@ -15,6 +15,8 @@ const PREFIX = '3dyou-'
 const CODE = `${PREFIX}code-${BUILD}`
 /** Everything whose name does not change with its content. Shared by all builds. */
 const ASSETS = `${PREFIX}assets-1`
+/** The page keeps the networks here by itself (src/photo/models.ts), so this worker neither copies nor removes them. */
+const NETWORKS = `${PREFIX}models-`
 /** Header on stored assets: the build that last made sure the copy is current. */
 const CHECKED = 'x-3dyou-checked'
 /** Leave this share of the storage to saved avatars. */
@@ -35,7 +37,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       const names = await caches.keys()
-      await Promise.all(names.filter((name) => name.startsWith(PREFIX) && name !== CODE && name !== ASSETS).map((name) => caches.delete(name)))
+      await Promise.all(names.filter((name) => name.startsWith(PREFIX) && name !== CODE && name !== ASSETS && !name.startsWith(NETWORKS)).map((name) => caches.delete(name)))
       await self.clients.claim()
     })(),
   )
@@ -51,6 +53,7 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.endsWith('/sw.js')) return
   if (request.mode === 'navigate') event.respondWith(page(request))
   else if (HASHED.test(url.pathname)) event.respondWith(code(request))
+  else if (url.pathname.startsWith(`${SCOPE.pathname}models/`)) event.respondWith(fetch(request).then(isolated))
   else event.respondWith(asset(request, event))
 })
 

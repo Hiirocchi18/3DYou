@@ -3,7 +3,7 @@
  * from textures, which WebGPU and WebGL 2 both read in the vertex shader. There the strand is carried by head, neck
  * and upper back, moved by its three guides and turned towards the camera.
  */
-import { BufferAttribute, Color, DataTexture, FloatType, InstancedBufferGeometry, Matrix4, Mesh, RGBAFormat, Sphere, UnsignedByteType, Vector3, type Camera, type Node, type PerspectiveCamera } from 'three/webgpu'
+import { BufferAttribute, Color, DataTexture, FloatType, InstancedBufferGeometry, Matrix4, Mesh, RGBAFormat, Sphere, UnsignedByteType, Vector2, Vector3, type Camera, type Node, type PerspectiveCamera, type Renderer } from 'three/webgpu'
 import { attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cross, dot, float, floor, Fn, fract, instanceIndex, int, ivec2, length, max, min, mix, modelWorldMatrix, normalize, pow, screenSize, select, smoothstep, textureLoad, uniform, varyingProperty, vec3, vec4 } from 'three/tsl'
 import type { LightUniforms } from '@/render/lightUniforms'
 import { GUIDES, PER_ROW, type Groomed } from './groom'
@@ -14,8 +14,13 @@ import type { Tint } from './tint'
 
 /** Strands that throw the shadow, drawn wider. */
 const SHADOW = 7000
-/** Narrowest ribbon in pixels. With four samples per pixel this still covers most rows. */
-const THIN = 0.8
+/**
+ * Narrowest ribbon in pixels. The scene is drawn with four samples per pixel on a turned grid, so a ribbon a third of
+ * a pixel wide still meets one sample in most rows: single hairs come out faint instead of as wires.
+ */
+const THIN = 0.34
+/** How much of the hair's own area is kept when thinner lines are not possible and strands are left out instead. */
+const COVER = 1.7
 
 const dataTexture = (data: Float32Array<ArrayBuffer> | Uint8Array<ArrayBuffer>, width: number, height: number) => {
   const map = new DataTexture(data, width, height, RGBAFormat, data instanceof Float32Array ? FloatType : UnsignedByteType)
@@ -56,6 +61,7 @@ export class StrandMesh {
     grey: uniform(0),
   }
   private readonly shadowCount = { now: 0 }
+  private readonly target = new Vector2()
   private keep = 1
   private part = 1
   private radius = 0.00004
@@ -87,6 +93,14 @@ export class StrandMesh {
     }
     this.mesh.onAfterShadow = () => {
       geometry.instanceCount = this.shadowCount.now
+    }
+    // a still picture is larger than the canvas on screen, so the number of strands is chosen for every drawing
+    this.mesh.onBeforeRender = (renderer, _, camera) => {
+      const { target } = this
+      const into = (renderer as unknown as Renderer).getRenderTarget()
+      if (into) target.set(into.width, into.height)
+      else (renderer as unknown as Renderer).getDrawingBufferSize(target)
+      this.choose(camera, target.y)
     }
   }
 
@@ -269,19 +283,24 @@ export class StrandMesh {
     this.keep = keep
   }
 
-  /** Follows the skeleton, and draws fewer strands when they would only cover each other's pixels. */
-  update(skin: Float32Array, camera: Camera, height: number): void {
-    const { u, mesh, middle, eye } = this
+  /** Follows the skeleton. */
+  update(skin: Float32Array): void {
+    const { u } = this
     if (!this.count) return
     const [head, neck, back] = HAIR_BONES
     u.head.value.fromArray(skin, head * 16)
     u.neck.value.fromArray(skin, neck * 16)
     u.back.value.fromArray(skin, back * 16)
+  }
+
+  /** Draws fewer strands when they would only cover each other's pixels. */
+  private choose(camera: Camera, height: number): void {
+    const { u, mesh, middle, eye } = this
     eye.copy(middle).applyMatrix4(u.head.value).applyMatrix4(mesh.matrixWorld)
     const lens = camera as PerspectiveCamera
     const pixel = (eye.distanceTo(lens.position) * 2) / (lens.projectionMatrix.elements[5] * Math.max(1, height))
-    const wide = Math.max(this.radius * u.thick.value, (pixel * THIN) / 2)
-    const share = Math.min(1, Math.max(0.14, (3 * this.radius * u.thick.value) / wide))
+    const thick = this.radius * u.thick.value
+    const share = Math.min(1, Math.max(0.2, (COVER * thick) / Math.max(thick, (pixel * THIN) / 2)))
     mesh.geometry.instanceCount = Math.round(this.count * Math.min(1, (share * this.keep) / this.part))
     u.widen.value = Math.min(2.6, Math.max(1, (share * this.keep * this.count) / this.part / Math.max(1, mesh.geometry.instanceCount), 1 / this.keep) ** 0.75)
   }

@@ -10,6 +10,8 @@ import { emptyFill, spread, type Fill } from './quilt'
 
 /** Above this height at rest (metres) begins what is worn at the ankle. */
 const ANKLE = 0.075
+/** Up to here a closed shoe has no gaps. */
+const CLOSED = 0.05
 /** Below this one the sole. */
 const SOLE = 0.014
 
@@ -22,15 +24,18 @@ interface Side {
 export function pairShoes(looks: Look[], heights: Float32Array[], shoe: number): Side[] {
   const { leather, tone, sole } = colours(looks, heights, shoe)
   const clean = looks.map(({ known, label, lab }) => Uint8Array.from(known, (k, i) => (k && label[i] === shoe && far(lab, i, leather) < 20 ? 1 : 0)))
+  // shoes that leave much of the foot bare stay open, all others close around the toes
+  const open = openness(looks, heights) > 0.35
   return looks.map((look, side) => {
     const { columns: W, rows: H, triangle } = look.roll
-    const { known, label: seen, own } = look
+    const { label: seen, own } = look
+    const known = open ? look.known : Uint8Array.from(look.known, (k, i) => (k && (heights[side][i] > CLOSED || seen[i] === shoe) ? 1 : 0))
     const label = Int8Array.from(triangle, (t, i) => {
       if (t < 0) return -2
       if (known[i]) return seen[i]
       // bare on one side is bare on the other
       const m = mirror(i, W)
-      return known[m] && seen[m] < 0 ? -1 : shoe
+      return known[m] && seen[m] < 0 && (open || heights[side][i] > CLOSED) ? -1 : shoe
     })
     const fill = emptyFill(W * H)
     const calm = calmOwn(look, label)
@@ -76,6 +81,19 @@ export function pairShoes(looks: Look[], heights: Float32Array[], shoe: number):
     spread(look, label, fill)
     return { back: { label, tone: calm }, fill }
   })
+}
+
+/** Share of bare skin in what the photo shows of the feet. */
+function openness(looks: Look[], heights: Float32Array[]): number {
+  let [bare, all] = [0, 0]
+  looks.forEach(({ known, label }, s) =>
+    known.forEach((k, i) => {
+      if (!k || heights[s][i] > CLOSED) return
+      all++
+      if (label[i] < 0) bare++
+    }),
+  )
+  return all ? bare / all : 0
 }
 
 /** Column 0 lies below the foot and the middle on top of it: left and right mirror each other. */

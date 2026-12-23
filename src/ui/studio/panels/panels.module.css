@@ -67,7 +67,7 @@
 /* --- body --- */
 
 .units {
-  width: 128px;
+  width: 112px;
 }
 
 .measures {
@@ -163,6 +163,13 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.piece {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 
 .photoCard,

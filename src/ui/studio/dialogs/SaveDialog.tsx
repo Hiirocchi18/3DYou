@@ -7,7 +7,7 @@ import { changeSettings, useSettings } from '@/studio/settings'
 import { useStudio } from '@/studio/state'
 import dialogs from '@/ui/dialogs/dialogs.module.css'
 import { savedText } from '@/ui/format'
-import { Button, Dialog, Notice, Spinner, Toggle } from '@/ui/kit'
+import { Button, Dialog, Notice, Spinner, TextField, Toggle } from '@/ui/kit'
 
 /** Mounted while it is open, so that every visit starts fresh. */
 export function SaveDialog(props: Parameters<typeof SaveProject>[0]) {
@@ -20,14 +20,32 @@ function SaveProject({ open, onClose, saver, onProjects }: { open: boolean; onCl
   const hasPhoto = useAvatar((s) => s.scan !== null)
   const [packing, setPacking] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  const name = useAvatar((s) => s.spec.name)
+  const [draft, setDraft] = useState<string | null>(null)
 
+  /**
+   * The file and the list of projects carry the name, and phones have no room for it in the bar at the top.
+   * It counts when a button is pressed or the dialog closes: on leaving the field the lines above would change and
+   * push the button away from under the finger.
+   */
+  const rename = () => {
+    const next = draft?.trim().slice(0, 60)
+    setDraft(null)
+    if (next && next !== name) useAvatar.getState().edit('name', () => ({ name: next }))
+  }
+  const close = () => {
+    rename()
+    onClose()
+  }
   const keep = async () => {
+    rename()
     if (!(await saver?.save(true))) return
     useStudio.getState().say('Project saved in this browser.', 'ok')
     onClose()
   }
   const pack = async () => {
     if (!saver) return
+    rename()
     setProblem(null)
     setPacking(true)
     try {
@@ -48,7 +66,7 @@ function SaveProject({ open, onClose, saver, onProjects }: { open: boolean; onCl
     <Dialog
       title="Save project"
       open={open}
-      onClose={onClose}
+      onClose={close}
       actions={
         <>
           <Button icon={FileDown} disabled={!saver || packing} onClick={() => void pack()}>
@@ -64,13 +82,17 @@ function SaveProject({ open, onClose, saver, onProjects }: { open: boolean; onCl
         {save.state === 'saved' ? `Saved in this browser ${savedText(save.at)}.` : save.state === 'dirty' ? 'There are changes that are not saved yet.' : save.state === 'saving' ? 'Saving now.' : 'Not saved yet.'}
         {' A file is safe even when the browser is cleared, and opens on any other device.'}
       </p>
+      <TextField label="Name" value={draft ?? name} onChange={setDraft} />
       {save.state === 'failed' && <Notice tone="warn">{save.message}</Notice>}
       {problem && <Notice tone="warn">{problem}</Notice>}
       {packing && <Spinner label="Packing the file" />}
       <Toggle label="Save by itself after every change" hint="Only in this browser, on this device." checked={autosave} onChange={(on) => changeSettings({ autosave: on })} />
       {hasPhoto && <p className={dialogs.small}>A project contains your photo. Share the file only with people who may see it.</p>}
       <div>
-        <Button kind="quiet" icon={FolderOpen} onClick={onProjects}>
+        <Button kind="quiet" icon={FolderOpen} onClick={() => {
+          rename()
+          onProjects()
+        }}>
           Open or delete saved projects
         </Button>
       </div>

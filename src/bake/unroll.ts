@@ -4,11 +4,7 @@
  * clothes that a photo does not show is continued from the side it does show.
  */
 import { rasterTriangles } from '@/core/raster'
-import type { Patch } from '@/fit/patch'
-
-export const PARTS = ['trunk', 'arm_l', 'arm_r', 'leg_l', 'leg_r', 'foot_l', 'foot_r'] as const
-export type PartName = (typeof PARTS)[number]
-export const TRUNK = 0
+import { PARTS, SEAT, TRUNK, type Shell } from '@/fit/shell'
 
 /** Metres per cell, along and (on average) around. */
 export const CELL = 0.002
@@ -27,52 +23,38 @@ export interface Roll {
   arc: Float32Array
   /** Whole way round, per row. */
   girth: Float32Array
+  /** Position along the limb at the first and after the last row, in metres. For trunk and legs this is the height. */
+  high: number
+  low: number
 }
 
 export interface Unrolled {
-  /** Part per patch triangle. */
-  partOf: Uint8Array
   /** Column and row of the three corners of every triangle on its own roll. Columns may lie outside 0..columns. */
   corners: Float32Array
+  /** One roll per part. Those of missing parts are empty. */
   rolls: Roll[]
-  /** Height of the crotch at rest. */
-  crotch: number
-}
-
-/** Which of the seven parts a quad of the patch belongs to. `pieces` is the layout piece per coarse quad: trunk with legs, sleeves, feet. */
-function partsOf(pieces: Uint8Array, quads: ArrayLike<number>, rest: Float32Array, crotch: number): Uint8Array {
-  const count = quads.length / 4
-  const children = count / pieces.length
-  return Uint8Array.from({ length: count }, (_, q) => {
-    const piece = pieces[Math.floor(q / children)]
-    if (piece > 0) return piece < 3 ? piece : piece + 2
-    let x = 0
-    let y = 0
-    for (let k = 0; k < 4; k++) {
-      x += rest[quads[q * 4 + k] * 3] / 4
-      y += rest[quads[q * 4 + k] * 3 + 1] / 4
-    }
-    return y > crotch ? TRUNK : x > 0 ? 3 : 4
-  })
+  /** From this row on the trunk is a skirt, which consists of nothing but this garment. */
+  skirt: { row: number; garment: number } | null
 }
 
 /**
  * `body` is the smooth body below the clothes and `outer` their surface, both at rest. The way around a limb is
- * measured on the outside, while its middle comes from the body, which has no folds.
+ * measured on the outside, while its middle comes from the body, which has no folds. A skirt begins at the height
+ * `from`.
  */
-export function unroll(patch: Patch, pieces: Uint8Array, body: Float32Array, outer: Float32Array): Unrolled {
-  const crotch = patch.crotch(body)
-  const quadPart = partsOf(pieces, patch.quads, body, crotch)
-  const { triangles } = patch
-  const partOf = Uint8Array.from({ length: triangles.length / 3 }, (_, t) => quadPart[t >> 1])
+export function unroll({ triangles, partOf }: Shell, body: Float32Array, outer: Float32Array, skirt?: { from: number; garment: number } | null): Unrolled {
   const corners = new Float32Array(triangles.length * 2)
   const rolls = PARTS.map((_, part) => rollOf(part, triangles, partOf, body, outer, corners))
-  return { partOf, corners, rolls, crotch }
+  return { corners, rolls, skirt: skirt ? { row: Math.round(rowAt(rolls[TRUNK], skirt.from)), garment: skirt.garment } : null }
 }
+
+/** Row at a height, for trunk, seat and legs. */
+export const rowAt = ({ high, low, rows }: Pick<Roll, 'high' | 'low' | 'rows'>, height: number): number => ((high - height) / (high - low)) * rows
 
 function rollOf(part: number, triangles: Uint32Array, partOf: Uint8Array, body: Float32Array, outer: Float32Array, corners: Float32Array): Roll {
   const mine: number[] = []
   for (let t = 0; t < partOf.length; t++) if (partOf[t] === part) mine.push(t)
+  if (!mine.length) return { part, columns: 1, rows: 1, triangle: new Int32Array(1).fill(-1), b1: new Float32Array(1), b2: new Float32Array(1), near: new Int32Array(1).fill(-1), arc: new Float32Array(1), girth: new Float32Array(1), high: 1, low: 0 }
   const members = new Set<number>()
   for (const t of mine) for (let k = 0; k < 3; k++) members.add(triangles[t * 3 + k])
   const { along, front, side } = axes(part, members, body)
@@ -104,7 +86,7 @@ function rollOf(part: number, triangles: Uint32Array, partOf: Uint8Array, body: 
   let last = box.find((b) => b[0] < b[1]) ?? [0, 0, 0, 0]
   const middle = box.map((b) => {
     if (b[0] < b[1]) last = b
-    return [(last[0] + last[1]) / 2, part === TRUNK ? 0 : (last[2] + last[3]) / 2]
+    return [(last[0] + last[1]) / 2, part === TRUNK || part === SEAT ? 0 : (last[2] + last[3]) / 2]
   })
   for (let round = 0; round < 3; round++) {
     const before = middle.map((m) => m.slice())
@@ -208,7 +190,13 @@ function rollOf(part: number, triangles: Uint32Array, partOf: Uint8Array, body: 
     }
     girth[r] = way
   }
-  return { part, columns, rows, triangle, b1, b2, near, arc, girth }
+  return { part, columns, rows, triangle, b1, b2, near, arc, girth, high, low }
+}
+
+/** Column and row of a place on a roll as the index of its cell, or of the nearest one that has cloth. */
+export function cellAt({ columns, rows, near }: Roll, c: number, r: number): number {
+  const i = Math.min(rows - 1, Math.max(0, Math.floor(r))) * columns + (((Math.floor(c) % columns) + columns) % columns)
+  return near[i] < 0 ? i : near[i]
 }
 
 function nearest(triangle: Int32Array, columns: number, rows: number): Int32Array {
@@ -228,7 +216,7 @@ function nearest(triangle: Int32Array, columns: number, rows: number): Int32Arra
 
 /** Directions along a limb (towards row 0), to its front (column in the middle) and to its side. */
 function axes(part: number, members: Set<number>, body: Float32Array): { along: number[]; front: number[]; side: number[] } {
-  if (part === TRUNK || part === 3 || part === 4) return { along: [0, 1, 0], front: [0, 0, 1], side: [1, 0, 0] }
+  if (part < 1 || part === 3 || part === 4 || part === SEAT) return { along: [0, 1, 0], front: [0, 0, 1], side: [1, 0, 0] }
   // toes first, seen from above
   if (part > 4) return { along: [0, 0, 1], front: [0, 1, 0], side: [1, 0, 0] }
   // from the hand to the shoulder: the line between the outer and the inner end

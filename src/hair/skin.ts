@@ -35,6 +35,12 @@ export function hairWeights(levels: HairLevels, y: number, along: number, out: n
   return out
 }
 
+/**
+ * Share of hanging: hair that has left the head points down whichever way the back leans, and only turns with it.
+ * The simulation and the photo both use this, so that hair that hangs in the photo hangs at rest as well.
+ */
+export const HANG = 0.9
+
 const blend = (matrices: ArrayLike<number>, w: number[], m: number[]) => {
   for (let i = 0; i < 12; i++) m[i] = 0
   HAIR_BONES.forEach((bone, k) => {
@@ -42,29 +48,51 @@ const blend = (matrices: ArrayLike<number>, w: number[], m: number[]) => {
   })
 }
 
-/** Moves strands from rest into a pose. */
+/** Moves strands from rest into a pose, where loose hair hangs as it does in the simulation. */
 export function poseStrands(levels: HairLevels, positions: ArrayLike<number>, points: number, matrices: ArrayLike<number>, out = new Float32Array(positions.length)): Float32Array {
   const w = [1, 0, 0]
   const m = new Array<number>(12)
   let along = 0
+  const last = [0, 0, 0]
+  const added = [0, 0, 0]
   for (let i = 0, n = positions.length / 3; i < n; i++) {
     const [x, y, z] = [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]]
     along = i % points === 0 ? 0 : along + Math.hypot(x - positions[i * 3 - 3], y - positions[i * 3 - 2], z - positions[i * 3 - 1])
     blend(matrices, hairWeights(levels, y, along, w), m)
     for (let r = 0; r < 3; r++) out[i * 3 + r] = m[r] * x + m[3 + r] * y + m[6 + r] * z + m[9 + r]
+    if (i % points === 0) added.fill(0)
+    else if (w[0] < 1) {
+      const h = HANG * (1 - w[0])
+      const l = Math.hypot(m[6], m[8]) || 1
+      const [s, c] = [m[6] / l, m[8] / l]
+      const [dx, dy, dz] = [x - positions[i * 3 - 3], y - positions[i * 3 - 2], z - positions[i * 3 - 1]]
+      const hung = [c * dx + s * dz, dy, c * dz - s * dx]
+      for (let k = 0; k < 3; k++) added[k] += h * (hung[k] - (out[i * 3 + k] - last[k]))
+    }
+    for (let k = 0; k < 3; k++) {
+      last[k] = out[i * 3 + k]
+      out[i * 3 + k] += added[k]
+    }
   }
   return out
 }
 
-/** Moves strands from a pose back to rest. The weights depend on the answer, so it is found in a few rounds. */
+/**
+ * Moves strands from a pose back to rest. The weights depend on the answer, so it is found in a few rounds. The pose
+ * has to stand upright in the space of the matrices, because loose hair keeps its direction to the ground.
+ */
 export function restStrands(levels: HairLevels, positions: ArrayLike<number>, points: number, matrices: ArrayLike<number>, out = new Float32Array(positions.length)): Float32Array {
   const w = [1, 0, 0]
   const m = new Array<number>(12)
   let along = 0
+  // the point before without hanging, and what hanging has added so far
+  const last = [0, 0, 0]
+  const added = [0, 0, 0]
   for (let i = 0, n = positions.length / 3; i < n; i++) {
     const [x, y, z] = [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]]
-    along = i % points === 0 ? 0 : along + Math.hypot(x - positions[i * 3 - 3], y - positions[i * 3 - 2], z - positions[i * 3 - 1])
-    let guess = i % points === 0 ? Infinity : out[i * 3 - 2]
+    const first = i % points === 0
+    along = first ? 0 : along + Math.hypot(x - positions[i * 3 - 3], y - positions[i * 3 - 2], z - positions[i * 3 - 1])
+    let guess = first ? Infinity : out[i * 3 - 2] - added[1]
     for (let round = 0; round < 6; round++) {
       blend(matrices, hairWeights(levels, guess, along, w), m)
       const [a, b, c, d, e, f, g, h, k] = m
@@ -77,6 +105,19 @@ export function restStrands(levels: HairLevels, positions: ArrayLike<number>, po
       out[i * 3 + 2] = ((b * f - c * e) * dx + (c * d - a * f) * dy + (a * e - b * d) * dz) / det
       if (Math.abs(out[i * 3 + 1] - guess) < 1e-5) break
       guess = guess === Infinity ? out[i * 3 + 1] : (guess + out[i * 3 + 1]) / 2
+    }
+    if (first) added.fill(0)
+    else if (w[0] < 1) {
+      const h = HANG * (1 - w[0])
+      const l = Math.hypot(m[6], m[8]) || 1
+      const [s, c] = [m[6] / l, m[8] / l]
+      const [dx, dy, dz] = [x - positions[i * 3 - 3], y - positions[i * 3 - 2], z - positions[i * 3 - 1]]
+      const hung = [c * dx - s * dz, dy, s * dx + c * dz]
+      for (let k = 0; k < 3; k++) added[k] += h * (hung[k] - (out[i * 3 + k] - last[k]))
+    }
+    for (let k = 0; k < 3; k++) {
+      last[k] = out[i * 3 + k]
+      out[i * 3 + k] += added[k]
     }
   }
   return out

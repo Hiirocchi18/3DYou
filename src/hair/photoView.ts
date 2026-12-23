@@ -4,6 +4,7 @@
  */
 import type { PhotoSurface } from '@/avatar/types'
 import { byteToLinear, distanceTo, floatImage, gaussianBlur, plane, pullPush, samplePlane, type FloatImage, type Plane } from '@/core/image'
+import { smoothstep } from '@/core/linalg'
 import type { PhotoCamera } from '@/core/raster'
 import type { BodyField } from './field'
 
@@ -74,7 +75,6 @@ export class PhotoHair {
     pullPush(filled, known)
     this.depth = { width: size, height: size, data: filled.data }
     this.lines = floatImage(size, size, 2)
-    this.evenOut()
     this.texture = this.findLines()
     this.flow = floatImage(size, size, 2)
   }
@@ -105,9 +105,10 @@ export class PhotoHair {
 
   /**
    * Hair lies on the head and the shoulders, but its measured distance is only good to a few centimetres. Puts
-   * hair in front of the body at the height that the outline shows, and hair beside it near the body's own depth.
+   * hair in front of the body at the height that the outline shows, and hair beside it near the body's own depth: above
+   * `jaw` it stands on the head, below it may hang anywhere.
    */
-  settle(field: BodyField, height: (x: number, y: number, z: number) => number, nearest: number): void {
+  settle(field: BodyField, height: (x: number, y: number, z: number) => number, nearest: number, jaw: number): void {
     const { size, camera, mask, depth } = this
     const known = plane(size, size)
     const half = floatImage(size, size, 1)
@@ -120,7 +121,8 @@ export class PhotoHair {
         const ry = (camera.cy - y - 1) / camera.focal
         const measured = Math.max(depth.data[i], nearest)
         const at = this.approach(field, x + 1, y + 1, nearest, measured + 0.25, near)
-        let d = Math.min(at + 0.12, Math.max(at - 0.03, measured))
+        const free = smoothstep(jaw + 0.05, jaw - 0.03, ry * at)
+        let d = Math.min(at + 0.012 + 0.1 * free, Math.max(at - 0.012 - 0.018 * free, measured))
         if (near.gap < 0.004) {
           const goal = height(rx * at, ry * at, -at)
           d = at
@@ -162,25 +164,6 @@ export class PhotoHair {
     }
     const least = Math.max(20, Math.max(0, ...areas) * 0.015)
     for (let i = 0; i < label.length; i++) if (label[i] < 0 ? mask.data[i] < 0.08 : areas[label[i]] < least) mask.data[i] = 0
-  }
-
-  /** Takes back about half of the broad light and shade, so that new light does not fall on top of old light. */
-  private evenOut(): void {
-    const { size, color, mask } = this
-    const shade = floatImage(size, size, 1)
-    for (let i = 0; i < size * size; i++) shade.data[i] = Math.log(0.01 + 0.2126 * color.data[i * 3] + 0.7152 * color.data[i * 3 + 1] + 0.0722 * color.data[i * 3 + 2])
-    const broad = gaussianBlur({ width: size, height: size, data: shade.data }, size / 32)
-    let sum = 0
-    let weight = 0
-    for (let i = 0; i < size * size; i++) {
-      sum += broad.data[i] * mask.data[i]
-      weight += mask.data[i]
-    }
-    const mean = weight ? sum / weight : 0
-    for (let i = 0; i < size * size; i++) {
-      const k = Math.min(1.5, Math.max(0.7, Math.exp((mean - broad.data[i]) * 0.5)))
-      for (let c = 0; c < 3; c++) color.data[i * 3 + c] *= k
-    }
   }
 
   /** Structure tensor of the fine detail at two scales. Lines run across the strongest change. */

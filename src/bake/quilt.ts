@@ -88,7 +88,7 @@ interface Choice {
 }
 
 function quilt({ look, label, garment, fill, detail, tone, down, up }: Work): void {
-  const { roll, known, firm } = look
+  const { roll, known, mixed, firm } = look
   const { columns: W, rows: H } = roll
   const cells = W * H
   const clean = new Uint8Array(cells)
@@ -102,7 +102,8 @@ function quilt({ look, label, garment, fill, detail, tone, down, up }: Work): vo
       continue
     }
     if (known[i]) {
-      clean[i] = done[i] = 1
+      clean[i] = 1 - mixed[i]
+      done[i] = 1
       shown++
     } else {
       const r = (i / W) | 0
@@ -177,7 +178,7 @@ function quilt({ look, label, garment, fill, detail, tone, down, up }: Work): vo
         const j = middle - (middle % W) + ((middle % W) + (mirrored ? -dc : dc) + W) % W + dr
         off += Math.max(0, Math.hypot(tone[i * 3] - tone[j * 3], tone[i * 3 + 1] - tone[j * 3 + 1], tone[i * 3 + 2] - tone[j * 3 + 2]) - 6)
       }
-      fixed += 0.8 * off
+      fixed += 3 * off
       for (const q of recent) {
         if (Math.abs(wrap(q.at - left + W / 2) - W / 2) + Math.abs(q.top - top) > across * 3) continue
         const near = Math.max(Math.abs(q.column - column), Math.abs(q.row - row)) / across

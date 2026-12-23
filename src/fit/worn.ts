@@ -1,0 +1,227 @@
+/**
+ * Tidies what the networks say about clothes before anything is measured. They know a person by typical looks: thin
+ * tights count as bare legs and a bag held in the hand as part of a coat. The fitted body and the colours of the
+ * photo know better.
+ */
+import { BONES, TWISTS } from '@/body/skeleton'
+import { linearToLab, srgbToLinear, type Plane } from '@/core/image'
+import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
+import type { ClassMap, View } from '@/photo/types'
+import type { OutlinePoint } from './evidence'
+
+/** Which limb each pixel of a view belongs to. Around the body it is the nearest one. */
+export const TORSO = 1
+export const ARM_L = 2
+export const ARM_R = 3
+
+const ARM = /^(upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)/
+/** Limb per skin bone. */
+export const LIMB = Uint8Array.from([...BONES, ...TWISTS.map(([name]) => name)], (name) => (!ARM.test(name) ? TORSO : name.endsWith('_l') ? ARM_L : ARM_R))
+
+export interface Worn {
+  /** The view with corrected classes. */
+  view: View
+  /** Outline of the person without what they carry. */
+  mask: Plane
+  /** 1 where something is carried, with a small margin: neither cloth nor its outline can be measured there. */
+  carried: Uint8Array
+  /** Limb per pixel, 0 far from the body. */
+  limbs: Uint8Array
+}
+
+export interface WornInput {
+  view: View
+  mask: Plane
+  /** Camera for the pixels of the view. */
+  camera: PhotoCamera
+  /** Skin points in camera space with their triangles, resting heights, and bones. */
+  points: Float32Array
+  triangles: Uint32Array
+  height: (vertex: number) => number
+  bones: ArrayLike<number>
+  /** Heights at rest of the crotch and of the shoulders. */
+  crotch: number
+  shoulder: number
+}
+
+export function readWorn(input: WornInput): Worn {
+  const { view, camera, points, triangles, bones } = input
+  const { size } = view
+  const seen = renderDepth(projectPoints(camera, points), triangles, size, size)
+  const limb = new Uint8Array(size * size)
+  const high = new Float32Array(size * size).fill(-1)
+  for (let i = 0; i < limb.length; i++) {
+    const t = seen.triangle[i]
+    if (t < 0) continue
+    const v = triangles[t * 3]
+    limb[i] = LIMB[bones[v * 4]]
+    high[i] = input.height(v)
+  }
+  const inside = limb.slice()
+  let depth = 0
+  let count = 0
+  for (const v of seen.inverse.data)
+    if (v > 0) {
+      depth += 1 / v
+      count++
+    }
+  /** Pixels per metre at the distance of the person. */
+  const scale = (camera.focal * count) / Math.max(1e-6, depth)
+  widen(limb, high, size, Math.round(0.3 * scale))
+  const classes = legwear(input, inside, high, limb, scale)
+  const carried = carriedThings({ ...view, classes }, input, inside, high, scale)
+  if (!carried) return { view: { ...view, classes }, mask: input.mask, carried: new Uint8Array(size * size), limbs: limb }
+  const without = (p: Plane): Plane => ({ ...p, data: p.data.map((v, i) => (carried[i] ? 0 : v)) })
+  return { view: { ...view, classes: { ...classes, clothes: without(classes.clothes), other: without(classes.other) } }, mask: { ...input.mask, data: input.mask.data.map((v, i) => (carried[i] && !inside[i] ? 0 : v)) }, carried, limbs: limb }
+}
+
+/** Continues limbs and heights outwards, ring by ring. */
+function widen(limb: Uint8Array, high: Float32Array, size: number, rings: number): void {
+  let front: number[] = []
+  for (let i = 0; i < limb.length; i++) if (limb[i]) front.push(i)
+  for (let ring = 0; ring < rings && front.length; ring++) {
+    const next: number[] = []
+    for (const i of front) {
+      const x = i % size
+      for (const j of [x > 0 ? i - 1 : -1, x < size - 1 ? i + 1 : -1, i - size, i + size]) {
+        if (j < 0 || j >= limb.length || limb[j]) continue
+        limb[j] = limb[i]
+        high[j] = high[i]
+        next.push(j)
+      }
+    }
+    front = next
+  }
+}
+
+const labAt = ({ image }: View, i: number) => {
+  const c = [0, 1, 2].map((k) => srgbToLinear(image.data[i * 4 + k] / 255))
+  return linearToLab(c[0], c[1], c[2])
+}
+
+const middle = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1] ?? 0
+const middleLab = (labs: number[][]) => [0, 1, 2].map((k) => middle(labs.map((l) => l[k])))
+/** How different two colours look; light and shade count less than the hue. */
+const apart = (a: number[], b: number[]) => Math.hypot((a[0] - b[0]) * 0.5, a[1] - b[1], a[2] - b[2])
+
+/** Height of the bands in which legs are judged, in metres. */
+const BAND = 0.03
+
+/** Legs in a colour far from that of the face wear something, however much they look like legs. */
+function legwear({ view, crotch }: WornInput, inside: Uint8Array, high: Float32Array, limb: Uint8Array, scale: number): ClassMap {
+  const { classes, size } = view
+  const { bodySkin, faceSkin } = classes
+  const skin: number[][] = []
+  const step = Math.max(1, Math.round(scale * 0.003))
+  const bands = Math.ceil(crotch / BAND) + 1
+  const legs = Array.from({ length: bands }, () => [] as number[][])
+  const bandOf = (i: number) => Math.min(bands - 1, Math.max(0, Math.floor(high[i] / BAND)))
+  for (let y = 0; y < size; y += step)
+    for (let x = 0; x < size; x += step) {
+      const i = y * size + x
+      if (faceSkin.data[i] > 0.8) skin.push(labAt(view, i))
+      else if (bodySkin.data[i] > 0.4 && inside[i] === TORSO && high[i] >= 0 && high[i] < crotch) legs[bandOf(i)].push(labAt(view, i))
+    }
+  if (skin.length < 30) return classes
+  const face = middleLab(skin)
+  const judged = legs.filter((labs) => labs.length > 6)
+  const worn = legs.map((labs) => labs.length > 6 && apart(middleLab(labs), face) > 24)
+  // a shadow or a graze is no reason to dress a leg
+  if (worn.filter(Boolean).length < Math.max(3, 0.6 * judged.length)) return classes
+  const clothes = classes.clothes.data.slice()
+  const bare = bodySkin.data.slice()
+  for (let i = 0; i < bare.length; i++) {
+    if (limb[i] !== TORSO || high[i] < 0 || high[i] >= crotch || !(bare[i] > 0)) continue
+    const b = bandOf(i)
+    if (!worn[b]) continue
+    clothes[i] += bare[i]
+    bare[i] = 0
+  }
+  return { ...classes, bodySkin: { ...bodySkin, data: bare }, clothes: { ...classes.clothes, data: clothes } }
+}
+
+/** Bags, ropes and other things that are neither worn on the feet nor around the neck. */
+function carriedThings(view: View, { mask, crotch, shoulder }: WornInput, inside: Uint8Array, high: Float32Array, scale: number): Uint8Array | null {
+  const { size, classes } = view
+  const { other, clothes, bodySkin } = classes
+  const n = size * size
+  const done = new Uint8Array(n)
+  const out = new Uint8Array(n)
+  const foot = 0.3 * crotch
+  const neck = crotch + 0.78 * (shoulder - crotch)
+  let any = false
+  for (let start = 0; start < n; start++) {
+    if (done[start] || !(other.data[start] > 0.4) || !(mask.data[start] > 0.3)) continue
+    const island = [start]
+    done[start] = 1
+    let low = 0
+    let up = 0
+    for (let q = 0; q < island.length; q++) {
+      const i = island[q]
+      if (high[i] >= 0 && high[i] < foot) low++
+      if (high[i] > neck) up++
+      for (const j of [i - 1, i + 1, i - size, i + size]) {
+        if (j < 0 || j >= n || done[j] || !(other.data[j] > 0.25)) continue
+        done[j] = 1
+        island.push(j)
+      }
+    }
+    // shoes, and headphones or scarves that lie around the neck as a whole
+    if (low > 0.4 * island.length || up > 0.75 * island.length || island.length < 1e-5 * scale * scale) continue
+    // a dark corner of a jacket is no bag: it looks like the cloth beside it
+    const own = middleLab(island.filter((_, k) => k % 7 === 0).map((i) => labAt(view, i)))
+    const beside: number[][] = []
+    const reach = Math.round(0.03 * scale)
+    for (let k = 0; k < island.length; k += 5)
+      for (const d of [-reach, reach, -reach * size, reach * size]) {
+        const j = island[k] + d
+        if (j >= 0 && j < n && clothes.data[j] > 0.7 && inside[j]) beside.push(labAt(view, j))
+      }
+    if (beside.length > 20 && apart(own, middleLab(beside)) < 15) continue
+    any = true
+    for (const i of island) out[i] = 1
+    // the rest of the thing: what hangs beside the body and is not clearly something else
+    for (let q = 0; q < island.length; q++)
+      for (const j of [island[q] - 1, island[q] + 1, island[q] - size, island[q] + size]) {
+        if (j < 0 || j >= n || out[j] || inside[j] || !(mask.data[j] > 0.3) || bodySkin.data[j] > 0.4) continue
+        if (clothes.data[j] > 0.85 && other.data[j] < 0.08) continue
+        out[j] = 1
+        done[j] = 1
+        island.push(j)
+      }
+  }
+  if (!any) return null
+  // a margin of about a centimetre, because the border between the classes is soft
+  for (let round = 0; round < Math.max(2, Math.round(0.008 * scale)); round++) {
+    const before = out.slice()
+    for (let i = size; i < n - size; i++) if (!before[i] && (before[i - 1] || before[i + 1] || before[i - size] || before[i + size])) out[i] = 1
+  }
+  return out
+}
+
+/** Materials are below this number; limbs count in steps of it in the outline of the clothes. */
+const STEP = 8
+
+/** The outline without carried things. Its materials also tell the limb: read them with `limbAnd`. */
+export function outlineOfClothes(outline: OutlinePoint[], { carried, limbs, view: { size } }: Worn): OutlinePoint[] {
+  return outline.flatMap((p) => {
+    const at = Math.min(size - 1, Math.max(0, Math.round(p.y - p.ny * 3))) * size + Math.min(size - 1, Math.max(0, Math.round(p.x - p.nx * 3)))
+    return carried[at] ? [] : [{ ...p, material: p.material + STEP * limbs[at] }]
+  })
+}
+
+/** Links points only with their own limb: a hand beside the hip is the edge of the sleeve, not of the trousers. */
+export const limbAnd = (limbOf: Uint8Array, accept: (material: number, vertex: number) => boolean) => (code: number, vertex: number): boolean => {
+  const limb = Math.floor(code / STEP)
+  return (!limb || !limbOf[vertex] || limb === limbOf[vertex]) && accept(code % STEP, vertex)
+}
+
+/** Limb per point of a skinned surface, 0 where two of them meet. */
+export function limbsOf(bones: ArrayLike<number>, weights: ArrayLike<number>): Uint8Array {
+  return Uint8Array.from({ length: weights.length / 4 }, (_, v) => {
+    const share = [0, 0, 0, 0]
+    for (let k = v * 4; k < v * 4 + 4; k++) share[LIMB[bones[k]]] += weights[k]
+    const most = share.indexOf(Math.max(...share))
+    return share[most] > 0.85 ? most : 0
+  })
+}

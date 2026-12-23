@@ -65,6 +65,8 @@ export interface Children {
   ragged: number
   /** Unevenness of single strands, in metres. */
   frizz: number
+  /** Share of children that fly away from the tuft, which softens the outline of the hair. */
+  loose?: number
 }
 
 /**
@@ -91,8 +93,8 @@ export function multiply(guides: Float32Array, points: number, c: Children, rand
       const spread = 0.55 + rand() * 0.9
       const [w1, w2, w3] = [rand() * 6.28, rand() * 6.28, 1.5 + rand() * 3]
       const end = 1 - c.ragged * rand() * rand()
+      const loose = c.loose && rand() < c.loose ? 3 + 3 * rand() : 1
       let [ax, ay, az] = [0, 0, 0]
-      let [bx, by, bz] = [0, 0, 0]
       for (let i = 0; i < points; i++) {
         const a = o + Math.max(0, i - 1) * 3
         const b = o + Math.min(points - 1, i + 1) * 3
@@ -116,12 +118,10 @@ export function multiply(guides: Float32Array, points: number, c: Children, rand
         ax /= m
         ay /= m
         az /= m
-        bx = ty * az - tz * ay
-        by = tz * ax - tx * az
-        bz = tx * ay - ty * ax
+        const [bx, by, bz] = [ty * az - tz * ay, tz * ax - tx * az, tx * ay - ty * ax]
         const t = i / (points - 1)
         const r = radius * (root + (tip * spread - root) * t)
-        const wave = c.frizz * t * Math.min(1, length / 0.08)
+        const wave = c.frizz * loose * t * Math.min(1, length / 0.08)
         const u = Math.cos(angle) * r + Math.sin(w1 + t * w3 * 6.28) * wave
         const v = Math.sin(angle) * r + Math.sin(w2 + t * w3 * 5.1) * wave
         path[i * 3] = guides[o + i * 3] + ax * u + bx * v
@@ -200,3 +200,18 @@ export function firstStrands(s: Strands, share: number): Strands {
   return part
 }
 const parts = new WeakMap<Strands, Strands>()
+
+/** Puts single points that jump out of their strand back between their neighbours. */
+export function despike(positions: Float32Array, points: number): void {
+  for (let o = 0; o < positions.length; o += 3) {
+    const i = (o / 3) % points
+    if (i === 0 || i === points - 1) continue
+    let [span, off] = [0, 0]
+    for (let c = 0; c < 3; c++) {
+      const [a, b] = [positions[o - 3 + c], positions[o + 3 + c]]
+      span += (b - a) ** 2
+      off += (positions[o + c] - (a + b) / 2) ** 2
+    }
+    if (off > 0.003 ** 2 && off > span) for (let c = 0; c < 3; c++) positions[o + c] = (positions[o - 3 + c] + positions[o + 3 + c]) / 2
+  }
+}

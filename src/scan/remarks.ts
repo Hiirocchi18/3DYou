@@ -26,7 +26,7 @@ function covered({ classes, crop, size }: View, x: number, y: number, radius: nu
   return { skin: sum.skin / (count || 1), hair: sum.hair / (count || 1), things: sum.things / (count || 1) }
 }
 
-export function remarksOn(reading: Reading, trunkTurn: Quat): ScanNote[] {
+export function remarksOn(reading: Reading, trunkTurn: Quat, closeUp: boolean): ScanNote[] {
   const { pose, face, height, width, head } = reading
   const notes: ScanNote[] = []
   const shown = (id: number) => pose[id].visibility > 0.4 && pose[id].y < height * 0.995 && pose[id].x > 0 && pose[id].x < width
@@ -41,17 +41,19 @@ export function remarksOn(reading: Reading, trunkTurn: Quat): ScanNote[] {
   else if (away > 0.9) notes.push('side-view')
 
   if (!face) {
-    if (away <= 1.9) notes.push('face-hidden')
+    if (away <= 1.9 && !closeUp) notes.push('face-hidden')
   } else {
     const p = face.points
     const tall = Math.hypot(p[10 * 3] - p[152 * 3], p[10 * 3 + 1] - p[152 * 3 + 1])
-    if (tall < SMALL_FACE) notes.push('face-small')
+    if (tall < SMALL_FACE && !closeUp) notes.push('face-small')
     // from chin to forehead, once more as far above it
     const above = covered(head, p[10 * 3] + (p[10 * 3] - p[152 * 3]) * 0.22, p[10 * 3 + 1] + (p[10 * 3 + 1] - p[152 * 3 + 1]) * 0.22, tall * 0.1)
     if (above.things > 0.6) notes.push('hat')
     const mouth = covered(head, p[13 * 3], p[13 * 3 + 1], tall * 0.1)
     if (mouth.things > 0.6) notes.push('mask')
   }
+  // the reader leaves null behind when it cannot find a face in the second photo
+  if (reading.portrait !== undefined && !closeUp) notes.push('close-up-unused')
   const rows = reading.pose.filter((q) => q.visibility > 0.4).map((q) => q.y)
   if (Math.max(...rows) - Math.min(...rows) < SMALL_PERSON * (legs ? 1 : 0.5)) notes.push('low-resolution')
   return notes

@@ -188,6 +188,7 @@ const REMARKS: Record<ScanNote, string> = {
   'low-resolution': 'The photo is small, so fine details are missing.',
   hat: 'Your hat hides your hair. Choose a hair style in the Hair tab.',
   mask: 'A mask hides part of your face, so that part is an estimate.',
+  'close-up-unused': 'The close-up could not be matched to your face. Look straight at the camera, with nothing in front of your face.',
 }
 let dismissed = ''
 

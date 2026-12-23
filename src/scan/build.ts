@@ -3,13 +3,16 @@
  * worker of its own and, for tests, in Node.
  */
 import type { PhotoHairInput, Scan, ScanGarment, Strands } from '@/avatar/types'
-import { bakeClothes, type SuitLayout } from '@/bake/clothes'
+import { bakeClothes } from '@/bake/clothes'
 import { lightOn, turnLight, type MeasuredLight } from '@/bake/light'
 import { readLook } from '@/bake/look'
 import { Shot } from '@/bake/shot'
+import { reachOfLight } from '@/bake/reach'
+import type { SkinPhoto } from '@/bake/seen'
 import { bakeSkin } from '@/bake/skin'
 import { unroll } from '@/bake/unroll'
 import { averageShape, SKIN_VERTS, type BodyModel, type Expression } from '@/body/BodyModel'
+import { eyeOf } from '@/body/eyes'
 import { BONE, BONES, skinMatrices, toPose, TWISTS } from '@/body/skeleton'
 import { RenderSurface } from '@/body/surface'
 import { distanceTo, linearToLab, srgbToLinear, type Plane, type Rgba } from '@/core/image'
@@ -22,10 +25,14 @@ import { fitFace, fitGaze } from '@/fit/face'
 import { findGarments } from '@/fit/garments'
 import { distinctHands, fitHands } from '@/fit/hands'
 import type { HumanState } from '@/fit/human'
-import { Patch, unpose } from '@/fit/patch'
-import { eyeOf } from '@/fit/seat'
+import { unpose } from '@/fit/patch'
+import { normalsOf, shellOf, type SuitLayout } from '@/fit/shell'
+import { joinHead } from '@/fit/neck'
+import { fitPortrait, type CloseUp } from '@/fit/portrait'
 import { fitSkin } from '@/fit/skin'
+import { fitSkirt } from '@/fit/skirt'
 import { materialMap, measureSurface, viewCamera, type MeasuredSurface } from '@/fit/surface'
+import { readWorn, type Worn } from '@/fit/worn'
 import { strandsFromPhoto } from '@/hair/fromPhoto'
 import { strandLength } from '@/hair/strands'
 import { pixelsPerMetre } from '@/photo/scale'
@@ -56,6 +63,10 @@ interface Fit {
   mask: Plane
   expression: Expression
   state: HumanState
+  /** The head from the closer photo, when there is one that fits. */
+  closeUp: CloseUp | null
+  /** Size of the head and length of the neck beyond the controls. */
+  offsets: Float32Array
 }
 
 interface Body extends Fit {
@@ -74,6 +85,8 @@ export class ScanBuilder {
   private body!: Body
   private light!: MeasuredLight
   private cloth!: ClothFit
+  /** The clothes in the pose of the photo, in camera space. */
+  private worn: { points: Float32Array; triangles: Uint32Array } = { points: new Float32Array(0), triangles: new Uint32Array(0) }
   private garments: ScanGarment[] = []
   private strands: { hair: Strands | null; beard: Strands | null } = { hair: null, beard: null }
   private readonly triangles: Uint32Array
@@ -109,27 +122,36 @@ export class ScanBuilder {
     start.macros.age = 0.55
     if (answers.frame !== null) start.macros.frame = answers.frame
     const { camera, mask, state } = fitBody(model, reading, { start, frameSpread: answers.frame === null ? 0.3 : 0.12, height: answers.height, onRound: (round, rounds) => report((0.6 * round) / rounds) })
-    let { shape, world } = state
-    const { rig } = state
+    let { shape, world, rig } = state
     let expression: Expression = {}
-    if (reading.face) ({ shape, expression, world } = fitFace({ model, face: reading.face, camera, shape, rig, world }))
+    let size = 1
+    const closeUp = reading.portrait ? fitPortrait({ model, portrait: reading.portrait, shape, triangles: this.triangles }) : null
+    if (closeUp) shape = closeUp.shape
+    if (reading.face) ({ shape, expression, world, size } = fitFace({ model, face: reading.face, camera, shape, rig, world, known: closeUp && offsetsOf(closeUp) }))
+    const joined = joinHead(model, shape, { rig, world }, size)
+    ;({ rig, world } = joined)
     fitHands(rig, world, camera, reading.hands)
-    return { camera, mask, expression, state: { ...state, shape, world, matrices: skinMatrices(rig, world) } }
+    return { camera, mask, expression, closeUp, offsets: joined.offsets, state: { ...state, shape, rig, world, matrices: skinMatrices(rig, world) } }
   }
 
   /** What the photo shows beyond the controls. */
   private surface(fit: Fit): Body {
     const { assets, reading, triangles } = this
     const { model } = assets
-    const { camera, mask, expression, state } = fit
+    const { camera, mask, expression, state, closeUp, offsets } = fit
     const { shape, matrices } = state
-    const rest = model.shape(shape).slice()
+    const rest = model.shape(shape).map((v, i) => v + offsets[i])
     const pose = (from: Float32Array) => skinPositions(model.express(from.slice(), expression), model.skinBones, model.skinWeights, matrices)
-    const posed = pose(rest)
+    // what the closer photo has shown of the head stays as it is
+    const known = closeUp && offsetsOf(closeUp)
+    const start = known ? rest.map((v, i) => v + known[i]) : rest
+    const posed = pose(start)
     const head = measureSurface(reading.head, reading.head.matte, camera, posed, triangles, 0.1)
     const body = measureSurface(reading.body, mask, camera, posed, triangles, 0.16)
-    const { residual } = fitSkin({ model, rest, posed, expression, matrices, triangles, camera, head, body, bodyMask: mask, face: reading.face })
+    const { residual } = fitSkin({ model, rest: start, posed, expression, matrices, triangles, camera, head, body: { surface: body, mask }, face: reading.face, kept: closeUp?.share })
+    if (known) for (let i = 0; i < residual.length; i++) residual[i] += known[i]
     const ownRest = rest.map((v, i) => v + residual[i])
+    for (let i = 0; i < residual.length; i++) residual[i] += offsets[i]
     const own = { rest: ownRest, posed: pose(ownRest) }
     return { ...fit, rest, posed, own, points: own.posed.slice(0, SKIN_VERTS * 3), head, body, residual }
   }
@@ -138,27 +160,44 @@ export class ScanBuilder {
   clothes(): void {
     const { assets, body: b, light, reading, report, triangles } = this
     const { model, suit } = assets
-    const view = reading.body
-    this.cloth = fitCloth({ model, rest: b.rest, posed: b.posed, matrices: b.state.matrices, skinTriangles: triangles, view, mask: b.mask, camera: b.camera })
+    const { crop, size } = reading.body
+    const shoulder = (b.state.rig.joints.upperarm_l[1] + b.state.rig.joints.upperarm_r[1]) / 2
+    const worn = readWorn({ view: reading.body, mask: b.mask, camera: viewCamera(b.camera, crop, size), points: b.points, triangles, height: (v) => b.own.rest[v * 3 + 1], bones: model.skinBones, crotch: b.state.rig.joints.thigh_l[1] - 0.07, shoulder })
+    // the later steps read the corrected classes as well
+    reading.body = worn.view
+    const { view, mask } = worn
+    this.cloth = this.wrap(worn)
     report(0.3)
 
-    const patch = new Patch(model, model.tights, 2)
-    const { points } = this.cloth
+    const { patch, points } = this.cloth
+    this.worn = { points, triangles: patch.triangles }
     const smooth = unpose(this.cloth.body, patch.bones, patch.weights, b.state.matrices)
     const outer = unpose(points, patch.bones, patch.weights, b.state.matrices)
-    const unrolled = unroll(patch, suit.pieces, smooth, outer)
-    const everything = joined(b.points, points)
-    const both = joinedTriangles(triangles, patch.triangles, b.points.length / 3)
+    const plain = shellOf(patch, suit.pieces, suit.layout, smooth)
+    const camera = viewCamera(b.camera, crop, size)
     const height = Float32Array.from({ length: patch.triangles.length / 3 }, (_, t) => (smooth[patch.triangles[t * 3] * 3 + 1] + smooth[patch.triangles[t * 3 + 1] * 3 + 1] + smooth[patch.triangles[t * 3 + 2] * 3 + 1]) / 3)
-    const { garments } = findGarments({ view, mask: b.mask, materials: materialMap(view.classes), camera: viewCamera(b.camera, view.crop, view.size), points: everything, triangles: both, first: triangles.length / 3, partOf: unrolled.partOf, height, crotch: unrolled.crotch })
+    const { garments, skirt, hem } = findGarments({ view, mask, materials: materialMap(view.classes), camera, points: joined(b.points, points), triangles: joinedTriangles(triangles, patch.triangles, b.points.length / 3), first: triangles.length / 3, partOf: plain.partOf, height, crotch: plain.crotch })
     if (!garments.length) return report(1)
+    report(0.4)
+
+    // what hangs across both legs gets a shape of its own
+    const hung = skirt < 0 ? null : fitSkirt({ model, shell: plain, cloth: this.cloth, body: smooth, outer, rest: b.rest, matrices: b.state.matrices, worn, camera, share: garments[skirt].share, hem })
+    const { shell, body, outer: cloth, points: posed } = hung ?? { shell: plain, body: smooth, outer, points }
+    this.worn = { points: posed, triangles: shell.triangles }
     report(0.45)
 
-    const shot = new Shot(reading.detail, b.camera, reading, everything, both)
-    const looks = readLook({ patch, unrolled, points, normals: patch.normals(points), shot, light: light.light, garments, crop: view.crop, hands: this.aroundHands(shot) })
+    const unrolled = unroll(shell, body, cloth, hung && { from: hung.from, garment: skirt })
+    const shot = new Shot(reading.detail, b.camera, reading, joined(b.points, posed), joinedTriangles(triangles, shell.triangles, b.points.length / 3))
+    const looks = readLook({ shell, unrolled, points: posed, normals: normalsOf(shell, posed), shot, light: light.light, garments, crop, hands: this.aroundHands(shot), limbs: worn.limbs })
     report(0.6)
-    this.garments = bakeClothes({ patch, layout: suit.layout, unrolled, looks, shot, garments, crop: view.crop, rest: b.own.rest, body: smooth, outer })
+    this.garments = bakeClothes({ shell, unrolled, looks, shot, garments, crop, rest: b.own.rest, body, outer: cloth })
     report(1)
+  }
+
+  /** The second skin over body, arms and legs, brought to the outline and the folds of the clothes. */
+  private wrap(worn: Worn): ClothFit {
+    const { body: b, triangles } = this
+    return fitCloth({ model: this.assets.model, rest: b.rest, posed: b.posed, matrices: b.state.matrices, skinTriangles: triangles, worn, camera: b.camera })
   }
 
   /** Grows hair and beard as the photo shows them. */
@@ -180,13 +219,18 @@ export class ScanBuilder {
     const base = await assets.loadSkin(nearest(assets.skins, tone).file)
     report(0.3)
     const surface = new RenderSurface(model.quads, SKIN_VERTS, { bones: model.skinBones, weights: model.skinWeights }, { quads: model.uvQuads, uvs: model.uvs })
-    const body = bakeSkin({ model, surface, points: b.points, shot, detail, light: light.light, face, tone, base, size: SKIN_MAP, shortHair: lengthOf(strands.hair) < CROPPED })
+    const photoSkin: SkinPhoto = { points: b.points, shot, detail, light: light.light, face, tone }
+    const near = b.closeUp && this.portraitSkin(b.closeUp)
+    const reach = this.reach(strands.hair)
+    const body = bakeSkin({ model, surface, photo: photoSkin, closeUp: near, reach, base, size: SKIN_MAP, shortHair: lengthOf(strands.hair) < CROPPED })
     report(0.9)
 
     const { rig, world } = b.state
     const seen = (id: number) => reading.pose[id].visibility
     const placement = placeInWorld(rig, world, uprightOf(b.state), Math.min(1, Math.max(seen(27), seen(28)) * 1.3), b.points)
     const colours = face && faceColours(face, detail, shot, light.light)
+    const closer = near && faceColours(near.face!, near.detail, near.shot, near.light)
+    const best = closer && closer.sharpness > (colours?.sharpness ?? 0) ? closer : colours
     const hair = strands.hair ? meanColour(strands.hair) : null
     const [left, right] = (['l', 'r'] as const).map((side) => eyeOf(model, b.own.posed, side))
     const scale = photo.width / reading.width
@@ -201,13 +245,34 @@ export class ScanBuilder {
       camera: { width: photo.width, height: photo.height, focal: b.camera.focal * scale, cx: b.camera.cx * scale, cy: b.camera.cy * scale, position: placement.shift, rotation: placement.turn },
       light: turnLight(light.light, placement.turn),
       body,
-      eyes: colours?.eyes ?? DEFAULT_EYES,
-      tones: { skin: tone, lips: colours?.lips ?? [tone[0] * 0.8, tone[1] * 0.55, tone[2] * 0.58], hair: hair ?? colours?.brows ?? DARK, brows: colours?.brows ?? hair ?? DARK },
+      eyes: best?.eyes ?? DEFAULT_EYES,
+      ...(colours && { shade: colours.shade }),
+      tones: { skin: tone, lips: best?.lips ?? [tone[0] * 0.8, tone[1] * 0.55, tone[2] * 0.58], hair: hair ?? best?.brows ?? DARK, brows: best?.brows ?? hair ?? DARK },
       garments: this.garments,
       hair: strands.hair,
       beard: strands.beard,
-      notes: remarksOn(reading, turnOf(rig, world, 'spine_03')),
+      notes: remarksOn(reading, turnOf(rig, world, 'spine_03'), !!b.closeUp),
     }
+  }
+
+  /** How much of the photo's light gets past clothes, hair and the body itself to each skin vertex. */
+  private reach(hair: Strands | null): Float32Array {
+    const { body: b, light, triangles, worn } = this
+    // hair hangs from the head; cropped hair is part of the skin
+    let points: Float32Array | null = null
+    if (hair && lengthOf(hair) >= CROPPED) {
+      const m = b.state.matrices.subarray(BONE.head * 16)
+      points = new Float32Array(hair.positions.length)
+      for (let i = 0; i < points.length; i += 3) for (let c = 0; c < 3; c++) points[i + c] = m[c] * hair.positions[i] + m[4 + c] * hair.positions[i + 1] + m[8 + c] * hair.positions[i + 2] + m[12 + c]
+    }
+    return reachOfLight({ points: joined(b.points, worn.points), triangles: joinedTriangles(triangles, worn.triangles, SKIN_VERTS), count: SKIN_VERTS, skin: triangles, hair: points, light: light.light })
+  }
+
+  /** The closer photo as a source of skin, with the light measured in it. */
+  private portraitSkin({ camera, points, share }: CloseUp): SkinPhoto & { share: Float32Array } {
+    const { head, detail, face } = this.reading.portrait!
+    const { light, albedo } = lightOn(head, head.matte)
+    return { points, shot: new Shot(detail, camera, { head, body: head }, points, this.triangles), detail, light, face, tone: albedo[0], share }
   }
 
   /** Pixels of the detail image within 3 cm of a hand. */
@@ -233,8 +298,8 @@ export class ScanBuilder {
 
   /** The photo with only that cloth in front of the skin which it really shows. */
   private skinShot(): Shot {
-    const { body: b, cloth, reading, triangles } = this
-    const { points, patch } = cloth
+    const { body: b, reading, triangles } = this
+    const { points, triangles: t } = this.worn
     const { classes, crop, size } = reading.body
     const at = projectPoints(viewCamera(b.camera, crop, size), points)
     const isCloth = (v: number) => {
@@ -244,11 +309,13 @@ export class ScanBuilder {
       return classes.clothes.data[y * size + x] + classes.other.data[y * size + x] > 0.5
     }
     const worn: number[] = []
-    const t = patch.triangles
     for (let i = 0; i < t.length; i += 3) if (isCloth(t[i]) && isCloth(t[i + 1]) && isCloth(t[i + 2])) worn.push(t[i], t[i + 1], t[i + 2])
     return new Shot(reading.detail, b.camera, reading, joined(b.points, points), joinedTriangles(triangles, worn, b.points.length / 3))
   }
 }
+
+/** The offsets of the head as far as they are worth something. */
+const offsetsOf = ({ residual, share }: CloseUp) => residual.map((v, i) => v * share[(i / 3) | 0])
 
 const DARK: Vec3 = [0.03, 0.02, 0.014]
 const DEFAULT_EYES: Scan['eyes'] = { iris: [0.105, 0.047, 0.02], rim: [0.023, 0.01, 0.005], white: [0.56, 0.52, 0.49] }

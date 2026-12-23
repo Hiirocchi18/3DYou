@@ -77,7 +77,8 @@ export interface Roots {
   places: Float32Array
 }
 
-export type RootMask = (place: Vec3, vertex: Vec3) => number
+/** Wished density (0 to 1) for a direction on the skull, a place on the average head, and the same place on this head. */
+export type RootMask = (place: Vec3, vertex: Vec3, here?: Vec3) => number
 
 /** The head of the base mesh as a bed for roots. */
 export class Scalp {
@@ -124,6 +125,7 @@ export class Scalp {
     let total = 0
     const place: Vec3 = [0, 0, 0]
     const spot: Vec3 = [0, 0, 0]
+    const here: Vec3 = [0, 0, 0]
     const corner = (source: ArrayLike<number>, t: number, b: Vec3, out: Vec3) => {
       for (let c = 0; c < 3; c++) out[c] = source[triangles[t] * 3 + c] * b[0] + source[triangles[t + 1] * 3 + c] * b[1] + source[triangles[t + 2] * 3 + c] * b[2]
     }
@@ -133,7 +135,8 @@ export class Scalp {
       corner(average, t, b, spot)
       const l = Math.hypot(place[0], place[1], place[2])
       for (let c = 0; c < 3; c++) place[c] /= l
-      return mask(place, spot)
+      corner(positions, t, b, here)
+      return mask(place, spot, here)
     }
     for (let t = 0; t < triangles.length; t += 3) {
       if (ears[triangles[t]] + ears[triangles[t + 1]] + ears[triangles[t + 2]] > 0) continue

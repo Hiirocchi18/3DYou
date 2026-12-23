@@ -35,7 +35,26 @@ const read = async (url: string) => {
   return { data, pack }
 }
 
+/** The closer photo of a face, or a square of a large photo: x, y and side in its pixels. */
+const portrait = async (url: string, square?: [number, number, number]) => {
+  const started = performance.now()
+  const blob = await (await fetch(url)).blob()
+  const photo = square ? await createImageBitmap(blob, square[0], square[1], square[2], square[2]) : await createImageBitmap(blob)
+  const { head, face, detail, ...rest } = await call('portrait', { photo })
+  const data = { ...rest, head: { crop: head.crop, size: head.size }, expression: face.expression, detail: { x: detail.x, y: detail.y, scale: detail.scale, width: detail.image.width, height: detail.image.height }, total: Math.round(performance.now() - started) }
+  return { data, pack: writePack(data, { ...store('head', head), face: Float32Array.from(face.points), detail: Uint8Array.from(detail.image.data) }) }
+}
+
 Object.assign(window, {
+  portrait: async (url: string, post: string, square?: [number, number, number]) => {
+    try {
+      const { data, pack } = await portrait(url, square)
+      await fetch(post, { method: 'POST', body: pack })
+      return data
+    } catch (error) {
+      return { error: String(error), stack: (error as Error).stack }
+    }
+  },
   read: async (url: string, post: string) => {
     try {
       const { data, pack } = await read(url)

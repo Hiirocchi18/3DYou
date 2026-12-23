@@ -28,17 +28,17 @@ export interface Example {
   label: string
   /** What is worn, for the card. */
   hint: string
-  /** Wall, main garment and hair, to draw the card with. */
-  colours: [Hex, Hex, Hex]
+  /** The wall, until the picture is there. */
+  colour: Hex
   spec: () => AvatarSpec
 }
 
-const example = (id: string, label: string, hint: string, colours: Example['colours'], change: (spec: AvatarSpec) => AvatarSpec): Example => ({
-  id, label, hint, colours, spec: () => ({ ...change(newAvatar()), name: label }),
+const example = (id: string, label: string, hint: string, colour: Hex, change: (spec: AvatarSpec) => AvatarSpec): Example => ({
+  id, label, hint, colour, spec: () => ({ ...change(newAvatar()), name: label }),
 })
 
 export const EXAMPLES: readonly Example[] = [
-  example('weekend', 'Weekend', 'Hoodie, jeans and high-tops', ['#d29a3c', '#4d5a3f', '#1c1412'], (s) => ({
+  example('weekend', 'Weekend', 'Hoodie, jeans and high-tops', '#d29a3c', (s) => ({
     ...s,
     body: { macros: { ...s.body.macros, frame: 0.85, muscle: 0.58, height: 0.62 }, details: { shoulders: 0.2 } },
     skin: { ...s.skin, source: 'skin-10', shine: 0.4 },
@@ -46,7 +46,7 @@ export const EXAMPLES: readonly Example[] = [
     outfit: [wear('crew-socks'), wear('hoodie'), wear('straight-jeans'), wear('high-tops', { colors: { main: '#b3322b' } })],
     scene: { ...s.scene, light: 'window', backdrop: 'ochre' },
   })),
-  example('evening', 'Evening', 'Suit, tie and dress shoes', ['#24272b', '#8d8880', '#2b2f3a'], (s) => ({
+  example('evening', 'Evening', 'Suit, tie and dress shoes', '#24272b', (s) => ({
     ...s,
     body: { macros: { ...s.body.macros, frame: 0.95, age: 0.72, weight: 0.6, height: 0.6 }, details: { belly: 0.15 } },
     skin: { ...s.skin, source: 'skin-3', shine: 0.3 },
@@ -54,7 +54,7 @@ export const EXAMPLES: readonly Example[] = [
     outfit: [wear('crew-socks', { colors: { main: '#1d1e21' } }), wear('tailored-trousers'), wear('suit-jacket'), wear('dress-shoes')],
     scene: { ...s.scene, light: 'beauty', backdrop: 'dark', vignette: 0.35 },
   })),
-  example('garden', 'Garden', 'Flared dress and canvas shoes', ['#a9b8a1', '#5c1f22', '#3a271b'], (s) => ({
+  example('garden', 'Garden', 'Flared dress and canvas shoes', '#a9b8a1', (s) => ({
     ...s,
     body: { macros: { ...s.body.macros, frame: 0.1, weight: 0.62, height: 0.52 }, details: {} },
     skin: { ...s.skin, source: 'skin-8', shine: 0.4 },

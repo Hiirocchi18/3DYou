@@ -196,7 +196,7 @@ export class HeadParts {
     const at = uv()
     // charbaby shades only below the upper lid; here the strip goes all around, strongest at the top
     const upper = smoothstep(0, 0.08, at.x).mul(float(1).sub(smoothstep(0.42, 0.56, at.x)))
-    const strength = at.y.mul(at.y).mul(mix(float(0.42), float(0.78), upper))
+    const strength = mix(at.y.mul(at.y).mul(0.5), at.y.pow(1.5).mul(0.9), upper)
     material.blending = NormalBlending
     material.premultipliedAlpha = false
     material.colorNode = vec4(0.05, 0.022, 0.018, 1)
@@ -265,7 +265,7 @@ export class HeadParts {
         const reach = Math.hypot(middle[0] - lid[0], middle[1] - lid[1], middle[2] - lid[2])
         for (let r = 0; r < 4; r++) {
           // towards the middle of the opening, never past it
-          const go = Math.min(0.85, ((r / 3) * (upper ? 0.0058 : 0.0032)) / Math.max(reach, 1e-5))
+          const go = Math.min(0.85, ((r / 3) * (upper ? 0.0074 : 0.0032)) / Math.max(reach, 1e-5))
           const x = lid[0] + (middle[0] - lid[0]) * go - centre[0]
           const y = lid[1] + (middle[1] - lid[1]) * go - centre[1]
           const z = lid[2] + (middle[2] - lid[2]) * go - centre[2]

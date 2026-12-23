@@ -8,7 +8,7 @@ import type { Rgba } from '@/core/image'
 import { connect, transfer, type CallOptions } from '@/core/rpc'
 import { focalOf } from '@/photo/exif'
 import { MODELS } from '@/photo/models'
-import type { PersonBox } from '@/photo/types'
+import type { PersonBox, View } from '@/photo/types'
 import type { VisionHandlers } from '@/photo/vision.worker'
 import { marksOf } from './marks'
 import type { ScanHandlers } from './scan.worker'
@@ -62,7 +62,7 @@ export class ScanError extends Error {
 }
 
 export interface ScanOptions {
-  /** A closer photo of the same face, for sharper skin and eyes. */
+  /** A closer photo of the same face, for its shape, sharper skin and eyes. Notes tell when it could not be used. */
   face?: Blob | null
   /** Asks which person is meant when there are several. Without it the largest one is used. */
   choose?: (photo: ImageBitmap, people: PersonBox[]) => Promise<number>
@@ -122,6 +122,14 @@ const pixels = (bitmap: ImageBitmap): Rgba => {
   return g.getImageData(0, 0, canvas.width, canvas.height)
 }
 
+/** Upright, with the focal length in pixels when the first bytes of the file describe the lens. */
+async function openPhoto(file: Blob) {
+  const photo = await createImageBitmap(file, { imageOrientation: 'from-image', premultiplyAlpha: 'none' })
+  return { photo, focal: focalOf(await file.slice(0, 1 << 18).arrayBuffer(), photo.width, photo.height) }
+}
+
+const planesOf = ({ image, matte, normals, classes }: View) => [image, matte, normals, ...Object.values(classes)]
+
 /** Measures the person in a photo. Rejects with a ScanError, or an AbortError when cancelled. */
 export async function scanPhoto(file: Blob, answers: ScanAnswers, options: ScanOptions = {}): Promise<Scan> {
   const workers: Worker[] = []
@@ -135,7 +143,7 @@ export async function scanPhoto(file: Blob, answers: ScanAnswers, options: ScanO
   }
 }
 
-async function scan(file: Blob, answers: ScanAnswers, { choose, onProgress, signal }: ScanOptions, workers: Worker[]): Promise<Scan> {
+async function scan(file: Blob, answers: ScanAnswers, { face, choose, onProgress, signal }: ScanOptions, workers: Worker[]): Promise<Scan> {
   let marks: ScanMarks = { photo: null, outline: null, face: null, hands: [], tapes: [] }
   let step: ScanStep = 'open'
   const tell = (now: ScanStep, share = 0, bytes: ScanProgress['bytes'] = null) => {
@@ -150,15 +158,13 @@ async function scan(file: Blob, answers: ScanAnswers, { choose, onProgress, sign
   cancelled.catch(() => {})
 
   tell('open')
-  const photo = await createImageBitmap(file, { imageOrientation: 'from-image', premultiplyAlpha: 'none' }).catch(() => {
+  const { photo, focal } = await openPhoto(file).catch(() => {
     throw new ScanError('unreadable', MESSAGES.unreadable)
   })
   const { width, height } = photo
   const k = Math.min(1, KEPT / Math.max(width, height))
   const small = await createImageBitmap(photo, { resizeWidth: Math.max(1, Math.round(width * k)), resizeHeight: Math.max(1, Math.round(height * k)), resizeQuality: 'high' })
   marks = { ...marks, photo: small }
-  // the lens is described in the first bytes of the file
-  const focal = focalOf(await file.slice(0, 1 << 18).arrayBuffer(), width, height)
 
   tell('download')
   const eyes = employ(new Worker(new URL('../photo/vision.worker.ts', import.meta.url), { type: 'module' }))
@@ -174,7 +180,15 @@ async function scan(file: Blob, answers: ScanAnswers, { choose, onProgress, sign
   const person = people[people.length > 1 && choose ? await Promise.race([choose(photo, people), cancelled]) : 0]
 
   tell('measure')
-  const reading = await by(eyes, look('read', transfer({ photo, person, focal }, [photo]), during('measure')))
+  const reading = await by(eyes, look('read', transfer({ photo, person, focal }, [photo]), during('measure', 0, face ? 0.7 : 1)))
+  if (face)
+    // the second photo only helps, so the scan goes on without one that cannot be used
+    reading.portrait = await openPhoto(face)
+      .then((near) => by(eyes, look('portrait', transfer(near, [near.photo]), during('measure', 0.7))))
+      .catch((error: unknown) => {
+        if (signal?.aborted) throw error
+        return null
+      })
   eyes.worker.terminate()
   marks = { ...marks, ...marksOf(reading) }
 
@@ -182,8 +196,9 @@ async function scan(file: Blob, answers: ScanAnswers, { choose, onProgress, sign
   const hands = employ(new Worker(new URL('./scan.worker.ts', import.meta.url), { type: 'module' }))
   workers.push(hands.worker)
   const build = connect<ScanHandlers>(hands.worker)
-  const { detail, body, head } = reading
-  await by(hands, build('start', transfer({ reading, answers }, [detail.image, body.image, body.matte, body.normals, ...Object.values(body.classes), head.image, head.matte, head.normals, ...Object.values(head.classes)].map((p) => p.data.buffer as ArrayBuffer))))
+  const { detail, body, head, portrait } = reading
+  const planes = [detail.image, ...planesOf(body), ...planesOf(head), ...(portrait ? [portrait.detail.image, ...planesOf(portrait.head)] : [])]
+  await by(hands, build('start', transfer({ reading, answers }, planes.map((p) => p.data.buffer as ArrayBuffer))))
   const tapes = await by(hands, build('shape', { tapes: marks.tapes }, during('shape')))
   marks = { ...marks, tapes }
   tell('clothes')

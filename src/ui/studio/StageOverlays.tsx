@@ -1,6 +1,6 @@
 /** Everything that lies on the picture: shots, transport, what is being worked on, comparing and posing. */
 import { Footprints, Hand, Pause, PersonStanding, Play, RotateCcw, ScanFace, SwitchCamera, UserRound, X, type LucideIcon } from 'lucide-react'
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { patch, useAvatar } from '@/avatar/store'
 import { clipInfo, POSES } from '@/motion'
 import type { Shot } from '@/render'
@@ -37,6 +37,7 @@ export function StageOverlays() {
     <>
       <StageKeys />
       {comparing ? <Compare /> : posing ? <PoseEditor /> : !filming && <Shots />}
+      {!comparing && !posing && !filming && <PhotoPrint />}
       {!comparing && !posing && !filming && <Transport />}
       {!filming && <Working />}
       <Said />
@@ -73,6 +74,37 @@ function Shots() {
         <IconButton key={id} label={label} icon={icon} data-on={id === shot || undefined} onClick={() => session?.show(id)} />
       ))}
     </div>
+  )
+}
+
+/** Longest side of the print on the stage, in pixels of the drawing. */
+const PRINT = 320
+
+/** The photo hangs beside the avatar as a small print: one tap puts the two on top of each other. */
+function PhotoPrint() {
+  const session = useSession()
+  const photo = useAvatar((s) => s.scan?.photo)
+  const draw = useCallback((canvas: HTMLCanvasElement | null) => {
+    if (!canvas || !photo) return
+    const full = document.createElement('canvas')
+    full.width = photo.width
+    full.height = photo.height
+    full.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(photo.data), photo.width, photo.height), 0, 0)
+    const k = Math.min(1, PRINT / Math.max(photo.width, photo.height))
+    canvas.width = Math.round(photo.width * k)
+    canvas.height = Math.round(photo.height * k)
+    const g = canvas.getContext('2d')
+    if (g) g.imageSmoothingQuality = 'high'
+    g?.drawImage(full, 0, 0, canvas.width, canvas.height)
+    // frees the full picture now instead of whenever the browser gets to it
+    full.width = full.height = 0
+  }, [photo])
+  if (!photo) return null
+  return (
+    <button type="button" className={css.print} aria-label="Compare with the photo" title="Compare with the photo" onClick={() => session?.compare(true)}>
+      <canvas ref={draw} aria-hidden />
+      <span aria-hidden>Compare</span>
+    </button>
   )
 }
 

@@ -278,7 +278,7 @@ function FaceSlot({ file, onFile }: { file: File | null; onFile: (file: File | n
       </label>
       <div>
         <label className={css.faceLabel} htmlFor={id}>{file ? 'Close-up added' : 'Add a close-up of your face'}</label>
-        <p className={css.small}>{file ? file.name : 'Optional. A second photo gives sharper skin and eyes.'}</p>
+        <p className={css.small}>{file ? file.name : 'Optional, but it helps most: relaxed face, eyes on the camera, soft light.'}</p>
       </div>
       <input id={id} className="visually-hidden" type="file" accept="image/*" onChange={(e) => onFile(e.target.files?.[0] ?? null)} />
       {file && <IconButton label="Remove the close-up" icon={X} onClick={() => onFile(null)} />}

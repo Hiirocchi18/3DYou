@@ -64,6 +64,16 @@ export interface Detail {
   image: Rgba
 }
 
+/** The same face in a second photo, taken from closer. */
+export interface Portrait {
+  width: number
+  height: number
+  face: FaceResult
+  head: View
+  detail: Detail
+  focal: number | null
+}
+
 /** Everything the networks report about the person in the photo. */
 export interface Reading {
   width: number
@@ -78,6 +88,7 @@ export interface Reading {
   detail: Detail
   /** Focal length as a multiple of the longer photo side, when the camera recorded it. */
   focal: number | null
+  portrait?: Portrait | null
 }
 
 /** A person found in the photo, for choosing between several. */

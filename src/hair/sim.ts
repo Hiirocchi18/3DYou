@@ -7,7 +7,7 @@ import { BONE } from '@/body/skeleton'
 import { clamp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import type { BodyField } from './field'
-import { HAIR_BONES, hairWeights, type HairLevels } from './skin'
+import { HAIR_BONES, HANG, hairWeights, type HairLevels } from './skin'
 import { POINTS } from './strands'
 
 /** Moving points per guide. The view reads smooth curves through them. */
@@ -184,7 +184,7 @@ export class HairSim {
       const first = k % NODES === 0
       const [sx, sy, sz] = first ? [0, 0, 0] : [x - rest[k * 3 - 3], y - rest[k * 3 - 2], z - rest[k * 3 - 1]]
       let [px, py, pz, gx, gy, gz] = [0, 0, 0, 0, 0, 0]
-      let [dx, dy, dz] = [0, 0, 0]
+      let [dx, dy, dz, ox, oz] = [0, 0, 0, 0, 0]
       for (let b = 0; b < 3; b++) {
         const w = weights[k * 3 + b]
         if (!w) continue
@@ -195,6 +195,8 @@ export class HairSim {
         dx += w * (skin[m] * sx + skin[m + 4] * sy + skin[m + 8] * sz)
         dy += w * (skin[m + 1] * sx + skin[m + 5] * sy + skin[m + 9] * sz)
         dz += w * (skin[m + 2] * sx + skin[m + 6] * sy + skin[m + 10] * sz)
+        ox += w * skin[m + 8]
+        oz += w * skin[m + 10]
         gx += w * skin[m + 4]
         gy += w * skin[m + 5]
         gz += w * skin[m + 6]
@@ -202,14 +204,23 @@ export class HairSim {
       carried[k * 3] = px
       carried[k * 3 + 1] = py
       carried[k * 3 + 2] = pz
+      // loose hair points down whichever way the body leans, and only turns with it
+      const h = first ? 0 : HANG * (1 - weights[k * 3])
+      if (h) {
+        const l = Math.hypot(ox, oz) || 1
+        dx += h * ((oz * sx + ox * sz) / l - dx)
+        dy += h * (sy - dy)
+        dz += h * ((oz * sz - ox * sx) / l - dz)
+      }
       // Long hair is not fixed to the back: every piece only turns with it, and the whole length slides along.
       const l = first ? 0 : spans[k] / (Math.hypot(dx, dy, dz) || 1)
       goal[k * 3] = first ? px : goal[k * 3 - 3] + dx * l
       goal[k * 3 + 1] = first ? py : goal[k * 3 - 2] + dy * l
       goal[k * 3 + 2] = first ? pz : goal[k * 3 - 1] + dz * l
-      pull[k * 3] = GRAVITY * gx
-      pull[k * 3 + 1] = GRAVITY * (gy - 1)
-      pull[k * 3 + 2] = GRAVITY * gz
+      const g = GRAVITY * (1 - h)
+      pull[k * 3] = g * gx
+      pull[k * 3 + 1] = g * (gy - 1)
+      pull[k * 3 + 2] = g * gz
     }
   }
 

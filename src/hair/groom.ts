@@ -247,12 +247,20 @@ function undercoat(strands: Strands, body: ArrayLike<number>, field: BodyField):
   const rooted: number[] = []
   for (let s = 0; s < count; s++) if (!starts[s]) rooted.push(s)
   if (rooted.length < 2500) return { strands, every: 0 }
+  // skin shines through clipped hair
+  const some = Array.from({ length: 200 }, (_, k) => strandLength(strands.positions, POINTS, rooted[Math.floor((k * rooted.length) / 200)])).sort((a, b) => a - b)
+  if (some[100] < 0.008) return { strands, every: 0 }
   const every = Math.max(2, Math.ceil(count / COAT.count) + 1)
   const total = Math.floor(count / (every - 1)) * every + (count % (every - 1))
   const out: Strands = { count: total, points: POINTS, positions: new Float32Array(total * wide), colors: new Uint8Array(total * wide), radii: new Float32Array(total), roots: new Uint16Array(total * 3) }
   const n: Vec3 = [0, 0, 0]
   let from = 0
   let coat = 0
+  // the undercoat starts a little behind its root, so that it closes partings, but never outside the hairline
+  const cell = 0.004
+  const key = (x: number, y: number, z: number) => (Math.floor(x / cell) + 512) * 1048576 + (Math.floor(y / cell) + 512) * 1024 + Math.floor(z / cell) + 512
+  const grown = new Set<number>()
+  for (const s of rooted) grown.add(key(strands.positions[s * wide], strands.positions[s * wide + 1], strands.positions[s * wide + 2]))
   for (let k = 0; k < total; k++) {
     if (k % every < every - 1) {
       out.positions.set(strands.positions.subarray(from * wide, (from + 1) * wide), k * wide)
@@ -272,11 +280,21 @@ function undercoat(strands: Strands, body: ArrayLike<number>, field: BodyField):
     const at = s * wide
     const spot: Vec3 = [strands.positions[at], strands.positions[at + 1], strands.positions[at + 2]]
     const way: Vec3 = [0, -0.3, 0]
+    const ahead = [0, 1, 2].map((c) => strands.positions[at + 12 + c] - spot[c])
+    field.away(spot[0], spot[1], spot[2], n)
+    const rise = ahead[0] * n[0] + ahead[1] * n[1] + ahead[2] * n[2]
+    const reach = Math.hypot(ahead[0] - n[0] * rise, ahead[1] - n[1] * rise, ahead[2] - n[2] * rise) || 1
+    for (const back of [0.006, 0.003]) {
+      const b = [0, 1, 2].map((c) => spot[c] - ((ahead[c] - n[c] * rise) / reach) * back)
+      if (!grown.has(key(b[0], b[1], b[2]))) continue
+      for (let c = 0; c < 3; c++) spot[c] = b[c]
+      break
+    }
     for (let i = 0; i < POINTS; i++) {
       const o = (k * POINTS + i) * 3
       for (let c = 0; c < 3; c++) {
         out.positions[o + c] = spot[c]
-        out.colors[o + c] = strands.colors[at + c] * 0.6
+        out.colors[o + c] = strands.colors[at + c] * 0.75
       }
       const a = at + Math.min(POINTS - 2, i) * 3
       for (let c = 0; c < 3; c++) way[c] = way[c] * 0.6 + ((strands.positions[a + 3 + c] - strands.positions[a + c]) / step) * 0.4
@@ -342,7 +360,9 @@ export function groom(model: BodyModel, job: GroomJob): Groomed {
     info[s * 4 + 1] = along
     info[s * 4 + 2] = hash(s * 13 + 3)
   }
-  const { before, behind } = lightTable(positions, count, strands.radii, field, texels)
+  // the undercoat lies in the shade of the hair and throws none itself
+  const thick = every ? strands.radii.map((r, s) => (s % every < every - 1 ? r : 0)) : strands.radii
+  const { before, behind } = lightTable(positions, count, thick, field, texels)
   // neighbours stay neighbours while volume, curl or the body change, so the search is done once
   const known = plans.get(job.strands)
   const plan = known?.length === job.shape.length ? known : { length: job.shape.length, ...linkGuides(positions, lengths, starts, count, rows, job.moves) }
