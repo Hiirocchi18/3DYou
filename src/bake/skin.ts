@@ -8,7 +8,7 @@ import type { RenderSurface } from '@/body/surface'
 import { gaussianBlur, linearToSrgb, luminance, morph, plane, rgba, type Rgba } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
 import { applyStencil, vertexNormals } from '@/core/mesh'
-import { rasterTriangles } from '@/core/raster'
+import { projectPoints, rasterTriangles } from '@/core/raster'
 import { edgesOf } from '@/fit/edges'
 import { spreadValues } from '@/fit/register'
 import { OPENINGS } from '@/fit/skin'
@@ -95,6 +95,28 @@ const lookup = (image: Rgba, size: number) => {
   return (pixel: number) => (Math.min(image.height - 1, ((pixel / size) | 0) * k) | 0) * image.width * 4 + (Math.min(image.width - 1, (pixel % size) * k) | 0) * 4
 }
 
+/** What the CC0 skin shows in detail, as the log of its brightness against its surroundings of three sizes. */
+const SIZES = [1.2, 2.6, 5.6]
+function finesse(base: Rgba, size: number): (pixel: number, texels: number) => number {
+  const from = lookup(base, size)
+  const tone = plane(size, size)
+  for (let i = 0; i < size * size; i++) {
+    const q = from(i)
+    tone.data[i] = Math.log(luminance(linear[base.data[q]], linear[base.data[q + 1]], linear[base.data[q + 2]]) + EPS)
+  }
+  const around = SIZES.map((s) => gaussianBlur(tone, (s * size) / 2048).data)
+  return (pixel, texels) => {
+    // half a pixel of the photo, and a little for its lens
+    const sigma = (texels * 0.7 * 2048) / size
+    if (sigma < SIZES[0] / 2) return 0
+    const at = Math.min(SIZES.length - 1, Math.max(0, Math.log2(sigma / SIZES[0]) / Math.log2(SIZES[1] / SIZES[0])))
+    const k = Math.min(SIZES.length - 2, at | 0)
+    const usual = around[k][pixel] + (around[k + 1][pixel] - around[k][pixel]) * (at - k)
+    // wrinkles are personal, so only what is faint enough to be pores gets through
+    return 0.12 * Math.tanh((tone.data[pixel] - usual) / 0.12) * smoothstep(SIZES[0] / 2, SIZES[0], sigma)
+  }
+}
+
 export function bakeSkin({ model, surface, points: base3, shot, detail, light, face, tone, base, size, shortHair }: SkinBake): SurfaceMaps {
   const points = surface.points(base3)
   const normals = vertexNormals(points, surface.pointTris)
@@ -130,6 +152,11 @@ export function bakeSkin({ model, surface, points: base3, shot, detail, light, f
   const bright = new Float32Array(size * size)
   const lamp = new Float32Array(size * size)
   const sheen = plane(size, size)
+  // texels to a pixel of the photo, per triangle
+  const flat = projectPoints(shot.camera, points)
+  const area = (p: ArrayLike<number>, stride: number, a: number, b: number, c: number) => Math.abs((p[b * stride] - p[a * stride]) * (p[c * stride + 1] - p[a * stride + 1]) - (p[c * stride] - p[a * stride]) * (p[b * stride + 1] - p[a * stride + 1]))
+  const coarseness = Float32Array.from({ length: tris.length / 3 }, (_, t) => Math.sqrt(area(xy, 2, tris[t * 3], tris[t * 3 + 1], tris[t * 3 + 2]) / Math.max(1e-6, area(flat, 3, pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2]))))
+  const fine = finesse(base, size)
   rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
     const [a, b, c] = [pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2]]
     const px = b0 * points[a * 3] + b1 * points[b * 3] + b2 * points[c * 3]
@@ -178,7 +205,8 @@ export function bakeSkin({ model, surface, points: base3, shot, detail, light, f
     const gap = onScalp > 0.5 ? 0 : smoothstep(0.02, 0.12, strands) * smoothstep(-0.35, -0.8, off)
     doubt.data[pixel] = 1 - own * (1 - glare) * (1 - gap)
     if (off > LIGHT) dull(rgb, off)
-    for (let k = 0; k < 3; k++) color.data[o + k] = toByte(rgb[k])
+    const pore = Math.exp(fine(pixel, coarseness[t]))
+    for (let k = 0; k < 3; k++) color.data[o + k] = toByte(rgb[k] * pore)
     color.data[o + 3] = Math.round(w * 255)
     // beard, brows and deep shadow say nothing about the tone of the skin elsewhere
     const hue = Math.max(Math.abs(step[0] - off), Math.abs(step[2] - off))

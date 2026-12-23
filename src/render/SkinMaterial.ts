@@ -143,8 +143,11 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     color = mix(color, u.brows.mul(shade), smoothstep(0.35, 1, brow).mul(u.browsAmount).mul(mix(float(0.75), float(0.4), smoothstep(0.3, 0.8, grain))))
     color = mix(color, u.lips.mul(mix(float(1), shade, 0.8)), lips.mul(u.lipsAmount).mul(0.92))
     color = mix(color, u.liner, liner.mul(u.linerAmount))
-    const crease = mix(float(1), clamp(grain.mul(0.5).add(0.68), 0.7, 1.05), u.relief.mul(0.22).mul(studio))
-    this.colorNode = vec4(color.mul(crease), 1)
+    const crease = mix(float(1), clamp(grain.mul(0.5).add(mix(float(0.75), float(0.68), studio)), 0.7, 1.12), u.relief.mul(0.22))
+    // the inside of the mouth has a place of its own in the map
+    const inMouth = at.x.greaterThan(0.7).and(at.y.lessThan(0.146)).select(float(1), float(0))
+    // occlusion is part of the colours measured in the photo, but it never sees the cheeks from inside
+    this.colorNode = vec4(color.mul(crease).mul(mix(float(1), float(0.12), inMouth.mul(light.photo))), 1)
 
     // --- relief ---
     // light and dark in a skin photo mostly follow creases, so the colour map also gives shape
@@ -185,9 +188,8 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     const extra = texture(blank.extra, at)
     this.extraNodes.push(extra)
     // hollows are lit by light that has bounced off skin, so they turn red rather than grey
-    // the inside of the mouth has a place of its own in the map; some light always gets there
-    const inMouth = at.x.greaterThan(0.7).and(at.y.lessThan(0.146)).select(float(0.3), float(0))
-    const open = max(zone.g.mul(extra.b), inMouth)
+    // some light always gets into the mouth
+    const open = max(zone.g.mul(extra.b), inMouth.mul(0.3))
     this.occlusion = mix(vec3(1), pow(vec3(open), vec3(0.82, 1.02, 1.08)), studio)
     this.scatterWidth = vec3(0.52, 0.2, 0.1).mul(zone.a.mul(0.95).add(0.2)).mul(u.scatter)
     // only ears are thin enough to glow; around eyes and mouth the thickness ends in a cavity

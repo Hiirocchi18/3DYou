@@ -87,9 +87,9 @@ function addPart(id: string, path: string, reshape?: (points: Float64Array, face
 
 /**
  * The library's front teeth show 6 mm of crown, real ones about 10. Teeth grow from their roots, further at the
- * front, and the edge of the gum steps back a little.
+ * front, and the edge of the gum steps back a little. Both rows move down until the upper one ends below the lip.
  */
-function longerCrowns(points: Float64Array, faces: number[][]): void {
+function naturalTeeth(points: Float64Array, faces: number[][]): void {
   const piece = Array.from({ length: points.length / 3 }, (_, i) => i)
   const root = (i: number): number => (piece[i] === i ? i : (piece[i] = root(piece[i])))
   for (const face of faces) for (const v of face) piece[root(v)] = root(face[0])
@@ -126,8 +126,9 @@ function longerCrowns(points: Float64Array, faces: number[][]): void {
     const from = t.upper ? t.high : t.low
     for (const v of t.list) points[v * 3 + 1] = from + (y(v) - from) * longer
   }
+  for (let v = 0; v < points.length / 3; v++) points[v * 3 + 1] -= 0.0028
 }
-addPart('teeth', `${ASSETS}/teeth/teeth_base/teeth_base.mhclo`, longerCrowns)
+addPart('teeth', `${ASSETS}/teeth/teeth_base/teeth_base.mhclo`, naturalTeeth)
 addPart('tongue', `${ASSETS}/tongue/tongue01/tongue01.mhclo`)
 const BROWS: [string, string][] = [
   ['001', 'Soft arch'],
