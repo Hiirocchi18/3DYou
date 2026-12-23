@@ -72,6 +72,10 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     browsAmount: uniform(0),
     scalp: uniform(new Color('#3a271b')),
     scalpAmount: uniform(0),
+    /** 1 when the alpha of the colour map tells where the hair of this person grows, and 1 when they wear other hair, or none. */
+    ownScalp: uniform(0),
+    otherHair: uniform(0),
+    tone: uniform(new Color('#c8a08c')),
     /** Relief read from the colour map, for skins that come without a normal map. */
     drawnRelief: uniform(1),
     normalStrength: uniform(0),
@@ -122,8 +126,11 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     const map = texture(blank.color, at)
     const soft = texture(blank.color, at).bias(float(3.2))
     this.colorNodes.push(map, soft)
-    const seen = map.rgb
-    const lit = soft.rgb
+    // the photo leaves the beginning of the hair on the skin, which only fits to the hair of the photo
+    const hairline = smoothstep(0.98, 0.75, map.a).mul(u.ownScalp)
+    const redrawn = mix(u.tone, u.scalp, hairline.mul(clamp(u.scalpAmount, 0, 1)).mul(0.5))
+    const seen = mix(map.rgb, redrawn, hairline.mul(u.otherHair))
+    const lit = mix(soft.rgb, redrawn, smoothstep(0.98, 0.75, soft.a).mul(u.ownScalp).mul(u.otherHair))
     // evening out removes marks and pores but keeps lips, lids and brows drawn
     const drawnParts = max(max(lips, brow), liner)
     const even = mix(seen, mix(lit, seen, 0.12), u.smooth.mul(0.92).mul(float(1).sub(drawnParts.mul(0.85))))
@@ -141,7 +148,10 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     color = color.mul(exp(vec3(-0.42, -0.85, -1.15).mul(freckle.mul(0.8))))
     // short hair on a bare scalp, and the shade below longer hair
     const grain = texture(base.relief, at.mul(base.head.uvScale.head / 0.013)).b
-    const stubble = clamp(mark.r.mul(u.scalpAmount).mul(mix(float(1.25), float(0.35), smoothstep(0.25, 0.8, grain))), 0, 1)
+    const scalp = mix(mark.r, smoothstep(0.5, 0.08, map.a), u.ownScalp)
+    // where hair begins, pore after pore takes on its colour
+    const pore = smoothstep(0.2, 0.85, grain).mul(0.75)
+    const stubble = clamp(smoothstep(pore, pore.add(0.35), scalp).mul(u.scalpAmount).mul(mix(float(1.25), float(0.35), smoothstep(0.25, 0.8, grain))), 0, 1)
     color = mix(color, u.scalp.mul(0.8).add(color.mul(0.12)), stubble.mul(0.85))
     // make-up is pigment on top of skin: it multiplies the shading that the map already holds
     const shade = clamp(dot(seen, LUMA).div(max(dot(lit, LUMA), 0.001)), 0.55, 1.5)
@@ -232,8 +242,11 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     return new ScatterModel(this.scatterWidth, { clearcoat: true, sheen: true }, this.occlusion)
   }
 
-  /** `light` is the light of the photo, whose highlights are in the maps. */
-  setMaps(maps: SkinMaps | null, light: ArrayLike<number> | null = null): void {
+  /**
+   * `person` belongs to maps from a photo: its light, whose highlights are in the maps, the tone of the skin, and whether the
+   * colour map tells where their hair grows.
+   */
+  setMaps(maps: SkinMaps | null, person: { light: ArrayLike<number>; tone: Vec3; hairline: boolean } | null = null): void {
     const { blank, u } = this
     const put = (nodes: TextureNode[], value: Texture) => nodes.forEach((node) => (node.value = value))
     put(this.colorNodes, maps?.color ?? blank.color)
@@ -241,8 +254,10 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     put(this.extraNodes, maps?.extra ?? blank.extra)
     u.normalStrength.value = maps?.normal ? 1 : 0
     u.drawnRelief.value = maps?.normal ? 0.25 : 1
-    if (light) {
-      const [r, g, b] = [light[0], light[1], light[2]]
+    u.ownScalp.value = person?.hairline ? 1 : 0
+    if (person) {
+      const [r, g, b] = [person.light[0], person.light[1], person.light[2]]
+      u.tone.value.setRGB(...person.tone)
       u.glint.value.setRGB(r, g, b).multiplyScalar(1 / Math.max(1e-3, luminance(r, g, b)))
     }
   }
@@ -263,10 +278,11 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     u.browsAmount.value = makeup.brows.amount
   }
 
-  /** Shade of cut hair on the scalp: 0 bare, 1 dense stubble. */
-  setScalp(color: Color, amount: number): void {
+  /** Shade of cut hair on the scalp: 0 bare, 1 dense stubble. `own` is the hair of the photo in its own colour. */
+  setScalp(color: Color, amount: number, own: boolean): void {
     this.u.scalp.value.copy(color)
     this.u.scalpAmount.value = amount
+    this.u.otherHair.value = own ? 0 : 1
   }
 
   override dispose(): void {

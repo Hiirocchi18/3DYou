@@ -115,11 +115,20 @@ export class Shade {
     this.since = 0
   }
 
-  /** Once per picture, after the avatar has moved. `turn` is its own turn in the light. `eager` also follows movement while it goes on. */
-  update(dt: number, turn: number, eager: boolean): void {
+  /**
+   * Once per picture, after the avatar has moved. `turn` is its own turn in the light. `eager` also follows movement while it
+   * goes on. True while one answer fades into the next.
+   */
+  update(dt: number, turn: number, eager: boolean): boolean {
+    const fading = this.fade.value < 1
     this.fade.value = Math.min(1, this.fade.value + dt / FADE)
     this.turn = turn
-    if (!this.call) return
+    if (this.call) this.watch(dt, turn, eager)
+    return fading
+  }
+
+  /** Asks for a new answer when the last one no longer fits. */
+  private watch(dt: number, turn: number, eager: boolean): void {
     this.since += dt
     this.rested += dt
     const { probes } = this

@@ -63,7 +63,7 @@ async function setup(): Promise<ExportSource & { acting: Performance }> {
   // software WebGPU loses its device as soon as anything is drawn on the canvas itself
   if (q.get('offscreen') === '1') stage.renderer.setRenderTarget(new RenderTarget(64, 64))
   const hair = new HairView(stage, model)
-  hair.onScalp = (color, amount) => view.setScalp(color, amount)
+  hair.onScalp = (...scalp) => view.setScalp(...scalp)
   view.setHair(hair.object)
   const saved = q.has('project') ? await readProject(await (await fetch(q.get('project')!)).blob()) : null
   const spec = saved?.spec ?? newAvatar()

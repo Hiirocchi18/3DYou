@@ -37,6 +37,8 @@ const carrier = (joint: string) => BONE[joint] ?? (joint.startsWith('toe') ? BON
 /** One avatar on the stage: body, head parts, clothes and hair, moved by one skeleton. */
 export class AvatarView {
   readonly root = new Group()
+  /** Grows whenever something about the avatar looks different from before. */
+  moves = 0
   /** Settles when the skin chosen last is on screen. Rejects when it could not be loaded. */
   ready: Promise<void> = Promise.resolve()
   private readonly surface: BodySurface
@@ -64,6 +66,8 @@ export class AvatarView {
   private readonly blink: [number, number] = [0, 0]
   private readonly capsules = new Float32Array(CAPSULES * 8)
   private readonly point = new Vector3()
+  /** Skin matrices, height and turn of the last picture. */
+  private readonly stood = new Float32Array(56 * 16 + 2)
 
   constructor(
     private readonly body: BodyModel,
@@ -108,6 +112,7 @@ export class AvatarView {
 
   setShape(shape: BodyShape, residual?: Float32Array | null): void {
     const { surface } = this
+    this.moves++
     surface.setShape(shape, residual, this.face)
     const { position, normal } = this.geometry.attributes as Record<string, BufferAttribute>
     for (const attribute of [position, normal]) {
@@ -148,6 +153,7 @@ export class AvatarView {
 
   private applyLook(): void {
     const { look, scan } = this
+    this.moves++
     const tone = scan?.tones.brows ?? BROWS
     this.material.setLook(look.skin, look.makeup, tone)
     this.head.setLook(look, tone)
@@ -157,7 +163,7 @@ export class AvatarView {
     this.skinId = source
     const request = ++this.request
     if (source === 'photo') {
-      this.material.setMaps(this.scanMaps, scan?.light)
+      this.material.setMaps(this.scanMaps, scan && { light: scan.light, tone: scan.tones.skin, hairline: !!scan.hair?.count })
       this.skinMap?.dispose()
       this.skinMap = null
       this.ready = Promise.resolve()
@@ -167,6 +173,7 @@ export class AvatarView {
       (color) => {
         // another skin was chosen meanwhile
         if (request !== this.request) return color.dispose()
+        this.moves++
         this.material.setMaps({ color, normal: null, extra: null })
         this.skinMap?.dispose()
         this.skinMap = color
@@ -181,17 +188,23 @@ export class AvatarView {
 
   /** Brow shape for skins from the catalogue: 0 to 5, or null when strands from the hair module are used. */
   setBrows(index: number | null): void {
+    this.moves++
     this.brows = index
     if (this.skinId !== 'photo') this.head.setBrows(index)
   }
 
-  /** Shade on the scalp below hair, 0 to 1. Linear colour. Called whenever the hair has changed. */
-  setScalp(color: Vec3, amount: number): void {
-    this.material.setScalp(new Color(...color), amount)
+  /**
+   * Shade on the scalp below hair, 0 to 1. Linear colour. `own` says that the hair is that of the photo in its own colour, so
+   * that the hairline which the photo has left on the skin fits to it. Called whenever the hair has changed.
+   */
+  setScalp(color: Vec3, amount: number, own = false): void {
+    this.moves++
+    this.material.setScalp(new Color(...color), amount, own)
     this.shade.comb()
   }
 
   setGarments(garments: FittedGarment[]): void {
+    this.moves++
     const wanted = new Set(garments.flatMap((g) => g.parts))
     for (const [part, mesh] of this.garments) {
       if (wanted.has(part)) continue
@@ -224,13 +237,14 @@ export class AvatarView {
     this.shade.wear(Array.from(this.garments, ([part, { geometry }]) => ({ part, geometry })))
   }
 
-  /** Mesh of a garment part, for cloth simulation that writes its positions. */
+  /** Mesh of a garment part, for cloth simulation that writes its positions. The stage wants a `touch` after that. */
   garmentMesh(part: GarmentPart): SkinnedMesh | undefined {
     return this.garments.get(part)
   }
 
   /** `strands` returns the hair as it is at rest, for the shade that it throws. */
   setHair(hair: Object3D | null, strands: () => Strands | null = () => null): void {
+    this.moves++
     if (this.hair) this.root.remove(this.hair)
     this.hair = hair
     if (hair) this.root.add(hair)
@@ -239,13 +253,25 @@ export class AvatarView {
 
   /** Called by the stage when the light set changes. `soft` is the light from all around, nine coefficients x RGB. */
   setEnvironment(texture: Texture | null, intensity: number, soft: Float32Array): void {
+    this.moves++
     this.head.setEnvironment(texture, intensity)
     this.shade.setLight(soft)
   }
 
   /** Called by the stage once per picture. */
   update(dt: number): void {
-    this.shade.update(dt, this.root.rotation.y, this.stage.quality === 'high')
+    const { stood, root } = this
+    const { matrices } = this.skeleton
+    let moved = this.shade.update(dt, root.rotation.y, this.stage.quality === 'high')
+    const watch = (i: number, value: number) => {
+      if (Math.abs(stood[i] - value) < 1e-5) return
+      stood[i] = value
+      moved = true
+    }
+    for (let i = 0; i < matrices.length; i++) watch(i, matrices[i])
+    watch(matrices.length, root.position.y)
+    watch(matrices.length + 1, root.rotation.y)
+    if (moved) this.moves++
   }
 
   /** Resolves when the soft shadows fit the pose, the clothes and the hair of this moment. */
@@ -287,6 +313,7 @@ export class AvatarView {
       this.gaze.yaw = yaw
       this.gaze.pitch = pitch
       for (const unit in face) shown[unit] = face[unit as FaceUnit] ?? 0
+      this.moves++
       this.surface.express(face, sight(yaw, pitch))
       const moved = this.surface.topology.movingCorners * 3
       const { position, normal } = this.geometry.attributes as Record<string, BufferAttribute>

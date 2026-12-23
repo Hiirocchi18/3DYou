@@ -74,7 +74,9 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
     const facing = -(normal[0] * x + normal[1] * y + normal[2] * z) / Math.hypot(x, y, z)
     const w = (1 - smoothstep(0.012, 0.035, deep)) * smoothstep(0.1, 0.5, mask) * smoothstep(-0.1, 0.35, facing)
     if (w <= 0) continue
-    sampleColor(view.color, px[0], px[1], color)
+    // pixels at the edge are half background, so there the colour comes from further inside
+    if (samplePlane(view.edge, px[0], px[1]) > 2) view.shown(px[0], px[1], color)
+    else sampleColor(view.color, px[0], px[1], color)
     if (sun) {
       const o = i * 4
       const open = [before[o] - behind[o], before[o + 1] - behind[o + 1] + 5, before[o + 2] - behind[o + 2]]
@@ -94,16 +96,13 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
   const range = samples.map((list) => {
     const l: number[] = []
     for (let i = 0; i < list.length; i += 3) l.push(light(list[i], list[i + 1], list[i + 2]))
-    return l.length > 100 ? [percentile(l, 0.2) * 0.7, percentile(l, 0.97) * 1.15, percentile(l, 0.5)] : [0, 1, 0]
+    return l.length > 100 ? [percentile(l, 0.03) * 0.7, percentile(l, 0.995) * 1.2, percentile(l, 0.5)] : [0, 1, 0]
   })
   for (let i = 0; i < known.length; i++) {
     if (!known[i]) continue
     const [lo, hi, usual] = range[Math.min(BINS - 1, Math.floor(along[i] / BIN))]
     const l = light(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2])
-    // deep shade between locks is not the colour of the hair
-    const least = 0.45 * usual
-    const own = l < least ? least * Math.sqrt(l / least) : l
-    const k = clamp(own, lo, hi) / Math.max(l, 1e-4)
+    const k = clamp(l, lo, hi) / Math.max(l, 1e-4)
     // what is dark in light hair shows the colour of its surroundings rather than its own
     if (usual) plain[i] *= smoothstep(0.25, 0.8, l / usual)
     if (l > 1e-4 && k !== 1) for (let c = 0; c < 3; c++) rgb[i * 3 + c] *= k
@@ -119,7 +118,6 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
     const rank = clamp((hash(lock[s] * 7 + 3) * 0.6 + own * 0.4) * 1.1 - 0.05, 0, 1) * (cropped ? 0.35 : 1) * (RANKS - 1)
     // strands at the edge of a lock lie in the shade of the next one
     const place = 1.1 - 0.35 * edge[s] ** 2
-    const vary = (0.78 + 0.44 * own) * place
     const lo = Math.min(RANKS - 2, Math.floor(rank))
     let carry = 0
     const shift = [0, 0, 0]
@@ -134,7 +132,8 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
         const near = at(b, lo) + (at(b, lo + 1) - at(b, lo)) * (rank - lo)
         const next = at(b + 1, lo) + (at(b + 1, lo + 1) - at(b + 1, lo)) * (rank - lo)
         const guess = (near + (next - near) * (bin - b)) * place + shift[c] * carry
-        const shown = rgb[i * 3 + c] * vary
+        // what the photo shows is kept as it is, single hairs differ only a little
+        const shown = rgb[i * 3 + c] * (0.92 + 0.16 * own)
         if (w > 0.5) shift[c] = shown - guess
         // dark hair has only a few steps of eight bits, so neighbours round differently
         colors[i * 3 + c] = Math.floor(255 * clamp((guess + (shown - guess) * w) * (cropped ? 0.8 : 1), 0.002, 0.995) + rand())

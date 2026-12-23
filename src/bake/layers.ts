@@ -11,7 +11,7 @@ const SCALE = 0.008
 /** Largest difference in tone between the photos that still counts as the same skin, in log units. */
 const SAME = 0.9
 
-type Layer = Pick<SeenSkin, 'color' | 'relief' | 'ratio' | 'known' | 'coarseness' | 'shown'>
+type Layer = Pick<SeenSkin, 'color' | 'relief' | 'plain' | 'drawn' | 'lipped' | 'coarseness' | 'shown' | 'cover'>
 
 export interface LayOptions {
   net: Edges
@@ -70,15 +70,9 @@ export function layOver({ surface, xy, size }: SkinMap, under: Layer, over: Laye
       below[o + c] = toByte((near * w + linear[below[o + c]] * kept) / (w + kept))
       under.relief.data[o + c] = Math.round(over.relief.data[o + c] * w + under.relief.data[o + c] * (1 - w))
     }
+    for (const of of ['cover', 'plain', 'drawn', 'lipped'] as const) under[of][pixel] = Math.round((over[of][pixel] * w + under[of][pixel] * kept) / (w + kept))
     below[o + 3] = Math.round(255 * (w + kept))
     // the light of the first photo knows nothing of the finer detail
     under.shown.trust[pixel] *= 1 - w
   })
-
-  for (let v = 0; v < pointCount; v++) {
-    const w = share[v]
-    if (!w || !over.known[v]) continue
-    for (let c = 0; c < 3; c++) under.ratio[v * 3 + c] += w * (over.ratio[v * 3 + c] + tone[c][v] * over.known[v])
-    under.known[v] += w * over.known[v]
-  }
 }

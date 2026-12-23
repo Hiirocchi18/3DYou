@@ -10,6 +10,7 @@ import { readLook } from '@/bake/look'
 import { Shot } from '@/bake/shot'
 import type { SkinPhoto } from '@/bake/seen'
 import { castShadows } from '@/bake/shadows'
+import { behindHairline } from '@/bake/roots'
 import { bakeSkin, beardShare } from '@/bake/skin'
 import { unroll } from '@/bake/unroll'
 import { averageShape, SKIN_VERTS, type BodyModel, type Expression } from '@/body/BodyModel'
@@ -23,6 +24,7 @@ import { rotate, type Vec3 } from '@/core/vec'
 import { fitBody, uprightOf } from '@/fit/body'
 import { fitCloth, type ClothFit } from '@/fit/cloth'
 import { fitFace, fitGaze, sightOf } from '@/fit/face'
+import { groundOf, placeFeet, type FeetFit } from '@/fit/feet'
 import { findGarments } from '@/fit/garments'
 import { distinctHands, fitHands } from '@/fit/hands'
 import type { HumanState } from '@/fit/human'
@@ -31,6 +33,7 @@ import { normalsOf, shellOf, type SuitLayout } from '@/fit/shell'
 import { joinHead } from '@/fit/neck'
 import { settleLips } from '@/fit/lips'
 import { fitPortrait, type CloseUp } from '@/fit/portrait'
+import { shodFeet } from '@/fit/shoeFoot'
 import { fitSkin } from '@/fit/skin'
 import { fitSkirt } from '@/fit/skirt'
 import { materialMap, measureSurface, viewCamera, type MeasuredSurface } from '@/fit/surface'
@@ -70,6 +73,8 @@ interface Fit {
   closeUp: CloseUp | null
   /** Size of the head and length of the neck beyond the controls. */
   offsets: Float32Array
+  /** How the feet stand, and the measures of their shoes. */
+  feet: FeetFit | null
 }
 
 interface Body extends Fit {
@@ -143,7 +148,18 @@ export class ScanBuilder {
       const [u, v] = [(x - crop.cx + crop.half) * k, (y - crop.cy + crop.half) * k]
       return u < 0 || v < 0 || u >= side || v >= side ? 0 : 1.4 * samplePlane(classes.faceSkin, u, v) + 0.3 * (1 - samplePlane(mask, u, v))
     })
-    return { camera, mask, expression, closeUp, offsets: joined.offsets, state: { ...state, shape, rig, world, matrices: skinMatrices(rig, world) } }
+    return this.withFeet({ camera, mask, expression, closeUp, feet: null, offsets: joined.offsets, state: { ...state, shape, rig, world, matrices: skinMatrices(rig, world) } })
+  }
+
+  /** Sets the feet, in their shoes, on those in the photo. */
+  private withFeet(fit: Fit): Fit {
+    const { reading, triangles } = this
+    const { model } = this.assets
+    const { rig, world, shape } = fit.state
+    const rest = model.shape(shape).map((v, i) => v + fit.offsets[i])
+    const [l, r] = [27, 28].map((i) => reading.pose[i]?.visibility ?? 0)
+    const feet = placeFeet({ model, rest, rig, world, camera: fit.camera, view: reading.body, mask: fit.mask, triangles, up: groundOf(uprightOf(fit.state)), seen: { l, r } })
+    return { ...fit, feet, state: { ...fit.state, matrices: skinMatrices(rig, world) } }
   }
 
   /** What the photo shows beyond the controls. */
@@ -162,6 +178,7 @@ export class ScanBuilder {
     const body = measureSurface(reading.body, mask, camera, posed, triangles, 0.16)
     const { residual } = fitSkin({ model, rest: start, posed, expression, matrices, triangles, camera, head, body: { surface: body, mask }, face: reading.face, kept: closeUp?.share })
     if (known) for (let i = 0; i < residual.length; i++) residual[i] += known[i]
+    if (fit.feet && !fit.feet.bare) shodFeet(model, state.rig, rest, residual, fit.feet, SKIN_VERTS)
     const ownRest = rest.map((v, i) => v + residual[i])
     for (let i = 0; i < residual.length; i++) residual[i] += offsets[i]
     const own = { rest: ownRest, posed: pose(ownRest) }
@@ -202,7 +219,7 @@ export class ScanBuilder {
     const shot = new Shot(reading.detail, b.camera, reading, joined(b.points, posed), joinedTriangles(triangles, shell.triangles, b.points.length / 3))
     const looks = readLook({ shell, unrolled, points: posed, normals: normalsOf(shell, posed), shot, light: light.light.map((v) => v / light.exposure), garments, crop, hands: this.aroundHands(shot), limbs: worn.limbs })
     report(0.6)
-    this.garments = bakeClothes({ shell, unrolled, looks, shot, garments, crop, rest: b.own.rest, body, outer: cloth }).map((g) => underLight(g, light.exposure))
+    this.garments = bakeClothes({ shell, unrolled, looks, shot, garments, crop, rest: b.own.rest, body, outer: cloth, light: light.light.map((v) => v / light.exposure), shoes: b.feet && !b.feet.bare ? { fit: b.feet, rig: b.state.rig, matrices: b.state.matrices, rest: b.own.rest, model, skinVertices: SKIN_VERTS } : null }).map((g) => underLight(g, light.exposure))
     report(1)
   }
 
@@ -233,9 +250,9 @@ export class ScanBuilder {
     const surface = new RenderSurface(model.quads, SKIN_VERTS, { bones: model.skinBones, weights: model.skinWeights }, { quads: model.uvQuads, uvs: model.uvs })
     const beard = strands.beard && beardShare(model)
     const cast = castShadows({ shot, detail, light: light.light, tone, face, points: b.points, triangles: this.triangles, beard })
-    const photoSkin: SkinPhoto = { points: b.points, shot, detail, light: light.light, face, tone, cast }
+    const photoSkin: SkinPhoto = { points: b.points, shot, detail, light: light.light, face, tone, cast, beard }
     const near = b.closeUp && this.portraitSkin(b.closeUp, beard)
-    const body = bakeSkin({ model, surface, photo: photoSkin, closeUp: near, base, size: SKIN_MAP, shortHair: lengthOf(strands.hair) < CROPPED })
+    const body = bakeSkin({ model, surface, photo: photoSkin, closeUp: near, base, size: SKIN_MAP, shortHair: lengthOf(strands.hair) < CROPPED, behind: behindHairline(b.own.rest, strands.hair) })
     report(0.9)
 
     const { rig, world } = b.state
@@ -283,7 +300,7 @@ export class ScanBuilder {
     const { light, albedo } = lightOn(head, head.matte)
     const [tone] = albedo
     const shot = new Shot(detail, camera, { head, body: head }, points, triangles)
-    return { points, shot, detail, light, face, tone, share, cast: castShadows({ shot, detail, light, tone, face, points, triangles, beard }) }
+    return { points, shot, detail, light, face, tone, share, beard, cast: castShadows({ shot, detail, light, tone, face, points, triangles, beard }) }
   }
 
   /** Pixels of the detail image within 3 cm of a hand. */

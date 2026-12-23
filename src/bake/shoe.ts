@@ -1,0 +1,367 @@
+/**
+ * The shoes of the person as one garment: built from the measures that were found with the feet, bound to the foot like
+ * every other garment, with the photo on them.
+ */
+import type { ScanGarment } from '@/avatar/types'
+import { BONE, SIDES, type Rig, type Side } from '@/body/skeleton'
+import { gaussianBlur, luminance, rgba, type Plane, type Rgba } from '@/core/image'
+import { lerp, smoothstep } from '@/core/linalg'
+import { normalizeAll, skinPositions, vertexNormals } from '@/core/mesh'
+import { cross, dot, sub, type Vec3 } from '@/core/vec'
+import { formsOf, type FeetFit } from '@/fit/feet'
+import type { FoundGarment } from '@/fit/garments'
+import { facesOf, shapeShoe, type FootForm, type Sheet } from '@/fit/shoe'
+import { intoShoe, lastOf, shoeSkin, toRest, type Last } from '@/fit/shoePose'
+import { readCollar, type Collar } from './shoeCollar'
+import { completePair, middleOf, shootPanels, type Panel, type ShoePhoto, type Surroundings } from './shoeSkin'
+import { CLOTH, OTHER, SKIN } from './shot'
+import { EPS, toByte } from './texels'
+
+export interface ShoesInput {
+  fit: FeetFit
+  rig: Rig
+  /** Skin matrices of the photo pose, and the resting body. */
+  matrices: ArrayLike<number>
+  rest: Float32Array
+  model: Parameters<typeof formsOf>[0]
+  skinVertices: number
+}
+
+const FINE = { columns: 128, upper: 44 }
+/** Size of a texel in metres, and the width of the picture of one shoe. */
+const TEXEL = 0.0007
+const WIDE = 896
+const GAP = 6
+const LINING = 40
+/** Rows of the lining: height below the edge of the collar in rows of the upper, and distance from it. */
+const INNER = [[0, 0.0012], [0, 0.0028], [1, 0.0036], [3, 0.0038], [6, 0.0038], [10, 0.0038]]
+
+type Id = Sheet['id']
+interface Slot {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** Shoes, and how high they and any socks reach. */
+export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig, matrices, rest, model, skinVertices }: ShoesInput, photo: ShoePhoto): { shoes: ScanGarment; collar: Collar } | null {
+  const forms = formsOf(model, rest, rig, skinVertices)
+  const around = lookAround(photo, all.filter((g) => g !== garment).map((g) => g.share))
+  const collar = readCollar(fit, rig, matrices, photo, around)
+  const plan = { ...fit.plan, opening: collar.opening }
+  const made = SIDES.map((side) => {
+    const form = fit.feet[side]?.form ?? forms[side]
+    return form && shoeOf(side, form, lastOf(rig, plan, form), plan, matrices)
+  })
+  const some = made.find((m) => m)
+  if (!some) return null
+  const slots = layout(some.sheets)
+  const panels = made.map((m, i) => (m && fit.feet[SIDES[i]] ? m.sheets.flatMap((s) => (s.id === 'upper' || s.id === 'wall' || s.id === 'block' ? [panelOf(s as Built & { id: Panel['id'] }, slots[s.id])] : [])) : []))
+  shootPanels(panels.flat(), photo, around, collar.open)
+
+  const pick = (id: Id) => panels.map((list) => list.find((p) => p.id === id) ?? null)
+  const known = middleOf(panels.flat()) ?? [0.1, 0.1, 0.1]
+  const uppers = completePair(pick('upper'), known)
+  const walls = completePair(pick('wall'), known)
+  const blocks = pick('block').some((p) => p) ? completePair(pick('block'), middleOf(walls) ?? known) : null
+  // straps have even edges
+  const covers = uppers.map(({ width, height, cover }) => gaussianBlur({ width, height, data: cover }, 3).data.map((v) => smoothstep(0.35, 0.65, v)))
+  const leather = middleOf(uppers) ?? known
+  const rubber = middleOf(walls) ?? leather
+
+  const height = Math.max(...Object.values(slots).map((s) => s.y + s.height)) + GAP
+  const color = rgba(WIDE * 2, height)
+  const normal = rgba(WIDE, height >> 1)
+  const extra = rgba(WIDE, height >> 1)
+  for (let i = 0; i < normal.data.length; i += 4) {
+    normal.data.set([128, 128, 255, 255], i)
+    extra.data.set([0, 158, 255, 255], i)
+  }
+  for (let i = 3; i < color.data.length; i += 4) color.data[i] = 255
+  made.forEach((m, side) => {
+    if (!m) return
+    const x = side * WIDE
+    paste(color, x, slots.upper, (i, out) => copy(uppers[side].color, i, out, collar.open ? covers[side][i] : 1))
+    paste(color, x, slots.wall, (i, out) => copy(walls[side].color, i, out, 1))
+    if (blocks) paste(color, x, slots.block, (i, out) => copy(blocks[side].color, i, out, 1))
+    // soles are dark, those of white shoes less so
+    paste(color, x, slots.ground, (_, out) => copy(rubber.map((v, k) => 0.35 * v + [0.02, 0.018, 0.016][k]), 0, out, 1))
+    const edge = uppers[side]
+    paste(color, x, slots.lining, (i, out) => {
+      const r = Math.floor(i / slots.lining.width) / slots.lining.height
+      const from = Math.min(3, edge.height - 1) * edge.width + (i % slots.lining.width)
+      const inside = smoothstep(0.1, 0.4, r)
+      const mean = luminance(leather[0], leather[1], leather[2])
+      copy([0, 1, 2].map((k) => lerp(edge.color[from * 3 + k], 0.6 * lerp(leather[k], mean, 0.4) + 0.01, inside)), 0, out, collar.open ? 0 : 1)
+    })
+    relief(normal, x, slots.upper, uppers[side].color, uppers[side].width)
+    shade(extra, x, slots.lining, (r) => 1 - 0.75 * smoothstep(0.1, 0.9, r))
+    shade(extra, x, slots.ground, () => 0.7)
+  })
+  bleed(color, slots)
+
+  const parts = made.flatMap((m, side) => (m ? [{ m, side: SIDES[side], x: side * WIDE }] : []))
+  const shoes = joinParts(garment, parts, slots, { rest, model, skinVertices }, height, collar.open)
+  return { shoes: { ...shoes, maps: { color, normal, extra } }, collar }
+}
+
+/** A sheet of one shoe at rest and in the photo. */
+interface Built {
+  id: Id
+  columns: number
+  rows: number
+  rest: Float32Array
+  posed: Float32Array
+  normals: Float32Array
+  faces: number[]
+  bones: Uint16Array
+  weights: Float32Array
+}
+interface Made {
+  last: Last
+  sheets: Built[]
+}
+
+function shoeOf(side: Side, form: FootForm, last: Last, plan: FeetFit['plan'], matrices: ArrayLike<number>): Made {
+  const { sheets } = shapeShoe(plan, form, FINE)
+  sheets.push(liningOf(sheets[0]))
+  return {
+    last,
+    sheets: sheets.map(({ id, columns, rows, points }) => {
+      const faces = facesOf({ columns, rows }, 0, (id === 'upper' || id === 'lining') === (side === 'l'))
+      const { bones, weights } = shoeSkin(last, points)
+      const rest = toRest(last, points, { bones, weights })
+      const posed = skinPositions(rest, bones, weights, matrices)
+      const normals = vertexNormals(posed, faces)
+      if (id !== 'block') closeSeam(normals, columns, rows)
+      return { id, columns, rows, rest, posed, normals, faces, bones, weights }
+    }),
+  }
+}
+
+/** Both ends of a sheet that runs around the shoe meet at the heel. */
+function closeSeam(normals: Float32Array, columns: number, rows: number): void {
+  for (let r = 0; r <= rows; r++)
+    for (let k = 0; k < 3; k++) {
+      const [a, b] = [(r * (columns + 1)) * 3 + k, (r * (columns + 1) + columns) * 3 + k]
+      normals[a] = normals[b] = normals[a] + normals[b]
+    }
+  normalizeAll(normals)
+}
+
+/** The inside of the collar, turned over the edge of the upper. */
+function liningOf({ columns, rows, points }: Sheet): Sheet {
+  const normals = vertexNormals(points, facesOf({ columns, rows }, 0, true))
+  closeSeam(normals, columns, rows)
+  const W = columns + 1
+  const out = new Float32Array((INNER.length + 1) * W * 3)
+  out.set(points.subarray(rows * W * 3, (rows + 1) * W * 3))
+  INNER.forEach(([down, deep], r) => {
+    for (let c = 0; c < W; c++) {
+      const from = ((rows - down) * W + c) * 3
+      for (let k = 0; k < 3; k++) out[((r + 1) * W + c) * 3 + k] = points[from + k] - normals[from + k] * deep + (k === 1 && r === 0 ? 0.0012 : 0)
+    }
+  })
+  return { id: 'lining', columns, rows: INNER.length, points: out }
+}
+
+/** Places of the sheets in the picture of one shoe. */
+function layout(sheets: Built[]): Record<Id, Slot> {
+  const upper = sheets.find((s) => s.id === 'upper') as Built
+  const block = sheets.find((s) => s.id === 'block')
+  // mean length of a column of the upper
+  let far = 0
+  const W = upper.columns + 1
+  for (let c = 0; c < W; c += 8) for (let r = 0; r < upper.rows; r++) far += Math.hypot(...[0, 1, 2].map((k) => upper.rest[((r + 1) * W + c) * 3 + k] - upper.rest[(r * W + c) * 3 + k])) / Math.ceil(W / 8)
+  const tall = Math.min(640, Math.round((1.25 * far) / TEXEL))
+  const full = WIDE - 2 * GAP
+  let y = GAP
+  const next = (x: number, width: number, height: number, stay = false): Slot => {
+    const slot = { x, y, width, height }
+    if (!stay) y += height + GAP
+    return slot
+  }
+  return { lining: next(GAP, full, LINING), upper: next(GAP, full, tall), wall: next(GAP, full, 72), block: next(GAP, (full >> 1) - GAP, block ? 140 : 72, true), ground: next(GAP + (full >> 1), full >> 1, block ? 140 : 72) }
+}
+
+/** Texture place of a point of a sheet, in texels of its slot. The upper is built upwards, the others downwards. */
+const placeIn = (id: Id, columns: number, rows: number, c: number, r: number, { width, height }: Slot): [number, number] => {
+  const v = r / rows
+  return [0.5 + (c / columns) * (width - 1), 0.5 + (id === 'upper' ? 1 - v : v) * (height - 1)]
+}
+
+function panelOf(s: Built & { id: Panel['id'] }, slot: Slot): Panel {
+  const places = new Float32Array((s.columns + 1) * (s.rows + 1) * 2)
+  for (let r = 0; r <= s.rows; r++) for (let c = 0; c <= s.columns; c++) places.set(placeIn(s.id, s.columns, s.rows, c, r, slot), (r * (s.columns + 1) + c) * 2)
+  const count = slot.width * slot.height
+  return { id: s.id, width: slot.width, height: slot.height, points: s.posed, normals: s.normals, places, triangles: s.faces, color: new Float32Array(count * 3), cover: new Float32Array(count), weight: new Float32Array(count) }
+}
+
+/** Looks at the shoes and at what is around them. */
+function lookAround(photo: ShoePhoto, others: Plane[]): Surroundings {
+  const { shot, share, crop } = photo
+  const { width, height } = share
+  const cloth: Plane = { width, height, data: Float32Array.from(share.data, (_, i) => others.reduce((most, o) => Math.max(most, o.data[i]), 0)) }
+  const kinds = new Float32Array(4)
+  const rgb = [0, 0, 0]
+  const lists: number[][][] = [0, 1, 2].map(() => [[], [], []])
+  let [x0, y0, x1, y1] = [width, height, 0, 0]
+  share.data.forEach((v, i) => {
+    if (v < 0.6) return
+    x0 = Math.min(x0, i % width)
+    x1 = Math.max(x1, i % width)
+    y0 = Math.min(y0, (i / width) | 0)
+    y1 = Math.max(y1, (i / width) | 0)
+  })
+  const [ox, oy] = shot.toPhoto(0, 0)
+  const scale = shot.toPhoto(1, 0)[0] - ox
+  const k = (2 * crop.half) / width
+  const margin = 12
+  for (let v = Math.max(0, y0 - margin); v <= Math.min(height - 1, y1 + margin); v++)
+    for (let u = Math.max(0, x0 - margin); u <= Math.min(width - 1, x1 + margin); u++) {
+      const [x, y] = [((u + 0.5) * k + crop.cx - crop.half - ox) / scale, ((v + 0.5) * k + crop.cy - crop.half - oy) / scale]
+      if (x < 1 || y < 1 || x > shot.image.width - 2 || y > shot.image.height - 2) continue
+      const inside = shot.material(x, y, kinds)
+      const total = kinds[SKIN] + kinds[OTHER] + kinds[CLOTH]
+      const of = inside > 0.9 && share.data[v * width + u] > 0.9 && kinds[OTHER] > 0.6 ? 0 : inside > 0.9 && kinds[SKIN] > 0.85 ? 1 : total < 0.1 ? 2 : -1
+      if (of < 0) continue
+      shot.color(x, y, rgb)
+      rgb.forEach((c, n) => lists[of][n].push(c))
+    }
+  const [shoe, skin, ground] = lists.map((l) => (l[0].length < 20 ? null : l.map((values) => values.sort((a, b) => a - b)[values.length >> 1])))
+  return { shoe: shoe ?? [0.1, 0.1, 0.1], skin: shoe && skin, ground: shoe && ground, cloth, soft: gaussianBlur(share, Math.max(1, width / 256)) }
+}
+
+function copy(color: ArrayLike<number>, i: number, out: number[], alpha: number): void {
+  for (let k = 0; k < 3; k++) out[k] = toByte(color[i * 3 + k])
+  out[3] = Math.round(255 * alpha)
+}
+
+function paste(image: Rgba, left: number, { x, y, width, height }: Slot, texel: (i: number, out: number[]) => void): void {
+  const out = [0, 0, 0, 255]
+  for (let j = 0; j < height; j++)
+    for (let i = 0; i < width; i++) {
+      texel(j * width + i, out)
+      image.data.set(out, ((y + j) * image.width + left + x + i) * 4)
+    }
+}
+
+/** Continues every sheet into the gap around it, for the small sizes of the texture. */
+function bleed(image: Rgba, slots: Record<Id, Slot>): void {
+  const { width: W, height: H, data } = image
+  const word = new Uint32Array(data.buffer, data.byteOffset, W * H)
+  for (const left of [0, WIDE])
+    for (const { x, y, width, height } of Object.values(slots)) {
+      for (let j = y; j < y + height; j++)
+        for (let d = 1; d <= GAP / 2; d++) {
+          word[j * W + left + x - d] = word[j * W + left + x]
+          word[j * W + left + x + width - 1 + d] = word[j * W + left + x + width - 1]
+        }
+      for (let d = 1; d <= GAP / 2; d++) {
+        word.copyWithin((y - d) * W + left + x, y * W + left + x, y * W + left + x + width)
+        word.copyWithin((y + height - 1 + d) * W + left + x, (y + height - 1) * W + left + x, (y + height - 1) * W + left + x + width)
+      }
+    }
+}
+
+/** Laces, seams and holes stand out a little: small differences in lightness become small differences in height. */
+function relief(normal: Rgba, left: number, slot: Slot, color: Float32Array, wide: number): void {
+  const [w, h] = [slot.width >> 1, slot.height >> 1]
+  const light = new Float32Array(w * h)
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = (y * 2 * wide + x * 2) * 3
+      light[y * w + x] = Math.log(luminance(color[i], color[i + 1], color[i + 2]) + 4 * EPS)
+    }
+  const fine = gaussianBlur({ width: w, height: h, data: light }, 0.8).data
+  const calm = gaussianBlur({ width: w, height: h, data: light }, 5).data
+  const at = (x: number, y: number) => {
+    const i = Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))
+    return 0.0005 * Math.tanh(1.2 * (fine[i] - calm[i]))
+  }
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const n: Vec3 = [-(at(x + 1, y) - at(x - 1, y)) / (4 * TEXEL), (at(x, y + 1) - at(x, y - 1)) / (4 * TEXEL), 1]
+      const l = Math.hypot(...n)
+      normal.data.set([...n.map((v) => Math.round(127.5 + (127.5 * v) / l)), 255], ((y + (slot.y >> 1)) * normal.width + (left >> 1) + (slot.x >> 1) + x) * 4)
+    }
+}
+
+/** Darkens a sheet from its first row on. */
+function shade(extra: Rgba, left: number, slot: Slot, at: (row: number) => number): void {
+  for (let y = 0; y < slot.height >> 1; y++) for (let x = 0; x < slot.width >> 1; x++) extra.data[((y + (slot.y >> 1)) * extra.width + (left >> 1) + (slot.x >> 1) + x) * 4 + 2] = Math.round(255 * at((2 * y) / slot.height))
+}
+
+/** Three places of the skin each that carry the shoe: heel and ball, and for shafts a ring around the leg. */
+function anchorsOf(last: Last, side: Side, rest: Float32Array, model: ShoesInput['model'], skinVertices: number): [number, number, number][] {
+  const mine: number[] = []
+  const wanted = new Set(['foot', 'ball', 'calf'].map((name) => BONE[`${name}_${side}`]))
+  for (let v = 0; v < skinVertices; v++) if (wanted.has(model.skinBones[v * 4]) && rest[v * 3 + 1] < 0.2) mine.push(v)
+  const own = intoShoe(last, Float32Array.from({ length: mine.length * 3 }, (_, i) => rest[mine[(i / 3) | 0] * 3 + (i % 3)]))
+  const nearest = (x: number, y: number, z: number) => {
+    let [best, least] = [0, Infinity]
+    for (let i = 0; i < mine.length; i++) {
+      const d = (own[i * 3] - x) ** 2 + (own[i * 3 + 1] - y) ** 2 + (own[i * 3 + 2] - z) ** 2
+      if (d < least) [best, least] = [mine[i], d]
+    }
+    return best
+  }
+  const { length, ankle } = last.form
+  return [
+    [nearest(0, 0.02, 0), nearest(0.06, 0.015, 0.68 * length), nearest(-0.06, 0.015, 0.7 * length)],
+    [nearest(0.05, 0.1, ankle[2] - 0.02), nearest(-0.05, 0.1, ankle[2] - 0.02), nearest(0, 0.1, ankle[2] + 0.08)],
+  ]
+}
+
+function joinParts(garment: FoundGarment, parts: { m: Made; side: Side; x: number }[], slots: Record<Id, Slot>, { rest, model, skinVertices }: Pick<ShoesInput, 'rest' | 'model' | 'skinVertices'>, height: number, open: boolean): Omit<ScanGarment, 'maps'> {
+  const lists = { bindIds: [] as number[], bindWeights: [] as number[], offsets: [] as number[], uvs: [] as number[], indices: [] as number[], bones: [] as number[], weights: [] as number[] }
+  const point = (v: number): Vec3 => [rest[v * 3], rest[v * 3 + 1], rest[v * 3 + 2]]
+  for (const { m, side, x: left } of parts) {
+    const anchors = anchorsOf(m.last, side, rest, model, skinVertices)
+    const frames = anchors.map((ids) => {
+      const [a, b, c] = ids.map(point)
+      const [e, f] = [sub(b, a), sub(c, a)]
+      const n = cross(e, f)
+      return { ids, a, e, f, n, area: dot(n, n) }
+    })
+    for (const s of m.sheets) {
+      if (open && s.id === 'lining') continue
+      const first = lists.uvs.length / 2
+      const slot = slots[s.id]
+      for (let r = 0; r <= s.rows; r++)
+        for (let c = 0; c <= s.columns; c++) {
+          const i = r * (s.columns + 1) + c
+          const p: Vec3 = [s.rest[i * 3], s.rest[i * 3 + 1], s.rest[i * 3 + 2]]
+          const { ids, a, e, f, n, area } = frames[p[1] > 0.1 ? 1 : 0]
+          const d = sub(p, a)
+          const v = dot(cross(d, f), n) / area
+          const w = dot(cross(e, d), n) / area
+          lists.bindIds.push(...ids)
+          lists.bindWeights.push(1 - v - w, v, w)
+          for (let k = 0; k < 3; k++) lists.offsets.push(d[k] - v * e[k] - w * f[k])
+          const [x, y] = placeIn(s.id, s.columns, s.rows, c, r, slot)
+          lists.uvs.push((left + slot.x + x) / (WIDE * 2), 1 - (slot.y + y) / height)
+          for (let k = 0; k < 4; k++) {
+            lists.bones.push(s.bones[i * 4 + k])
+            lists.weights.push(s.weights[i * 4 + k])
+          }
+        }
+      for (const i of s.faces) lists.indices.push(first + i)
+    }
+  }
+  return {
+    id: garment.id,
+    label: garment.label,
+    slot: garment.slot,
+    layer: garment.layer,
+    bindIds: Uint16Array.from(lists.bindIds),
+    bindWeights: Float32Array.from(lists.bindWeights),
+    offsets: Float32Array.from(lists.offsets),
+    uvs: Float32Array.from(lists.uvs),
+    indices: Uint32Array.from(lists.indices),
+    bones: Uint16Array.from(lists.bones),
+    weights: Float32Array.from(lists.weights),
+    roughness: 0.6,
+  }
+}

@@ -9,6 +9,8 @@ import { normalsOf, type Shell } from '@/fit/shell'
 import type { Back } from './back'
 import type { ClothesBake } from './clothes'
 import type { Cut } from './cuts'
+import { lightMap } from './glow'
+import type { LitMaps } from './lit'
 import type { Look } from './look'
 import { reliefMap } from './relief'
 import { between, pick, type Sample } from './sample'
@@ -113,16 +115,20 @@ export function sew(input: ClothesBake, garment: FoundGarment, cuts: Cut[], back
       if (!own) {
         const there = backs[from].tone
         const { soft } = looks[from]
-        const itself = near(cut.as[i], j / 3, looks[from].roll.columns)
+        const as = cut.as[i]
+        const painted = as >= 0 && !!backs[part].painted?.[as]
+        const itself = !painted && near(as, j / 3, looks[from].roll.columns)
         for (let k = 0; k < 3; k++) {
           const calmest = Math.max(1e-3, there[j + k])
           if (!itself) {
             // folds and creases of one place look like stains on another, so little more than the weave comes along
             const weave = Math.log(Math.max(1e-4, rgb[k] / got.lit[k]) / Math.max(1e-3, soft[j + k]))
             const stain = Math.log(Math.max(1e-3, soft[j + k]) / calmest)
-            rgb[k] = got.lit[k] * calmest * Math.exp(calm * Math.tanh(weave / calm) + STAIN * calm * Math.tanh(stain / calm))
+            rgb[k] = got.lit[k] * calmest * Math.exp(calm * Math.tanh(weave / calm) + (painted ? 0 : STAIN * calm * Math.tanh(stain / calm)))
           }
-          if (cut.as[i] >= 0) rgb[k] *= Math.min(6, Math.max(0.16, backs[part].tone[cut.as[i] * 3 + k] / calmest))
+          if (as < 0) continue
+          const most = painted ? 200 : 6
+          rgb[k] *= Math.min(most, Math.max(1 / most, backs[part].tone[as * 3 + k] / calmest))
         }
       }
       sum0 += (share * rgb[0]) / got.lit[0]
@@ -141,6 +147,8 @@ export function sew(input: ClothesBake, garment: FoundGarment, cuts: Cut[], back
   grow(color, covered, 6)
 
   const relief = reliefMap(input, cuts, mine, triangles, uv, points, normals, Math.ceil(width / 2), Math.ceil(height / 2), owner)
+
+  const maps: LitMaps = { color, normal: relief, extra: null, light: lightMap(input, garments.indexOf(garment), mine, triangles, uv, width, height) }
 
   // leave out what is transparent all over
   const kept: number[] = []
@@ -171,7 +179,7 @@ export function sew(input: ClothesBake, garment: FoundGarment, cuts: Cut[], back
     indices,
     bones: new Uint16Array(count * 4),
     weights: new Float32Array(count * 4),
-    maps: { color, normal: relief, extra: null },
+    maps,
     roughness: garment.slot === 'shoes' ? 0.55 : 0.85,
   }
   list.forEach((i, n) => {

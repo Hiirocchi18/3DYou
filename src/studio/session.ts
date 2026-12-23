@@ -112,7 +112,7 @@ export class StudioSession {
       this.view.setShape(body, this.offsets(store.getState().scan, likeness))
       this.performer = engine.performer(this.view.rig, { model, positions: this.view.basePositions })
       this.hair = engine.hair(stage, model)
-      this.hair.onScalp = (color, amount) => this.view.setScalp(color, amount)
+      this.hair.onScalp = (...scalp) => this.view.setScalp(...scalp)
       this.view.setHair(this.hair.object, () => this.hair.strands())
       this.sync()
     } catch (error) {
@@ -421,6 +421,7 @@ export class StudioSession {
     view.apply(acting)
     if (this.cloths.length) {
       const moves = spec.motion.physics && !still
+      if (moves) this.stage.touch()
       for (const cloth of this.cloths) {
         if (moves) cloth.step(dt, view.skin)
         else cloth.settle(view.skin)
@@ -498,22 +499,8 @@ export class StudioSession {
 
   /** A picture of the stage in any size. */
   still(options: Parameters<Stage['still']>[0]): Promise<Blob> {
-    const make = async () => {
-      const { stage } = this
-      const { camera } = stage
-      const { zoom } = camera
-      // the bars around the stage are not in the picture, so it needs no room for them
-      camera.zoom = 1
-      if (camera.view) camera.view.enabled = false
-      const made = stage.still(options)
-      camera.zoom = zoom
-      if (camera.view) camera.view.enabled = this.framed !== null
-      camera.updateProjectionMatrix()
-      stage.renderOnce()
-      return made
-    }
     // one after the other, because the stage makes one at a time
-    const made = this.pictures.then(make)
+    const made = this.pictures.then(() => this.stage.still(options))
     this.pictures = made.catch(() => undefined)
     return made
   }

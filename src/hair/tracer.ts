@@ -69,7 +69,7 @@ function besideFace({ views, input }: Scene, x: number, y: number, z: number, px
 }
 
 /** Lowers single locks that stand above the height of the hair around them. */
-export function lowerPeaks(scene: Scene, positions: Float32Array): void {
+export function lowerPeaks(scene: Scene, positions: Float32Array, slack = 0.001): void {
   const { head, field } = scene
   const q: Vec3 = [0, 0, 0]
   const n: Vec3 = [0, 0, 0]
@@ -77,7 +77,7 @@ export function lowerPeaks(scene: Scene, positions: Float32Array): void {
     const [x, y, z] = [positions[o], positions[o + 1], positions[o + 2]]
     const l = head.place(x, y, z, q)
     if (q[1] / l < 0.35) continue
-    const most = head.liftAt(q) + 0.001
+    const most = head.liftAt(q) + slack
     const h = field.at(x, y, z)
     if (h <= most) continue
     field.away(x, y, z, n)
@@ -139,7 +139,7 @@ export class Tracer {
     const v: Vec3 = [0, 1, 2].map((c) => n[c] * exit + this.t[c] / l) as Vec3
     const start = field.at(p[0], p[1], p[2])
     for (let c = 0; c < 3; c++) p[c] += n[c] * Math.max(0, 0.0004 - start)
-    return this.walk(p, v, 1, layer, length, this.cut.end + rand() * rand() * 0.11 - 0.015 + 0.02 * Math.sin(p[0] * 140 + roots.positions[i * 3 + 1] * 60), rand, line, roots.places[i * 3 + 2])
+    return this.walk(p, v, 1, layer, length, this.cut.end + rand() * rand() * this.cut.ragged - 0.015 + 0.02 * Math.sin(p[0] * 140 + roots.positions[i * 3 + 1] * 60), rand, line, roots.places[i * 3 + 2])
   }
 
   /** From a visible hair pixel both ways. Returns the number of points, first the scalp end. */
@@ -197,7 +197,7 @@ export class Tracer {
     }
     for (let j = back - 1; j > 0; j--) put(up[j * 3], up[j * 3 + 1], up[j * 3 + 2])
     const rest = new Float32Array(MAX_STEPS * 3)
-    const down = this.walk([...seed], [0, 0, 0], 1, 1, this.cut.long ? 1 : 0.05, Math.min(this.cut.end, seed[1] - 0.02) + rand() * rand() * 0.08 - 0.015, rand, rest, 1)
+    const down = this.walk([...seed], [0, 0, 0], 1, 1, this.cut.long ? 1 : 0.05, Math.min(this.cut.end, seed[1] - 0.02) + rand() * rand() * this.cut.ragged * 0.7 - 0.015, rand, rest, 1)
     // beside the face hair only falls; where the lines in the photo were read upside down it would make a loop
     if (this.cut.long && head.place(seed[0], seed[1], seed[2], this.q) && this.q[1] < 0.2) for (let j = 1; j < down; j++) if (rest[j * 3 + 1] > seed[1] + 0.004) return { count: 0, root }
     for (let j = 0; j < down && n < MAX_STEPS * 2; j++) put(rest[j * 3], rest[j * 3 + 1], rest[j * 3 + 2])
@@ -248,6 +248,7 @@ export class Tracer {
       }
 
       // 2. what the photo shows
+      let shown = false
       const seen = this.look(p[0], p[1], p[2])
       if (seen) {
         const { view, d } = seen
@@ -255,6 +256,7 @@ export class Tracer {
         const mask = samplePlane(view.mask, u, w)
         const surface = view.nearest(view.front, u, w)
         const covered = surface > 0 && surface < d - 0.008 && mask < 0.4
+        shown = !covered && mask > 0.5 && d < surface + 0.04
         if (!covered) {
           const depth = samplePlane(view.depth, u, w)
           const behind = d - depth
@@ -291,7 +293,17 @@ export class Tracer {
             t[0] += (gx / g) * k
             t[1] -= (gy / g) * k
           }
-          if (way > 0 && e < -3 && cut.long && p[1] < this.shoulder + 0.12) break
+          if (way > 0 && e < -1 && cut.long && p[1] < this.shoulder + 0.12) {
+            // at the edge of a shoulder the hair goes on behind it, over the background it ends
+            const past = d - surface
+            if (surface > 0 && past > -0.07 && mask < 0.4) {
+              if (past < 0.006) v[2] -= 0.5
+              const back = clamp(0.006 - past, 0, 0.0035)
+              p[0] += (p[0] / d) * back
+              p[1] += (p[1] / d) * back
+              p[2] -= back
+            } else if (e < -3) break
+          }
           if (way > 0 && e < -4 && !cut.long && travelled > length * 0.3) break
           if (way < 0 && e < -5) break
         } else inside = 1
@@ -335,8 +347,8 @@ export class Tracer {
       // the ends lie down on the shoulders, they do not climb over them
       low = Math.min(low, p[1])
       if (way > 0 && cut.long && onHead < 0.2 && p[1] > low + 0.02) break
-      // a natural edge is a shallow bow, lower in the middle
-      if (cut.long && travelled > 0.03 && p[1] < end + 0.8 * (p[0] - this.shoulderX()) ** 2) break
+      // a natural edge is a shallow bow, lower in the middle; where the photo shows more hair it goes on
+      if (!shown && cut.long && travelled > 0.03 && p[1] < end + 0.8 * (p[0] - this.shoulderX()) ** 2) break
     }
     void inside
     return count
@@ -352,14 +364,14 @@ export class Tracer {
 }
 
 /** Finds hair pixels that no strand covers and grows strands through them. */
-export function fillGaps(scene: Scene, tracer: Tracer, roots: Roots, guides: number[], line: Float32Array, keep: (count: number, root: number) => void, rand: Random, most: number, goals: readonly number[], fine = false): void {
+export function fillGaps(scene: Scene, tracer: Tracer, roots: Roots, guides: number[], line: Float32Array, keep: (count: number, root: number) => void, rand: Random, most: number, goals: readonly number[], width = 0.0028): void {
   const px = [0, 0]
   let budget = most
   for (const [k, view] of scene.views.entries()) {
     const { size, mask, depth, camera } = view
     const paint = new Float32Array(size * size)
-    // one tuft paints a disc of about its own width, or only the pixels it certainly covers
-    const brush = fine ? 0 : Math.max(1, Math.round((0.0014 * camera.focal) / depthOf(scene)))
+    // one tuft paints a disc of about its own width, or with width 0 only the pixels it certainly covers
+    const brush = width ? Math.max(1, Math.round(((width / 2) * camera.focal) / depthOf(scene))) : 0
     const draw = (from: number) => {
       for (let s = from; s < guides.length / (POINTS * 3); s++)
         for (let j = 1; j < POINTS; j++) {

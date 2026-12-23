@@ -20,14 +20,20 @@ export class PhotoHair {
   readonly camera: PhotoCamera
   /** Share of hair in each pixel. */
   readonly mask: Plane
+  /** Share of bare skin in each pixel. */
+  readonly bare: Plane
   /** Pixels to the edge of the hair, positive inside. */
   readonly edge: Plane
+  /** Pixels to bare skin inside the hair; the end of the hair against the background is no hairline. */
+  readonly skinEdge: Plane
   /** Distance along the view axis to whatever is visible, 0 for background. */
   readonly front: Plane
   /** The same for hair only, continued smoothly beyond its edge. */
   readonly depth: Plane
   /** Linear colour of the hair, continued beyond its edge. */
   readonly color: FloatImage
+  /** The picture itself, on its own finer grid. */
+  private readonly source: PhotoSurface['view']
   /** Line direction as (cos 2a, sin 2a) times how clearly it is visible. */
   readonly lines: FloatImage
   /** Direction from root to tip in pixels (x right, y down), about unit length. Filled by solveFlow. */
@@ -37,11 +43,13 @@ export class PhotoHair {
 
   constructor(surface: PhotoSurface, size: number) {
     const { view, camera, depth } = surface
+    this.source = view
     this.size = size
     const s = size / view.size
     this.camera = { width: size, height: size, focal: camera.focal * s, cx: camera.cx * s, cy: camera.cy * s }
     this.mask = plane(size, size)
     this.front = plane(size, size)
+    this.bare = plane(size, size)
     const linear = floatImage(size, size, 3)
     const n = Math.max(1, Math.round(1 / s))
     for (let y = 0; y < size; y++)
@@ -53,6 +61,7 @@ export class PhotoHair {
             const at = Math.min(view.size - 1, Math.floor((y + (j + 0.5) / n) / s)) * view.size + Math.min(view.size - 1, Math.floor((x + (k + 0.5) / n) / s))
             const m = view.classes.hair.data[at] * view.matte.data[at]
             this.mask.data[i] += m / (n * n)
+            this.bare.data[i] += ((view.classes.faceSkin.data[at] + view.classes.bodySkin.data[at]) * view.matte.data[at]) / (n * n)
             const w = m * m + 1e-4
             weight += w
             for (let c = 0; c < 3; c++) linear.data[i * 3 + c] += w * byteToLinear(view.image.data[at * 4 + c])
@@ -62,6 +71,7 @@ export class PhotoHair {
       }
     this.keepLargeParts()
     this.edge = signedDistance(this.mask)
+    this.skinEdge = signedDistance({ width: size, height: size, data: this.mask.data.map((m, i) => Math.max(m, 1 - this.bare.data[i])) })
     // Edge pixels mix hair with what is behind it, so their colour comes from further inside.
     const sure = plane(size, size)
     const known = plane(size, size)
@@ -289,6 +299,22 @@ export class PhotoHair {
 
   sample(p: Plane, px: number, py: number): number {
     return samplePlane(p, px, py)
+  }
+
+  /** Linear colour at a pixel of this grid, as sharp as the picture has it. */
+  shown(px: number, py: number, out: Float32Array): void {
+    const { size, data } = { size: this.source.size, data: this.source.image.data }
+    const s = size / this.size
+    const fx = Math.min(size - 1.001, Math.max(0, px * s - 0.5))
+    const fy = Math.min(size - 1.001, Math.max(0, py * s - 0.5))
+    const [x, y] = [fx | 0, fy | 0]
+    const [tx, ty] = [fx - x, fy - y]
+    const at = (y * size + x) * 4
+    for (let c = 0; c < 3; c++) {
+      const top = byteToLinear(data[at + c]) * (1 - tx) + byteToLinear(data[at + 4 + c]) * tx
+      const low = byteToLinear(data[at + size * 4 + c]) * (1 - tx) + byteToLinear(data[at + size * 4 + 4 + c]) * tx
+      out[c] = top + (low - top) * ty
+    }
   }
 
   /** Value of the nearest pixel, for quantities that must not be blended across edges. */

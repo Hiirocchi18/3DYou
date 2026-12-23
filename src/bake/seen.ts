@@ -2,18 +2,19 @@
 import type { RenderSurface } from '@/body/surface'
 import { gaussianBlur, luminance, morph, plane, rgba, samplePlane, type Plane, type Rgba } from '@/core/image'
 import { clamp, smoothstep } from '@/core/linalg'
-import { vertexNormals } from '@/core/mesh'
+import { applyStencil, vertexNormals } from '@/core/mesh'
 import { projectPoints, rasterTriangles } from '@/core/raster'
 import type { Vec3 } from '@/core/vec'
 import { OPENINGS } from '@/fit/skin'
 import type { Detail, FaceResult } from '@/photo/types'
 import { least, shade } from './light'
 import { pores } from './pores'
+import { coverOf, DEEP, grows, RIM } from './roots'
 import type { Shown } from './settle'
-import { channelsOf, hueByte, LIPS, ofBytes, shareByte, USUAL, usualLight, WHITE, type CastShadows } from './shadows'
+import { BROWS, channelsOf, fan, hueByte, hueOf, LIPS, ofBytes, shareByte, USUAL, usualLight, WHITE, type CastShadows } from './shadows'
 import { HAIR, SKIN, type Shot } from './shot'
 import { encodeNormal, uvGradients } from './tangent'
-import { EPS, linear, lookup, toByte } from './texels'
+import { EPS, linear, toByte } from './texels'
 
 export interface SkinPhoto {
   /** Skin vertices in the space of the photo's camera. */
@@ -26,6 +27,8 @@ export interface SkinPhoto {
   tone: Vec3
   /** Shadows that something throws on the skin. */
   cast: CastShadows
+  /** Where a beard darkens the skin, per skin vertex. */
+  beard: Float32Array | null
 }
 
 export interface SeenSkin {
@@ -40,11 +43,15 @@ export interface SeenSkin {
   lamp: Float32Array
   matte: Float32Array
   sheen: Plane
-  /** Per point of the surface: sum of the logs of own colour over base skin, and the weight in it. */
-  ratio: Float64Array
-  known: Float64Array
+  /** How far a texel tells the usual tone of the skin around it; how far its darkness is that of brows, lashes, beard or hair; and how far it belongs to the lips, whose own colour is `lips`. */
+  plain: Uint8Array
+  drawn: Uint8Array
+  lipped: Uint8Array
+  lips: Vec3 | null
   /** Texels to a pixel of the photo, per triangle. */
   coarseness: Float32Array
+  /** What the alpha of the skin map becomes, see roots.ts. */
+  cover: Uint8Array
 }
 
 export interface SkinMap {
@@ -59,6 +66,8 @@ export interface SkinMap {
 /** Skin may be this much lighter than its mean, in log units, before the rest counts as a highlight; and how much more is kept at most. */
 const LIGHT = 0.15
 const KEPT = 0.2
+/** Lips may be this much paler than their usual tone; whiter ones shine. */
+const PALER = 1.12
 
 /** Landmark ring around the whole face, a little inside its border. */
 const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
@@ -89,7 +98,7 @@ function faceParts(face: FaceResult | null, detail: Detail): Uint8Array {
  * Own colour of the lips without light, and where they are in the photo with soft edges. The darker half of their pixels
  * tells it, because the lighter one shines.
  */
-function lipsOf(parts: Uint8Array, { shot, detail, light, cast }: SkinPhoto): { tone: Vec3; share: (x: number, y: number) => number } | null {
+function lipsOf(parts: Uint8Array, { shot, detail, light, cast, tone: skin }: SkinPhoto): { tone: Vec3; share: (x: number, y: number) => number } | null {
   const { width, height } = detail.image
   let [x0, y0, x1, y1] = [width, height, 0, 0]
   for (let i = 0; i < parts.length; i++) {
@@ -116,7 +125,8 @@ function lipsOf(parts: Uint8Array, { shot, detail, light, cast }: SkinPhoto): { 
   if (seen.length < 40) return null
   seen.sort((a, b) => a.level - b.level)
   const middle = seen.slice(Math.floor(seen.length * 0.25), Math.ceil(seen.length * 0.6))
-  const tone = [0, 1, 2].map((k) => middle.reduce((s, p) => s + p.rgb[k], 0) / middle.length) as Vec3
+  const tone = lipTone([0, 1, 2].map((k) => middle.reduce((s, p) => s + p.rgb[k], 0) / middle.length) as Vec3, skin)
+  if (!tone) return null
   // a border around the box, so that the blur ends in it
   const edge = Math.ceil((x1 - x0) / 25)
   const [w, h] = [x1 - x0 + 1 + edge * 4, y1 - y0 + 1 + edge * 4]
@@ -134,15 +144,38 @@ function lipsOf(parts: Uint8Array, { shot, detail, light, cast }: SkinPhoto): { 
   return { tone, share }
 }
 
-/** `scalp` is 1 where hair is so short that it belongs to the texture, per point of the surface. */
-export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, scalp: Float32Array | null): SeenSkin {
-  const { points: base3, shot, detail, light, face, tone, cast } = photo
+/** Where brows and lashes are in the photo, 0 to 1. `unit` is a millimetre in its pixels. */
+function lashesOf(face: FaceResult | null, { x, y, scale }: Detail, unit: number): (x: number, y: number) => number {
+  if (!face) return () => 0
+  const rings = [...BROWS, OPENINGS[0], OPENINGS[1]].map((ring) => ring.map((id) => [(face.points[id * 3] - x) * scale, (face.points[id * 3 + 1] - y) * scale]))
+  const [left, top] = [0, 1].map((c) => Math.floor(rings.flat().reduce((s, p) => Math.min(s, p[c]), Infinity) - 8 * unit))
+  const [right, low] = [0, 1].map((c) => Math.ceil(rings.flat().reduce((s, p) => Math.max(s, p[c]), -Infinity) + 8 * unit))
+  const [brows, eyes] = [plane(right - left, low - top), plane(right - left, low - top)]
+  rings.forEach((ring, i) => fan(ring.map(([px, py]) => [px - left, py - top]), i < 2 ? 1.2 : 1, i < 2 ? brows : eyes))
+  const lashes = morph(eyes, Math.max(1, 2.2 * unit)).data
+  const soft = gaussianBlur({ ...brows, data: brows.data.map((v, i) => Math.max(v, lashes[i])) }, Math.max(0.7, 0.8 * unit))
+  return (px, py) => (px < left || py < top || px >= right || py >= low ? 0 : samplePlane(soft, px - left, py - top))
+}
+
+export interface Growth {
+  /** 1 where hair is so short that it belongs to the texture, per point of the surface. */
+  scalp: Float32Array | null
+  /** Metres behind the hairline of longer hair, per point of the surface. */
+  behind: Float32Array | null
+}
+
+export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, { scalp, behind: scalpBehind }: Growth): SeenSkin {
+  const { points: base3, shot, detail, light, face, tone, cast, beard } = photo
   const points = surface.points(base3)
   const normals = vertexNormals(points, surface.pointTris)
   const { tris, pointTris, uvs } = surface
   const gradients = uvGradients(points, pointTris, uvs, tris)
   const parts = faceParts(face, detail)
   const lips = lipsOf(parts, photo)
+  let depth = 0
+  for (let i = 2; i < base3.length; i += 3) depth -= (base3[i] * 3) / base3.length
+  const lashes = lashesOf(face, detail, (0.001 * shot.camera.focal) / depth)
+  const bearded = beard && applyStencil(surface.stencil, beard, 1)
   const weakest = least(light)
   const usual: Vec3 = [...tone]
   /** What else than skin the photo shows at a texel. */
@@ -164,13 +197,12 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
   const rgb = new Float32Array(3)
   const lit = new Float32Array(3)
   const step = new Float32Array(3)
-  const ratio = new Float64Array(surface.pointCount * 3)
-  const known = new Float64Array(surface.pointCount)
-  const from = lookup(base, size)
+  const [plain, drawn, lipped] = [0, 1, 2].map(() => new Uint8Array(size * size))
   const shown: Shown = { color: new Uint8Array(size * size * 3), lit: new Float32Array(size * size * 3), trust: new Uint8Array(size * size) }
   const lamp = new Float32Array(size * size)
   const matte = new Float32Array(size * size)
   const sheen = plane(size, size)
+  const cover = new Uint8Array(size * size).fill(255)
   // texels to a pixel of the photo, per triangle
   const flat = projectPoints(shot.camera, points)
   const area = (p: ArrayLike<number>, stride: number, a: number, b: number, c: number) => Math.abs((p[b * stride] - p[a * stride]) * (p[c * stride + 1] - p[a * stride + 1]) - (p[c * stride] - p[a * stride]) * (p[b * stride + 1] - p[a * stride + 1]))
@@ -196,7 +228,14 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
     if (w <= 0.01 || part === OPENING) return
     // within the face only strands can lie over the skin, whatever else the networks see in a beard
     const strands = shot.hairAround(at[0], at[1])
-    const own = Math.max(part ? 1 - smoothstep(0.05, 0.3, strands) : pure, onScalp * smoothstep(0.5, 0.85, share[SKIN] + share[HAIR]))
+    // the first centimetre of the hair, just as the photo shows it
+    const grown = scalpBehind ? grows(b0 * scalpBehind[a] + b1 * scalpBehind[b] + b2 * scalpBehind[c]) : 0
+    const behind = grown > 0 && strands > 0.02 ? (shot.skinAway(at[0], at[1]) * -pz) / shot.camera.focal / Math.max(0.35, facing) : 0
+    const rim = grown * (1 - smoothstep(RIM, DEEP, behind)) * smoothstep(0.5, 0.85, share[SKIN] + share[HAIR])
+    /** How much this texel shows hair instead of skin. */
+    const hairy = Math.max(rim, onScalp) * smoothstep(0.15, 0.6, share[HAIR])
+    const own = Math.max(part ? 1 - smoothstep(0.05, 0.3, strands) : pure, rim, onScalp * smoothstep(0.5, 0.85, share[SKIN] + share[HAIR]))
+    cover[pixel] = Math.round(255 * coverOf(rim * smoothstep(0.15, 0.6, share[HAIR]), grown * smoothstep(RIM, DEEP, behind)))
     // relief first, because the light is taken away with the normal that will be shown
     shot.normal(at[0], at[1], m)
     const turn = w * Math.min(1, 1.35 - Math.acos(Math.min(1, m[0] * n[0] + m[1] * n[1] + m[2] * n[2])))
@@ -213,7 +252,6 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
     if (rgb[0] > 0.97 && full < 0.97) rgb[0] = Math.max(rgb[0], Math.min(1.6, (rgb[1] * tone[0] * lit[0]) / Math.max(1e-3, tone[1] * lit[1])))
     sheen.data[pixel] = w * own
     const pore = Math.exp(fine(pixel, coarseness[t]))
-    const q = from(pixel)
     let before = 0
     const s = pixel * 3
     for (let k = 0; k < 3; k++) {
@@ -224,10 +262,16 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
       before += Math.log((rgb[k] + EPS) / (tone[k] + EPS)) / 3
     }
     cast.at(at[0], at[1], rgb, dark)
+    // hair has colours of its own
+    dark.share **= 1 - hairy
+    dark.warm *= 1 - hairy
+    dark.rosy *= 1 - hairy
     // the rounded shadow is taken away, so that colour times shadow gives the photo again
     let kept = ofBytes((shadow[s] = shareByte(dark.share)), (shadow[s + 1] = hueByte(dark.warm)), (shadow[s + 2] = hueByte(dark.rosy)))
     let left = channelsOf(kept)
     const lip = part && lips ? lips.share(at[0], at[1]) : 0
+    lipped[pixel] = Math.round(255 * lip)
+    drawn[pixel] = Math.round(255 * clamp(Math.max(hairy, lashes(at[0], at[1]), bearded ? b0 * bearded[a] + b1 * bearded[b] + b2 * bearded[c] : 0), 0, 1))
     let off = 0
     for (let k = 0; k < 3; k++) {
       rgb[k] /= left[k]
@@ -236,7 +280,12 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
       off += step[k] / 3
     }
     let pale = 0
-    if (off > LIGHT) {
+    if (lip > 0) {
+      const white = lip * whiteOn(rgb, usual)
+      pale = white / luminance(rgb[0], rgb[1], rgb[2])
+      for (let k = 0; k < 3; k++) rgb[k] -= white
+    }
+    if (off > LIGHT && hairy < 0.5 && lip < 0.5) {
       const { white, more } = excess(rgb, off, usual)
       pale = white / luminance(rgb[0], rgb[1], rgb[2])
       const then = left
@@ -248,8 +297,8 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
     lamp[pixel] = luminance(rgb[0] * lit[0] * left[0], rgb[1] * lit[1] * left[1], rgb[2] * lit[2] * left[2]) / Math.max(1e-4, luminance(rgb[0], rgb[1], rgb[2]))
     // burnt out highlights and coloured rim light hide the skin below them, and so do the dark gaps beside strands
     const blue = Math.log(((rgb[2] + EPS) * (usual[0] + EPS)) / ((usual[2] + EPS) * (rgb[0] + EPS)))
-    const glare = Math.max(smoothstep(0.86, 0.97, full) * smoothstep(0.15, 0.45, off), smoothstep(0.9, 1.3, off) * smoothstep(0.1, 0.3, pale) * (1 - lip), smoothstep(0.3, 0.6, blue) * smoothstep(-0.35, 0, off))
-    const gap = onScalp > 0.5 ? 0 : smoothstep(0.02, 0.12, strands) * smoothstep(-0.35, -0.8, before)
+    const glare = (1 - hairy) * Math.max(smoothstep(0.86, 0.97, full) * smoothstep(0.15, 0.45, off), smoothstep(0.9, 1.3, off) * smoothstep(0.1, 0.3, pale) * (1 - lip), smoothstep(0.3, 0.6, blue) * smoothstep(-0.35, 0, off))
+    const gap = onScalp > 0.5 ? 0 : (1 - rim) * smoothstep(0.02, 0.12, strands) * smoothstep(-0.35, -0.8, before)
     doubt.data[pixel] = 1 - own * (1 - glare) * (1 - gap)
     shown.trust[pixel] = Math.round(255 * w * own * (1 - gap))
     for (let k = 0; k < 3; k++) color.data[o + k] = toByte(rgb[k] * pore)
@@ -257,22 +306,28 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
     matte[pixel] = luminance(linear[color.data[o]], linear[color.data[o + 1]], linear[color.data[o + 2]])
     // beard, brows and deep shadow say nothing about the tone of the skin elsewhere
     const hue = Math.max(Math.abs(step[0] - off), Math.abs(step[2] - off))
-    const plain = (w * pure * (1 - lip) * (1 - doubt.data[pixel])) / (1 + (off / 0.28) ** 4 + (hue / 0.16) ** 4)
-    for (let k = 0; k < 3; k++) {
-      const r = Math.log((rgb[k] + EPS) / (linear[base.data[q + k]] + EPS)) * plain
-      ratio[a * 3 + k] += r * b0
-      ratio[b * 3 + k] += r * b1
-      ratio[c * 3 + k] += r * b2
-    }
-    known[a] += plain * b0
-    known[b] += plain * b1
-    known[c] += plain * b2
+    plain[pixel] = Math.round((255 * w * pure * (1 - lip) * (1 - doubt.data[pixel])) / (1 + (off / 0.28) ** 4 + (hue / 0.16) ** 4))
   })
 
   // keep away from strands, collars and highlights: their colour bleeds into the pixels beside them
   const margin = gaussianBlur(morph(doubt, size / 340), size / 700).data
   for (let i = 0; i < size * size; i++) color.data[i * 4 + 3] *= 1 - smoothstep(0.1, 0.7, margin[i])
-  return { color, relief, shadow, shown, lamp, matte, sheen, ratio, known, coarseness }
+  return { color, relief, shadow, shown, lamp, matte, sheen, plain, drawn, lipped, lips: lips && lips.tone, coarseness, cover }
+}
+
+/** Lips have more blood than skin, whatever shines on them. Null when this is something else, for example a mask. */
+export function lipTone(seen: Vec3, skin: Vec3): Vec3 | null {
+  const least = hueOf(skin)[1] + 0.06
+  let white = 0
+  const most = 0.6 * Math.min(...seen)
+  while (hueOf(seen.map((v) => v - white))[1] < least) if ((white += most / 24) > most) return null
+  return seen.map((v) => v - white) as Vec3
+}
+
+/** Light that a highlight adds to lips whose usual colour is `tone`. */
+function whiteOn([r, g, b]: Float32Array, tone: Vec3): number {
+  const pale = (v: number, t: number) => (v * tone[0] - r * t) / Math.max(1e-3, tone[0] - t)
+  return clamp(Math.min(pale(g, Math.min(tone[0] * 0.9, tone[1] * PALER)), pale(b, Math.min(tone[0] * 0.9, tone[2] * PALER))), 0, 0.75 * Math.min(r, g, b))
 }
 
 /**

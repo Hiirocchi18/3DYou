@@ -29,7 +29,7 @@ async function setup(q: URLSearchParams) {
   const [stage, model] = await Promise.all([Stage.create(canvas, { forceWebGL: q.get('webgl') === '1', manual: q.get('live') !== '1', quality: (q.get('quality') as Quality) ?? 'high' }), BodyModel.load()])
   const view = new AvatarView(model, stage)
   const hair = new HairView(stage, model)
-  hair.onScalp = (color, amount) => view.setScalp(color, amount)
+  hair.onScalp = (...scalp) => view.setScalp(...scalp)
   view.setHair(hair.object)
   Object.assign(window, { stage, view, hair })
   return { stage, view, model, hair }

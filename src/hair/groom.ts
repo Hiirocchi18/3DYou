@@ -4,6 +4,7 @@
  */
 import type { Strands } from '@/avatar/types'
 import type { BodyModel } from '@/body/BodyModel'
+import { percentile } from '@/core/image'
 import { clamp, lerp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import { BodyField } from './field'
@@ -41,7 +42,7 @@ export interface Groomed {
   points: Float32Array<ArrayBuffer>
   /** Per point: square root of the linear colour, and share of the length. */
   colors: Uint8Array<ArrayBuffer>
-  /** Per point: light that arrives from +x, +y, +z and from anywhere; then from -x, -y, -z. */
+  /** Per point: light that arrives from +x, +y, +z and from anywhere; then from -x, -y, -z, and what `ownFactor` packs. */
   before: Uint8Array<ArrayBuffer>
   behind: Uint8Array<ArrayBuffer>
   /** Per strand: radius, length, random number, steps of the guides per metre. */
@@ -56,6 +57,8 @@ export interface Groomed {
   mean: number
   /** Mean colour at the roots. */
   tone: Vec3
+  /** Usual colour of the hair at brightness 1. */
+  hue: Vec3
   center: Vec3
   reach: number
 }
@@ -238,17 +241,64 @@ export interface GroomJob {
   moves: boolean
   /** Fills the scalp below the hair. */
   coat: boolean
+  /** The colours were measured in a photo, with its highlights and shades in them. */
+  photo?: boolean
+}
+
+/** Metres along the strands whose colours are compared with each other. */
+const REACH = 0.03
+/** Share of the contrast of the photo that belongs to the hair itself; the rest was light. */
+const OWN = 0.35
+
+/** Factor from the colour in the photo to the hair's own colour, as the fourth byte of `behind` holds it. */
+export const ownFactor = (byte: number): number => 2 ** ((byte - 128) / 32)
+
+/**
+ * A photo shows black hair with white highlights and blond hair with black gaps. In other light those would be stains, so
+ * every point also gets the factor that takes it to the brightness that is usual at this distance from the roots.
+ */
+function ownColors(points: Float32Array, colors: Uint8Array, behind: Uint8Array, count: number, photo: boolean): Vec3 {
+  const total = count * POINTS
+  const light = (i: number) => 0.2126 * (colors[i * 4] / 255) ** 2 + 0.7152 * (colors[i * 4 + 1] / 255) ** 2 + 0.0722 * (colors[i * 4 + 2] / 255) ** 2
+  const lists: number[][] = []
+  const shares: [number[], number[], number[]] = [[], [], []]
+  const stride = Math.max(1, Math.floor(total / 40000)) | 1
+  for (let i = 0; i < total; i += stride) {
+    const l = Math.max(0.001, light(i))
+    ;(lists[Math.floor(points[i * 4 + 3] / REACH)] ??= []).push(l)
+    for (let c = 0; c < 3; c++) shares[c].push((colors[i * 4 + c] / 255) ** 2 / l)
+  }
+  const hue = shares.map((list) => (list.length ? percentile(list, 0.5) : 1)) as Vec3
+  let last = 0
+  // thin bins at the longest tips follow the hair before them
+  const usual = Array.from(lists, (list) => (last = list && (list.length > 60 || !last) ? percentile(list, 0.5) : last))
+  for (let i = 0; i < total; i++) {
+    if (!photo) {
+      behind[i * 4 + 3] = 128
+      continue
+    }
+    const f = Math.min(usual.length - 1.001, Math.max(0, points[i * 4 + 3] / REACH - 0.5))
+    const k = Math.floor(f)
+    const goal = usual.length > 1 ? usual[k] + (usual[k + 1] - usual[k]) * (f - k) : usual[0]
+    const l = Math.max(0.0008, light(i))
+    behind[i * 4 + 3] = clamp(128 + 32 * Math.log2(((goal || l) / l) ** (1 - OWN)), 0, 255)
+  }
+  return hue
 }
 
 /** A patch of skin: the strands that grow on it or, between the locks of a style, next to it. */
 interface Patch {
   list: number[]
   bare?: Vec3
+  /** Patches to the hairline, where the undercoat would show as a dark border. Left out when it is far. */
+  rim?: number
 }
 
+const patchKey = (p: ArrayLike<number>, o = 0) => `${Math.floor(p[o] / PATCH)},${Math.floor(p[o + 1] / PATCH)},${Math.floor(p[o + 2] / PATCH)}`
+
 /** Cuts the skin below a hairstyle into small patches, with those that lie bare between roots. */
-function skinPatches({ positions }: Strands, rooted: number[], field: BodyField): Patch[] {
-  const key = (p: ArrayLike<number>, o = 0) => `${Math.floor(p[o] / PATCH)},${Math.floor(p[o + 1] / PATCH)},${Math.floor(p[o + 2] / PATCH)}`
+function skinPatches({ positions }: Strands, rooted: number[], field: BodyField): { patches: Patch[]; inner: Set<string> } {
+  const key = patchKey
   const patches = new Map<string, Patch>()
   for (const s of rooted) {
     const place = key(positions, s * wide)
@@ -260,36 +310,53 @@ function skinPatches({ positions }: Strands, rooted: number[], field: BodyField)
   const full = new Set(patches.keys())
   const n: Vec3 = [0, 0, 0]
   const side: Vec3 = [0, 0, 0]
-  const near = (from: number, turn: number, far: number): Vec3 => {
+  const near = (from: number, turn: number, far: number, at: ArrayLike<number> = positions): Vec3 => {
     const p: Vec3 = [0, 0, 0]
-    field.away(positions[from], positions[from + 1], positions[from + 2], n)
+    field.away(at[from], at[from + 1], at[from + 2], n)
     // two directions across the skin
     const l = Math.hypot(n[2], n[0]) || 1
     side[0] = n[2] / l
     side[2] = -n[0] / l
     const up = [n[1] * side[2], n[2] * side[0] - n[0] * side[2], -n[1] * side[0]]
-    for (let c = 0; c < 3; c++) p[c] = positions[from + c] + (side[c] * Math.cos(turn) + up[c] * Math.sin(turn)) * far
+    for (let c = 0; c < 3; c++) p[c] = at[from + c] + (side[c] * Math.cos(turn) + up[c] * Math.sin(turn)) * far
     const d = field.at(p[0], p[1], p[2])
     field.away(p[0], p[1], p[2], n)
     for (let c = 0; c < 3; c++) p[c] -= n[c] * d
     return p
   }
-  for (const { list } of grown)
+  for (const patch of grown) {
+    const { list } = patch
     for (let k = 0; k < 8; k++) {
       const turn = (k * Math.PI) / 4
       const from = list[0] * wide
       // bare skin is a gap when roots follow on its other side, and forehead or neck when they do not
       let end = 0
       for (let far = PATCH; far < 0.036; far += PATCH) if (full.has(key(near(from, turn, far)))) end = far
+      if (end < PATCH * 2) patch.rim = 0
       for (let far = PATCH; far < end; far += PATCH) {
         const bare = near(from, turn, far)
         const place = key(bare)
         if (!patches.has(place)) patches.set(place, { list: [list[0]], bare })
       }
     }
+  }
+  // the undercoat begins a patch further in and is fine at first, because its hairs are wide
+  let border = new Set([...patches].filter(([, patch]) => patch.rim === 0).map(([place]) => place))
+  for (const ring of [1, 2, 3]) {
+    const next = new Set<string>()
+    for (const [place, patch] of patches) {
+      if (patch.rim !== undefined) continue
+      const from = patch.bare ? 0 : patch.list[0] * wide
+      for (let k = 0; k < 8 && patch.rim === undefined; k++) if (border.has(key(near(from, (k * Math.PI) / 4, PATCH, patch.bare)))) patch.rim = ring
+      if (patch.rim === ring) next.add(place)
+    }
+    border = next
+  }
+  const open = ({ rim = 9 }: Patch) => rim > 1
+  const inner = new Set([...patches].filter(([, patch]) => open(patch)).map(([place]) => place))
   // in no order, because fewer strands are drawn from afar
-  const order = [...patches.values()]
-  return Array.from(shuffled(order.length), (i) => order[i])
+  const order = [...patches.values()].filter(open)
+  return { patches: Array.from(shuffled(order.length), (i) => order[i]), inner }
 }
 
 /**
@@ -316,7 +383,8 @@ function undercoat(strands: Strands, body: ArrayLike<number>, field: BodyField):
   const key = (x: number, y: number, z: number) => (Math.floor(x / cell) + 512) * 1048576 + (Math.floor(y / cell) + 512) * 1024 + Math.floor(z / cell) + 512
   const grown = new Set<number>()
   for (const s of rooted) grown.add(key(strands.positions[s * wide], strands.positions[s * wide + 1], strands.positions[s * wide + 2]))
-  const patches = skinPatches(strands, rooted, field)
+  const { patches, inner } = skinPatches(strands, rooted, field)
+  if (!patches.length) return { strands, every: 0 }
   for (let k = 0; k < total; k++) {
     if (k % every < every - 1) {
       out.positions.set(strands.positions.subarray(from * wide, (from + 1) * wide), k * wide)
@@ -327,12 +395,12 @@ function undercoat(strands: Strands, body: ArrayLike<number>, field: BodyField):
       continue
     }
     // the same share for every patch of skin, however few hairs a style has there
-    const { list, bare } = patches[coat % patches.length]
+    const { list, bare, rim = 9 } = patches[coat % patches.length]
     const turn = Math.floor(coat++ / patches.length)
     const s = list[turn % list.length]
     const own = strandLength(strands.positions, POINTS, s)
     // nothing else covers the scalp between very short hairs
-    out.radii[k] = COAT.radius * (1.7 - 0.7 * smoothstep(0.01, 0.05, own))
+    out.radii[k] = COAT.radius * (1.7 - 0.7 * smoothstep(0.01, 0.05, own)) * (rim < 4 ? 0.25 * rim - 0.2 : 1)
     out.roots.set(strands.roots.subarray(s * 3, s * 3 + 3), k * 3)
     // hair that stands up is laid down, so that it covers as much skin as hair that is combed flat
     const step = clamp(own * 0.8, 0.014, COAT.length) / (POINTS - 1)
@@ -358,12 +426,16 @@ function undercoat(strands: Strands, body: ArrayLike<number>, field: BodyField):
     }
     const start = bare ? 0 : [0.006, 0.003].find((back) => grown.has(key(...behind(back))))
     if (start) behind(start).forEach((v, c) => (spot[c] = v))
+    let ended = false
     for (let i = 0; i < POINTS; i++) {
       const o = (k * POINTS + i) * 3
       for (let c = 0; c < 3; c++) {
         out.positions[o + c] = spot[c]
         out.colors[o + c] = strands.colors[at + c] * 0.75
       }
+      // nor does it run out of the hair
+      ended ||= i > 1 && !inner.has(patchKey(spot))
+      if (ended) continue
       const a = at + Math.min(POINTS - 2, i) * 3
       for (let c = 0; c < 3; c++) way[c] = way[c] * 0.6 + ((strands.positions[a + 3 + c] - strands.positions[a + c]) / step) * 0.4
       field.away(spot[0], spot[1], spot[2], n)
@@ -431,6 +503,7 @@ export function groom(model: BodyModel, job: GroomJob): Groomed {
   // the undercoat lies in the shade of the hair and throws none itself
   const thick = every ? strands.radii.map((r, s) => (s % every < every - 1 ? r : 0)) : strands.radii
   const { before, behind } = lightTable(positions, count, thick, field, texels)
+  const hue = ownColors(points, colors, behind, count, job.photo ?? false)
   // neighbours stay neighbours while volume, curl or the body change, so the search is done once
   const known = plans.get(job.strands)
   const plan = known?.length === job.shape.length ? known : { length: job.shape.length, ...linkGuides(positions, lengths, starts, count, rows, job.moves) }
@@ -448,6 +521,7 @@ export function groom(model: BodyModel, job: GroomJob): Groomed {
     count, every, rows, points, colors, before, behind, info, links, guides, tone, center, roots: strands.roots,
     levels: hairLevels(model, job.to),
     mean: mean / 255 / Math.max(1, count * POINTS),
+    hue,
     reach: count ? Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 : 0.01,
   }
 }

@@ -8,7 +8,10 @@ import type { FoundGarment } from '@/fit/garments'
 import { isArm, isLeg, TRUNK, type Shell } from '@/fit/shell'
 import { ARM_L, ARM_R } from '@/fit/worn'
 import type { Crop } from '@/photo/types'
+import { withoutIslands } from './borders'
+import { settleCloth } from './dye'
 import { shade } from './light'
+import { drawStripes } from './stripe'
 import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
 import type { Roll, Unrolled } from './unroll'
 
@@ -17,10 +20,10 @@ export interface Look {
   roll: Roll
   /** 1 where the photo shows this place well. */
   known: Uint8Array
-  /** 1 where it is shown so directly that nothing else may cover it. */
   /** The picture is a mixture here: cloth with skin, background or another garment. */
   mixed: Uint8Array
-    firm: Uint8Array
+  /** 1 where it is shown so directly that nothing else may cover it. */
+  firm: Uint8Array
   /** Place in the detail image. */
   x: Float32Array
   y: Float32Array
@@ -29,8 +32,15 @@ export interface Look {
   along: Float32Array
   /** Number of the garment, -1 for skin. */
   label: Int8Array
+  /** Number of the garment plus one where the photo shows it at a grazing angle: enough for its colour, not for a picture. */
+  hint?: Uint8Array
+  /** Colour (linear) that the cloth has here whatever the cells around say, and how much of it: stripes. And the garment they belong to. */
+  paint?: Float32Array
+  painted?: number
   /** Light that falls on the place in the photo. */
   lit: Float32Array
+  /** The light in which the avatar is drawn there: what the photo's light gives a surface that faces the same way. */
+  drawn?: Float32Array
   /** Own colour without that light, linear and as Lab. */
   own: Float32Array
   lab: Float32Array
@@ -42,7 +52,9 @@ export interface Look {
 const DARKEST = 0.4
 /** Cloth that turns further away from the camera than this (cosine) is only a smear, and beyond the second it may be replaced. */
 const SEEN = 0.5
-const FIRM = 0.66
+const FIRM = 0.5
+/** Down to this one its colour still tells something. */
+const HINT = 0.16
 
 export interface LookInput {
   shell: Shell
@@ -64,7 +76,12 @@ export interface LookInput {
 export function readLook(input: LookInput): Look[] {
   const arms = aroundArms(input)
   const looks = input.unrolled.rolls.map((roll) => lookOf(roll, input, arms))
-  input.garments.forEach((_, g) => brighten(looks, g))
+  input.garments.forEach(({ slot }, g) => {
+    brighten(looks, g)
+    if (slot !== 'shoes') settleCloth(looks, g)
+  })
+  looks.forEach(withoutIslands)
+  drawStripes(looks, input.garments.length)
   looks.forEach(withoutScraps)
   looks.forEach(soften)
   return looks
@@ -86,10 +103,10 @@ function aroundArms({ limbs, garments, crop, shot, points }: LookInput): Uint8Ar
 const SCRAP = 0.12
 
 /**
- * A stripe down the side of a leg shows up in the photo here and there, right where the cloth turns away. Such scraps
- * of another colour look like stains, so the plain cloth goes on instead.
+ * Scraps of another colour at the edge of what is seen look like stains, so the plain cloth goes on instead. Stripes
+ * that are drawn there already stay.
  */
-function withoutScraps({ roll, known, firm, label, lab }: Look): void {
+function withoutScraps({ roll, known, firm, label, lab, paint }: Look): void {
   if (!isArm(roll.part) && !isLeg(roll.part)) return
   const { columns: W, rows: H } = roll
   for (const g of new Set(label)) {
@@ -106,12 +123,14 @@ function withoutScraps({ roll, known, firm, label, lab }: Look): void {
       const group = [start]
       seen[start] = 1
       let edge = false
+      let drawn = false
       for (let q = 0; q < group.length; q++) {
         const c = group[q] % W
         const r = (group[q] / W) | 0
         for (let dr = -2; dr <= 2; dr++)
           for (let dc = -2; dc <= 2; dc++) {
             const j = Math.min(H - 1, Math.max(0, r + dr)) * W + ((c + dc + W) % W)
+            if (paint?.[j * 4 + 3]) drawn = true
             if (!known[j]) edge = true
             else if (odd[j] && !seen[j] && label[j] === g) {
               seen[j] = 1
@@ -119,7 +138,7 @@ function withoutScraps({ roll, known, firm, label, lab }: Look): void {
             }
           }
       }
-      if (!edge || group.length > SCRAP * mine.length) continue
+      if (drawn || !edge || group.length > SCRAP * mine.length) continue
       for (const i of group)
         for (let dr = -3; dr <= 3; dr++)
           for (let dc = -3; dc <= 3; dc++) {
@@ -178,6 +197,8 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
     along: new Float32Array(cells),
     label: new Int8Array(cells).fill(-1),
     lit: new Float32Array(cells * 3).fill(1),
+    hint: new Uint8Array(cells),
+    drawn: new Float32Array(cells * 3).fill(1),
     own: new Float32Array(cells * 3),
     lab: new Float32Array(cells * 3),
     soft: new Float32Array(cells * 3),
@@ -216,7 +237,7 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
     out.x[i] = at[0]
     out.y[i] = at[1]
     const facing = -(nx * px + ny * py + nz * pz) / Math.hypot(px, py, pz)
-    if (facing < SEEN || shot.visible(at[0], at[1], at[2], 0.008) < 0.5) continue
+    if (facing < HINT || shot.visible(at[0], at[1], at[2], 0.008) < 0.5) continue
     if (shot.material(at[0], at[1], share) < 0.6) continue
     if (share[HAIR] > 0.25 || share[CLOTH] + share[OTHER] + share[SKIN] < 0.5) continue
     // which garment
@@ -224,9 +245,20 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
     const j = Math.min(size - 1, Math.max(0, Math.floor((v - crop.cy + crop.half) * toView))) * size + Math.min(size - 1, Math.max(0, Math.floor((u - crop.cx + crop.half) * toView)))
     if (arms[j] && roll.part === TRUNK) continue
     let best = 0.5
+    let mine = -1
     garments.forEach((g, k) => {
-      if (g.share.data[j] > best) [best, out.label[i]] = [g.share.data[j], k]
+      if (g.share.data[j] > best) [best, mine] = [g.share.data[j], k]
     })
+    if (facing < SEEN) {
+      if (mine < 0) continue
+      shot.color(at[0], at[1], rgb)
+      shade(light, nx, ny, nz, lit)
+      out.hint![i] = mine + 1
+      for (let k = 0; k < 3; k++) out.own[i * 3 + k] = Math.min(1, Math.max(0.0015, rgb[k] / Math.max(DARKEST, lit[k])))
+      out.lab.set(linearToLab(out.own[i * 3], out.own[i * 3 + 1], out.own[i * 3 + 2]), i * 3)
+      continue
+    }
+    out.label[i] = mine
     if (out.label[i] < 0 && (hands[(at[1] | 0) * shot.image.width + (at[0] | 0)] || share[SKIN] < 0.5)) continue
     // a skirt is nothing but skirt: what else shows up there hangs in front of it, and none of it is on the legs
     if (skirt && (roll.part === TRUNK ? i >= skirt.row * columns && out.label[i] !== skirt.garment : isLeg(roll.part) && out.label[i] === skirt.garment)) {
@@ -257,6 +289,7 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
     shot.color(at[0], at[1], rgb)
     shade(light, m[0], m[1], m[2], lit)
     for (let k = 0; k < 3; k++) {
+      out.drawn![i * 3 + k] = lit[k]
       out.lit[i * 3 + k] = Math.max(DARKEST, lit[k])
       out.own[i * 3 + k] = Math.min(1, Math.max(0.0015, rgb[k] / out.lit[i * 3 + k]))
     }

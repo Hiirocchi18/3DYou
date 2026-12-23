@@ -22,12 +22,25 @@ export class Hairline {
   private readonly close: boolean
   private readonly px = [0, 0]
   private readonly n: Vec3 = [0, 0, 0]
+  private facing = 1
 
   constructor(scene: Scene) {
     this.scene = scene
     // hair of a few millimetres shows exactly where it grows; longer hair also falls over the skin beside it
     this.close = scene.head.height < 0.008
     this.measure()
+  }
+
+  /**
+   * How far inside the hair that the photo shows a point of the skin lies, in metres along the skin, negative outside;
+   * NaN where the photo does not show that place.
+   */
+  private depth(p: Vec3): number {
+    const m = this.seen(p)
+    if (m < 0) return NaN
+    const { views, grain } = this.scene
+    // what turns away from the camera is wider than it looks
+    return (samplePlane(m < 0.5 ? views[0].edge : views[0].skinEdge, this.px[0], this.px[1]) * grain) / Math.min(1, this.facing + 0.25)
   }
 
   /** Share of hair that the photo shows at a point of the skin, or -1 where it does not show that place. */
@@ -39,10 +52,14 @@ export class Hairline {
     const d = view.project(x, y, z, px)
     if (!view.covers(px[0], px[1])) return -1
     field.away(x, y, z, n)
-    const facing = -(n[0] * x + n[1] * y + n[2] * z) / Math.hypot(x, y, z)
+    const facing = (this.facing = -(n[0] * x + n[1] * y + n[2] * z) / Math.hypot(x, y, z))
     const front = view.nearest(view.front, px[0], px[1])
     if (facing < 0.22 || front <= 0 || front < d - 0.06) return -1
-    return samplePlane(view.mask, px[0], px[1])
+    const m = samplePlane(view.mask, px[0], px[1])
+    // at the outline of the head a pixel beside the person says nothing, nor does one on a collar
+    if (m < 0.5 && samplePlane(view.bare, px[0], px[1]) < 0.5) return -1
+    // an ear hides the scalp behind it
+    return m < 0.5 && front < d - 0.012 ? -1 : m
   }
 
   private measure(): void {
@@ -74,7 +91,7 @@ export class Hairline {
       let best = cost
       let at = 0
       for (let s = 1; s <= steps; s++) {
-        cost += hair[b][s - 1] * (close ? 1 : 0.3) - skin[b][s - 1]
+        cost += hair[b][s - 1] * (close ? 1 : 0.6) - skin[b][s - 1]
         const own = cost + 0.02 * Math.abs(s * STEP - DOWN) * total
         if (own < best) {
           best = own
@@ -97,6 +114,8 @@ export class Hairline {
         offsets[b] = near < BINS / 2 ? from * Math.exp(-near / 3) : 0
       }
     }
+    // sides that are clipped to the skin belong to the photo, which shows them; hidden places get short hair instead of none
+    for (let b = 0; b < BINS; b++) if (Math.abs(b + 0.5 - BINS / 2) > BINS * 0.17) offsets[b] = Math.min(offsets[b], 0.04)
     for (let round = 0; round < 2; round++) {
       const old = offsets.slice()
       for (let b = 0; b < BINS; b++) offsets[b] = (old[(b + BINS - 1) % BINS] + 2 * old[b] + old[(b + 1) % BINS]) / 4
@@ -109,17 +128,33 @@ export class Hairline {
     return this.offsets[i % BINS] + (this.offsets[(i + 1) % BINS] - this.offsets[i % BINS]) * (f - i)
   }
 
-  /** Density of roots, for Scalp.sample. */
-  readonly mask: RootMask = ([x, y, z], _, p) => {
+  /**
+   * How full the hair is at a place, 0 to 1: single hairs at the line, all of them a good centimetre further in. `place`
+   * is the direction on the skull, `p` the point in the space of the camera. `off` moves the line by some metres.
+   */
+  density(place: ArrayLike<number>, p: Vec3 | undefined, off = 0): number {
+    const [x, y, z] = [place[0], place[1], place[2]]
     const height = aboveHairline(x, y, z)
     if (height < -DOWN - 0.1) return 0
-    const wobble = 0.012 * (Math.sin(x * 31 + z * 17) + Math.sin(x * 57 - y * 23) * 0.6)
-    const usual = smoothstep(-0.012, 0.045, height - this.offset(x, z) + wobble)
+    const wobble = 0.0013 * (Math.sin(x * 31 + z * 17) + Math.sin(x * 57 - y * 23) * 0.6)
+    const line = (height - this.offset(x, z)) * SKULL
+    const usual = ramp(line + wobble + off)
     if (!p || z < -0.35) return usual
-    const m = this.seen(p)
-    if (m < 0) return usual
-    const shown = smoothstep(0.3, 0.7, m)
+    const inside = this.depth(p)
+    if (Number.isNaN(inside)) return usual
+    const shown = ramp(inside + off)
     // bare skin in the photo stays bare; hair in the photo grows there when it is too short to have fallen there
-    return this.close ? Math.max(shown * smoothstep(-DOWN - 0.1, -DOWN, height), usual * shown) : usual * shown
+    if (this.close) return Math.max(shown * smoothstep(-DOWN - 0.1, -DOWN, height), usual * shown)
+    // the line was only measured in broad strokes, so the photo decides close to it
+    return Math.min(shown, ramp(line + wobble + off + 0.008))
   }
+
+  /** Density of roots, for Scalp.sample. */
+  readonly mask: RootMask = (place, _, p) => this.density(place, p)
 }
+
+/** Half height of a usual skull in metres. */
+const SKULL = 0.111
+/** Metres from the first hairs to full hair. */
+const SOFT = 0.013
+const ramp = (inside: number) => smoothstep(-0.0015, SOFT, inside) ** 1.3

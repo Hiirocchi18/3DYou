@@ -68,7 +68,7 @@ export class Saver {
     const old = this.picture
     const session = this.session()
     if (session && (fresh || old?.id !== id || Date.now() - old.at > PICTURE_EVERY)) {
-      const blob = await session.still({ width: 240, height: 320 }).catch(() => old?.blob ?? null)
+      const blob = await session.still({ width: 240, height: 320, exposures: 6 }).catch(() => old?.blob ?? null)
       this.picture = { id, at: Date.now(), blob }
     }
     return { id, spec, scan, hair: { ...hair }, thumbnail: this.picture?.id === id ? this.picture.blob : null }

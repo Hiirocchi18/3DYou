@@ -31,6 +31,8 @@ interface Look {
   height?: number
   /** Leaves out clothes or hair. */
   without?: ('clothes' | 'hair')[]
+  /** Exposures that are averaged. One is fast, two dozen are what a saved picture gets. */
+  exposures?: number
 }
 
 const q = new URLSearchParams(location.search)
@@ -38,7 +40,7 @@ const canvas = document.querySelector<HTMLCanvasElement>('#view')!
 const [stage, model] = await Promise.all([Stage.create(canvas, { forceWebGL: q.get('webgl') === '1', manual: true, quality: 'high' }), BodyModel.load()])
 const view = new AvatarView(model, stage)
 const hair = new HairView(stage, model)
-hair.onScalp = (color, amount) => view.setScalp(color, amount)
+hair.onScalp = (...scalp) => view.setScalp(...scalp)
 let scan: Scan | null = null
 let spec: AvatarSpec = newAvatar()
 
@@ -106,7 +108,7 @@ Object.assign(window, {
     return { seconds: Math.round((performance.now() - started) / 1000), times, ...(await dress(result)) }
   },
   load: async (url: string) => dress(await unpackScan(new Uint8Array(await (await fetch(url)).arrayBuffer()))),
-  see: async ({ shot = 'full', orbit = 0, lift = 0, zoom = 1, light = 'photo', backdrop = 'wall', pose = 'photo', width = 900, height = 1200, without = [] }: Look) => {
+  see: async ({ shot = 'full', orbit = 0, lift = 0, zoom = 1, light = 'photo', backdrop = 'wall', pose = 'photo', width = 900, height = 1200, without = [], exposures = 1 }: Look) => {
     if (!scan) throw new Error('Load a scan first')
     const flat = light === 'flat'
     Object.assign(spec.scene, { light: flat ? 'photo' : light, backdrop, depth: 0, grain: 0, vignette: 0 })
@@ -133,7 +135,7 @@ Object.assign(window, {
     }
     hair.update(1 / 30, view.skin)
     stage.renderOnce(1 / 30)
-    return blobUrl(await stage.still({ width, height }))
+    return blobUrl(await stage.still({ width, height, exposures, patience: Infinity }))
   },
   where,
   size: () => [scan!.camera.width, scan!.camera.height],

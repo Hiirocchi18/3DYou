@@ -4,7 +4,8 @@
  * and upper back, moved by its three guides and turned towards the camera.
  */
 import { BufferAttribute, Color, DataTexture, FloatType, InstancedBufferGeometry, Matrix4, Mesh, RGBAFormat, Sphere, UnsignedByteType, Vector2, Vector3, type Camera, type Node, type PerspectiveCamera, type Renderer } from 'three/webgpu'
-import { attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cross, dot, float, floor, Fn, fract, instanceIndex, int, ivec2, length, max, min, mix, modelWorldMatrix, normalize, pow, screenSize, select, smoothstep, textureLoad, uniform, varyingProperty, vec3, vec4 } from 'three/tsl'
+import { attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cross, dot, float, floor, Fn, fract, instanceIndex, int, exp2, ivec2, length, max, min, mix, modelWorldMatrix, normalize, pow, screenCoordinate, screenSize, select, sin, smoothstep, textureLoad, uniform, varyingProperty, vec2, vec3, vec4 } from 'three/tsl'
+import { grain } from '@/render/grain'
 import type { LightUniforms } from '@/render/lightUniforms'
 import { GUIDES, PER_ROW, type Groomed } from './groom'
 import { HairMaterial } from './HairMaterial'
@@ -16,7 +17,7 @@ import type { Tint } from './tint'
 const SHADOW = 7000
 /**
  * Narrowest ribbon in pixels. The scene is drawn with four samples per pixel on a turned grid, so a ribbon a third of
- * a pixel wide still meets one sample in most rows: single hairs come out faint instead of as wires.
+ * a pixel wide still meets one sample in most rows. What is thinner in truth keeps this width and loses opacity.
  */
 const THIN = 0.34
 /** How much of the hair's own area is kept when thinner lines are not possible and strands are left out instead. */
@@ -53,6 +54,7 @@ export class StrandMesh {
     shine: uniform(0),
     moves: uniform(0),
     mean: uniform(0.1),
+    hue: uniform(new Vector3(1, 1, 1)),
     paint: uniform(0),
     color: uniform(new Color()),
     tips: uniform(new Color()),
@@ -112,6 +114,8 @@ export class StrandMesh {
     const vColor = varyingProperty('vec3', 'hairColor')
     const vBefore = varyingProperty('vec4', 'hairBefore')
     const vBehind = varyingProperty('vec4', 'hairBehind')
+    const vLock = varyingProperty('float', 'hairLock')
+    const vCover = varyingProperty('float', 'hairCover')
     const corner = attribute('position', 'vec3') as Node<'vec3'>
 
     // the types do not know that matrices have columns
@@ -161,8 +165,9 @@ export class StrandMesh {
         const world = modelWorldMatrix.mul(vec4(p, 1)).xyz.toVar()
         const line = normalize(modelWorldMatrix.mul(vec4(axis, 0)).xyz).toVar()
         const left = info.y.sub(along)
-        // cut ends are thinner; the last millimetres fade by getting narrow
-        const radius = info.x.mul(u.thick).mul(mix(float(0.75), float(1.25), info.z)).mul(smoothstep(0, info.y.mul(0.3).add(0.002), left).mul(0.75).add(0.25)).toVar()
+        // ends taper to nothing, and hairs come out of the skin thinner than they are further on
+        const taper = smoothstep(0, info.y.mul(0.35).add(0.002), left).mul(smoothstep(-0.0015, 0.004, along.add(info.y.mul(0.02))).mul(0.5).add(0.5))
+        const radius = info.x.mul(u.thick).mul(mix(float(0.75), float(1.25), info.z)).mul(taper).toVar()
         if (shadow) {
           const eye = cameraPosition.sub(world)
           return p.add(cross(line, normalize(eye)).mul(corner.x).mul(max(radius.mul(4), 0.0006)))
@@ -170,7 +175,10 @@ export class StrandMesh {
         const eye = cameraPosition.sub(world).toVar()
         const distance = length(eye).toVar()
         const pixel = distance.mul(2).div(focal.mul(screenSize.y))
-        const wide = max(radius, pixel.mul(THIN / 2).mul(smoothstep(0, info.y.mul(0.06).add(0.0005), left).mul(0.7).add(0.3))).mul(u.widen)
+        const full = radius.mul(u.widen)
+        const wide = max(full, pixel.mul(THIN / 2)).toVar()
+        vLock.assign(fract(link.x.mul(0.618).add(link.y.mul(0.377))))
+        vCover.assign(full.div(wide))
 
         const before = textureLoad(maps.before, spot).toVar()
         const behind = textureLoad(maps.behind, spot).toVar()
@@ -183,7 +191,10 @@ export class StrandMesh {
 
         // colour: the twin of tint.ts
         const raw = textureLoad(maps.colors, spot).toVar()
-        const base = raw.xyz.mul(raw.xyz)
+        const measured = raw.xyz.mul(raw.xyz).toVar()
+        // the photo has its own light in its colours; other light finds the hair as it is by itself
+        const plain = measured.mul(exp2(behind.w.mul(255).sub(128).div(32))).toVar()
+        const base = mix(mix(plain, u.hue.mul(dot(plain, vec3(0.2126, 0.7152, 0.0722))), 0.6), measured, light.photo).toVar()
         const lum = dot(base, vec3(0.2126, 0.7152, 0.0722))
         const vary = pow(max(lum.div(u.mean), 0.02), 0.75).clamp(0.25, 3)
         const end = smoothstep(0.35, 0.95, raw.w.add(info.z.sub(0.5).mul(0.25))).mul(u.tipped)
@@ -200,6 +211,10 @@ export class StrandMesh {
     material.positionNode = place(false)
     material.castShadowPositionNode = place(true)
     material.colorNode = vec4(vColor, 1)
+    // Which pixels a faint hair leaves out changes with every exposure, so that their mean is smooth
+    const dice = fract(sin(dot(screenCoordinate.xy.add(vec2(grain.mul(5.31), grain.mul(3.17))), vec2(12.9898, 78.233)).add(vBehind.w.mul(37.7))).mul(43758.5453))
+    material.maskNode = vCover.greaterThan(dice)
+    material.maskShadowNode = float(1).greaterThan(0)
     material.normalNode = normalize(vOut)
     const toRest = (d: Node<'vec3'>) => {
       // light is looked up as if the head were at rest
@@ -218,6 +233,7 @@ export class StrandMesh {
       sky: smoothstep(0.02, 0.55, vBefore.w),
       shine: u.shine,
       own: vBehind.w,
+      lock: vLock,
       photo: light.photo,
     }
     return material
@@ -242,6 +258,7 @@ export class StrandMesh {
     put(maps.links, hair.links, PER_ROW)
     u.levels.value.set(hair.levels.head, hair.levels.neck, hair.levels.back)
     u.mean.value = Math.max(0.002, hair.mean)
+    u.hue.value.set(...hair.hue)
     this.count = hair.count
     let sum = 0
     for (let i = 0; i < hair.count; i++) sum += hair.info[i * 4]
@@ -302,7 +319,8 @@ export class StrandMesh {
     const thick = this.radius * u.thick.value
     const share = Math.min(1, Math.max(0.2, (COVER * thick) / Math.max(thick, (pixel * THIN) / 2)))
     mesh.geometry.instanceCount = Math.round(this.count * Math.min(1, (share * this.keep) / this.part))
-    u.widen.value = Math.min(2.6, Math.max(1, (share * this.keep * this.count) / this.part / Math.max(1, mesh.geometry.instanceCount), 1 / this.keep) ** 0.75)
+    // the strands that are drawn stand for all of them
+    u.widen.value = Math.min(6, Math.max(1, this.count / this.part / Math.max(1, mesh.geometry.instanceCount)))
   }
 
   dispose(): void {

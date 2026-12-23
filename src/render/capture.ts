@@ -2,6 +2,10 @@ export interface StillOptions {
   width: number
   height: number
   transparent?: boolean
+  /** Exposures to average. Fewer are faster, for thumbnails. */
+  exposures?: number
+  /** Milliseconds after which no further exposure begins. */
+  patience?: number
 }
 export interface RecordOptions {
   seconds: number

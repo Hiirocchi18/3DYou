@@ -5,6 +5,7 @@
 import { Color, DataTexture, DoubleSide, FloatType, FrontSide, LinearFilter, LinearMipmapLinearFilter, MeshPhysicalNodeMaterial, NearestFilter, RepeatWrapping, RGBAFormat, SRGBColorSpace, UnsignedByteType, type Node } from 'three/webgpu'
 import { float, frontFacing, ivec2, max, mix, mx_noise_float, normalMap, oneMinus, saturate, smoothstep, texture, textureLoad, uniform, uv, varying, vec2, vec3, vertexIndex } from 'three/tsl'
 import type { GarmentPart } from '@/avatar/types'
+import { MOST_LIGHT, type LitMaps } from '@/bake/lit'
 import type { Rgba } from '@/core/image'
 import { isCloth, metresPerUv, type ClothMesh } from './cloth-mesh'
 import { isPrinted, printMask } from './prints'
@@ -85,6 +86,8 @@ export function garmentMaterial(part: GarmentPart, around?: Surroundings): MeshP
   let rough: Node<'float'> = float(fabric.roughness)
   let open: Node<'float'> = float(1)
   let slope: Node<'vec2'> = vec2(0, 0)
+  /** What the photo's light did here beyond the smooth light around the avatar. */
+  let glow: Node<'vec3'> | null = null
   const at = uv()
   const metres = metresPerUv(part.mesh)
   const plane = at.mul(metres)
@@ -129,13 +132,20 @@ export function garmentMaterial(part: GarmentPart, around?: Surroundings): MeshP
       rough = rough.mul(mix(float(0.7), float(1.15), extra.g))
       open = open.mul(extra.b)
     }
+    const { light } = maps as LitMaps
+    if (light && around) {
+      const root = texture(picture(light, false), flipped).rgb
+      glow = mix(vec3(1), root.mul(root).mul(MOST_LIGHT), around.photo)
+    }
   }
+  // a photo in its own light already shows threads and wear
+  const drawn: Node<'float'> = glow && around ? oneMinus(around.photo.mul(0.85)) : float(1)
 
   const tile = weaveTile(fabric.weave)
   if (tile) {
     const threads = texture(repeating(tile.image), at.mul(fabric.scale / tile.repeats))
     slope = slope.add(threads.xy.mul(2).sub(1.0039).mul(fabric.bump * 1.6))
-    const tone = threads.b.mul(2).sub(1.0039)
+    const tone = threads.b.mul(2).sub(1.0039).mul(drawn)
     // light threads move towards white, dark ones towards black, so that every dye keeps its character
     const lift = saturate(tone).mul(0.62)
     const drop = saturate(tone.negate()).mul(0.8)
@@ -149,7 +159,7 @@ export function garmentMaterial(part: GarmentPart, around?: Surroundings): MeshP
   if (fabric.metalness < 0.5 && fabric.weave !== 'smooth' && fabric.weave !== 'glass') {
     // uneven dye and wear over a few centimetres keeps large areas from looking printed
     const cloud = mx_noise_float(plane.mul(vec2(23, 15))).mul(0.6).add(mx_noise_float(plane.mul(vec2(61, 7))).mul(0.4))
-    tint = tint.mul(cloud.mul(fabric.weave === 'denim' ? 0.2 : fabric.weave === 'leather' || fabric.weave === 'suede' ? 0.12 : 0.05).add(1))
+    tint = tint.mul(cloud.mul(fabric.weave === 'denim' ? 0.2 : fabric.weave === 'leather' || fabric.weave === 'suede' ? 0.12 : 0.05).mul(drawn).add(1))
   }
 
   if (perVertex) {
@@ -164,7 +174,8 @@ export function garmentMaterial(part: GarmentPart, around?: Surroundings): MeshP
   // clothes of the photo hold some of its shade in their colours
   if (around) open = open.mul(maps && !('packed' in maps) ? mix(float(1), around.reach, oneMinus(around.photo).mul(0.6)) : around.reach)
   const dry = tint.mul(mix(float(0.72), float(1), outside))
-  material.colorNode = around && part.exposed ? dry.mul(mix(float(1), float(part.exposed), around.photo)) : dry
+  const lit = around && part.exposed ? dry.mul(mix(float(1), float(part.exposed), around.photo)) : dry
+  material.colorNode = glow ? lit.mul(glow) : lit
   material.roughnessNode = saturate(max(rough, 0.03))
   material.aoNode = open
   material.normalNode = normalMap(vec3(slope.mul(0.5).add(0.5), 1))

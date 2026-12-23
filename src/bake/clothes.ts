@@ -8,11 +8,14 @@ import type { FoundGarment } from '@/fit/garments'
 import { ARM_L, ARM_R, FOOT_L, FOOT_R, isLeg, LEG_L, LEG_R, SEAT, TRUNK, type Shell } from '@/fit/shell'
 import type { Crop } from '@/photo/types'
 import { backOf, closeBoots, emptyBack, openArms, usualTones, type Back } from './back'
+import { levelHem } from './borders'
 import { cutsOf, seatOf } from './cuts'
 import type { Look } from './look'
 import { compose, emptyFill, type Fill } from './quilt'
 import { sew } from './sew'
 import { shoesOn } from './last'
+import { bakeShoes, type ShoesInput } from './shoe'
+import { besideShoes } from './shoeShaft'
 import { closed, slim } from './shape'
 import { pairShoes } from './shoes'
 import type { Shot } from './shot'
@@ -33,6 +36,10 @@ export interface ClothesBake {
   /** One point per point of the shell at rest: the smooth body, and the cloth around it. */
   body: Float32Array
   outer: Float32Array
+  /** Where the feet stand in the photo. Without it shoes are only a layer over the foot. */
+  shoes?: ShoesInput | null
+  /** The photo's light without its exposure. */
+  light?: Float32Array
 }
 
 export function bakeClothes(input: ClothesBake): ScanGarment[] {
@@ -48,6 +55,10 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
     // boots have no gaps, and tights go on into the shoes
     if (isLeg(part)) for (const g of [tights, shoe]) if (g >= 0) closeBoots(look, backs[part], g)
   })
+  if (!unrolled.skirt) {
+    const [trunk, left, right] = [TRUNK, LEG_L, LEG_R].map((part) => ({ look: looks[part], back: backs[part] }))
+    levelHem(trunk, [left, right])
+  }
   openArms(looks[TRUNK], backs[TRUNK], [backs[ARM_L], backs[ARM_R]])
   backs.forEach((back, part) => {
     const look = looks[part]
@@ -68,7 +79,14 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   const folded = closed({ ...input, outer: slim(input) }, backs, fills)
   const points = shoe < 0 ? folded : shoesOn(input, folded)
   const cuts = garments.map((g, index) => cutsOf(index, g, garments, backs, fills, unrolled, looks, input.shell.crotch))
-  return garments.flatMap((g, index) => sew(input, g, cuts[index], backs, points) ?? [])
+  const { shoes, light } = input
+  const made = shoe >= 0 && shoes && light ? bakeShoes(garments[shoe], garments, shoes, { shot: input.shot, light, share: garments[shoe].share, crop: input.crop }) : null
+  return garments.flatMap((g, index) => {
+    if (index !== shoe || !made) return sew(input, g, cuts[index], backs, points) ?? []
+    const rest = besideShoes(cuts[index], looks, looks.map(({ roll }) => heightsOf(roll, input)), made.collar)
+    const more = rest && !(rest.slot === 'socks' && tights >= 0) ? sew(input, g, rest.cuts, backs, folded) : null
+    return more && rest ? [{ ...more, id: rest.id, slot: rest.slot, layer: rest.layer, label: rest.label }, made.shoes] : [made.shoes]
+  })
 }
 
 /** Height at rest of every cell. */

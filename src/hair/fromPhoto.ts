@@ -11,16 +11,20 @@ import type { PhotoHairInput, Strands } from '@/avatar/types'
 import { clamp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import { BodyField } from './field'
+import { besideFace, finish } from './finish'
 import { Hairline } from './hairline'
-import { gatherLocks, wave, type LockShape } from './locks'
+import { bundle } from './bundle'
+import { readTexture, usualTexture, type HairKind, type Texture } from './kind'
+import { gatherLocks, wave } from './locks'
 import { beardFromPhoto } from './photoBeard'
 import { paintFromPhoto } from './photoColor'
 import { readCut } from './photoCut'
 import { PhotoHead } from './photoHead'
 import { PhotoHair } from './photoView'
+import { coil, lockOf, ropeOf } from './regrow'
 import { random, Scalp, type Random, type Roots } from './scalp'
 import { hairLevels, restStrands } from './skin'
-import { despike, multiply, orderStrands, POINTS, resample, shuffled, smoothStrands } from './strands'
+import { despike, multiply, orderStrands, POINTS, resample, shuffled, smoothStrands, strandLength } from './strands'
 import { fillGaps, lowerPeaks, MAX_STEPS, strays, Tracer, trim } from './tracer'
 
 /** Share of the strands that start from the scalp. The others close gaps that the photo does not have. */
@@ -32,6 +36,8 @@ export interface PhotoHairOptions {
   /** Strands to aim for. */
   strands?: number
   seed?: number
+  /** Kind of hair, when the person says that it was misread. Left out it is read from the photo. */
+  kind?: HairKind
 }
 
 export interface Scene {
@@ -55,13 +61,15 @@ export function strandsFromPhoto(input: PhotoHairInput, options: PhotoHairOption
 }
 
 /** Strands in camera space, before they are coloured. */
-interface Growth {
+export interface Growth {
   positions: Float32Array
   radii: Float32Array
   /** Index into the roots, and number of the lock with the place in it, per strand. */
   root: Int32Array
   lock: Int32Array
   edge: Float32Array
+  /** Strands at rest, when they were laid in both poses. */
+  rest?: Float32Array
 }
 
 function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
@@ -88,12 +96,17 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
   const hairline = new Hairline(scene)
   const roots = scalp.sample(input.posed, head.cropped ? wanted : Math.round((wanted * ROOTED) / EACH), options.seed ?? 1, hairline.mask)
   if (!roots.count) return null
-  const growth = head.cropped ? cropped(scene, roots, rand) : styled(scene, roots, rand, wanted, Math.round((wanted * (1 - ROOTED)) / EACH))
+  const growth = head.cropped ? cropped(scene, roots, rand) : styled(scene, roots, rand, wanted, Math.round((wanted * (1 - ROOTED)) / EACH), options)
+  if (!head.cropped && !growth.rest) finish(scene, hairline, roots, growth, rand, wanted)
   const { positions } = growth
   const count = growth.radii.length
   const hair: Strands = { count, points: POINTS, positions, colors: new Uint8Array(count * POINTS * 3), radii: growth.radii, roots: new Uint16Array(count * 3) }
   for (let s = 0; s < count; s++) for (let c = 0; c < 3; c++) hair.roots[s * 3 + c] = roots.triangles[growth.root[s] * 3 + c]
   paintFromPhoto(scene, hair, growth, rand)
+  if (growth.rest) {
+    hair.positions = growth.rest
+    return orderStrands(hair, shuffled(count))
+  }
   hair.positions = restStrands(hairLevels(input.model, input.rest), hair.positions, POINTS, input.matrices)
   despike(hair.positions, POINTS)
   const settled = BodyField.build(input.model, input.rest)
@@ -102,9 +115,12 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
 }
 
 /** Hair with a shape of its own. */
-function styled(scene: Scene, roots: Roots, rand: Random, wanted: number, extra: number): Growth {
-  const { views, head, field } = scene
+function styled(scene: Scene, roots: Roots, rand: Random, wanted: number, extra: number, options: PhotoHairOptions): Growth {
+  const { views, head, field, input } = scene
   const cut = readCut(scene)
+  // the kind shows in lines that the coarser grid of the first view has lost
+  const sharp = options.kind ? null : new PhotoHair(input.head, input.head.view.size)
+  const texture = options.kind ? usualTexture(options.kind) : readTexture(sharp!, -input.posed[881 * 3 + 2] / sharp!.camera.focal, cut.long, head.height)
   const prior = head.readComb(views[0], field, cut.fringe)
   views[0].solveFlow(prior)
   const far = new Float32Array(views[1].size ** 2 * 2)
@@ -123,26 +139,41 @@ function styled(scene: Scene, roots: Roots, rand: Random, wanted: number, extra:
     for (const v of row) guides.push(v)
     rootOf.push(root)
   }
+  if (texture.kind === 'braids' || texture.kind === 'locs') {
+    cut.ragged = 0.03
+    const few: Roots = { ...roots, count: Math.min(roots.count, ROPES) }
+    for (let i = 0; i < few.count; i++) keep(trim(scene, line, tracer.down(few, i, rand, line), cut.long), i)
+    fillGaps(scene, tracer, few, guides, line, keep, rand, ROPES * 0.6, [1], texture.size * 0.8)
+    return roped(scene, Float32Array.from(guides), rootOf, texture, options.seed ?? 1)
+  }
   for (let i = 0; i < roots.count; i++) keep(trim(scene, line, tracer.down(roots, i, rand, line), cut.long), i)
-  fillGaps(scene, tracer, roots, guides, line, keep, rand, Math.round(extra * 0.4), cut.long ? [1, 2, 4] : [1, 2, 4, 7])
+  // curls close their gaps themselves, loose hairs between them would only blur them
+  const curls = texture.kind === 'curly' || texture.kind === 'coily'
+  fillGaps(scene, tracer, roots, guides, line, keep, rand, Math.round(extra * (curls ? 1.1 : 0.4)), cut.long ? [1, 2, 4] : [1, 2, 4, 7])
 
   let guided = Float32Array.from(guides)
   smoothStrands(guided, POINTS, 2)
-  if (cut.long) wave(scene, guided)
+  if (cut.long) {
+    wave(scene, guided)
+    besideFace(scene, guided)
+  }
   despike(guided, POINTS)
-  const locks = gatherLocks(guided, field, lockShape(head, cut.long))
-  lowerPeaks(scene, guided)
+  const locks = gatherLocks(guided, field, lockOf(texture, head.height, cut.long))
+  lowerPeaks(scene, guided, curls ? 0.001 + texture.size * 0.4 : 0.001)
   // locks leave openings between them; where the photo shows hair there, a few loose strands close them
   const before = guided.length / (POINTS * 3)
-  for (let i = 0; i < guided.length; i++) guides[i] = guided[i]
-  fillGaps(scene, tracer, roots, guides, line, keep, rand, Math.round(extra * 0.7), [1, 2, 3], true)
-  guided = Float32Array.from(guides)
+  if (!curls) {
+    for (let i = 0; i < guided.length; i++) guides[i] = guided[i]
+    fillGaps(scene, tracer, roots, guides, line, keep, rand, Math.round(extra * 0.7), [1, 2, 3], 0)
+    guided = Float32Array.from(guides)
+  }
   const total = guided.length / (POINTS * 3)
   // guides that led nowhere leave strands for the others
   const each = clamp(Math.floor(wanted / total), 4, 7)
-  const lockOf = Int32Array.from({ length: total }, (_, g) => (g < before ? locks.of[g] : 100000 + g))
+  const lockOfGuide = Int32Array.from({ length: total }, (_, g) => (g < before ? locks.of[g] : 100000 + g))
   const thick = clamp(head.height / 0.03, 0.15, 1)
-  const positions = multiply(guided, POINTS, { each, root: 0.0024, tip: cut.long ? 0.005 : 0.0024 * thick, ragged: cut.long ? 0.35 : 0.5, frizz: 0.0014 * thick, loose: 0.035 }, rand)
+  const positions = multiply(guided, POINTS, { each, root: 0.0024, tip: cut.long ? 0.005 : curls ? 0.0014 : 0.0024 * thick, ragged: cut.long ? 0.35 : 0.5, frizz: (curls ? 0.0008 : 0.0014) * thick, loose: 0.035 }, rand)
+  if (texture.kind === 'coily') coil(positions, field, texture.size, rand)
   for (let i = 0; i < positions.length; i += 3) if ((i / 3) % POINTS) field.push(positions, i, 0.0015)
   const count = positions.length / (POINTS * 3)
   const of = (list: ArrayLike<number>) => Int32Array.from({ length: count }, (_, s) => list[Math.floor(s / each)])
@@ -150,22 +181,29 @@ function styled(scene: Scene, roots: Roots, rand: Random, wanted: number, extra:
     positions,
     radii: Float32Array.from({ length: count }, () => (cut.long ? 0.000102 : 0.0001) * (0.8 + 0.4 * rand())),
     root: of(rootOf),
-    lock: of(lockOf),
+    lock: of(lockOfGuide),
     edge: Float32Array.from({ length: count }, (_, s) => clamp((locks.edge[Math.floor(s / each)] ?? 0.8) + (rand() - 0.5) * 0.3, 0, 1)),
   }
 }
 
-/** Smooth hair falls in broad flat strands, disordered lines are curls. */
-function lockShape(head: PhotoHead, long: boolean): LockShape {
-  if (long) return { size: 0.011, hold: 0.45, radius: 0, pitch: 0.1 }
-  const { mess, height } = head
-  const curls = smoothstep(0.35, 0.65, mess)
-  return {
-    size: 0.011,
-    hold: 0.7 + 0.12 * curls,
-    radius: clamp(height * 0.4, 0.002, 0.0065) * (0.3 + 0.7 * curls),
-    pitch: 0.055 - 0.03 * curls,
-  }
+/** Braids of a usual thickness on one head. */
+const ROPES = 150
+
+/** Lays braids or locs along the guides, in the pose of the photo for their colours and at rest for the avatar. */
+function roped(scene: Scene, guides: Float32Array, rootOf: number[], texture: Texture, seed: number): Growth {
+  const { input, field } = scene
+  smoothStrands(guides, POINTS, 4)
+  besideFace(scene, guides)
+  despike(guides, POINTS)
+  const count = rootOf.length
+  const lengths = Float32Array.from({ length: count }, (_, g) => strandLength(guides, POINTS, g))
+  const rope = ropeOf(texture, count, lengths.reduce((a, b) => a + b, 0))
+  const tags = Uint16Array.from({ length: count * 3 }, (_, i) => Math.floor(i / 3))
+  const shown = bundle(guides, tags, rope, field, random(seed), { lengths })
+  const settled = BodyField.build(input.model, input.rest)
+  const rest = bundle(restStrands(hairLevels(input.model, input.rest), guides, POINTS, input.matrices), tags, rope, settled, random(seed), { lengths })
+  const of = Int32Array.from({ length: shown.count }, (_, s) => shown.roots[s * 3])
+  return { positions: shown.positions, rest: rest.positions, radii: shown.radii, root: of.map((g) => rootOf[g]), lock: of, edge: new Float32Array(shown.count) }
 }
 
 /** Clipped hair: single short hairs that stand up and lean the way the hair is combed. */

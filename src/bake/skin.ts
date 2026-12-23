@@ -7,6 +7,7 @@
  */
 import type { SurfaceMaps } from '@/avatar/types'
 import { averageShape, SKIN_VERTS, type BodyModel } from '@/body/BodyModel'
+import { BONE } from '@/body/skeleton'
 import type { RenderSurface } from '@/body/surface'
 import { gaussianBlur, luminance, rgba, type Rgba } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
@@ -16,7 +17,9 @@ import { edgesOf } from '@/fit/edges'
 import { spreadValues } from '@/fit/register'
 import { Face } from '@/hair/face'
 import { aboveHairline, Scalp, skullOf } from '@/hair/scalp'
+import { evenOut, headShare } from './even'
 import { layOver } from './layers'
+import { coverOf, covers, grows } from './roots'
 import { seeSkin, type SkinMap, type SkinPhoto } from './seen'
 import { settleLight } from './settle'
 import { hueByte, ofBytes, shareByte } from './shadows'
@@ -33,6 +36,8 @@ export interface SkinBake {
   size: number
   /** Hair so short that it belongs to the texture. */
   shortHair: boolean
+  /** Metres behind the hairline of longer hair per skin vertex, see roots.ts. */
+  behind: Float32Array | null
 }
 
 /** Over this distance the colours at the edge of what the photo shows fade into the rest of the skin. */
@@ -65,12 +70,13 @@ export function beardShare(model: BodyModel): Float32Array {
   })
 }
 
-export function bakeSkin({ model, surface, photo, closeUp, base, size, shortHair }: SkinBake): SurfaceMaps {
+export function bakeSkin({ model, surface, photo, closeUp, base, size, shortHair, behind }: SkinBake): SurfaceMaps {
   const { tris, pointTris, uvs } = surface
   const xy = Float32Array.from(uvs, (v, i) => (i % 2 ? 1 - v : v) * size)
   const map: SkinMap = { surface, xy, size, base }
-  const scalp = shortHair ? applyStencil(surface.stencil, scalpOf(model), 1) : null
-  const { color, relief, shadow, shown, lamp, matte, sheen, ratio, known, coarseness } = seeSkin(map, photo, scalp)
+  const growth = { scalp: shortHair ? applyStencil(surface.stencil, scalpOf(model), 1) : null, behind: behind && !shortHair ? applyStencil(surface.stencil, behind, 1) : null }
+  const seenSkin = seeSkin(map, photo, growth)
+  const { color, relief, shadow, shown, lamp, matte, sheen, plain, cover } = seenSkin
   /** How much of each texel the photo itself has coloured. */
   const sure = Float32Array.from({ length: size * size }, (_, i) => color.data[i * 4 + 3] / 255)
   const points = surface.points(photo.points)
@@ -79,11 +85,31 @@ export function bakeSkin({ model, surface, photo, closeUp, base, size, shortHair
   const rgb = new Float32Array(3)
   const { tone } = photo
   if (closeUp) {
-    const near = seeSkin(map, closeUp, scalp)
-    layOver(map, { color, relief, shown, ratio, known, coarseness }, near, { net, share: applyStencil(surface.stencil, closeUp.share.subarray(0, SKIN_VERTS), 1), usual: tone.map((v, k) => Math.log((v + EPS) / (closeUp.tone[k] + EPS))) })
+    const near = seeSkin(map, closeUp, growth)
+    layOver(map, seenSkin, near, { net, share: applyStencil(surface.stencil, closeUp.share.subarray(0, SKIN_VERTS), 1), usual: tone.map((v, k) => Math.log((v + EPS) / (closeUp.tone[k] + EPS))) })
   }
 
+  const { bones, weights } = surface.skin
+  const [headBone, neckBone] = [BONE.head, BONE.neck_01]
+  const head = Float32Array.from({ length: surface.pointCount }, (_, i) => {
+    let sum = 0
+    for (let k = i * 4; k < i * 4 + 4; k++) if (bones[k] === headBone || bones[k] === neckBone) sum += weights[k]
+    return headShare(sum)
+  })
+  evenOut(map, seenSkin, { points, head, beard: applyStencil(surface.stencil, beardShare(model), 1) })
+
   // how much lighter or darker than the CC0 skin this person is, everywhere on the body
+  const ratio = new Float64Array(surface.pointCount * 3)
+  const known = new Float64Array(surface.pointCount)
+  rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
+    const w = plain[pixel] / 255
+    if (!w) return
+    const q = from(pixel)
+    for (const [v, part] of [[pointTris[t * 3], b0 * w], [pointTris[t * 3 + 1], b1 * w], [pointTris[t * 3 + 2], b2 * w]]) {
+      known[v] += part
+      for (let k = 0; k < 3; k++) ratio[v * 3 + k] += part * Math.log((linear[color.data[pixel * 4 + k]] + EPS) / (linear[base.data[q + k]] + EPS))
+    }
+  })
   const mean = [0, 0, 0]
   let total = 0
   for (let i = 0; i < surface.pointCount; i++) {
@@ -175,7 +201,15 @@ export function bakeSkin({ model, surface, photo, closeUp, base, size, shortHair
   const { data: gloss } = gaussianBlur(sheen, size / 2048)
   for (let i = 0; i < size * size; i++) extra.data[i * 4] = Math.round(255 * Math.sqrt(Math.min(1, gloss[i])))
   settleLight(color, extra, relief, shown, photo.light)
-  for (let i = 3; i < color.data.length; i += 4) color.data[i] = 255
+  // under the hair, and where no photo shows how it begins, the roots tell where the scalp is
+  const { behind: at } = growth
+  if (at)
+    rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
+      const far = b0 * at[pointTris[t * 3]] + b1 * at[pointTris[t * 3 + 1]] + b2 * at[pointTris[t * 3 + 2]]
+      const known = color.data[pixel * 4 + 3] / 255
+      cover[pixel] = Math.round(cover[pixel] * known + 255 * coverOf(grows(far), covers(far)) * (1 - known))
+    })
+  for (let i = 0; i < cover.length; i++) color.data[i * 4 + 3] = at ? cover[i] : 255
   for (const map of [color, relief, extra]) grow(map, covered, Math.round(size / 256))
   return { color, normal: relief, extra }
 }

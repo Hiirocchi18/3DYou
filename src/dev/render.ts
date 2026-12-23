@@ -12,7 +12,6 @@ import { BodyModel, type Expression } from '@/body/BodyModel'
 import { restPose, toPose } from '@/body/skeleton'
 import type { FaceUnit } from '@/body/sliders'
 import { AvatarView, Stage, type Shot } from '@/render'
-import type { Curve } from '@/render/Stage'
 
 declare global {
   interface Window {
@@ -133,7 +132,6 @@ async function draw(query: string): Promise<Record<string, number>> {
   Object.assign(spec.scene, { light: q.get('light') ?? 'studio', backdrop: q.get('backdrop') ?? 'wall', turn: (num('turn', 0) * Math.PI) / 180, exposure: num('exposure', 0), depth: num('depth', 0.3), grain: num('grain', 0), vignette: num('vignette', 0) })
   if (q.get('backdrop')?.match(/^[0-9a-f]{6}$/)) spec.scene.backdrop = `#${q.get('backdrop')}`
   stage.setScene(spec.scene, scan?.light)
-  if (q.has('curve')) stage.setCurve(q.get('curve') as Curve)
 
   let pose = restPose(view.rig)
   if (q.get('pose') === 'stand' || q.get('pose') === null) {

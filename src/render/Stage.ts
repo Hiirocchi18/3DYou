@@ -1,5 +1,5 @@
-import { HalfFloatType, RenderPipeline, Scene, Vector3, WebGPURenderer, type Node, type PerspectiveCamera, type Texture } from 'three/webgpu'
-import { agxToneMapping, dot, float, fract, max, min, mix, neutralToneMapping, acesFilmicToneMapping, pass, screenCoordinate, screenUV, sin, smoothstep, uniform, vec2, vec3, vec4 } from 'three/tsl'
+import { RenderPipeline, Scene, Vector3, WebGPURenderer, type Node, type PerspectiveCamera, type Texture } from 'three/webgpu'
+import { dot, float, fract, max, min, mix, screenCoordinate, screenUV, sin, smoothstep, uniform, vec2, vec3, vec4 } from 'three/tsl'
 import type { SceneSpec } from '@/avatar/spec'
 import type { OnBytes } from '@/core/load'
 import { loadAvatarAssets, type AvatarAssets } from './assets'
@@ -7,6 +7,7 @@ import type { AvatarView } from './AvatarView'
 import { BackdropNode, toScreen } from './backdrops'
 import { CameraRig, type Shot } from './camera'
 import { pictureBlob, recordCanvas, type RecordOptions, type StillOptions } from './capture'
+import { Film } from './film'
 import { Floor } from './floor'
 import { createLightUniforms, type LightUniforms } from './lightUniforms'
 import { LightRig } from './lights'
@@ -20,7 +21,9 @@ export interface StageOptions {
   manual?: boolean
 }
 
-export type Curve = 'film' | 'agx' | 'neutral' | 'aces'
+/** Exposures in a picture that is saved, and the milliseconds that slow devices spend on them at most. */
+const EXPOSURES = 24
+const PATIENCE = 4000
 
 const DEFAULT_SCENE: SceneSpec = { light: 'studio', turn: 0, exposure: 0, backdrop: 'wall', depth: 0.3, grain: 0, vignette: 0 }
 
@@ -52,17 +55,22 @@ export class Stage {
   private readonly backdrop = new BackdropNode()
   private readonly floor: Floor
   private readonly pipeline: RenderPipeline
-  private readonly scenePass: ReturnType<typeof pass>
+  private readonly film: Film
   private readonly pace: Pace
   private readonly observer: ResizeObserver
   private spec: SceneSpec = DEFAULT_SCENE
   private photoLight: Float32Array | undefined
   private applied = ''
+  /** What the last picture was made of, to notice that nothing has moved since. */
+  private readonly seen = { camera: new Float32Array(32), moves: -1 }
+  private changes = 0
   private width = 1
   private height = 1
   private last = 0
   private time = 0
   private busy = false
+  /** The scene stands still for a picture. */
+  private held = false
   private disposed = false
   private readonly u = {
     exposure: uniform(1),
@@ -112,10 +120,10 @@ export class Stage {
     this.lights = new LightRig(renderer, this.light, this.scene)
     this.floor = new Floor(this.backdrop.shade, this.lights.key)
     this.scene.add(this.lights.group, this.floor.group)
-    this.scenePass = pass(this.scene, this.rig.camera, { samples: 4, type: HalfFloatType })
+    this.film = new Film(renderer, (light) => this.tone(light))
     this.pipeline = new RenderPipeline(renderer)
     this.pipeline.outputColorTransform = false
-    this.pipeline.outputNode = this.develop('film')
+    this.pipeline.outputNode = this.develop()
     this.pace = new Pace(options.quality ?? 'high')
     this.applyQuality()
     this.observer = new ResizeObserver(() => this.resize())
@@ -150,22 +158,21 @@ export class Stage {
 
   // --- picture ---
 
-  /** From light in the scene to colours on the screen. */
-  private develop(curve: Curve): Node {
+  /** From light in the scene to what the screen can show of it, both times alpha. */
+  private tone(drawn: Node<'vec4'>): Node<'vec4'> {
     const { u } = this
-    const drawn = this.scenePass
     const alpha = drawn.a.clamp(0, 1)
     const light = drawn.rgb.div(max(alpha, float(1e-4))).mul(u.exposure)
-    const curves: Record<Curve, () => Node<'vec3'>> = {
-      film: () => filmCurve(light),
-      agx: () => agxToneMapping(light, float(1.25)) as Node<'vec3'>,
-      neutral: () => neutralToneMapping(light, float(1)) as Node<'vec3'>,
-      aces: () => acesFilmicToneMapping(light, float(1)) as Node<'vec3'>,
-    }
-    const toned = mix(curves[curve](), light.clamp(0, 1), u.plain)
+    return vec4(mix(filmCurve(light), light.clamp(0, 1), u.plain).mul(alpha), alpha)
+  }
+
+  /** The avatar in front of its backdrop, as colours of the screen. */
+  private develop(): Node {
+    const { u } = this
+    const { a: alpha, rgb: toned } = this.film.picture
     const behind = this.backdrop.node.mul(float(1).sub(u.cut))
     const a = alpha.add(behind.a.mul(float(1).sub(alpha)))
-    let color: Node<'vec3'> = toned.mul(alpha).add(behind.rgb.mul(float(1).sub(alpha))).div(max(a, float(1e-4)))
+    let color: Node<'vec3'> = toned.add(behind.rgb.mul(float(1).sub(alpha))).div(max(a, float(1e-4)))
     const p = screenUV.sub(0.5).mul(vec2(1, 1.1))
     color = color.mul(float(1).sub(smoothstep(0.1, 0.62, dot(p, p).mul(1.9)).mul(u.vignette).mul(0.75)))
     const coded = toScreen(max(color, vec3(0)))
@@ -176,15 +183,10 @@ export class Stage {
     return vec4(coded.add(grain).clamp(0, 1).mul(a), a)
   }
 
-  /** Other tone curves, for comparison on the dev page. */
-  setCurve(curve: Curve): void {
-    this.pipeline.outputNode = this.develop(curve)
-    this.pipeline.needsUpdate = true
-  }
-
   setScene(spec: SceneSpec, photoLight?: Float32Array): void {
     this.spec = spec
     if (photoLight) this.photoLight = photoLight
+    this.touch()
     const { u } = this
     // the surroundings are only painted again when the light itself changes
     const key = `${spec.light} ${spec.turn.toFixed(3)} ${spec.light === 'photo' ? Array.from(this.photoLight ?? [], (v) => v.toFixed(3)).join() : ''}`
@@ -205,12 +207,19 @@ export class Stage {
 
   // --- avatars ---
 
+  /** Something in the scene has changed that the stage cannot notice by itself, for example the hair has moved. */
+  touch(): void {
+    this.changes++
+  }
+
   addView(view: AvatarView): void {
+    this.touch()
     this.views.add(view)
     this.scene.add(view.root)
   }
 
   removeView(view: AvatarView): void {
+    this.touch()
     this.views.delete(view)
     this.scene.remove(view.root)
   }
@@ -258,7 +267,9 @@ export class Stage {
     this.height = h
     this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(w, h, false)
+    this.film.setSize(this.canvas.width, this.canvas.height)
     this.rig.setAspect(w / h)
+    this.touch()
   }
 
   private frame(now: number): void {
@@ -269,21 +280,43 @@ export class Stage {
   }
 
   private step(dt: number): void {
+    // a picture that is saved shows one moment
+    if (this.held) return
     this.time += dt
     for (const callback of this.callbacks) callback(dt, this.time)
     for (const view of this.views) view.update(dt)
     this.rig.update(dt)
-    this.draw()
+    this.expose(!this.moved())
+    this.develops()
   }
 
-  private draw(): void {
-    const { camera, controls } = this.rig
+  /** True when the scene or the camera is not as it was in the last picture. */
+  private moved(): boolean {
+    const { seen } = this
+    const { camera } = this.rig
     camera.updateMatrixWorld()
+    let moves = this.changes
+    for (const view of this.views) moves += view.moves
+    let same = moves === seen.moves
+    seen.moves = moves
+    ;[camera.matrixWorld, camera.projectionMatrix].forEach(({ elements }, m) => {
+      for (let i = 0; i < 16; i++) {
+        if (Math.abs(elements[i] - seen.camera[m * 16 + i]) > 1e-6) same = false
+        seen.camera[m * 16 + i] = elements[i]
+      }
+    })
+    return !same
+  }
+
+  /** Takes a picture of the scene. `still` averages it with those before. */
+  private expose(still: boolean): void {
+    const { camera, controls } = this.rig
     const { target } = controls
+    camera.updateMatrixWorld()
     const distance = camera.position.distanceTo(target)
     const half = Math.tan((camera.fov * Math.PI) / 360) * distance
     // the shadow map covers what is in the picture, plus the floor in front of the feet
-    const covered = this.lights.frame(target, Math.min(1.35, Math.max(0.16, half * Math.max(1, camera.aspect) * 1.12)))
+    const covered = this.lights.frame(target, Math.min(1.35, Math.max(0.16, half * Math.max(1, camera.aspect) * 1.12)), this.film.next(still))
     this.floor.setMap(target, this.lights.key.userData.towards as Vector3, covered)
     camera.getWorldDirection(this.forward)
     // where the floor ends: a line two and a half metres behind the avatar
@@ -292,6 +325,11 @@ export class Stage {
     const horizon = this.corner.project(camera)
     this.backdrop.follow(Math.min(3, Math.max(-1, 0.5 - horizon.y / 2)), camera.aspect, this.forward, 1)
     for (const view of this.views) this.floor.setCapsules(view.limbs())
+    this.film.expose(this.scene, camera, still)
+  }
+
+  /** Shows the picture on the canvas. */
+  private develops(): void {
     this.u.seed.value = this.spec.grain > 0 ? this.time % 10 : 0
     this.pipeline.render()
   }
@@ -303,8 +341,8 @@ export class Stage {
   }
 
   /**
-   * three.js draws the scene once per frame of its loop and reuses that picture until the next one. A picture made
-   * between two frames has to say that it is a new one, or it would be the last one, stretched.
+   * three.js draws shadows once per frame of its loop and reuses them until the next one. A picture made between two
+   * frames has to say that it is a new one.
    */
   private turnFrame(): void {
     const { _nodes } = this.renderer as unknown as { _nodes: { nodeFrame: { update(): void } } }
@@ -313,34 +351,60 @@ export class Stage {
 
   // --- pictures and films ---
 
-  /** A picture at any size. With `transparent` only the avatar is drawn, without floor and backdrop. */
-  async still({ width, height, transparent = false }: StillOptions): Promise<Blob> {
+  /**
+   * A picture at any size: the mean of many exposures. With `transparent` only the avatar is drawn, without floor and
+   * backdrop. The bars around the stage are not in it, so the view moves to the middle.
+   */
+  async still({ width, height, transparent = false, exposures = EXPOSURES, patience = PATIENCE }: StillOptions): Promise<Blob> {
     if (this.busy) throw new Error('Another picture is being made. Try again in a moment.')
     const [w, h] = [this.width, this.height]
     this.busy = true
-    const { floor, u } = this
+    const { floor, u, film, rig, canvas } = this
+    const { camera } = rig
+    const { zoom } = camera
+    const shifted = camera.view?.enabled ?? false
+    const frame = (aspect: number, plain: boolean) => {
+      camera.zoom = plain ? 1 : zoom
+      if (camera.view) camera.view.enabled = shifted && !plain
+      rig.setAspect(aspect)
+      floor.group.visible = !(plain && transparent)
+      u.cut.value = plain && transparent ? 1 : 0
+      this.lights.setQuality(plain ? 'high' : this.pace.quality)
+    }
     try {
       await Promise.all(Array.from(this.views, (view) => view.shaded()))
-      this.setSize(width, height, 1)
-      this.lights.setQuality('high')
-      floor.group.visible = !transparent
-      u.cut.value = transparent ? 1 : 0
-      const seed = u.seed.value
-      this.turnFrame()
-      this.draw()
-      u.seed.value = seed
+      this.held = true
+      frame(width / height, true)
+      film.setSize(width, height)
+      // the canvas shows its last picture meanwhile
+      const until = performance.now() + patience
+      for (let n = 0; n < exposures && (n < 1 || performance.now() < until); n++) {
+        this.turnFrame()
+        this.expose(true)
+        // lets the browser breathe
+        if (n % 4 === 3) await new Promise((resolve) => setTimeout(resolve))
+        if (this.disposed) throw new Error('The stage is gone.')
+      }
+      const { seed } = u
+      const before = seed.value
       // copied in the same task, so the enlarged canvas never reaches the screen
-      return await pictureBlob(this.canvas, width, height, () => {
-        floor.group.visible = true
-        u.cut.value = 0
-        this.lights.setQuality(this.pace.quality)
+      this.renderer.setPixelRatio(1)
+      this.renderer.setSize(width, height, false)
+      this.develops()
+      return await pictureBlob(canvas, width, height, () => {
+        seed.value = before
+        this.held = false
+        frame(w / h, false)
         this.setSize(w, h, Math.min(window.devicePixelRatio || 1, TIERS[this.pace.quality].pixelRatio) * this.pace.scale)
         this.turnFrame()
-        this.draw()
+        this.expose(false)
+        this.develops()
       })
     } finally {
-      floor.group.visible = true
-      u.cut.value = 0
+      if (this.held && !this.disposed) {
+        this.held = false
+        frame(w / h, false)
+      }
       this.busy = false
       this.resize()
     }
@@ -368,7 +432,7 @@ export class Stage {
     this.rig.dispose()
     this.lights.dispose()
     this.floor.dispose()
-    this.scenePass.dispose()
+    this.film.dispose()
     this.pipeline.dispose()
     this.assets.dispose()
     this.callbacks.clear()

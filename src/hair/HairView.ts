@@ -9,7 +9,7 @@ import type { Vec3 } from '@/core/vec'
 import type { Stage } from '@/render'
 import type { Quality } from '@/render/quality'
 import { BodyField } from './field'
-import { PLAIN, type Groomed, type HairShape } from './groom'
+import { ownFactor, PLAIN, type Groomed, type HairShape } from './groom'
 import type { HairHandlers, Layer } from './handlers'
 import { HairSim } from './sim'
 import { StrandMesh } from './StrandMesh'
@@ -53,7 +53,7 @@ const LAYERS: Layer[] = ['hair', 'beard', 'brows']
 export class HairView {
   readonly object: Object3D = new Group()
   /** Called when the shade that hair leaves on the scalp has changed, see `scalp`. */
-  onScalp: ((color: Vec3, amount: number) => void) | null = null
+  onScalp: ((color: Vec3, amount: number, own: boolean) => void) | null = null
   private readonly layers: Record<Layer, LayerState>
   private readonly call = client()
   private spec: HairSpec | null = null
@@ -77,14 +77,14 @@ export class HairView {
   }
 
   /** Colour and density of short hair and shade on the scalp, for AvatarView.setScalp. */
-  get scalp(): { color: Vec3; amount: number } {
+  get scalp(): { color: Vec3; amount: number; own: boolean } {
     const { hair } = this.layers.hair
-    if (!hair?.count || !this.spec) return { color: [0.05, 0.035, 0.025], amount: 0 }
+    if (!hair?.count || !this.spec) return { color: [0.05, 0.035, 0.025], amount: 0, own: false }
     const tint = tintOf(this.spec)
     const tone = tint.color ?? hair.tone
     // the skin of clipped hair has its colour from the photo already, long hair hides the scalp in its shade.
     // The skin takes back up to two thirds of the amount by its grain, so values above 1 mean fully covered.
-    return { color: tone.map((v) => v * 0.6) as Vec3, amount: hair.every ? 3 : this.spec.style !== 'photo' ? 1.9 : meanLength(hair) < 0.013 ? 0.7 : 1.9 }
+    return { color: tone.map((v) => v * 0.6) as Vec3, amount: hair.every ? 3 : this.spec.style !== 'photo' ? 1.9 : meanLength(hair) < 0.013 ? 0.7 : 1.9, own: this.spec.style === 'photo' && !tint.color }
   }
 
   /**
@@ -184,8 +184,8 @@ export class HairView {
 
   private tellScalp(layer: Layer): void {
     if (layer !== 'hair') return
-    const { color, amount } = this.scalp
-    this.onScalp?.(color, amount)
+    const { color, amount, own } = this.scalp
+    this.onScalp?.(color, amount, own)
   }
 
   /** Once per picture, after the skeleton has moved. `skin` holds the 56 skin matrices of the avatar. */
@@ -207,7 +207,7 @@ export class HairView {
   strands(layer: Layer = 'hair'): Strands | null {
     const { hair } = this.layers[layer]
     if (!hair?.count || !this.spec) return null
-    const { points, colors, info, every } = hair
+    const { points, colors, behind, info, every } = hair
     const list: number[] = []
     for (let s = 0; s < hair.count; s++) if (!every || s % every < every - 1) list.push(s)
     const count = list.length
@@ -218,7 +218,7 @@ export class HairView {
       for (let i = 0; i < POINTS; i++)
         for (let c = 0; c < 3; c++) {
           out.positions[(at * POINTS + i) * 3 + c] = points[(s * POINTS + i) * 4 + c]
-          out.colors[(at * POINTS + i) * 3 + c] = Math.round((colors[(s * POINTS + i) * 4 + c] / 255) ** 2 * 255)
+          out.colors[(at * POINTS + i) * 3 + c] = Math.min(255, Math.round((colors[(s * POINTS + i) * 4 + c] / 255) ** 2 * ownFactor(behind[(s * POINTS + i) * 4 + 3]) * 255))
         }
     })
     const tint = tintOf(this.spec)

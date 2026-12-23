@@ -22,6 +22,8 @@ interface Entry {
   /** Share of skin and of hair around a pixel. */
   skin: Plane
   hair: Plane
+  /** Pixels to the nearest skin. */
+  away: Plane
 }
 
 export class Shot {
@@ -52,6 +54,7 @@ export class Shot {
         border: distanceTo({ ...view.matte, data: view.matte.data.map((a) => 1 - a) }, 0.5),
         skin: gaussianBlur({ ...bodySkin, data: bodySkin.data.map((v, i) => v + faceSkin.data[i]) }, 2.2),
         hair: gaussianBlur(view.classes.hair, 4),
+        away: distanceTo({ ...bodySkin, data: bodySkin.data.map((v, i) => v + faceSkin.data[i]) }, 0.5),
       }
     })
   }
@@ -120,6 +123,12 @@ export class Shot {
   hairAround(x: number, y: number): number {
     const at = this.viewAt(x, y)
     return at ? samplePlane(at.hair, at.u, at.v) : 0
+  }
+
+  /** Pixels to the nearest skin in the photo, as far as the views reach. */
+  skinAway(x: number, y: number): number {
+    const at = this.viewAt(x, y)
+    return at ? (samplePlane(at.away, at.u, at.v) * 2 * at.view.crop.half * this.detail.scale) / at.view.size : Infinity
   }
 
   /** Camera-space normal the network saw at a pixel, or false outside the views. */

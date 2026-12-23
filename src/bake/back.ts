@@ -5,6 +5,7 @@
  */
 import { linearToLab } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
+import { evenLabels } from './borders'
 import { blur, type Look } from './look'
 import { TRUNK } from '@/fit/shell'
 import { CELL } from './unroll'
@@ -14,6 +15,8 @@ export interface Back {
   label: Int8Array
   /** Calm colour of the cloth around each cell (linear RGB), 0 where there is none. */
   tone: Float32Array
+  /** 1 where the tone is that of a stripe and has to be met, however far it is from the copied cloth. */
+  painted?: Uint8Array
 }
 
 /** Cells over which tones are averaged: far around the body, little along it. */
@@ -124,8 +127,20 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
   }
   if (roll.part === TRUNK) neckline(look, label)
   holes(look, label, tone)
+  const before = label.slice()
+  evenLabels(look, label)
+  retone(look, before, label, tone)
   settle(look, label, tone)
-  return { label, tone }
+  const { paint } = look
+  if (!paint) return { label, tone }
+  const painted = new Uint8Array(cells)
+  for (let i = 0; i < cells; i++) {
+    const s = paint[i * 4 + 3]
+    if (!s || label[i] !== look.painted || known[i]) continue
+    for (let k = 0; k < 3; k++) tone[i * 3 + k] += (paint[i * 4 + k] - tone[i * 3 + k]) * s
+    painted[i] = 1
+  }
+  return { label, tone, painted }
 }
 
 /** Cells between a bare arm and the edge of a sleeveless top. */
@@ -448,6 +463,26 @@ function holes({ roll }: Look, label: Int8Array, tone: Float32Array): void {
         if (n) tone[j * 3 + k] = sum / n
       }
     }
+}
+
+/** Cells that went to another garment take its tone from the nearest cells that belonged to it before. */
+function retone({ roll: { columns: W, rows: H } }: Look, before: Int8Array, label: Int8Array, tone: Float32Array): void {
+  let front: number[] = []
+  const open = Uint8Array.from(label, (l, i) => (l !== before[i] ? 1 : 0))
+  for (let i = 0; i < label.length; i++) if (!open[i] && label[i] > -2) front.push(i)
+  while (front.length) {
+    const next: number[] = []
+    for (const i of front) {
+      const c = i % W
+      for (const j of [i - c + ((c + 1) % W), i - c + ((c + W - 1) % W), i - W, i + W]) {
+        if (j < 0 || j >= W * H || !open[j] || label[j] !== label[i]) continue
+        open[j] = 0
+        for (let k = 0; k < 3; k++) tone[j * 3 + k] = tone[i * 3 + k]
+        next.push(j)
+      }
+    }
+    front = next
+  }
 }
 
 /** Takes the last steps between rows out of the hidden side. */

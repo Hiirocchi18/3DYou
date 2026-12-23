@@ -14,8 +14,9 @@ export interface FibreInputs {
   open: (direction: Node<'vec3'>) => Node<'float'>
   sky: Node<'float'>
   shine: Node<'float'>
-  /** Random number of the strand. */
+  /** Random numbers of the strand and of the lock it hangs in. */
   own: Node<'float'>
+  lock: Node<'float'>
   /** 1 when only the light measured in the photo is shown. */
   photo: Node<'float'>
 }
@@ -31,7 +32,7 @@ class FibreModel extends LightingModel {
     const reflectedLight = input.reflectedLight
     const lightDirection = input.lightDirection as Node<'vec3'>
     const lightColor = input.lightColor as Node<'vec3'>
-    const { tangent, out, open, shine, own } = this.f
+    const { tangent, out, open, shine, own, lock } = this.f
     const color = diffuseColor.rgb as Node<'vec3'>
     const view = positionViewDirection
     const sinL = clamp(dot(tangent, lightDirection), -1, 1)
@@ -42,7 +43,8 @@ class FibreModel extends LightingModel {
     const around = clamp(dot(lightDirection, view).sub(sinL.mul(sinV)).div(max(cosL.mul(cosV), 0.05)), -1, 1)
     const same = around.mul(0.5).add(0.5)
     const half = sinL.add(sinV).mul(0.5)
-    const jitter = own.sub(0.5).mul(0.05)
+    // locks lie a little differently, which breaks the highlight that would run around the head as a ring
+    const jitter = own.sub(0.5).mul(0.07).add(lock.sub(0.5).mul(0.2))
     const arrives = open(lightDirection)
     // light that has passed through hair takes on its colour
     const tint = mix(vec3(1), pow(max(color, vec3(0.002)), vec3(0.35)), float(1).sub(arrives))
@@ -56,7 +58,7 @@ class FibreModel extends LightingModel {
     const through = lobe(half.sub(0.03), float(0.16)).mul(pow(float(1).sub(same), 2.5)).mul(1.5)
     // the cone of light only shows where the hair faces the lamp, else it would glow through the head
     const side = clamp(facing.mul(1.1).add(0.35), 0, 1)
-    const gloss = vec3(surface).add(color.mul(inner)).mul(side).mul(strength).add(pow(max(color, vec3(0.001)), vec3(0.65)).mul(through))
+    const gloss = vec3(surface.mul(lock.mul(1.1).add(0.3))).add(color.mul(inner)).mul(side).mul(strength).add(pow(max(color, vec3(0.001)), vec3(0.65)).mul(through))
     const power = lightColor.mul(1 / Math.PI)
     ;(reflectedLight.directDiffuse as Node<'vec3'>).addAssign(power.mul(body))
     ;(reflectedLight.directSpecular as Node<'vec3'>).addAssign(power.mul(gloss).mul(arrives.mul(arrives)).mul(cosL).mul(2.2))
@@ -68,7 +70,7 @@ class FibreModel extends LightingModel {
     const color = diffuseColor.rgb as Node<'vec3'>
     // in the light of the photo a visible strand has to look as it was photographed
     const shade = mix(sky.mul(1.15).add(0.1), smoothSky(sky), photo)
-    const gleam = float(1).sub(photo).mul(shine.mul(0.02).add(0.028)).mul(sky)
+    const gleam = float(1).sub(photo).mul(shine.mul(0.006).add(0.008)).mul(sky)
     reflectedLight.indirectDiffuse.addAssign(irradiance.add(iblIrradiance).mul(1 / Math.PI).mul(color.mul(clamp(shade, 0, 1))).add(radiance.mul(gleam)))
   }
 }

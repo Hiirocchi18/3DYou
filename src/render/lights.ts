@@ -1,5 +1,6 @@
 import { BackSide, Color, DirectionalLight, Group, LightProbe, Mesh, MeshBasicNodeMaterial, Object3D, PMREMGenerator, Scene, SphereGeometry, Vector3, type DirectionalLightShadow, type Node, type RenderTarget, type Texture, type WebGPURenderer } from 'three/webgpu'
 import { clamp, dot, exp, float, Fn, interleavedGradientNoise, mix, normalize, positionLocal, reference, screenCoordinate, smoothstep, texture, uniform, uniformArray, vec2, vec3, vogelDiskSample } from 'three/tsl'
+import { halton } from './film'
 import type { LightUniforms } from './lightUniforms'
 
 /** Kelvin-free colours: linear RGB, about 1 in the brightest channel. */
@@ -238,6 +239,8 @@ function around({ sky, horizon, ground, panels }: LightSet, turn: number): Float
 }
 
 const MAX_PANELS = 4
+/** Radius of a usual lamp, seen from the avatar: a softbox at two metres. As a share of its distance. */
+const LAMP = 0.11
 /** Samples of the soft shadow. */
 const SAMPLES = { low: 8, medium: 14, high: 22 } as const
 
@@ -425,11 +428,25 @@ export class LightRig {
     return this.current.id === 'photo' ? 0 : this.turn
   }
 
-  /** Spends the shadow map on what the camera sees: `radius` metres around `centre`. Returns the radius it covers. */
-  frame(centre: Vector3, radius: number): number {
+  /**
+   * Spends the shadow map on what the camera sees: `radius` metres around `centre`. Returns the radius it covers. Lamps have
+   * a size: when several exposures are averaged, each `exposure` gets its light from another place of the lamp.
+   */
+  frame(centre: Vector3, radius: number, exposure = 0): number {
     const { key, target } = this
     target.position.copy(centre)
-    for (const light of [key, this.rim, this.fill]) light.position.copy(light.userData.towards as Vector3).multiplyScalar(5).add(centre)
+    for (const light of [key, this.rim, this.fill]) {
+      const { x, y, z } = light.position.copy(light.userData.towards as Vector3)
+      if (exposure > 1 && light !== this.fill) {
+        const away = LAMP * this.softness * Math.sqrt(halton(exposure - 1, 5))
+        const around = halton(exposure - 1, 7) * 2 * Math.PI
+        // two directions across the light
+        const side = Math.hypot(x, z) || 1
+        const [a, b] = [(Math.cos(around) * away) / side, Math.sin(around) * away]
+        light.position.set(x + z * a - (x * y * b) / side, y + side * b, z - x * a - (z * y * b) / side)
+      }
+      light.position.multiplyScalar(5).add(centre)
+    }
     // steps of a tenth keep the shadow from swimming while the camera moves
     const r = Math.exp(Math.ceil(Math.log(radius) * 6) / 6)
     if (r !== this.mapRadius) {

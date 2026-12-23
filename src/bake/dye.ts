@@ -1,0 +1,371 @@
+/**
+ * Tells the dye of a cloth from the light that falls on it. What the photo's smooth light does not explain (a lamp at
+ * the side, the glow of an arm on white cotton, the shadow of a bag) changes slowly across the cloth, while seams,
+ * stripes and blocks of colour have sharp borders. Everything slow therefore moves from the own colour into the
+ * light, with one exception: indigo fades where it is worn, so a slow change along its own dye stays in the cloth.
+ */
+import { linearToLab } from '@/core/image'
+import { cluster } from './light'
+import { blur, type Look } from './look'
+
+/** Colours a garment is divided into before borders are judged. */
+const KINDS = 5
+/** Cells over which weave and small folds are averaged before that, and cells across which a border is judged. */
+const CALM = 3
+const STEP = 14
+/** Share of the difference between two colours that is crossed within `STEP` where one cloth is sewn to another. */
+const SHARP = 0.62
+/** Colours as close as this (in Lab, lightness x 0.6) are one cloth, however sharp the border. */
+const CLOSE = 10
+/** Largest difference in how much the brightness varies from thread to thread (in logs) within one cloth. */
+const ROUGH = 0.14
+/** Radius in cells of what counts as slow: about five centimetres in all. */
+const SLOW = 12
+/** Share of the slow changes of brightness that is light, the rest stays as shape. Colour leaves altogether. */
+const BRIGHTNESS = 0.85
+/** Keeps the noise of black cloth from counting. */
+const FLOOR = 0.006
+/** No cloth is whiter than this. */
+const WHITEST = 0.9
+
+type Triple = [number, number, number]
+
+/** Moves the slow part of the colours of one garment into its light: changes `own`, `lab` and `lit` of the looks. */
+export function settleCloth(looks: Look[], garment: number): void {
+  const mine = looks.map((look) => maskOf(look, garment))
+  const calm = looks.map((look, p) => (mine[p] ? averaged(look, mine[p], logs(look, mine[p]), CALM) : null))
+  const cells: [part: number, cell: number][] = []
+  mine.forEach((mask, p) => mask?.forEach((m, i) => m && cells.push([p, i])))
+  if (cells.length < 400) return
+  const kinds = kindsOf(looks, calm, mine, cells)
+
+  // the slow tone of each kind against what is usual for it
+  const slow = looks.map(({ roll }) => new Float32Array(roll.columns * roll.rows * 3))
+  const sure = looks.map(({ roll }) => new Float32Array(roll.columns * roll.rows))
+  for (const kind of new Set(kinds.flatMap((k) => (k ? [...new Set(k)] : [])))) {
+    if (!kind) continue
+    const masks = kinds.map((k) => (k ? Float32Array.from(k, (v) => (v === kind ? 1 : 0)) : null))
+    if (masks.reduce((s, m) => s + (m ? m.reduce((a, b) => a + b, 0) : 0), 0) < 250) continue
+    const tones = looks.map((look, p) => (masks[p] ? averaged(look, masks[p], calm[p]!, SLOW) : null))
+    const usual = [0, 1, 2].map((k) => middle(cells, (p, i) => (kinds[p]![i] === kind ? tones[p]![i * 3 + k] : NaN))) as Triple
+    masks.forEach((mask, p) =>
+      mask?.forEach((m, i) => {
+        if (!m) return
+        const off = lightOf(usual, tones[p]![i * 3] - usual[0], tones[p]![i * 3 + 1] - usual[1], tones[p]![i * 3 + 2] - usual[2])
+        for (let k = 0; k < 3; k++) slow[p][i * 3 + k] = off[k]
+        sure[p][i] = 1
+      }),
+    )
+  }
+  looks.forEach((look, p) => {
+    if (!mine[p]) return
+    const even = spreadOut(look, sure[p], slow[p])
+    const { known, label, own, lit, lab } = look
+    for (let i = 0; i < known.length; i++) {
+      if (!known[i] || label[i] !== garment) continue
+      for (let k = 0; k < 3; k++) {
+        const o = i * 3 + k
+        const s = even[o]
+        const seen = own[o] * lit[o]
+        lit[o] = Math.max(0.02, lit[o] * Math.exp(s), seen / WHITEST)
+        own[o] = Math.max(0.0015, seen / lit[o])
+      }
+      lab.set(linearToLab(own[i * 3], own[i * 3 + 1], own[i * 3 + 2]), i * 3)
+    }
+  })
+}
+
+/** The part of a slow change (in logs) that is light. */
+export function lightOf(usual: ArrayLike<number>, r: number, g: number, b: number): Triple {
+  let fade = 0
+  // blue on its own axis: the less indigo, the paler
+  const [dr, dg, db] = [Math.min(0, usual[0]), Math.min(0, usual[1]), Math.min(0, usual[2])]
+  const [grey, level] = [(dr + dg + db) / 3, (r + g + b) / 3]
+  const [cr, cg, cb] = [dr - grey, dg - grey, db - grey]
+  const colour = cr * cr + cg * cg + cb * cb
+  if (cb > Math.max(0.18, -0.2 * grey) && cb > cg && cg > cr) fade = Math.min(1.2, Math.max(-0.95, ((r - level) * cr + (g - level) * cg + (b - level) * cb) / colour))
+  const rest = [r - fade * dr, g - fade * dg, b - fade * db]
+  const mean = (rest[0] + rest[1] + rest[2]) / 3
+  return rest.map((v) => v - mean + mean * BRIGHTNESS) as Triple
+}
+
+/** Cells of the garment that show nothing but its cloth. */
+function maskOf({ known, label, mixed }: Look, garment: number): Float32Array | null {
+  let any = 0
+  const mask = Float32Array.from(known, (k, i) => {
+    const yes = k && label[i] === garment && !mixed[i] ? 1 : 0
+    any += yes
+    return yes
+  })
+  return any > 20 ? mask : null
+}
+
+const logs = ({ own }: Look, mask: Float32Array) => own.map((v, o) => (mask[(o / 3) | 0] ? Math.log(v + FLOOR) : 0))
+
+/** Mean of `values` over the cells of the mask around each cell, NaN far from all of them. */
+function averaged({ roll: { columns: W, rows: H } }: Look, mask: Float32Array, values: Float32Array, radius: number): Float32Array {
+  const out = new Float32Array(values.length)
+  const amount = blur(mask, W, H, radius)
+  for (let k = 0; k < 3; k++) {
+    const sum = blur(mask.map((m, i) => (m ? values[i * 3 + k] : 0)), W, H, radius)
+    for (let i = 0; i < mask.length; i++) out[i * 3 + k] = amount[i] > 1e-4 ? sum[i] / amount[i] : NaN
+  }
+  return out
+}
+
+/** The same map without steps, continued into the cells that have no value. */
+function spreadOut({ roll: { columns: W, rows: H } }: Look, sure: Float32Array, values: Float32Array): Float32Array {
+  const out = new Float32Array(values.length)
+  const reach = [4, 12, 40]
+  const amounts = reach.map((radius) => blur(sure, W, H, radius))
+  for (let k = 0; k < 3; k++) {
+    const own = sure.map((s, i) => (s ? values[i * 3 + k] : 0))
+    const sums = reach.map((radius) => blur(own, W, H, radius))
+    for (let i = 0; i < sure.length; i++) {
+      let left = 1
+      reach.forEach((_, n) => {
+        if (amounts[n][i] < 1e-4) return
+        const share = left * Math.min(1, amounts[n][i] * 2.5)
+        out[i * 3 + k] += (share * sums[n][i]) / amounts[n][i]
+        left -= share
+      })
+    }
+  }
+  return out
+}
+
+/** Middle of the values that are numbers. */
+function middle(cells: [number, number][], value: (part: number, cell: number) => number): number {
+  const list: number[] = []
+  for (const [p, i] of cells) {
+    const v = value(p, i)
+    if (!Number.isNaN(v)) list.push(v)
+  }
+  return Float64Array.from(list).sort()[list.length >> 1] ?? 0
+}
+
+/** Number of the cloth in every cell from 1 on, 0 outside. Colours that run into each other are one cloth in changing light. */
+function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Array | null)[], cells: [number, number][]): (Uint16Array | null)[] {
+  const features = calm.map((c) => {
+    if (!c) return null
+    const out = new Float32Array(c.length)
+    for (let o = 0; o < c.length; o += 3) {
+      if (Number.isNaN(c[o])) continue
+      const lab = linearToLab(Math.exp(c[o]), Math.exp(c[o + 1]), Math.exp(c[o + 2]))
+      out[o] = lab[0] * 0.6
+      out[o + 1] = lab[1]
+      out[o + 2] = lab[2]
+    }
+    return out
+  })
+  const step = Math.max(1, Math.floor(cells.length / 12000))
+  const some = cells.filter((_, n) => n % step === 0)
+  const picked = new Float32Array(some.length * 3)
+  some.forEach(([p, i], n) => picked.set(features[p]!.subarray(i * 3, i * 3 + 3), n * 3))
+  const { centres } = cluster(picked, some.length, KINDS)
+  const groups = mine.map((mask, p) => {
+    if (!mask) return null
+    const f = features[p]!
+    return Uint8Array.from(mask, (m, i) => {
+      if (!m) return 0
+      let best = Infinity
+      let own = 0
+      for (let g = 0; g < KINDS; g++) {
+        const d = (f[i * 3] - centres[g * 3]) ** 2 + (f[i * 3 + 1] - centres[g * 3 + 1]) ** 2 + (f[i * 3 + 2] - centres[g * 3 + 2]) ** 2
+        if (d < best) [best, own] = [d, g + 1]
+      }
+      return own
+    })
+  })
+  const areas = areasOf(looks, groups, features, calm)
+  /** Plaid stays plaid in any light. */
+  const alike = (a: number, b: number) => Math.abs(areas.rough[a] - areas.rough[b]) < ROUGH
+  const N = areas.count + 1
+  // how abruptly one area turns into another
+  const met = new Map<number, [count: number, jump: number]>()
+  areas.ids.forEach((ids, p) => {
+    if (!ids) return
+    const { columns: W, rows: H } = looks[p].roll
+    const f = features[p]!
+    for (let r = 0; r < H; r++)
+      for (let c = 0; c < W; c++) {
+        const i = r * W + c
+        if (!ids[i]) continue
+        for (const j of [r * W + ((c + STEP) % W), r + STEP < H ? i + STEP * W : i]) {
+          const [a, b] = [Math.min(ids[i], ids[j]), Math.max(ids[i], ids[j])]
+          if (!a || a === b) continue
+          let pair = met.get(a * N + b)
+          if (!pair) met.set(a * N + b, (pair = [0, 0]))
+          pair[0]++
+          pair[1] += Math.hypot(f[i * 3] - f[j * 3], f[i * 3 + 1] - f[j * 3 + 1], f[i * 3 + 2] - f[j * 3 + 2])
+        }
+      }
+  })
+  const root = Array.from({ length: N }, (_, g) => g)
+  const find = (g: number): number => (root[g] === g ? g : (root[g] = find(root[g])))
+  const { mean, tone, size } = areas
+  const toneOf = (g: number) => tone.slice(g * 3, g * 3 + 3)
+  const apart = (a: number, b: number) => [0, 1, 2].map((c) => mean[a * 3 + c] - mean[b * 3 + c])
+  /** The largest area of a group speaks for it: a chain of small steps must not lead from one cloth to another. */
+  const join = (a: number, b: number) => {
+    const [g, h] = [find(a), find(b)]
+    if (g === h) return
+    const [big, small] = size[g] >= size[h] ? [g, h] : [h, g]
+    root[small] = big
+  }
+  for (const [q, [n, jump]] of [...met].sort((a, b) => b[1][0] - a[1][0])) {
+    const [a, b] = [Math.floor(q / N), q % N]
+    const far = Math.hypot(...apart(a, b))
+    if (n <= 25 || !alike(a, b) || (far > CLOSE && jump / n > SHARP * far)) continue
+    const [g, h] = [toneOf(find(a)), toneOf(find(b))]
+    if (sameDye(g, h, 0.95, 0.4) || isGlow(g, h) || isGlow(h, g)) join(a, b)
+  }
+  // a lamp at the side and a shadow have sharp borders too: the same dye in other light, over a wide area
+  const touching = new Set<number>()
+  for (const [q, [n, jump]] of met) {
+    const [a, b] = [Math.floor(q / N), q % N]
+    const [dim, lit] = tone[a * 3] + tone[a * 3 + 1] + tone[a * 3 + 2] < tone[b * 3] + tone[b * 3 + 1] + tone[b * 3 + 2] ? [a, b] : [b, a]
+    if (n < 25 || !alike(a, b)) {
+      if (n >= 25) touching.add(q)
+      continue
+    }
+    const [low, high] = [dim, lit].map(toneOf)
+    const wide = Math.min(thick(size[a], areas.rim[a]), thick(size[b], areas.rim[b])) > WIDE
+    if ((wide && sameDye(low, high, 0.8, 0.2)) || (areas.side[lit] > 12 && thick(size[lit], areas.rim[lit]) > NARROW && size[dim] > 0.5 * size[lit] && isLamp(low, high)) || (jump / n < 0.88 * Math.hypot(...apart(a, b)) && areas.side[dim] > 12 && size[lit] > size[dim] && isGlow(low, high))) join(dim, lit)
+    else touching.add(q)
+  }
+  // cloth on both sides of an arm is the same when only its brightness differs
+  const total = new Float64Array(N * 2)
+  const sumUp = () => {
+    total.fill(0)
+    for (let g = 1; g < N; g++) {
+      const h = find(g)
+      total[h * 2] += size[g]
+      total[h * 2 + 1] += areas.rim[g]
+    }
+  }
+  sumUp()
+  const heads = [...new Set(root.map((_, g) => find(g)))].filter((g) => g && total[g * 2] > 0).sort((a, b) => total[b * 2] - total[a * 2])
+  const apartFrom = new Set<number>()
+  for (const q of touching) for (const [a, b] of [[find(Math.floor(q / N)), find(q % N)]]) apartFrom.add(a * N + b).add(b * N + a)
+  heads.forEach((g, n) => {
+    for (const h of heads.slice(0, n)) {
+      // the lit corner of a jacket may lie on another limb, where nothing else of it shows
+      const corner = areas.side[g] > 8 && total[g * 2] < 0.15 * total[h * 2] && isLamp(toneOf(h), toneOf(g))
+      if (find(h) !== h || !alike(g, h) || apartFrom.has(g * N + h) || !(corner || sameDye(toneOf(g), toneOf(h), 0.95))) continue
+      root[g] = h
+      break
+    }
+  })
+  sumUp()
+  // folds and the soft borders of shadows are narrow, and still the same cloth
+  for (const g of heads.slice().reverse()) {
+    if (find(g) !== g || thick(total[g * 2], total[g * 2 + 1]) >= NARROW) continue
+    const near = heads.find((h) => h !== g && find(h) === h && thick(total[h * 2], total[h * 2 + 1]) >= NARROW && sameDye(toneOf(g), toneOf(h), 0.95))
+    if (near) root[g] = near
+  }
+  sumUp()
+  // narrow strips lie on the soft border between two colours, or are stripes: they take the light of what is around them
+  const narrow = heads.filter((g) => find(g) === g && thick(total[g * 2], total[g * 2 + 1]) < NARROW)
+  const all = heads.reduce((s, g) => s + (find(g) === g ? total[g * 2] : 0), 0)
+  // when stripes are all there is, their mean tells the light
+  const striped = narrow.reduce((s, g) => s + total[g * 2], 0) > 0.6 * all
+  const out = Uint16Array.from(root, (_, g) => (striped && g ? 1 : narrow.includes(find(g)) ? 0 : find(g)))
+  return areas.ids.map((ids) => ids && ids.map((g) => out[g]))
+}
+
+/** Width in cells of an area that is no stripe, and of one that is wide enough to be the shadow of an arm. */
+const NARROW = 9
+const WIDE = 22
+const thick = (size: number, rim: number) => (2 * size) / Math.max(1, rim)
+
+/** Parts of a colour in logs: mean and what is left. */
+const parts = (c: number[]) => {
+  const mean = (c[0] + c[1] + c[2]) / 3
+  return { mean, rest: c.map((v) => v - mean) }
+}
+
+/** Whether two colours in logs differ by hardly more than their brightness. */
+export function sameDye(a: number[], b: number[], most: number, tint = 0.24): boolean {
+  const [p, q] = [parts(a), parts(b)]
+  return Math.abs(p.mean - q.mean) < most && Math.hypot(...p.rest.map((v, k) => v - q.rest[k])) < tint
+}
+
+/** Whether the second colour in logs may be the first one in the light of a lamp: brighter and paler, but not another dye. White panels sit on dark cloth and are far brighter still. */
+export function isLamp(low: number[], high: number[]): boolean {
+  const [dim, lit] = [parts(low), parts(high)]
+  const [weak, strong] = [Math.hypot(...dim.rest), Math.hypot(...lit.rest)]
+  const along = dim.rest.reduce((s, v, k) => s + v * lit.rest[k], 0)
+  return dim.mean > -3 && lit.mean > dim.mean + 0.3 && lit.mean < dim.mean + 2.1 && (strong < 0.3 || (along > 0.7 * weak * strong && strong < 1.3 * weak))
+}
+
+/** Whether the first colour in logs may be the second one, a white, in the glow of skin beside it. */
+export function isGlow(low: number[], high: number[]): boolean {
+  const [dim, lit] = [parts(low), parts(high)]
+  return lit.mean > -1 && Math.hypot(...lit.rest) < 0.35 && dim.mean > lit.mean - 1 && dim.rest[0] > dim.rest[1] && dim.rest[1] > dim.rest[2] && dim.rest[0] - dim.rest[2] < 1.6
+}
+
+/** Smallest area in cells that is judged by itself. */
+const AREA = 30
+
+/** Connected areas of one colour, numbered from 1 on over all rolls, with their mean colours. Specks count as 0. */
+function areasOf(looks: Look[], groups: (Uint8Array | null)[], features: (Float32Array | null)[], calm: (Float32Array | null)[]): { ids: (Uint16Array | null)[]; count: number; mean: number[]; tone: number[]; size: number[]; rim: number[]; side: number[]; rough: number[] } {
+  let count = 0
+  const mean = [0, 0, 0]
+  const tone = [0, 0, 0]
+  const rim = [0]
+  const size = [0]
+  const rough = [0]
+  /** Cells beside the part of the limb that the photo does not show. */
+  const side = [0]
+  const ids = groups.map((group, p) => {
+    if (!group) return null
+    const { known, roll, own } = looks[p]
+    const { columns: W, rows: H } = roll
+    const f = features[p]!
+    const out = new Uint16Array(group.length)
+    const seen = new Uint8Array(group.length)
+    for (let start = 0; start < group.length; start++) {
+      if (!group[start] || seen[start]) continue
+      const area = [start]
+      seen[start] = 1
+      const sum = [0, 0, 0]
+      const logs = [0, 0, 0]
+      let open = 0
+      let edge = 0
+      let vary = 0
+      for (let q = 0; q < area.length; q++) {
+        const i = area[q]
+        const c = i % W
+        if (!known[i - c + ((c + 6) % W)] || !known[i - c + ((c + W - 6) % W)]) open++
+        vary += Math.abs(Math.log(own[i * 3 + 1] + FLOOR * 2) - calm[p]![i * 3 + 1])
+        for (let k = 0; k < 3; k++) {
+          sum[k] += f[i * 3 + k]
+          logs[k] += calm[p]![i * 3 + k]
+        }
+        let inside = true
+        for (const j of [i - c + ((c + 1) % W), i - c + ((c + W - 1) % W), i - W, i + W]) {
+          if (j < 0 || j >= W * H || group[j] !== group[start]) {
+            inside = false
+            continue
+          }
+          if (seen[j]) continue
+          seen[j] = 1
+          area.push(j)
+        }
+        if (!inside) edge++
+      }
+      if (area.length < AREA || count > 60000) continue
+      count++
+      size.push(area.length)
+      side.push(open / 6)
+      rim.push(edge)
+      rough.push(vary / area.length)
+      tone.push(...logs.map((v) => v / area.length))
+      mean.push(...sum.map((v) => v / area.length))
+      for (const i of area) out[i] = count
+    }
+    return out
+  })
+  return { ids, count, mean, tone, size, rim, side, rough }
+}

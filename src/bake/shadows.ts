@@ -21,6 +21,12 @@ const MOST = 1100
 /** Metres: over this distance the skin of one person keeps its tone, and marks narrower than this are no shadows. */
 const TONE = 0.05
 const MARK = 0.009
+/** The same where the darkness is no pigment, and how far that may be from a larger shadow. */
+const LINE = 0.003
+const NEAR = 0.02
+/** Pigment darkens skin by this much for a step of `warm`, and this much needs no reason. */
+const PIGMENT = 2.1
+const FREE = 0.1
 /** Differences in lightness, in log units, that are nothing but skin, and the darkest and the lightest place. */
 const PLAIN = 0.07
 const DARKEST = 3.2
@@ -44,7 +50,12 @@ export const HUES = 100
 
 /** Landmark ring around the lips. */
 export const LIPS = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185]
-const BROWS = [
+const NOSTRILS = [
+  [166, 79, 239, 238, 20, 99, 75, 59],
+  [392, 309, 459, 458, 250, 328, 305, 289],
+]
+/** Landmark rings around the brows. */
+export const BROWS = [
   [70, 63, 105, 66, 107, 55, 65, 52, 53, 46],
   [300, 293, 334, 296, 336, 285, 295, 282, 283, 276],
 ]
@@ -136,7 +147,7 @@ export function castShadows({ shot, detail, light, tone, face, points, triangles
   let step3: Step = [0, 0, 0]
   if (face) {
     const at = (id: number) => [((face.points[id * 3] - detail.x) * detail.scale) / step, ((face.points[id * 3 + 1] - detail.y) * detail.scale) / step]
-    for (const [ring, k] of [[BROWS[0], 1.25], [BROWS[1], 1.25], [OPENINGS[0], 1.55], [OPENINGS[1], 1.55], [OPENINGS[2], 1.1]] as const) fan(ring.map(at), k, drawn)
+    for (const [ring, k] of [[BROWS[0], 1.25], [BROWS[1], 1.25], [OPENINGS[0], 1.55], [OPENINGS[1], 1.55], [OPENINGS[2], 1.1], [NOSTRILS[0], 1.25], [NOSTRILS[1], 1.25]] as const) fan(ring.map(at), k, drawn)
     const ring = LIPS.map(at)
     fan(ring, 1, lips)
     const found = lipStep([level, ...hues], lips, { ...skin, data: skin.data.map((v, i) => v * (1 - drawn.data[i])) }, cells(0.0015))
@@ -170,6 +181,33 @@ export function castShadows({ shot, detail, light, tone, face, points, triangles
     if (round === 4) plain = hues.map((hue, c) => { const { data } = around(hue); return { ...hue, data: data.map((v) => bend(v, [WARM, ROSY][c])) } })
   }
 
+  /**
+   * Pigment that darkens skin makes it warmer, and shadows in daylight make it bluer. So a dark place without that warmth is a
+   * shadow however narrow it is, as long as it hangs together with a large one or with hair: tattoos do not.
+   */
+  const narrow = (): Float32Array => {
+    const soft = cells(0.0025)
+    const count = gaussianBlur(bare, soft).data
+    const warmth = gaussianBlur({ ...bare, data: bare.data.map((v, i) => v * hues[0].data[i]) }, soft).data
+    const grey = plane(w, h)
+    for (let i = 0; i < grey.data.length; i++) {
+      if (!skin.data[i]) grey.data[i] = -DARKEST
+      else if (count[i] > 0.05) grey.data[i] = clamp(smooth.data[i] - expected.data[i] + FREE + PIGMENT * Math.max(0, warmth[i] / count[i] - plain[0].data[i]), -DARKEST, 0)
+    }
+    const size = cells(LINE / 2)
+    const open = morph(grey, size)
+    for (let i = 0; i < open.data.length; i++) if (!skin.data[i]) open.data[i] = 0
+    const { data } = morph(open, -size)
+    let front: Plane = { ...grey, data: data.map((_, i) => ((shadow[i] < -0.25 && bare.data[i] > 0.5) || hair.data[i] ? 1 : 0)) }
+    const steps = Math.ceil(cells(NEAR) / 2)
+    for (let step = 0; step < steps; step++) {
+      const next = morph(front, 2)
+      for (let i = 0; i < next.data.length; i++) if (!front.data[i] && (data[i] > -0.06 || bare.data[i] < 0.5)) next.data[i] = 0
+      front = next
+    }
+    return data.map((v, i) => (skin.data[i] ? v * front.data[i] : 0))
+  }
+
   // texture goes, edges stay; then thin and small dark things go as well
   const smooth = flatten(level, skin, Math.max(1, cells(0.0035)))
   const gone = plane(w, h)
@@ -178,6 +216,7 @@ export function castShadows({ shot, detail, light, tone, face, points, triangles
   const wider = morph(gone, radius)
   for (let i = 0; i < gone.data.length; i++) if (!skin.data[i]) wider.data[i] = 0
   const { data: shadow } = morph(wider, -radius)
+  for (const [i, v] of narrow().entries()) shadow[i] = Math.min(shadow[i], v)
   // drawn parts of the face get the shadow of the skin around them, and hair on the scalp none at all
   for (let i = 0; i < shadow.length; i++) if (hair.data[i]) shadow[i] = 0
   pullPush({ width: w, height: h, channels: 1, data: shadow }, { ...skin, data: bare.data.map((v, i) => (v > 0.5 || hair.data[i] ? 1 : 0)) })
@@ -334,7 +373,7 @@ function flatten(src: Plane, mask: Plane, radius: number): Plane {
 }
 
 /** Fills a ring that is `k` times as large, as a fan around its middle. */
-function fan(ring: number[][], k: number, out: Plane): void {
+export function fan(ring: number[][], k: number, out: Plane): void {
   const middle = [0, 1].map((c) => ring.reduce((sum, p) => sum + p[c], 0) / ring.length)
   const points = [...ring.flatMap((p) => [0, 1].map((c) => middle[c] + (p[c] - middle[c]) * k)), ...middle]
   const triangles = ring.flatMap((_, i) => [ring.length, i, (i + 1) % ring.length])

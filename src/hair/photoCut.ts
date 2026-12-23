@@ -10,6 +10,8 @@ export interface Cut {
   /** Whether long hair lies in front of the shoulder, on the avatar's left (+x) and right. */
   ahead: { left: boolean; right: boolean }
   fringe: number
+  /** Metres by which the ends of long hair differ. */
+  ragged: number
 }
 
 export function readCut(scene: Scene): Cut {
@@ -61,5 +63,6 @@ export function readCut(scene: Scene): Cut {
     end: lowest - (edges && hidden / edges > 0.35 ? 0.05 : 0),
     ahead: { left: ahead.left > 0.0012, right: ahead.right > 0.0012 },
     fringe: forehead ? covered / forehead : 0,
+    ragged: 0.11,
   }
 }

@@ -59,7 +59,7 @@ export const HAIR_EXPORTS: HairExport[] = [
     kind: 'hair',
     async run(from) {
       const { serializeStrandCloudToJSON } = await import('./mesh2hair.js')
-      return new Blob([serializeStrandCloudToJSON(toCloud(strandsOf(from), 12000), null, 12000, null, 'blenderZUpMeters', 0.0165, null, null, { sourceMeshFrame: FRAME })], { type: 'application/json' })
+      return new Blob([JSON.stringify(serializeStrandCloudToJSON(toCloud(strandsOf(from), 12000), null, 12000, null, 'blenderZUpMeters', 0.0165, null, null, { sourceMeshFrame: FRAME }))], { type: 'application/json' })
     },
   },
   {

@@ -27,7 +27,7 @@ export function serializeStrandCloudToBlenderOBJ(
 ): string
 export function serializeStrandCloudToJSON(
   cloud: TracedStrandCloud, surface: null, most: number, volume: null, space: GroomCoordinateSpace, width: number, groups: null, transform: null, options: ExportOptions,
-): string
+): object
 export function buildUnifiedGroomExportPayload(cloud: TracedStrandCloud, options?: ExportOptions): object
 export function exportHairCardsGlb(
   cloud: TracedStrandCloud, payload: object, options?: { sourceName?: string; sourceMeshFrame?: SourceMeshFrame | null; config?: { targetCardCount?: number; atlasSize?: 512 | 1024 | 2048; lengthSegments?: number } },

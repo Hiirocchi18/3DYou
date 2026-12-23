@@ -3,7 +3,7 @@
  * pieces, one turn each, around a few whole strands in its core. The core also guides its movement.
  */
 import type { Strands } from '@/avatar/types'
-import { smoothstep } from '@/core/linalg'
+import { clamp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import type { BodyField } from './field'
 import type { Random } from './scalp'
@@ -20,18 +20,33 @@ export interface Rope {
   fuzz: number
 }
 
-const CORE = 4
-const BASE = 46
+/** Radius of one drawn hair of a rope, so that few of them close it. */
+export const ropeHair = (rope: Rope): number => clamp((rope.radius * 1.3) / rope.strands, 0.0001, 0.00055)
 
-export function bundle(guides: Float32Array, triangles: Uint16Array, rope: Rope, field: BodyField, rand: Random): Strands {
+const CORE = 4
+const BASE = 90
+
+/** What a caller may want to know or decide about the pieces. */
+export interface Pieces {
+  /** Receives rope, start and end (shares of its length) of every strand. */
+  from?: number[]
+  /** Lengths of the ropes that decide how many turns each gets, so that the same ropes in another pose get the same pieces. */
+  lengths?: ArrayLike<number>
+}
+
+export function bundle(guides: Float32Array, triangles: Uint16Array, rope: Rope, field: BodyField, rand: Random, { from, lengths }: Pieces = {}): Strands {
   const ropes = guides.length / (POINTS * 3)
   const list: Float32Array[] = []
   const roots: number[] = []
+  const radii: number[] = []
+  const hair = ropeHair(rope)
   const frame = new Float32Array(9)
   for (let g = 0; g < ropes; g++) {
-    const length = strandLength(guides, POINTS, g)
-    const add = (piece: Float32Array) => {
+    const length = lengths?.[g] ?? strandLength(guides, POINTS, g)
+    const add = (piece: Float32Array, start: number, end: number, radius: number) => {
+      from?.push(g, start, end)
       list.push(piece)
+      radii.push(radius)
       roots.push(triangles[g * 3], triangles[g * 3 + 1], triangles[g * 3 + 2])
     }
     const path = guides.subarray(g * POINTS * 3, (g + 1) * POINTS * 3)
@@ -46,11 +61,12 @@ export function bundle(guides: Float32Array, triangles: Uint16Array, rope: Rope,
         core[i * 3] += Math.cos(a) * r
         core[i * 3 + 2] += Math.sin(a) * r
       }
-      add(core)
+      // wide, because it only has to stop the light between the locks
+      add(core, 0, 1, size * 0.4)
     }
     // hair of the scalp around the rope is drawn into it
     for (let k = 0; k < BASE; k++) {
-      const [a, far] = [rand() * 6.28, 0.0125 * Math.sqrt(rand())]
+      const [a, far] = [rand() * 6.28, 0.017 * Math.sqrt(rand())]
       const end = 0.045 + 0.05 * rand()
       const piece = new Float32Array(POINTS * 3)
       const offset = [Math.cos(a) * far, Math.sin(a) * far, (rand() - 0.5) * 2 * far]
@@ -61,13 +77,13 @@ export function bundle(guides: Float32Array, triangles: Uint16Array, rope: Rope,
         for (let c = 0; c < 3; c++) piece[i * 3 + c] = frame[c] + offset[c] * apart
         settleOn(piece, i * 3, field, 0.0004 + rope.radius * 0.6 * smoothstep(0, 0.6, t))
       }
-      add(piece)
+      add(piece, 0, Math.min(1, end / length), 0.00011)
     }
     const phase = rand() * 6.28
     const pieces = Math.max(1, Math.ceil(length / rope.pitch))
     for (let s = 0; s < rope.strands; s++) {
       const third = ((s % 3) * 2 * Math.PI) / 3
-      const [u, v] = [rand() * 6.28, Math.sqrt(rand())]
+      const [u, v] = [rand() * 6.28, 0.6 + 0.4 * rand()]
       const wrap = rope.kind === 'loc' ? rand() * 6.28 : 0
       const slope = rope.kind === 'loc' ? (rand() - 0.5) * 3 : 0
       const skip = rand()
@@ -85,7 +101,7 @@ export function bundle(guides: Float32Array, triangles: Uint16Array, rope: Rope,
           if (rope.kind === 'braid') {
             // three tresses that weave: side to side once, in and out twice per turn
             const f = turn * 2 * Math.PI + third
-            x = Math.sin(f) * 0.62 + Math.cos(u) * v * 0.42
+            x = Math.sin(f) * 0.62 + Math.cos(u) * v * 0.4
             y = Math.sin(f * 2) * 0.36 + Math.sin(u) * v * 0.42
           } else {
             const f = wrap + turn * slope
@@ -100,12 +116,12 @@ export function bundle(guides: Float32Array, triangles: Uint16Array, rope: Rope,
           }
           for (let c = 0; c < 3; c++) piece[i * 3 + c] = frame[c] + (frame[3 + c] * x + frame[6 + c] * y) * taper
         }
-        add(piece)
+        add(piece, clamp((k + skip - 0.5) / pieces, 0, 1), clamp((k + skip + 0.75) / pieces, 0, 1), hair * (0.8 + 0.4 * rand()))
       }
     }
   }
   const count = list.length
-  const out: Strands = { count, points: POINTS, positions: new Float32Array(count * POINTS * 3), colors: new Uint8Array(count * POINTS * 3), radii: new Float32Array(count), roots: Uint16Array.from(roots) }
+  const out: Strands = { count, points: POINTS, positions: new Float32Array(count * POINTS * 3), colors: new Uint8Array(count * POINTS * 3), radii: Float32Array.from(radii), roots: Uint16Array.from(roots) }
   list.forEach((piece, i) => out.positions.set(piece, i * POINTS * 3))
   return out
 }
