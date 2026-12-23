@@ -175,8 +175,11 @@ export interface Scan {
   /** Light in the photo as 9 spherical harmonics per colour channel, in the avatar's world frame; `shadeWith` in render/ defines them. */
   light: Float32Array
   body: SurfaceMaps
-  /** `lashes` tells how dense and dark the line of lashes on the upper lids is, from 0 to 1. A half is usual. */
-  eyes: { iris: Vec3; rim: Vec3; white: Vec3; lashes?: number }
+  /**
+   * `lashes` tells how dense and dark the line of lashes on the upper lids is, from 0 to 1. A half is usual. `pupil` is the
+   * radius of the pupils as a share of the iris.
+   */
+  eyes: { iris: Vec3; rim: Vec3; white: Vec3; lashes?: number; pupil?: number }
   /**
    * Share of the photo's light that gets past lids and lips, per colour channel, and what shines on the cornea of either
    * eye. The left eye comes first. Without it eyes and mouth count as half shaded.

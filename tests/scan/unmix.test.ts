@@ -5,11 +5,18 @@ import { unmixEye } from '@/scan/unmix'
 
 const PARTS: Record<'white' | 'iris' | 'pupil' | 'skin' | 'lashes', Vec3> = { white: [0.3, 0.27, 0.25], iris: [0.03, 0.06, 0.08], pupil: [0.004, 0.004, 0.004], skin: [0.45, 0.25, 0.17], lashes: [0.03, 0.02, 0.014] }
 
+interface Look {
+  /** A reflection: place and radius in radii of the iris, and its colour. */
+  lamp?: { at: [number, number]; radius: number; colour: Vec3 }
+  pupil?: number
+  iris?: Vec3
+}
+
 /**
  * An eye as a camera would see it: drawn finely and averaged with a soft window. The lids shade it by a simpler rule
- * than the one that the measurement expects. `lamp` is a reflection: place and radius in radii of the iris, and brightness.
+ * than the one that the measurement expects.
  */
-function photograph(radius: number, blur: number, lamp?: [number, number, number, number]) {
+function photograph(radius: number, blur: number, { lamp, pupil = 0.36, iris = PARTS.iris }: Look = {}) {
   const [cx, cy] = [40.3, 30.6]
   const edge = (x: number) => 0.95 * radius * Math.sqrt(Math.max(0, 1 - ((x - cx) / (2.3 * radius)) ** 2))
   const opening = Array.from({ length: 24 }, (_, i): [number, number] => {
@@ -24,8 +31,8 @@ function photograph(radius: number, blur: number, lamp?: [number, number, number
     if (below < 0 || over < 0) return PARTS.skin
     const d = Math.hypot(x - cx, y - cy) / radius
     const light = (1 - 0.88 * Math.exp(-below / 2.4)) * (1 - 0.45 * Math.exp(-over / 0.8))
-    if (lamp && Math.hypot((x - cx) / radius - lamp[0], (y - cy) / radius - lamp[1]) < lamp[2]) return [lamp[3], lamp[3], lamp[3]]
-    return (d < 0.36 ? PARTS.pupil : d < 1 ? PARTS.iris : PARTS.white).map((v) => v * light) as Vec3
+    const shine = lamp && Math.hypot((x - cx) / radius - lamp.at[0], (y - cy) / radius - lamp.at[1]) < lamp.radius ? lamp.colour : [0, 0, 0]
+    return (d < pupil ? PARTS.pupil : d < 1 ? iris : PARTS.white).map((v, c) => v * light + shine[c]) as Vec3
   }
   const cache = new Map<string, Vec3>()
   const colour = (x: number, y: number): Vec3 => {
@@ -68,7 +75,7 @@ describe('small eyes', () => {
 
   for (const radius of [5, 14])
     it(`show where a lamp shines on an iris of ${radius} pixels`, () => {
-      const { colour, place } = photograph(radius, 0.9, [0.35, 0.2, 0.2, 1.4])
+      const { colour, place } = photograph(radius, 0.9, { lamp: { at: [0.35, 0.2], radius: 0.2, colour: [1.4, 1.4, 1.4] } })
       const { iris, glint } = unmixEye(colour, place, usual)
       expect(glint!.at[0]).toBeCloseTo(0.35, 0)
       expect(Math.hypot(glint!.at[0] - 0.35, glint!.at[1] - 0.2)).toBeLessThan(0.15)
@@ -77,5 +84,25 @@ describe('small eyes', () => {
       expect(luminance(...glint!.power) / power).toBeLessThan(1.3)
       // and it does not count as the colour of the iris
       expect(luminance(...iris) / luminance(...PARTS.iris)).toBeLessThan(1.8)
+    })
+
+  for (const [radius, at] of [[4.2, [0, 0]], [5, [-0.2, -0.3]], [9, [0.15, -0.2]]] as [number, [number, number]][])
+    it(`do not take the sky in a brown eye of ${radius} pixels for blue`, () => {
+      const brown: Vec3 = [0.045, 0.02, 0.009]
+      const { colour, place } = photograph(radius, 0.8, { iris: brown, pupil: 0.3, lamp: { at, radius: 0.4, colour: [0.03, 0.05, 0.1] } })
+      const { iris, glint } = unmixEye(colour, place, usual)
+      expect(iris[0] / iris[2]).toBeGreaterThan(2)
+      expect(luminance(...iris) / luminance(...brown)).toBeGreaterThan(0.6)
+      expect(luminance(...iris) / luminance(...brown)).toBeLessThan(1.6)
+      expect(glint!.power[2]).toBeGreaterThan(glint!.power[0])
+      expect(Math.hypot(glint!.at[0] - at[0], glint!.at[1] - at[1])).toBeLessThan(0.3)
+    })
+
+  for (const pupil of [0.2, 0.42])
+    it(`tell how wide a pupil of ${pupil} is`, () => {
+      const { colour, place } = photograph(10, 0.9, { iris: [0.12, 0.15, 0.16], pupil })
+      const { aperture, glint } = unmixEye(colour, place, usual)
+      expect(Math.abs(aperture - pupil)).toBeLessThan(0.07)
+      expect(glint).toBeNull()
     })
 })

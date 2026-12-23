@@ -16,6 +16,8 @@ export const BALLS = { l: [14598, 14670], r: [14670, 14742] } as const
 export const IRIS = 0.386
 /** The same in millimetres. It hardly differs between people, whatever the size of their head. */
 export const IRIS_SIZE = 5.9
+/** Radius of a pupil by daylight, as a share of the iris. */
+export const PUPIL = 0.3
 /** Edge of the clear dome over the iris, and the curvature of the dome: flatter than in life, so that closing lids clear it. */
 export const DOME_EDGE = IRIS + 0.012
 export const DOME = 0.6

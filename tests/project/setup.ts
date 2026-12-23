@@ -37,7 +37,7 @@ export function madeUpScan(id = 'scan-1'): Scan {
     camera: { width: 60, height: 80, focal: 200, cx: 30, cy: 40, position: [0, 1, 4], rotation: [0, 0, 0, 1] },
     light: Float32Array.from({ length: 27 }, (_, i) => i / 10),
     body: maps(16),
-    eyes: { iris: [0.1, 0.05, 0.02], rim: [0.02, 0.01, 0.01], white: [0.6, 0.55, 0.5], lashes: 0.7 },
+    eyes: { iris: [0.1, 0.05, 0.02], rim: [0.02, 0.01, 0.01], white: [0.6, 0.55, 0.5], lashes: 0.7, pupil: 0.25 },
     tones: { skin: [0.5, 0.3, 0.2], lips: [0.4, 0.2, 0.2], hair: [0.02, 0.02, 0.01], brows: [0.03, 0.02, 0.01] },
     garments: [
       {

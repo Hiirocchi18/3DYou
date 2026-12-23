@@ -9,6 +9,7 @@ import { OPENINGS } from '@/fit/skin'
 import type { Detail, FaceResult } from '@/photo/types'
 import { least, shade } from './light'
 import { pores } from './pores'
+import type { Shown } from './settle'
 import { channelsOf, hueByte, LIPS, ofBytes, shareByte, USUAL, usualLight, WHITE, type CastShadows } from './shadows'
 import { HAIR, SKIN, type Shot } from './shot'
 import { encodeNormal, uvGradients } from './tangent'
@@ -34,8 +35,8 @@ export interface SeenSkin {
   relief: Rgba
   /** Light on each texel against the smooth light, as three bytes, see `Shadow`. */
   shadow: Uint8Array
-  /** Brightness in the photo, that of a skin of this hue in its light per brightness of the skin, and of the own colour; and how certain it is that a highlight lies on skin. */
-  bright: Float32Array
+  shown: Shown
+  /** Brightness of a skin of this hue in the light of the photo per brightness of the skin, and of the own colour; and how certain it is that a highlight lies on skin. */
   lamp: Float32Array
   matte: Float32Array
   sheen: Plane
@@ -166,7 +167,7 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
   const ratio = new Float64Array(surface.pointCount * 3)
   const known = new Float64Array(surface.pointCount)
   const from = lookup(base, size)
-  const bright = new Float32Array(size * size)
+  const shown: Shown = { color: new Uint8Array(size * size * 3), lit: new Float32Array(size * size * 3), trust: new Uint8Array(size * size) }
   const lamp = new Float32Array(size * size)
   const matte = new Float32Array(size * size)
   const sheen = plane(size, size)
@@ -210,17 +211,20 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
     // red skin and lips often burn out in one channel alone, whose true value follows from the next one
     const full = Math.max(Math.min(rgb[0], rgb[1]), Math.min(rgb[2], Math.max(rgb[0], rgb[1])))
     if (rgb[0] > 0.97 && full < 0.97) rgb[0] = Math.max(rgb[0], Math.min(1.6, (rgb[1] * tone[0] * lit[0]) / Math.max(1e-3, tone[1] * lit[1])))
-    bright[pixel] = luminance(rgb[0], rgb[1], rgb[2])
     sheen.data[pixel] = w * own
+    const pore = Math.exp(fine(pixel, coarseness[t]))
     const q = from(pixel)
     let before = 0
+    const s = pixel * 3
     for (let k = 0; k < 3; k++) {
+      // fine relief that is added to the colour belongs to the picture as well
+      shown.color[s + k] = toByte(rgb[k] * pore)
+      shown.lit[s + k] = Math.max(1e-3, lit[k])
       rgb[k] /= Math.max(weakest, lit[k])
       before += Math.log((rgb[k] + EPS) / (tone[k] + EPS)) / 3
     }
     cast.at(at[0], at[1], rgb, dark)
     // the rounded shadow is taken away, so that colour times shadow gives the photo again
-    const s = pixel * 3
     let kept = ofBytes((shadow[s] = shareByte(dark.share)), (shadow[s + 1] = hueByte(dark.warm)), (shadow[s + 2] = hueByte(dark.rosy)))
     let left = channelsOf(kept)
     const lip = part && lips ? lips.share(at[0], at[1]) : 0
@@ -247,7 +251,7 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
     const glare = Math.max(smoothstep(0.86, 0.97, full) * smoothstep(0.15, 0.45, off), smoothstep(0.9, 1.3, off) * smoothstep(0.1, 0.3, pale) * (1 - lip), smoothstep(0.3, 0.6, blue) * smoothstep(-0.35, 0, off))
     const gap = onScalp > 0.5 ? 0 : smoothstep(0.02, 0.12, strands) * smoothstep(-0.35, -0.8, before)
     doubt.data[pixel] = 1 - own * (1 - glare) * (1 - gap)
-    const pore = Math.exp(fine(pixel, coarseness[t]))
+    shown.trust[pixel] = Math.round(255 * w * own * (1 - gap))
     for (let k = 0; k < 3; k++) color.data[o + k] = toByte(rgb[k] * pore)
     color.data[o + 3] = Math.round(w * 255)
     matte[pixel] = luminance(linear[color.data[o]], linear[color.data[o + 1]], linear[color.data[o + 2]])
@@ -268,7 +272,7 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
   // keep away from strands, collars and highlights: their colour bleeds into the pixels beside them
   const margin = gaussianBlur(morph(doubt, size / 340), size / 700).data
   for (let i = 0; i < size * size; i++) color.data[i * 4 + 3] *= 1 - smoothstep(0.1, 0.7, margin[i])
-  return { color, relief, shadow, bright, lamp, matte, sheen, ratio, known, coarseness }
+  return { color, relief, shadow, shown, lamp, matte, sheen, ratio, known, coarseness }
 }
 
 /**

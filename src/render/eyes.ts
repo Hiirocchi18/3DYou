@@ -1,8 +1,8 @@
 import { BufferAttribute, BufferGeometry, Color, MeshPhysicalNodeMaterial, Vector3, type Node, type Texture } from 'three/webgpu'
 import { atan, cameraPosition, clamp, dot, float, fwidth, length, log2, max, mix, modelWorldMatrixInverse, normalize, normalLocal, positionLocal, reflect, refract, smoothstep, texture, transformNormalToView, uniform, varying, vec2, vec3, vec4 } from 'three/tsl'
 import type { EyeSpec } from '@/avatar/spec'
-import type { Glint } from '@/avatar/types'
-import { DOME, DOME_AT, DOME_EDGE, IRIS } from '@/body/eyes'
+import type { Glint, Scan } from '@/avatar/types'
+import { DOME, DOME_AT, DOME_EDGE, IRIS, PUPIL } from '@/body/eyes'
 import type { Vec3 } from '@/core/vec'
 import type { LightUniforms } from './lightUniforms'
 import { ScatterModel, warmShadow } from './ScatterModel'
@@ -57,6 +57,9 @@ const DEFAULT_IRIS = new Color('#5b3d26')
 /** Radius of an eyeball, and the smallest and largest reflection on it, in millimetres and square millimetres. */
 const BALL = 15
 const SPOTS = [0.5, 9]
+/** The cornea is a magnifying glass: pupils are smaller than they look. And the widest one. */
+const SHRUNK = 0.914
+const WIDEST = 0.62
 /** The sparkle that shows reflections as they were in the photo. */
 const NATURAL = 0.7
 
@@ -71,7 +74,7 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
     rim: uniform(new Color('#2a1a10')),
     white: uniform(new Color(0.56, 0.52, 0.49)),
     brightness: uniform(0.5),
-    pupil: uniform(0.36),
+    pupil: uniform(PUPIL),
     catchlight: uniform(0.7),
     /** 1 for the left eye, -1 for the right: where the inner corner is. */
     side: uniform(1),
@@ -83,7 +86,7 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
     lampSize: uniform(0.985),
     lampColor: uniform(new Color(0, 0, 0)),
   }
-  private readonly iris: { color: Color; rim: Color } = { color: DEFAULT_IRIS.clone(), rim: new Color('#2a1a10') }
+  private readonly iris: { color: Color; rim: Color; pupil: number } = { color: DEFAULT_IRIS.clone(), rim: new Color('#2a1a10'), pupil: PUPIL }
 
   constructor(detail: Texture, light: LightUniforms, side: 1 | -1) {
     super()
@@ -102,7 +105,7 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
     const inIris = float(1).sub(smoothstep(0.955, 1.06, surface)).mul(smoothstep(0, 0.2, p.z))
 
     // --- iris ---
-    const pupil = mix(float(0.2), float(0.58), u.pupil)
+    const pupil = u.pupil.mul(SHRUNK)
     const along = clamp(r.sub(pupil).div(float(1).sub(pupil)), 0, 1)
     const around = atan(hit.y, hit.x).div(Math.PI * 2).add(0.5)
     // the seam of the polar map would confuse the choice of mip level, so it is worked out from the plane
@@ -172,7 +175,8 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
   }
 
   /** Colours measured in the photo, or null for an avatar without one. */
-  setMeasured(eyes: { iris: Vec3; rim: Vec3; white: Vec3 } | null): void {
+  setMeasured(eyes: Scan['eyes'] | null): void {
+    this.iris.pupil = eyes?.pupil ?? PUPIL
     if (eyes) {
       this.iris.color.setRGB(...eyes.iris)
       this.iris.rim.setRGB(...eyes.rim)
@@ -194,7 +198,8 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
       u.rim.value.copy(iris.rim)
     }
     u.brightness.value = spec.brightness
-    u.pupil.value = spec.pupil
+    // a half leaves the pupils as they are in the photo
+    u.pupil.value = Math.min(WIDEST, iris.pupil * 4 ** (spec.pupil - 0.5))
     u.catchlight.value = spec.catchlight
   }
 

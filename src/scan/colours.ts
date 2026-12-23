@@ -5,6 +5,7 @@ import { clamp, lerp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import { least, shade } from '@/bake/light'
 import type { Shot } from '@/bake/shot'
+import { PUPIL } from '@/body/eyes'
 import { OPENINGS } from '@/fit/skin'
 import type { Detail, FaceResult } from '@/photo/types'
 import { unmixEye, type EyeParts } from './unmix'
@@ -75,9 +76,9 @@ function between(colours: Vec3[], from: number, to: number): Vec3 | null {
   return [0, 1, 2].map((c) => part.reduce((sum, rgb) => sum + rgb[c], 0) / part.length) as Vec3
 }
 
-/** Keeps an iris within the narrow range of hues that irises have, from brown over green to blue. */
+/** Keeps an iris within the narrow range of hues that irises have, from brown over green to blue. Dark ones are brown. */
 function natural([red, green, blue]: Vec3): Vec3 {
-  const cool = smoothstep(0.5, 0.85, blue / Math.max(1e-4, red))
+  const cool = smoothstep(0.5, 0.85, blue / Math.max(1e-4, red)) * smoothstep(0.04, 0.085, luminance(red, green, blue))
   const g = Math.max(1e-4, green)
   const warmth = clamp(red / g, lerp(1.65, 0.5, cool), lerp(2.4, 1.1, cool))
   const depth = clamp(blue / g, lerp(0.28, 0.6, cool), lerp(0.5, 1.45, cool))
@@ -145,6 +146,8 @@ export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light:
   const glints = [1, 0].map((k) => (looked[k] && places[k].radius > 1.3 * BLURRED ? looked[k].glint : undefined)) as FaceColours['glints']
   const iris = mix(IRIS, natural(mean('iris', times(IRIS, 1)).map((v, c) => v / (lamp[c] * onBoth[c])) as Vec3), known)
   const rim = iris.map((v) => Math.max(0.002, v * 0.45)) as Vec3
+  // both pupils are always equally wide
+  const pupil = total ? seen.reduce((sum, e) => sum + e.weight * e.aperture, 0) / total : PUPIL
   // next to the skin above, light lashes are half as bright, and dense dark ones next to black
   const dark = total ? seen.reduce((sum, e) => sum + (e.weight * luminance(...e.lashes)) / Math.max(1e-4, luminance(...e.above)), 0) / total : 0.27
   const lashes = lerp(0.5, clamp((0.45 - dark) / 0.35, 0, 1), known)
@@ -166,5 +169,5 @@ export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light:
   const brows: Vec3[] = []
   for (const ring of BROWS) each(ring.map(at), (rgb, x, y) => brows.push(own(rgb, x, y)))
 
-  return { eyes: { iris, rim, white: [...WHITE], lashes }, shade: { eyes: onEyes, mouth: inMouth }, glints, lips: between(lips, 0.2, 0.8), brows: between(brows, 0.02, 0.3), sharpness: radius }
+  return { eyes: { iris, rim, white: [...WHITE], lashes, pupil }, shade: { eyes: onEyes, mouth: inMouth }, glints, lips: between(lips, 0.2, 0.8), brows: between(brows, 0.02, 0.3), sharpness: radius }
 }

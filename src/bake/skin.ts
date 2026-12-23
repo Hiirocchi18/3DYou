@@ -18,6 +18,7 @@ import { Face } from '@/hair/face'
 import { aboveHairline, Scalp, skullOf } from '@/hair/scalp'
 import { layOver } from './layers'
 import { seeSkin, type SkinMap, type SkinPhoto } from './seen'
+import { settleLight } from './settle'
 import { hueByte, ofBytes, shareByte } from './shadows'
 import { EPS, linear, lookup, toByte } from './texels'
 
@@ -69,7 +70,7 @@ export function bakeSkin({ model, surface, photo, closeUp, base, size, shortHair
   const xy = Float32Array.from(uvs, (v, i) => (i % 2 ? 1 - v : v) * size)
   const map: SkinMap = { surface, xy, size, base }
   const scalp = shortHair ? applyStencil(surface.stencil, scalpOf(model), 1) : null
-  const { color, relief, shadow, bright, lamp, matte, sheen, ratio, known, coarseness } = seeSkin(map, photo, scalp)
+  const { color, relief, shadow, shown, lamp, matte, sheen, ratio, known, coarseness } = seeSkin(map, photo, scalp)
   /** How much of each texel the photo itself has coloured. */
   const sure = Float32Array.from({ length: size * size }, (_, i) => color.data[i * 4 + 3] / 255)
   const points = surface.points(photo.points)
@@ -79,7 +80,7 @@ export function bakeSkin({ model, surface, photo, closeUp, base, size, shortHair
   const { tone } = photo
   if (closeUp) {
     const near = seeSkin(map, closeUp, scalp)
-    layOver(map, { color, relief, ratio, known, coarseness }, near, { net, share: applyStencil(surface.stencil, closeUp.share.subarray(0, SKIN_VERTS), 1), usual: tone.map((v, k) => Math.log((v + EPS) / (closeUp.tone[k] + EPS))) })
+    layOver(map, { color, relief, shown, ratio, known, coarseness }, near, { net, share: applyStencil(surface.stencil, closeUp.share.subarray(0, SKIN_VERTS), 1), usual: tone.map((v, k) => Math.log((v + EPS) / (closeUp.tone[k] + EPS))) })
   }
 
   // how much lighter or darker than the CC0 skin this person is, everywhere on the body
@@ -168,10 +169,12 @@ export function bakeSkin({ model, surface, photo, closeUp, base, size, shortHair
     // what the light of the photo does not explain
     if (!sheen.data[pixel]) return
     const skin = matte[pixel] * own + luminance(linear[color.data[o]], linear[color.data[o + 1]], linear[color.data[o + 2]]) * (1 - own)
-    sheen.data[pixel] *= Math.max(0, bright[pixel] - lamp[pixel] * skin - 0.004)
+    const there = luminance(linear[shown.color[pixel * 3]], linear[shown.color[pixel * 3 + 1]], linear[shown.color[pixel * 3 + 2]])
+    sheen.data[pixel] *= Math.max(0, there - lamp[pixel] * skin - 0.004)
   })
   const { data: gloss } = gaussianBlur(sheen, size / 2048)
   for (let i = 0; i < size * size; i++) extra.data[i * 4] = Math.round(255 * Math.sqrt(Math.min(1, gloss[i])))
+  settleLight(color, extra, relief, shown, photo.light)
   for (let i = 3; i < color.data.length; i += 4) color.data[i] = 255
   for (const map of [color, relief, extra]) grow(map, covered, Math.round(size / 256))
   return { color, normal: relief, extra }

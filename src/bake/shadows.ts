@@ -35,7 +35,7 @@ const TONES = 0.4
 const WARM = 0.1
 const ROSY = 0.05
 /** Added to colours before their hue is told, against the noise of black. */
-const FAINT = 0.0006
+export const FAINT = 0.0006
 /** The byte for the usual light. Lighter bytes are for spots of sun that the smooth light does not know, up to four times as bright. */
 export const USUAL = 128
 /** The byte for light that has the usual colour, and the steps for a difference of one. */
