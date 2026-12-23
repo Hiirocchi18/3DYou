@@ -71,6 +71,7 @@ export class BodyField {
           }
     }
     sweep(size, near, best, facing)
+    openAir(size, best, facing)
     const distance = new Float32Array(total)
     for (let i = 0; i < total; i++) distance[i] = (facing[i] < 0 ? -1 : 1) * Math.sqrt(best[i]) * step
     return new BodyField(lo, size, step, distance)
@@ -173,4 +174,49 @@ function sweep(size: Vec3, near: Float32Array, best: Float32Array, facing: Float
         }
       }
   }
+}
+
+/**
+ * Beyond a sharp rim, such as that of an ear, the closest triangle may face either way. What the air around the body
+ * reaches is outside whatever that triangle says. Air passes between two cells when the spheres that the surface
+ * leaves free around them overlap; at first only wide passages count, because eyes and mouth are open.
+ */
+function openAir([nx, ny, nz]: Vec3, best: Float32Array, facing: Float32Array): void {
+  const total = nx * ny * nz
+  const free = Float32Array.from(best, Math.sqrt)
+  const seen = new Uint8Array(total)
+  const list = new Int32Array(total)
+  let end = 0
+  const steps = [1, -1, nx, -nx, nx * ny, -nx * ny]
+  // the corners above the shoulders
+  for (const x of [0, nx - 1]) for (const z of [0, nz - 1]) {
+    const i = x + nx * (ny - 1 + ny * z)
+    seen[i] = 1
+    list[end++] = i
+  }
+  const spread = (from: number, to: number, wide: number) => {
+    for (let n = from; n < to; n++) {
+      const i = list[n]
+      const x = i % nx
+      const y = Math.floor(i / nx) % ny
+      for (let k = 0; k < 6; k++) {
+        if ((k === 0 && x === nx - 1) || (k === 1 && x === 0) || (k === 2 && y === ny - 1) || (k === 3 && y === 0)) continue
+        const j = i + steps[k]
+        if (j < 0 || j >= total || seen[j] || free[i] + free[j] < wide) continue
+        seen[j] = 1
+        list[end++] = j
+      }
+    }
+  }
+  for (let n = 0; n < end; ) {
+    const to = end
+    spread(n, to, 3)
+    n = to
+  }
+  for (let layer = 0, from = 0; layer < 3; layer++) {
+    const to = end
+    spread(from, to, 1.05)
+    from = to
+  }
+  for (let n = 0; n < end; n++) if (facing[list[n]] < 0) facing[list[n]] = 1e-3
 }

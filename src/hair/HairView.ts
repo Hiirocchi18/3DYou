@@ -82,8 +82,9 @@ export class HairView {
     if (!hair?.count || !this.spec) return { color: [0.05, 0.035, 0.025], amount: 0 }
     const tint = tintOf(this.spec)
     const tone = tint.color ?? hair.tone
-    // the skin of clipped hair has its colour from the photo already, long hair hides the scalp in its shade
-    return { color: tone.map((v) => v * 0.6) as Vec3, amount: hair.every ? 0.94 : this.spec.style === 'photo' ? 0.3 : 0.75 }
+    // the skin of clipped hair has its colour from the photo already, long hair hides the scalp in its shade.
+    // The skin takes back up to two thirds of the amount by its grain, so values above 1 mean fully covered.
+    return { color: tone.map((v) => v * 0.6) as Vec3, amount: hair.every ? 3 : this.spec.style !== 'photo' ? 1.9 : meanLength(hair) < 0.013 ? 0.7 : 1.9 }
   }
 
   /**
@@ -230,4 +231,10 @@ export class HairView {
     this.object.removeFromParent()
     for (const layer of LAYERS) this.layers[layer].mesh.dispose()
   }
+}
+
+function meanLength({ info, count }: Groomed): number {
+  let sum = 0
+  for (let s = 0; s < count; s++) sum += info[s * 4 + 1]
+  return sum / count
 }

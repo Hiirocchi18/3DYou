@@ -61,11 +61,19 @@ const CREASES: Record<string, number> = { linen: 0.26, plain: 0.2, twill: 0.13, 
 /** Tangents come from the texture layout, triangle by triangle, so that true anisotropy would show facets. */
 const LUSTRE: Record<string, number> = { satin: 0.35, ripstop: 0.12 }
 
+/** What the avatar around a garment does to its light. */
+export interface Surroundings {
+  /** 1 in the light of the photo. */
+  photo: Node<'float'>
+  /** Share of the light that gets to a vertex. */
+  reach: Node<'float'>
+}
+
 /**
  * The shader for one part of a garment. The mesh must keep its vertex order. Dispose the material when the
  * part is no longer shown; that also frees the textures that belong to it alone.
  */
-export function garmentMaterial(part: GarmentPart): MeshPhysicalNodeMaterial {
+export function garmentMaterial(part: GarmentPart, around?: Surroundings): MeshPhysicalNodeMaterial {
   const { fabric, maps, twoSided } = part
   const material = new MeshPhysicalNodeMaterial()
   material.name = `${part.id} ${fabric.id}`
@@ -153,6 +161,8 @@ export function garmentMaterial(part: GarmentPart): MeshPhysicalNodeMaterial {
   }
 
   open = open.mul(mix(float(0.55), float(1), outside))
+  // clothes of the photo hold some of its shade in their colours
+  if (around) open = open.mul(maps && !('packed' in maps) ? mix(float(1), around.reach, oneMinus(around.photo).mul(0.6)) : around.reach)
   material.colorNode = tint.mul(mix(float(0.72), float(1), outside))
   material.roughnessNode = saturate(max(rough, 0.03))
   material.aoNode = open

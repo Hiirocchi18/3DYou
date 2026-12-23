@@ -33,7 +33,7 @@ function fakes() {
   }
   const view = {
     root: new Group(), rig: {}, basePositions: new Float32Array(9), skin: {}, ready: Promise.resolve(),
-    setShape: note('shape'), setScan: note('scan'), setLook: note('look'), setHair: note('hair object'), setScalp: note('scalp'), setGarments: note('garments'), garmentMesh: () => null, apply: note('apply'),
+    setShape: note('shape'), setScan: note('scan'), setLook: note('look'), setHair: note('hair object'), setScalp: note('scalp'), setGarments: note('garments'), garmentMesh: () => null, apply: note('apply'), shaded: async () => undefined,
   }
   const performer = {
     playing: true, time: 0, duration: 2, setRig: note('rig'), setLife: note('life'), setAdjust: note('adjust'), setSpeed: note('speed'), seek: note('seek'), finish: vi.fn(), lookAt: vi.fn(),

@@ -113,7 +113,7 @@ export class StudioSession {
       this.performer = engine.performer(this.view.rig, { model, positions: this.view.basePositions })
       this.hair = engine.hair(stage, model)
       this.hair.onScalp = (color, amount) => this.view.setScalp(color, amount)
-      this.view.setHair(this.hair.object)
+      this.view.setHair(this.hair.object, () => this.hair.strands())
       this.sync()
     } catch (error) {
       stage.dispose()
@@ -143,6 +143,7 @@ export class StudioSession {
     this.performer.finish()
     this.frame(0)
     this.show('full', false)
+    await this.view.shaded()
   }
 
   // --- following the document ---

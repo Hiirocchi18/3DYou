@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Group, Vector3, type Material, type Object3D, type SkinnedMesh, type Texture } from 'three/webgpu'
 import { newAvatar, type AvatarSpec } from '@/avatar/spec'
-import type { FittedGarment, GarmentPart, Performance, Scan } from '@/avatar/types'
+import type { FittedGarment, GarmentPart, Performance, Scan, Strands } from '@/avatar/types'
 import { SKIN_VERTS, type BodyModel, type BodyShape, type Expression } from '@/body/BodyModel'
 import { sight } from '@/body/eyes'
 import { BONE, makeRig, restPose, skinMatrices, solvePose, type Joints, type Rig } from '@/body/skeleton'
@@ -14,6 +14,7 @@ import type { Landmarks } from './camera'
 import { CAPSULES } from './floor'
 import { HeadParts } from './HeadParts'
 import { PoseSkeleton, rigGeometry, rigged } from './pose'
+import { Shade } from './Shade'
 import { SkinMaterial, type SkinMaps } from './SkinMaterial'
 import type { Stage } from './Stage'
 import { rgbaTexture } from './textures'
@@ -41,6 +42,7 @@ export class AvatarView {
   private readonly surface: BodySurface
   private readonly skeleton = new PoseSkeleton()
   private readonly geometry = new BufferGeometry()
+  private readonly shade: Shade
   private readonly material: SkinMaterial
   private readonly mesh: SkinnedMesh
   private readonly head: HeadParts
@@ -70,7 +72,6 @@ export class AvatarView {
     const { assets, light } = stage
     this.look = newAvatar()
     this.surface = new BodySurface(body)
-    this.material = new SkinMaterial(assets.skin, light)
     const { topology, positions, normals } = this.surface
     const { geometry } = this
     geometry.setAttribute('position', new BufferAttribute(positions, 3).setUsage(DynamicDrawUsage))
@@ -79,6 +80,8 @@ export class AvatarView {
     geometry.setAttribute('skinIndex', new BufferAttribute(topology.bones, 4))
     geometry.setAttribute('skinWeight', new BufferAttribute(topology.weights, 4))
     geometry.setIndex(new BufferAttribute(topology.indices, 1))
+    this.shade = new Shade(body, this.surface, geometry, () => this.skeleton.matrices)
+    this.material = new SkinMaterial(assets.skin, light, this.shade.node)
     this.mesh = rigged(geometry, this.material, this.skeleton, 'Skin')
     this.base = new BaseLayer(body, this.skeleton)
     this.head = new HeadParts(body, this.surface, assets.head, light)
@@ -87,7 +90,7 @@ export class AvatarView {
     this.setShape(newAvatar().body)
     this.setGarments([])
     this.applyLook()
-    this.head.setEnvironment(stage.environment, stage.eyeLight)
+    this.setEnvironment(stage.environment, stage.eyeLight, stage.softLight)
     stage.addView(this)
   }
 
@@ -116,6 +119,7 @@ export class AvatarView {
     this.base.setBody(surface.rest, surface.points, surface.pointNormals)
     this.head.setBody(surface.rest)
     this.head.update(this.gaze, this.blink)
+    this.shade.setBody()
     if (first) this.move(restPose(this.rigNow))
   }
 
@@ -181,9 +185,10 @@ export class AvatarView {
     if (this.skinId !== 'photo') this.head.setBrows(index)
   }
 
-  /** Shade on the scalp below hair, 0 to 1. Linear colour. */
+  /** Shade on the scalp below hair, 0 to 1. Linear colour. Called whenever the hair has changed. */
   setScalp(color: Vec3, amount: number): void {
     this.material.setScalp(new Color(...color), amount)
+    this.shade.comb()
   }
 
   setGarments(garments: FittedGarment[]): void {
@@ -204,7 +209,9 @@ export class AvatarView {
       for (const part of garment.parts) {
         let mesh = this.garments.get(part)
         if (!mesh) {
-          mesh = rigged(rigGeometry(part.mesh), garmentMaterial(part), this.skeleton, `${garment.id} ${part.id}`)
+          const geometry = rigGeometry(part.mesh)
+          this.shade.attach(geometry)
+          mesh = rigged(geometry, garmentMaterial(part, { photo: this.stage.light.photo, reach: this.shade.node }), this.skeleton, `${garment.id} ${part.id}`)
           this.garments.set(part, mesh)
           this.root.add(mesh)
         }
@@ -214,6 +221,7 @@ export class AvatarView {
     const under = this.base.cover(covers, hides)
     for (let v = 0; v < SKIN_VERTS; v++) hides[v] |= under[v]
     this.geometry.setIndex(new BufferAttribute(this.surface.visibleTriangles(hides), 1))
+    this.shade.wear(Array.from(this.garments, ([part, { geometry }]) => ({ part, geometry })))
   }
 
   /** Mesh of a garment part, for cloth simulation that writes its positions. */
@@ -221,15 +229,28 @@ export class AvatarView {
     return this.garments.get(part)
   }
 
-  setHair(hair: Object3D | null): void {
+  /** `strands` returns the hair as it is at rest, for the shade that it throws. */
+  setHair(hair: Object3D | null, strands: () => Strands | null = () => null): void {
     if (this.hair) this.root.remove(this.hair)
     this.hair = hair
     if (hair) this.root.add(hair)
+    this.shade.comb(strands)
   }
 
-  /** Called by the stage when the light set changes. */
-  setEnvironment(texture: Texture | null, intensity: number): void {
+  /** Called by the stage when the light set changes. `soft` is the light from all around, nine coefficients x RGB. */
+  setEnvironment(texture: Texture | null, intensity: number, soft: Float32Array): void {
     this.head.setEnvironment(texture, intensity)
+    this.shade.setLight(soft)
+  }
+
+  /** Called by the stage once per picture. */
+  update(dt: number): void {
+    this.shade.update(dt, this.root.rotation.y, this.stage.quality === 'high')
+  }
+
+  /** Resolves when the soft shadows fit the pose, the clothes and the hair of this moment. */
+  shaded(): Promise<void> {
+    return this.shade.settled()
   }
 
   private move(pose: Performance['pose']): void {
@@ -357,6 +378,7 @@ export class AvatarView {
       ;(mesh.material as Material).dispose()
     }
     this.garments.clear()
+    this.shade.dispose()
     this.geometry.dispose()
     this.material.dispose()
     this.head.dispose()

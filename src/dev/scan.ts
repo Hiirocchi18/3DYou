@@ -49,7 +49,7 @@ async function dress(next: Scan) {
   view.setShape(spec.body, next.residual)
   view.setLook(spec)
   hair.setBody(view.basePositions, view.rig)
-  view.setHair(hair.object)
+  view.setHair(hair.object, () => hair.strands())
   await hair.setSpec(spec.hair, next)
   const garments = await fitOutfit(spec.outfit, { model, positions: view.basePositions }, { scans: Object.fromEntries(next.garments.map((g) => [g.id, g])) })
   view.setGarments(garments)
@@ -111,7 +111,7 @@ Object.assign(window, {
     const flat = light === 'flat'
     Object.assign(spec.scene, { light: flat ? 'photo' : light, backdrop, depth: 0, grain: 0, vignette: 0 })
     stage.setScene(spec.scene, flat ? Float32Array.from({ length: 27 }, (_, i) => (i < 3 ? 1 / 0.282095 : 0)) : scan.light)
-    view.setHair(without.includes('hair') ? null : hair.object)
+    view.setHair(without.includes('hair') ? null : hair.object, () => (without.includes('hair') ? null : hair.strands()))
     const still = pose === 'photo'
     const held: Performance = {
       pose: still ? scan.pose : pose === 'rest' ? restPose(view.rig) : (poseFor(pose, view.rig) ?? restPose(view.rig)),

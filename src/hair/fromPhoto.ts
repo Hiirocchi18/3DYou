@@ -25,6 +25,8 @@ import { fillGaps, lowerPeaks, MAX_STEPS, strays, Tracer, trim } from './tracer'
 
 /** Share of the strands that start from the scalp. The others close gaps that the photo does not have. */
 const ROOTED = 0.62
+/** Strands per guide, planned. */
+const EACH = 5
 
 export interface PhotoHairOptions {
   /** Strands to aim for. */
@@ -84,10 +86,9 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
   const rand = random(options.seed ?? 1)
   const wanted = options.strands ?? 48000
   const hairline = new Hairline(scene)
-  const each = 5
-  const roots = scalp.sample(input.posed, head.cropped ? wanted : Math.round((wanted * ROOTED) / each), options.seed ?? 1, hairline.mask)
+  const roots = scalp.sample(input.posed, head.cropped ? wanted : Math.round((wanted * ROOTED) / EACH), options.seed ?? 1, hairline.mask)
   if (!roots.count) return null
-  const growth = head.cropped ? cropped(scene, roots, rand) : styled(scene, roots, rand, each, Math.round((wanted * (1 - ROOTED)) / each))
+  const growth = head.cropped ? cropped(scene, roots, rand) : styled(scene, roots, rand, wanted, Math.round((wanted * (1 - ROOTED)) / EACH))
   const { positions } = growth
   const count = growth.radii.length
   const hair: Strands = { count, points: POINTS, positions, colors: new Uint8Array(count * POINTS * 3), radii: growth.radii, roots: new Uint16Array(count * 3) }
@@ -101,7 +102,7 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
 }
 
 /** Hair with a shape of its own. */
-function styled(scene: Scene, roots: Roots, rand: Random, each: number, extra: number): Growth {
+function styled(scene: Scene, roots: Roots, rand: Random, wanted: number, extra: number): Growth {
   const { views, head, field } = scene
   const cut = readCut(scene)
   const prior = head.readComb(views[0], field, cut.fringe)
@@ -137,15 +138,17 @@ function styled(scene: Scene, roots: Roots, rand: Random, each: number, extra: n
   fillGaps(scene, tracer, roots, guides, line, keep, rand, Math.round(extra * 0.7), [1, 2, 3], true)
   guided = Float32Array.from(guides)
   const total = guided.length / (POINTS * 3)
+  // guides that led nowhere leave strands for the others
+  const each = clamp(Math.floor(wanted / total), 4, 7)
   const lockOf = Int32Array.from({ length: total }, (_, g) => (g < before ? locks.of[g] : 100000 + g))
   const thick = clamp(head.height / 0.03, 0.15, 1)
-  const positions = multiply(guided, POINTS, { each, root: 0.0024, tip: cut.long ? 0.005 : 0.0024 * thick, ragged: cut.long ? 0.35 : 0.5, frizz: 0.0014 * thick, loose: 0.05 }, rand)
+  const positions = multiply(guided, POINTS, { each, root: 0.0024, tip: cut.long ? 0.005 : 0.0024 * thick, ragged: cut.long ? 0.35 : 0.5, frizz: 0.0014 * thick, loose: 0.035 }, rand)
   for (let i = 0; i < positions.length; i += 3) if ((i / 3) % POINTS) field.push(positions, i, 0.0015)
   const count = positions.length / (POINTS * 3)
   const of = (list: ArrayLike<number>) => Int32Array.from({ length: count }, (_, s) => list[Math.floor(s / each)])
   return {
     positions,
-    radii: Float32Array.from({ length: count }, () => (cut.long ? 0.00009 : 0.0001) * (0.8 + 0.4 * rand())),
+    radii: Float32Array.from({ length: count }, () => (cut.long ? 0.000102 : 0.0001) * (0.8 + 0.4 * rand())),
     root: of(rootOf),
     lock: of(lockOf),
     edge: Float32Array.from({ length: count }, (_, s) => clamp((locks.edge[Math.floor(s / each)] ?? 0.8) + (rand() - 0.5) * 0.3, 0, 1)),
@@ -170,6 +173,7 @@ function cropped(scene: Scene, roots: Roots, rand: Random): Growth {
   const { head } = scene
   const { count } = roots
   const positions = new Float32Array(count * POINTS * 3)
+  const radii = new Float32Array(count)
   const q: Vec3 = [0, 0, 0]
   const t: Vec3 = [0, 0, 0]
   for (let i = 0; i < count; i++) {
@@ -178,6 +182,9 @@ function cropped(scene: Scene, roots: Roots, rand: Random): Growth {
     head.place(p[0], p[1], p[2], q)
     head.fall(q, n, head.comb, t)
     const l = Math.hypot(t[0], t[1], t[2]) || 1
+    // the skin keeps the hair that the photo shows, where the photo does not reach the strands are all there is
+    const hidden = smoothstep(-0.35, 0.1, (n[0] * p[0] + n[1] * p[1] + n[2] * p[2]) / Math.hypot(p[0], p[1], p[2]))
+    radii[i] = (0.00005 + 0.00007 * hidden) * (0.8 + 0.4 * rand())
     const length = clamp(head.liftAt(q) * 1.25, 0.0018, 0.0065) * (0.65 + 0.5 * rand())
     const lean = [0, 1, 2].map((c) => n[c] * 0.62 + (t[c] / l) * 0.5 + (rand() - 0.5) * 0.35)
     for (let j = 0; j < POINTS; j++) {
@@ -187,7 +194,7 @@ function cropped(scene: Scene, roots: Roots, rand: Random): Growth {
   }
   return {
     positions,
-    radii: Float32Array.from({ length: count }, () => 0.00005 * (0.8 + 0.4 * rand())),
+    radii,
     root: Int32Array.from({ length: count }, (_, i) => i),
     lock: Int32Array.from({ length: count }, (_, i) => i),
     edge: new Float32Array(count),

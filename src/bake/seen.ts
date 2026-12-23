@@ -9,6 +9,7 @@ import { OPENINGS } from '@/fit/skin'
 import type { Detail, FaceResult } from '@/photo/types'
 import { shade } from './light'
 import { pores } from './pores'
+import { channelsOf, NO_TINT, ofBytes, shareByte, tintByte, type CastShadows } from './shadows'
 import { HAIR, SKIN, type Shot } from './shot'
 import { encodeNormal, uvGradients } from './tangent'
 import { EPS, linear, lookup, toByte } from './texels'
@@ -22,6 +23,8 @@ export interface SkinPhoto {
   face: FaceResult | null
   /** The person's skin colour without light, linear. */
   tone: Vec3
+  /** Shadows that something throws on the skin. */
+  cast: CastShadows
 }
 
 export interface SeenSkin {
@@ -29,6 +32,8 @@ export interface SeenSkin {
   color: Rgba
   /** Directions of the surface against the mesh. */
   relief: Rgba
+  /** Shadows on each texel: share of the light and tint, as bytes. */
+  shadow: Uint8Array
   /** Brightness in the photo, of its light, and of the own colour; and how certain it is that a highlight lies on skin. */
   bright: Float32Array
   lamp: Float32Array
@@ -78,7 +83,7 @@ function faceParts(face: FaceResult | null, detail: Detail): Uint8Array {
 }
 
 /** `scalp` is 1 where hair is so short that it belongs to the texture, per point of the surface. */
-export function seeSkin({ surface, xy, size, base }: SkinMap, { points: base3, shot, detail, light, face, tone }: SkinPhoto, scalp: Float32Array | null): SeenSkin {
+export function seeSkin({ surface, xy, size, base }: SkinMap, { points: base3, shot, detail, light, face, tone, cast }: SkinPhoto, scalp: Float32Array | null): SeenSkin {
   const points = surface.points(base3)
   const normals = vertexNormals(points, surface.pointTris)
   const { tris, pointTris, uvs } = surface
@@ -92,6 +97,9 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, { points: base3, s
   const relief = rgba(size, size)
   relief.data.fill(255)
   for (let i = 0; i < relief.data.length; i += 4) relief.data[i] = relief.data[i + 1] = 128
+  const shadow = new Uint8Array(size * size * 2).fill(255)
+  for (let i = 1; i < shadow.length; i += 2) shadow[i] = NO_TINT
+  const dark = { share: 1, tint: 0 }
   const at = new Float64Array(3)
   const n = new Float64Array(3)
   const m = new Float64Array(3)
@@ -144,22 +152,32 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, { points: base3, s
     for (let k = 0; k < 3; k++) relief.data[o + k] = Math.round(127.5 * code[k] + 127.5)
     shot.color(at[0], at[1], rgb)
     shade(light, m[0], m[1], m[2], lit)
+    const full = Math.max(rgb[0], rgb[1], rgb[2])
     bright[pixel] = luminance(rgb[0], rgb[1], rgb[2])
-    lamp[pixel] = luminance(lit[0], lit[1], lit[2])
     sheen.data[pixel] = w * own
     const q = from(pixel)
-    let off = 0
+    let before = 0
     for (let k = 0; k < 3; k++) {
       rgb[k] = Math.min(1, rgb[k] / Math.max(0.25, lit[k]))
+      before += Math.log((rgb[k] + EPS) / (tone[k] + EPS)) / 3
+    }
+    cast.at(at[0], at[1], luminance(rgb[0], rgb[1], rgb[2]), dark)
+    // the rounded shadow is taken away, so that colour times shadow gives the photo again
+    const kept = ofBytes((shadow[pixel * 2] = shareByte(dark.share)), (shadow[pixel * 2 + 1] = tintByte(dark.tint)))
+    lamp[pixel] = luminance(lit[0], lit[1], lit[2]) * kept.share
+    const left = channelsOf(kept)
+    let off = 0
+    for (let k = 0; k < 3; k++) {
+      rgb[k] = Math.min(1, rgb[k] / left[k])
       step[k] = Math.log((rgb[k] + EPS) / (tone[k] + EPS))
       off += step[k] / 3
     }
-    // glare and coloured rim light hide the skin below them, and so do the dark gaps beside strands
-    const blue = step[2] - step[0]
-    const glare = Math.max(smoothstep(0.4, 0.75, off), smoothstep(0.3, 0.6, blue) * smoothstep(-0.35, 0, off))
-    const gap = onScalp > 0.5 ? 0 : smoothstep(0.02, 0.12, strands) * smoothstep(-0.35, -0.8, off)
-    doubt.data[pixel] = 1 - own * (1 - glare) * (1 - gap)
     if (off > LIGHT) dull(rgb, off)
+    // burnt out highlights and coloured rim light hide the skin below them, and so do the dark gaps beside strands
+    const blue = Math.log(((rgb[2] + EPS) * (tone[0] + EPS)) / ((tone[2] + EPS) * (rgb[0] + EPS)))
+    const glare = Math.max(smoothstep(0.86, 0.97, full) * smoothstep(0.15, 0.45, off), smoothstep(0.9, 1.3, off), smoothstep(0.3, 0.6, blue) * smoothstep(-0.35, 0, off))
+    const gap = onScalp > 0.5 ? 0 : smoothstep(0.02, 0.12, strands) * smoothstep(-0.35, -0.8, before)
+    doubt.data[pixel] = 1 - own * (1 - glare) * (1 - gap)
     const pore = Math.exp(fine(pixel, coarseness[t]))
     for (let k = 0; k < 3; k++) color.data[o + k] = toByte(rgb[k] * pore)
     color.data[o + 3] = Math.round(w * 255)
@@ -181,7 +199,7 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, { points: base3, s
   // keep away from strands, collars and highlights: their colour bleeds into the pixels beside them
   const margin = gaussianBlur(morph(doubt, size / 340), size / 700).data
   for (let i = 0; i < size * size; i++) color.data[i * 4 + 3] *= 1 - smoothstep(0.1, 0.7, margin[i])
-  return { color, relief, bright, lamp, matte, sheen, ratio, known, coarseness }
+  return { color, relief, shadow, bright, lamp, matte, sheen, ratio, known, coarseness }
 }
 
 /** Takes the white of a highlight out of a colour that is `off` lighter than usual. */

@@ -17,7 +17,7 @@ const OUTSIDE = 0.16
 const LIT = 0.12
 
 /** Share of soft light at a point whose mean openness is `sky`. The hair material does the same sum. */
-export const hairShade = (sky: number): number => clamp(smoothstep(0.02, 0.55, sky) * 2.1 + 0.12, 0, 1)
+export const hairShade = (sky: number): number => clamp(smoothstep(0.02, 0.55, sky) * 1.8 + 0.36, 0, 1)
 
 export function lightTable(positions: Float32Array, count: number, radii: Float32Array, field: BodyField, texels: number) {
   const before = new Uint8Array(texels * 4)

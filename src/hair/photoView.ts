@@ -121,8 +121,8 @@ export class PhotoHair {
         const ry = (camera.cy - y - 1) / camera.focal
         const measured = Math.max(depth.data[i], nearest)
         const at = this.approach(field, x + 1, y + 1, nearest, measured + 0.25, near)
-        const free = smoothstep(jaw + 0.05, jaw - 0.03, ry * at)
-        let d = Math.min(at + 0.012 + 0.1 * free, Math.max(at - 0.012 - 0.018 * free, measured))
+        const free = smoothstep(jaw + 0.03, jaw - 0.13, ry * at)
+        let d = Math.min(at + 0.012 + 0.07 * free, Math.max(at - 0.012 - 0.018 * free, measured))
         if (near.gap < 0.004) {
           const goal = height(rx * at, ry * at, -at)
           d = at
@@ -136,7 +136,7 @@ export class PhotoHair {
       }
     const filled = { ...half }
     pullPush(filled, known)
-    this.depth.data.set(gaussianBlur({ width: size, height: size, data: filled.data }, 2).data)
+    this.depth.data.set(gaussianBlur({ width: size, height: size, data: filled.data }, 3.5).data)
   }
 
   /** Drops specks that are not connected to a sizeable patch of hair. */

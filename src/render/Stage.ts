@@ -138,6 +138,10 @@ export class Stage {
   get environment(): Texture | null {
     return this.lights.environment
   }
+  /** Light from all around the avatar as nine coefficients x RGB. */
+  get softLight(): Float32Array {
+    return this.lights.soft
+  }
   /** Brightness of the reflections in the eyes. */
   get eyeLight(): number {
     const set = this.lights.current
@@ -187,7 +191,7 @@ export class Stage {
     if (key !== this.applied) {
       this.applied = key
       this.lights.set(spec.light, spec.turn, this.photoLight)
-      for (const view of this.views) view.setEnvironment(this.environment, this.eyeLight)
+      for (const view of this.views) view.setEnvironment(this.environment, this.eyeLight, this.softLight)
     }
     const set = this.lights.current
     const measured = set.id === 'photo'
@@ -267,6 +271,7 @@ export class Stage {
   private step(dt: number): void {
     this.time += dt
     for (const callback of this.callbacks) callback(dt, this.time)
+    for (const view of this.views) view.update(dt)
     this.rig.update(dt)
     this.draw()
   }
@@ -315,6 +320,7 @@ export class Stage {
     this.busy = true
     const { floor, u } = this
     try {
+      await Promise.all(Array.from(this.views, (view) => view.shaded()))
       this.setSize(width, height, 1)
       this.lights.setQuality('high')
       floor.group.visible = !transparent

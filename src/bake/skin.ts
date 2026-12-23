@@ -1,6 +1,8 @@
 /**
  * Skin of the person in the photo as texture maps. What the photo shows is taken from it, without its light.
- * The rest comes from a CC0 skin whose tone is bent, smoothly over the body, to match the seen parts.
+ * The rest comes from a CC0 skin whose tone is bent, smoothly over the body, to match the seen parts. The extra map
+ * holds what belongs to the photo's own light: highlights (red, as a square root), how far the shadows of the photo are
+ * known (green), and these shadows with their tint (blue and alpha, see shadows.ts).
  */
 import type { SurfaceMaps } from '@/avatar/types'
 import { averageShape, SKIN_VERTS, type BodyModel } from '@/body/BodyModel'
@@ -11,9 +13,11 @@ import { applyStencil } from '@/core/mesh'
 import { rasterTriangles } from '@/core/raster'
 import { edgesOf } from '@/fit/edges'
 import { spreadValues } from '@/fit/register'
-import { aboveHairline, skullOf } from '@/hair/scalp'
+import { Face } from '@/hair/face'
+import { aboveHairline, Scalp, skullOf } from '@/hair/scalp'
 import { layOver } from './layers'
 import { seeSkin, type SkinMap, type SkinPhoto } from './seen'
+import { ofBytes, shareByte, tintByte } from './shadows'
 import { EPS, linear, lookup, toByte } from './texels'
 
 export interface SkinBake {
@@ -22,8 +26,6 @@ export interface SkinBake {
   photo: SkinPhoto
   /** A closer photo of the head, and how much each skin vertex takes from it. */
   closeUp?: (SkinPhoto & { share: Float32Array }) | null
-  /** Share of the photo's light that gets to each skin vertex past everything else, 0 to 1. */
-  reach: Float32Array
   /** The CC0 skin for everything the photo does not show, any size. */
   base: Rgba
   size: number
@@ -51,12 +53,22 @@ export function scalpShare(model: BodyModel): Float32Array {
   return out
 }
 
-export function bakeSkin({ model, surface, photo, closeUp, reach, base, size, shortHair }: SkinBake): SurfaceMaps {
+/** Where a beard can grow, 0 to 1 per skin vertex. */
+export function beardShare(model: BodyModel): Float32Array {
+  const scalp = new Scalp(model)
+  const face = new Face(scalp)
+  return Float32Array.from({ length: SKIN_VERTS }, (_, v) => {
+    const { moustache, chin, cheeks, neck } = face.beard([scalp.average[v * 3], scalp.average[v * 3 + 1], scalp.average[v * 3 + 2]])
+    return Math.min(1, moustache + chin + cheeks + neck)
+  })
+}
+
+export function bakeSkin({ model, surface, photo, closeUp, base, size, shortHair }: SkinBake): SurfaceMaps {
   const { tris, pointTris, uvs } = surface
   const xy = Float32Array.from(uvs, (v, i) => (i % 2 ? 1 - v : v) * size)
   const map: SkinMap = { surface, xy, size, base }
   const scalp = shortHair ? applyStencil(surface.stencil, scalpOf(model), 1) : null
-  const { color, relief, bright, lamp, matte, sheen, ratio, known, coarseness } = seeSkin(map, photo, scalp)
+  const { color, relief, shadow, bright, lamp, matte, sheen, ratio, known, coarseness } = seeSkin(map, photo, scalp)
   /** How much of each texel the photo itself has coloured. */
   const sure = Float32Array.from({ length: size * size }, (_, i) => color.data[i * 4 + 3] / 255)
   const points = surface.points(photo.points)
@@ -88,8 +100,8 @@ export function bakeSkin({ model, surface, photo, closeUp, reach, base, size, sh
     const o = i * 4
     const q = from(i)
     if (!color.data[o + 3]) for (let k = 0; k < 3; k++) color.data[o + k] = base.data[q + k]
-    extra.data[o + 2] = 255
-    extra.data[o + 3] = 255
+    extra.data[o + 2] = shadow[i * 2]
+    extra.data[o + 3] = shadow[i * 2 + 1]
   }
 
   const fill = new Float64Array(3)
@@ -99,6 +111,10 @@ export function bakeSkin({ model, surface, photo, closeUp, reach, base, size, sh
   // lips, beards, shaded folds: at the edge of the photo the fill starts with the colours that end there
   const step3 = new Float64Array(surface.pointCount * 3)
   const seen = new Float64Array(surface.pointCount)
+  // shadows come from the first photo alone, because its light is the one that is kept
+  const first = new Float64Array(surface.pointCount)
+  const shaded = new Float64Array(surface.pointCount)
+  const tinted = new Float64Array(surface.pointCount)
   rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
     const o = pixel * 4
     if (!color.data[o + 3]) return
@@ -111,19 +127,23 @@ export function bakeSkin({ model, surface, photo, closeUp, reach, base, size, sh
     }
     // a highlight that ends here must not run on
     const w = (color.data[o + 3] / 255) * (1 - smoothstep(0.08, 0.35, off))
-    for (const [v, share] of [[a, b0 * w], [b, b1 * w], [c, b2 * w]]) {
-      for (let k = 0; k < 3; k++) step3[v * 3 + k] += share * Math.log((rgb[k] + EPS) / (fill[k] + EPS))
-      seen[v] += share
+    const here = ofBytes(shadow[pixel * 2], shadow[pixel * 2 + 1])
+    for (const [v, share] of [[a, b0], [b, b1], [c, b2]]) {
+      for (let k = 0; k < 3; k++) step3[v * 3 + k] += share * w * Math.log((rgb[k] + EPS) / (fill[k] + EPS))
+      seen[v] += share * w
+      first[v] += share * sure[pixel]
+      shaded[v] += share * sure[pixel] * Math.log(Math.max(0.01, here.share))
+      tinted[v] += share * sure[pixel] * here.tint
     }
   })
-  const edge = [0, 1, 2].map((k) => {
-    const values = Float64Array.from(seen, (w, i) => (w > 0 ? step3[i * 3 + k] / w : 0))
-    return spreadValues(net, values, seen.map((w) => w * texel * 25), FADE, 0, 1)
-  })
+  /** Values where a photo ends, fading out over the skin behind that edge. */
+  const fading = (weight: Float64Array, sum: (v: number) => number) => spreadValues(net, Float64Array.from(weight, (w, v) => (w > 0 ? sum(v) / w : 0)), weight.map((w) => w * texel * 25), FADE, 0, 1)
+  const edge = [0, 1, 2].map((k) => fading(seen, (v) => step3[v * 3 + k]))
   const whole = fields.map((field, k) => field.map((v, i) => v + edge[k][i]))
-  // at that edge the fill also takes over the shade which the colours hold, so it only gets darker further away
-  const near = spreadValues(net, Float64Array.from(seen, (w) => (w > 0 ? 1 : 0)), seen.map((w) => w * texel * 25), FADE, 0, 1)
-  const dim = applyStencil(surface.stencil, reach, 1).map((r, i) => 1 - (1 - r) * (1 - Math.min(1, Math.max(0, near[i]))))
+  // shadows run on as well, and as far as they do they stand for everything that keeps light away
+  const near = fading(first, (v) => first[v])
+  const dim = fading(first, (v) => shaded[v])
+  const hue = fading(first, (v) => tinted[v])
 
   const covered = new Uint8Array(size * size)
   rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
@@ -131,15 +151,22 @@ export function bakeSkin({ model, surface, photo, closeUp, reach, base, size, sh
     covered[pixel] = 1
     const w = color.data[o + 3] / 255
     const [a, b, c] = [pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2]]
-    extra.data[o + 1] = Math.round(255 * (w + (1 - w) * (b0 * dim[a] + b1 * dim[b] + b2 * dim[c])))
+    const at = (of: ArrayLike<number>) => b0 * of[a] + b1 * of[b] + b2 * of[c]
+    const own = sure[pixel]
+    extra.data[o + 1] = Math.round(255 * (own + (1 - own) * Math.min(1, Math.max(0, at(near)))))
+    if (own < 1) {
+      const here = ofBytes(shadow[pixel * 2], shadow[pixel * 2 + 1])
+      extra.data[o + 2] = shareByte(here.share * own + Math.exp(Math.min(0, at(dim))) * (1 - own))
+      extra.data[o + 3] = tintByte(here.tint * own + at(hue) * (1 - own))
+    }
     if (w < 1) {
       filled(from(pixel), a, b, c, b0, b1, b2, whole)
       for (let k = 0; k < 3; k++) color.data[o + k] = toByte(w > 0 ? linear[color.data[o + k]] * w + fill[k] * (1 - w) : fill[k])
     }
     // what the light of the photo does not explain
     if (!sheen.data[pixel]) return
-    const own = matte[pixel] * sure[pixel] + luminance(linear[color.data[o]], linear[color.data[o + 1]], linear[color.data[o + 2]]) * (1 - sure[pixel])
-    sheen.data[pixel] *= Math.max(0, bright[pixel] - lamp[pixel] * own - 0.004)
+    const skin = matte[pixel] * own + luminance(linear[color.data[o]], linear[color.data[o + 1]], linear[color.data[o + 2]]) * (1 - own)
+    sheen.data[pixel] *= Math.max(0, bright[pixel] - lamp[pixel] * skin - 0.004)
   })
   const { data: gloss } = gaussianBlur(sheen, size / 2048)
   for (let i = 0; i < size * size; i++) extra.data[i * 4] = Math.round(255 * Math.sqrt(Math.min(1, gloss[i])))

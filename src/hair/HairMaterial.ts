@@ -73,7 +73,7 @@ class FibreModel extends LightingModel {
   }
 }
 
-const smoothSky = (sky: Node<'float'>) => clamp(sky.mul(2.1).add(0.12), 0, 1)
+const smoothSky = (sky: Node<'float'>) => clamp(sky.mul(1.8).add(0.36), 0, 1)
 
 export class HairMaterial extends MeshStandardNodeMaterial {
   static override get type() {

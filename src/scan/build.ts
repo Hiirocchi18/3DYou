@@ -7,9 +7,9 @@ import { bakeClothes } from '@/bake/clothes'
 import { lightOn, turnLight, type MeasuredLight } from '@/bake/light'
 import { readLook } from '@/bake/look'
 import { Shot } from '@/bake/shot'
-import { reachOfLight } from '@/bake/reach'
 import type { SkinPhoto } from '@/bake/seen'
-import { bakeSkin } from '@/bake/skin'
+import { castShadows } from '@/bake/shadows'
+import { bakeSkin, beardShare } from '@/bake/skin'
 import { unroll } from '@/bake/unroll'
 import { averageShape, SKIN_VERTS, type BodyModel, type Expression } from '@/body/BodyModel'
 import { eyeOf } from '@/body/eyes'
@@ -225,10 +225,11 @@ export class ScanBuilder {
     const base = await assets.loadSkin(nearest(assets.skins, tone).file)
     report(0.3)
     const surface = new RenderSurface(model.quads, SKIN_VERTS, { bones: model.skinBones, weights: model.skinWeights }, { quads: model.uvQuads, uvs: model.uvs })
-    const photoSkin: SkinPhoto = { points: b.points, shot, detail, light: light.light, face, tone }
-    const near = b.closeUp && this.portraitSkin(b.closeUp)
-    const reach = this.reach(strands.hair)
-    const body = bakeSkin({ model, surface, photo: photoSkin, closeUp: near, reach, base, size: SKIN_MAP, shortHair: lengthOf(strands.hair) < CROPPED })
+    const beard = strands.beard && beardShare(model)
+    const cast = castShadows({ shot, detail, light: light.light, tone, face, points: b.points, triangles: this.triangles, beard })
+    const photoSkin: SkinPhoto = { points: b.points, shot, detail, light: light.light, face, tone, cast }
+    const near = b.closeUp && this.portraitSkin(b.closeUp, beard)
+    const body = bakeSkin({ model, surface, photo: photoSkin, closeUp: near, base, size: SKIN_MAP, shortHair: lengthOf(strands.hair) < CROPPED })
     report(0.9)
 
     const { rig, world } = b.state
@@ -261,24 +262,14 @@ export class ScanBuilder {
     }
   }
 
-  /** How much of the photo's light gets past clothes, hair and the body itself to each skin vertex. */
-  private reach(hair: Strands | null): Float32Array {
-    const { body: b, light, triangles, worn } = this
-    // hair hangs from the head; cropped hair is part of the skin
-    let points: Float32Array | null = null
-    if (hair && lengthOf(hair) >= CROPPED) {
-      const m = b.state.matrices.subarray(BONE.head * 16)
-      points = new Float32Array(hair.positions.length)
-      for (let i = 0; i < points.length; i += 3) for (let c = 0; c < 3; c++) points[i + c] = m[c] * hair.positions[i] + m[4 + c] * hair.positions[i + 1] + m[8 + c] * hair.positions[i + 2] + m[12 + c]
-    }
-    return reachOfLight({ points: joined(b.points, worn.points), triangles: joinedTriangles(triangles, worn.triangles, SKIN_VERTS), count: SKIN_VERTS, skin: triangles, hair: points, light: light.light })
-  }
-
   /** The closer photo as a source of skin, with the light measured in it. */
-  private portraitSkin({ camera, points, share }: CloseUp): SkinPhoto & { share: Float32Array } {
+  private portraitSkin({ camera, points, share }: CloseUp, beard: Float32Array | null): SkinPhoto & { share: Float32Array } {
+    const { triangles } = this
     const { head, detail, face } = this.reading.portrait!
     const { light, albedo } = lightOn(head, head.matte)
-    return { points, shot: new Shot(detail, camera, { head, body: head }, points, this.triangles), detail, light, face, tone: albedo[0], share }
+    const [tone] = albedo
+    const shot = new Shot(detail, camera, { head, body: head }, points, triangles)
+    return { points, shot, detail, light, face, tone, share, cast: castShadows({ shot, detail, light, tone, face, points, triangles, beard }) }
   }
 
   /** Pixels of the detail image within 3 cm of a hand. */

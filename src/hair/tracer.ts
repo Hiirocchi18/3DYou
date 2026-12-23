@@ -54,14 +54,18 @@ export function trim(scene: Scene, line: Float32Array, count: number, long: bool
   return gone > along * 0.3 ? 0 : count
 }
 
-/** Whether hair at the edge of the face also covers the skin next to it, as hair does that hangs in front of the ears. */
+/**
+ * Whether hair at the edge of the face also covers the skin next to it, as hair does that hangs in front
+ * of the ears, or belongs to a broad lock beside it.
+ */
 function besideFace({ views, input }: Scene, x: number, y: number, z: number, px: number[]): boolean {
   const [view] = views
   view.project(input.posed[881 * 3], y, z, px)
   const middle = px[0]
   view.project(x, y, z, px)
-  const u = px[0] + Math.sign(middle - px[0]) * 7
-  return !view.covers(u, px[1]) || samplePlane(view.mask, u, px[1]) > 0.4
+  const inwards = Math.sign(middle - px[0])
+  const hair = (by: number) => !view.covers(px[0] + by * inwards, px[1]) || samplePlane(view.mask, px[0] + by * inwards, px[1]) > 0.4
+  return hair(7) || (hair(-5) && hair(-10))
 }
 
 /** Lowers single locks that stand above the height of the hair around them. */
@@ -72,12 +76,12 @@ export function lowerPeaks(scene: Scene, positions: Float32Array): void {
   for (let o = 0; o < positions.length; o += 3) {
     const [x, y, z] = [positions[o], positions[o + 1], positions[o + 2]]
     const l = head.place(x, y, z, q)
-    if (q[1] / l < 0.05) continue
+    if (q[1] / l < 0.35) continue
     const most = head.liftAt(q) + 0.001
     const h = field.at(x, y, z)
     if (h <= most) continue
     field.away(x, y, z, n)
-    const down = (h - most) * 0.8 * smoothstep(0.05, 0.3, q[1] / l)
+    const down = Math.min(h - most, 0.015) * 0.8 * smoothstep(0.35, 0.75, q[1] / l)
     for (let c = 0; c < 3; c++) positions[o + c] -= n[c] * down
   }
 }
@@ -142,14 +146,22 @@ export class Tracer {
   through(seed: Vec3, roots: Roots, rand: Random, line: Float32Array): { count: number; root: number } {
     const { head } = this.scene
     const up = new Float32Array(MAX_STEPS * 3)
-    const back = this.walk([...seed], [0, 0, 0], -1, 1, this.cut.long ? 1 : 0.12, -Infinity, rand, up, 1)
+    let back = this.walk([...seed], [0, 0, 0], -1, 1, this.cut.long ? 1 : 0.12, -Infinity, rand, up, 1)
+    // a way back that turns down again would make a loop
+    if (this.cut.long) {
+      let top = 0
+      for (let j = 1; j < back; j++) if (up[j * 3 + 1] > up[top * 3 + 1]) top = j
+      back = top + 1
+    }
     // nearest root to where the way back ends, preferably above it so that the strand comes out from under others
     const e = (back - 1) * 3
     let root = 0
     let least = Infinity
+    // a strand that rises to a root beside it would stand off like a handle
+    const rise = this.cut.long ? 0.02 : 0
     for (let k = 0; k < roots.count; k++) {
       const [dx, dy, dz] = [roots.positions[k * 3] - up[e], roots.positions[k * 3 + 1] - up[e + 1], roots.positions[k * 3 + 2] - up[e + 2]]
-      const d = dx * dx + dy * dy + dz * dz + (dy < 0 ? 3 * dy * dy : 0)
+      const d = dx * dx + dy * dy + dz * dz + (dy < rise ? 6 * (rise - dy) ** 2 : 0)
       if (d < least) {
         least = d
         root = k
@@ -157,7 +169,7 @@ export class Tracer {
     }
     const from: Vec3 = [roots.positions[root * 3], roots.positions[root * 3 + 1], roots.positions[root * 3 + 2]]
     const to: Vec3 = [up[e], up[e + 1], up[e + 2]]
-    const reach = Math.sqrt(least)
+    const reach = Math.hypot(from[0] - to[0], from[1] - to[1], from[2] - to[2])
     // a way back that got lost would need a long detour to the scalp
     if (reach > Math.max(this.cut.long ? 0.055 : 0.03, head.height * 2.2)) return { count: 0, root }
     let n = 0
@@ -180,12 +192,14 @@ export class Tracer {
     for (let s = 0; s < steps; s++) {
       const t = s / steps
       const [a, b, c, d] = [(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3]
-      const at = [0, 1, 2].map((j) => a * from[j] + b * (from[j] + leave[j] * reach) + c * (to[j] + (arrive[j] / m) * reach * 0.35) + d * to[j])
+      const at = [0, 1, 2].map((j) => a * from[j] + b * (from[j] + leave[j] * reach) + c * (to[j] + (arrive[j] / m) * reach * 0.2) + d * to[j])
       put(at[0], at[1], at[2])
     }
     for (let j = back - 1; j > 0; j--) put(up[j * 3], up[j * 3 + 1], up[j * 3 + 2])
     const rest = new Float32Array(MAX_STEPS * 3)
     const down = this.walk([...seed], [0, 0, 0], 1, 1, this.cut.long ? 1 : 0.05, Math.min(this.cut.end, seed[1] - 0.02) + rand() * rand() * 0.08 - 0.015, rand, rest, 1)
+    // beside the face hair only falls; where the lines in the photo were read upside down it would make a loop
+    if (this.cut.long && head.place(seed[0], seed[1], seed[2], this.q) && this.q[1] < 0.2) for (let j = 1; j < down; j++) if (rest[j * 3 + 1] > seed[1] + 0.004) return { count: 0, root }
     for (let j = 0; j < down && n < MAX_STEPS * 2; j++) put(rest[j * 3], rest[j * 3 + 1], rest[j * 3 + 2])
     return { count: n, root }
   }
@@ -203,6 +217,7 @@ export class Tracer {
     let count = 0
     let inside = 1
     let travelled = 0
+    let low = Infinity
     const point = new Float32Array(3)
     while (count < MAX_STEPS) {
       line[count * 3] = p[0]
@@ -312,9 +327,14 @@ export class Tracer {
         const off = clamp((goal - field.at(point[0], point[1], point[2])) * 0.3, -step, step * 1.5) * onHead
         for (let c = 0; c < 3; c++) point[c] += n[c] * off
       }
-      field.push(point, 0, Math.min(margin, 0.0004 + travelled * 0.2))
+      // room for clothes opens step by step, a strand that jumps aside would fold
+      const room = Math.max(0.0015, field.at(point[0], point[1], point[2]) + step * 0.6)
+      field.push(point, 0, Math.min(margin, room, 0.0004 + travelled * 0.2))
       for (let c = 0; c < 3; c++) p[c] = point[c]
       travelled += step
+      // the ends lie down on the shoulders, they do not climb over them
+      low = Math.min(low, p[1])
+      if (way > 0 && cut.long && onHead < 0.2 && p[1] > low + 0.02) break
       // a natural edge is a shallow bow, lower in the middle
       if (cut.long && travelled > 0.03 && p[1] < end + 0.8 * (p[0] - this.shoulderX()) ** 2) break
     }

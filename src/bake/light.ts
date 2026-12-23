@@ -2,8 +2,8 @@
  * The light in the photo, measured on the person: every colour group (skin, each cloth) is taken to have one
  * colour of its own, and what remains is explained by light from all directions as nine spherical harmonics.
  */
-import { byteToLinear, linearToLab, type Plane } from '@/core/image'
-import { solveSPD } from '@/core/linalg'
+import { byteToLinear, labToLinear, linearToLab, type Plane } from '@/core/image'
+import { clamp, solveSPD } from '@/core/linalg'
 import { qInv, rotate, type Quat, type Vec3 } from '@/core/vec'
 import type { View } from '@/photo/types'
 
@@ -160,9 +160,33 @@ export function measureLight({ normals, colors, groups, groupCount }: LightSampl
   return { light, albedo }
 }
 
+/** Skin in daylight, from the lightest to the darkest: range of its lightness, hue and chroma in Lab. */
+const DEPTH = [23, 76]
+const HUE = [47, 63]
+const CHROMA = [14, 32]
+
+/**
+ * A photo cannot tell a green wall behind the lens from green skin, but skin has only few colours. The own colours are
+ * moved so far that the skin gets one of these, and the light takes the rest. What both make together stays the same.
+ */
+export function balance({ light, albedo }: MeasuredLight): MeasuredLight {
+  const [l, a, b] = linearToLab(...albedo[0])
+  const chroma = Math.hypot(a, b)
+  // grey skin comes from a photo without colours and gets the middle hue
+  const middle = (HUE[0] + HUE[1]) / 2
+  const off = ((((Math.atan2(b, a) * 180) / Math.PI - middle + 540) % 360) - 180) * Math.min(1, chroma / 4)
+  const hue = ((middle + clamp(off, HUE[0] - middle, HUE[1] - middle)) * Math.PI) / 180
+  const vivid = clamp(chroma, CHROMA[0], CHROMA[1])
+  const skin = labToLinear(clamp(l, DEPTH[0], DEPTH[1]), vivid * Math.cos(hue), vivid * Math.sin(hue))
+  const gain = skin.map((v, c) => Math.max(0.002, v) / albedo[0][c])
+  return { light: light.map((v, i) => v / gain[i % 3]), albedo: albedo.map((own) => own.map((v, c) => v * gain[c]) as Vec3) }
+}
+
 /** Number of cloth colours that are told apart, and how much their lightness counts. */
 const CLOTHS = 5
 const LIGHTNESS = 0.18
+/** So many samples of skin are needed to judge the colour of the light by them. */
+const SKIN_AT_LEAST = 40
 
 /** Light on a person: skin is one group, the clothes are split by colour. The first own colour is that of the skin. */
 export function lightOn(view: View, mask: Plane): MeasuredLight {
@@ -192,7 +216,8 @@ export function lightOn(view: View, mask: Plane): MeasuredLight {
     }
   const found = cluster(features, cloths.length, CLOTHS)
   cloths.forEach((i, k) => (groups[i] = 1 + found.groups[k]))
-  return measureLight({ normals, colors, groups, groupCount: CLOTHS + 1 })
+  const measured = measureLight({ normals, colors, groups, groupCount: CLOTHS + 1 })
+  return groups.length - cloths.length < SKIN_AT_LEAST ? measured : balance(measured)
 }
 
 /** Groups colours by similarity. `features` holds three numbers per item. Returns the group of every item. */

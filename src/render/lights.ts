@@ -208,6 +208,35 @@ export function shadeWith(light: ArrayLike<number>, x: number, y: number, z: num
   return out
 }
 
+/** The surroundings of a set as nine coefficients x RGB, in the frame of the world. */
+function around({ sky, horizon, ground, panels }: LightSet, turn: number): Float32Array {
+  const out = new Float32Array(27)
+  const smooth = (a: number, b: number, x: number) => {
+    const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+  }
+  const count = 800
+  const aims = panels.map(({ around: a, above }) => toDirection(a, above, turn))
+  for (let i = 0; i < count; i++) {
+    const y = 1 - (2 * i + 1) / count
+    const r = Math.sqrt(1 - y * y)
+    const [x, z] = [r * Math.cos(i * 2.39996), r * Math.sin(i * 2.39996)]
+    const b = basis(x, y, z)
+    for (let c = 0; c < 3; c++) {
+      const low = horizon[c] + (sky[c] - horizon[c]) * smooth(0, 0.75, y)
+      let bright = low + (ground[c] - low) * smooth(0.02, -0.35, y)
+      panels.forEach(({ color, strength, size }, k) => {
+        // a panel is as good as round from far away
+        const reach = Math.sqrt(size[0] * size[1] * (4 / Math.PI))
+        const away = (Math.acos(Math.min(1, aims[k].x * x + aims[k].y * y + aims[k].z * z)) * 180) / Math.PI
+        bright += color[c] * strength * smooth(reach + 3, reach - 3, away)
+      })
+      for (let j = 0; j < 9; j++) out[j * 3 + c] += (bright * b[j] * 4 * Math.PI) / count
+    }
+  }
+  return out
+}
+
 const MAX_PANELS = 4
 /** Samples of the soft shadow. */
 const SAMPLES = { low: 8, medium: 14, high: 22 } as const
@@ -240,6 +269,8 @@ export class LightRig {
   private mapRadius = 0
   private quality = ''
   current: LightSet = LIGHTS[0]
+  /** Light from all around as nine coefficients x RGB, without the beams that throw shadows of their own. */
+  soft: Float32Array = new Float32Array(27)
   private turn = 0
   private readonly paint = {
     sky: uniform(new Color()),
@@ -328,6 +359,7 @@ export class LightRig {
     this.softness = set.key.softness
     this.mapRadius = 0
     const measured = set.id === 'photo' && photoLight ? photoLight : null
+    this.soft = measured ?? around(set, turn)
     const { key, rim, fill, uniforms, paint, scene, probe } = this
 
     const aim = (light: DirectionalLight, beam: Beam | null) => {

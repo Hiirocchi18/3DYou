@@ -80,13 +80,13 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
       const open = [before[o] - behind[o], before[o + 1] - behind[o + 1] + 5, before[o + 2] - behind[o + 2]]
       const l = Math.hypot(open[0], open[1], open[2]) || 1
       // hair that the photo shows in shade is not dark itself, but the deepest strands were not what it showed
-      const shade = Math.max(0.5, hairShade(before[o + 3] / 255))
+      const shade = Math.max(0.42, hairShade(before[o + 3] / 255))
       unlight(sun, open[0] / l, open[1] / l, open[2] / l, shade, color)
     }
     // the pixels of thin locks are half skin or background
     const pure = smoothstep(1, 5, samplePlane(view.edge, px[0], px[1]))
     plain[i] = 0.3 + 0.5 * pure
-    known[i] = w * (0.35 + 0.65 * pure)
+    known[i] = w * (0.75 + 0.25 * pure)
     rgb.set(color, i * 3)
     if (w > 0.8 && mask > 0.9 && i % 7 === 0) samples[Math.min(BINS - 1, Math.floor(along[i] / BIN))].push(color[0], color[1], color[2])
   }
@@ -101,7 +101,7 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
     const [lo, hi, usual] = range[Math.min(BINS - 1, Math.floor(along[i] / BIN))]
     const l = light(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2])
     // deep shade between locks is not the colour of the hair
-    const least = 0.6 * usual
+    const least = 0.45 * usual
     const own = l < least ? least * Math.sqrt(l / least) : l
     const k = clamp(own, lo, hi) / Math.max(l, 1e-4)
     // what is dark in light hair shows the colour of its surroundings rather than its own

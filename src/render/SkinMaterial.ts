@@ -1,5 +1,5 @@
 import { Color, FrontSide, MeshPhysicalNodeMaterial, type Node, type Texture, type TextureNode } from 'three/webgpu'
-import { clamp, dot, exp, float, floor, Fn, fract, length, max, mix, normalize, normalMap, normalViewGeometry, pow, sin, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl'
+import { clamp, dot, exp, float, floor, Fn, fract, length, max, min, mix, normalize, normalMap, normalViewGeometry, pow, sin, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl'
 import { buildSkinNodeMaterial } from '@vendor/charbaby/web/charbaby-materials-webgpu.js'
 import type { AvatarSpec } from '@/avatar/spec'
 import { luminance } from '@/core/image'
@@ -12,7 +12,10 @@ import { plainTexture } from './textures'
 export interface SkinMaps {
   color: Texture
   normal: Texture | null
-  /** Red: highlights of the photo (square root), green: share of the photo's light that gets there, blue: occlusion. */
+  /**
+   * Red: highlights of the photo (square root). Blue and alpha: the shadows of the photo, as the share of its light that
+   * gets there (square root) and their tint, see `Shadow` in the bake module. Green: how far those are known.
+   */
   extra: Texture | null
 }
 
@@ -80,7 +83,8 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
   private readonly extraNodes: TextureNode[] = []
   private readonly scatterWidth: Node<'vec3'>
 
-  constructor(base: SkinBase, light: LightUniforms) {
+  /** `reach` is the share of the light around the avatar that gets to a vertex. */
+  constructor(base: SkinBase, light: LightUniforms, reach: Node<'float'>) {
     super()
     this.name = 'Skin'
     this.side = FrontSide
@@ -187,10 +191,14 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     // hollows are lit by light that has bounced off skin, so they turn red rather than grey
     // the inside of the mouth has a place of its own in the map, and some light always gets there
     const inMouth = at.x.greaterThan(0.7).and(at.y.lessThan(0.146)).select(float(1), float(0))
-    const open = max(zone.g.mul(extra.b), inMouth.mul(0.3))
-    // for the photo's own light it was worked out exactly; colours taken from the photo hold their shade already
-    const measuredOpen = mix(open, extra.g, u.normalStrength.greaterThan(0).select(float(1), float(0)))
-    this.occlusion = pow(vec3(mix(open, measuredOpen, light.photo)), vec3(0.82, 1.02, 1.08))
+    const sheltering = min(zone.g, reach)
+    const bounced = (open: Node<'float'>) => pow(vec3(open), vec3(0.82, 1.02, 1.08))
+    // in its own light, the photo shows where its shadows lie. They stay out of the colours, so that they vanish in other light.
+    const held = extra.g.mul(u.normalStrength.greaterThan(0).select(float(1), float(0)))
+    const tint = extra.a.mul(255).sub(191).mul(0.6 / 64)
+    const cast = pow(vec3(max(extra.b.mul(extra.b), 0.001)), vec3(tint.add(1), 1, float(1).sub(tint)))
+    const inPhoto = cast.mul(mix(bounced(max(sheltering, inMouth.mul(0.15))), vec3(1), held))
+    this.occlusion = mix(bounced(max(sheltering, inMouth.mul(0.3))), inPhoto, light.photo)
     this.scatterWidth = vec3(0.52, 0.2, 0.1).mul(zone.a.mul(0.95).add(0.2)).mul(u.scatter)
     // only ears are thin enough to glow; around eyes and mouth the thickness ends in a cavity
     const lift = clamp(color.div(max(seen, vec3(0.02))), 0, 3)
