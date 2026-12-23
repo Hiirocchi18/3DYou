@@ -76,11 +76,40 @@ const twistLimit = (parent: Quat, rest: Quat, q: Quat, most: number): Quat => {
   return angle <= most ? q : slerp(neutral, q, most / angle)
 }
 
+/** Turns of a wrist that are tried for a hand the network did not find, in radians: around the forearm, bending, and to the side. */
+const TWISTS = [0, 0.5, -0.5, 1, -1, 1.5, -1.5]
+const BENDS = [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05]
+const ASIDE = [0, 0.3, -0.3]
+
+/** The turn of a loose hand that contradicts the photo least and lies closest to the one that the arm suggests. */
+function looseWrist(rig: Rig, world: WorldPose, camera: PhotoCamera, side: Side, bends: Float64Array, wrong: (x: number, y: number) => number): Quat {
+  const wrist = BONE[`hand_${side}`]
+  const at = world.p[wrist]
+  const start = world.q[wrist]
+  const along = unit(sub(at, world.p[PARENT[wrist]]))
+  // joints turn around x to bend, and around z to the side
+  const hinge = rotate(start, [1, 0, 0])
+  const scratch: WorldPose = { q: [...world.q], p: [...world.p] }
+  let best = start
+  let least = Infinity
+  for (const twist of TWISTS)
+    for (const bend of BENDS)
+      for (const aside of ASIDE) {
+        const usual = (twist / 1.1) ** 2 + (bend / 0.75) ** 2 + (aside / 0.3) ** 2
+        if (usual >= least) continue
+        const q = qMul(qFromVector(mul(along, twist)), qMul(qFromVector(mul(hinge, bend)), qMul(qFromVector(mul(cross(hinge, along), aside)), start)))
+        const cost = usual + fingersOf(rig, q, at, bends, side, scratch, 1).reduce((sum, p) => sum + wrong(...project(camera, p)), 0)
+        if (cost < least) [best, least] = [q, cost]
+      }
+  return qUnit(best)
+}
+
 /**
- * Bends the fingers of both hands in place. Hands the network did not find hang loosely. `world` is the
- * camera-space pose of the body.
+ * Bends the fingers of both hands in place. Hands the network did not find hang loosely where the photo has room for
+ * them: `wrong` tells how much a place of the photo speaks against a hand there, for example because it shows the face.
+ * `world` is the camera-space pose of the body.
  */
-export function fitHands(rig: Rig, world: WorldPose, camera: PhotoCamera, hands: { l: Float32Array | null; r: Float32Array | null }): { l: boolean; r: boolean } {
+export function fitHands(rig: Rig, world: WorldPose, camera: PhotoCamera, hands: { l: Float32Array | null; r: Float32Array | null }, wrong: (x: number, y: number) => number = () => 0): { l: boolean; r: boolean } {
   const found = { l: false, r: false }
   for (const side of ['l', 'r'] as const) {
     const wrist = BONE[`hand_${side}`]
@@ -88,6 +117,7 @@ export function fitHands(rig: Rig, world: WorldPose, camera: PhotoCamera, hands:
     const marks = hands[side]
     const start = Float64Array.from(RANGES, (r) => r.prior)
     if (!marks) {
+      world.q[wrist] = looseWrist(rig, world, camera, side, start, wrong)
       fingersOf(rig, world.q[wrist], at, start, side, world, 1)
       continue
     }

@@ -1,6 +1,6 @@
 /**
  * Shows what the reconstruction made of a photo, on the real stage. Parameters: webgl=1
- * In the console: await measure('/photo.jpg') runs the whole way from the photo, await load('/scan.pack') opens a stored
+ * In the console: await measure('/photo.jpg', { height: 1.7 }, '/face.jpg') runs the whole way from the photo, await load('/scan.pack') opens a stored
  * scan, await see({ shot, orbit, light, pose }) draws a picture and returns it as a data URL, where('head') tells where a
  * part of the body is in the photo, await keep() returns the scan as bytes.
  */
@@ -91,10 +91,12 @@ const blobUrl = (blob: Blob) => new Promise<string>((resolve) => {
 })
 
 Object.assign(window, {
-  measure: async (url: string, answers: Partial<ScanAnswers> = {}) => {
+  measure: async (url: string, answers: Partial<ScanAnswers> = {}, faceUrl: string | null = null) => {
     const started = performance.now()
     const times: Record<string, number> = {}
-    const result = await scanPhoto(await (await fetch(url)).blob(), { height: null, frame: null, ...answers }, {
+    const [photo, face] = await Promise.all([url, faceUrl].map(async (u) => (u ? (await fetch(u)).blob() : null)))
+    const result = await scanPhoto(photo!, { height: null, frame: null, ...answers }, {
+      face,
       onProgress: ({ step, done }) => {
         if (step in times) return
         times[step] = Math.round((performance.now() - started) / 100) / 10

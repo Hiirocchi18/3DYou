@@ -15,7 +15,7 @@ import { averageShape, SKIN_VERTS, type BodyModel, type Expression } from '@/bod
 import { eyeOf } from '@/body/eyes'
 import { BONE, BONES, skinMatrices, toPose, TWISTS } from '@/body/skeleton'
 import { RenderSurface } from '@/body/surface'
-import { distanceTo, linearToLab, srgbToLinear, type Plane, type Rgba } from '@/core/image'
+import { distanceTo, linearToLab, samplePlane, srgbToLinear, type Plane, type Rgba } from '@/core/image'
 import { skinPositions, triangulate } from '@/core/mesh'
 import { projectPoints, rasterTriangles, type PhotoCamera } from '@/core/raster'
 import type { Vec3 } from '@/core/vec'
@@ -130,7 +130,13 @@ export class ScanBuilder {
     if (reading.face) ({ shape, expression, world, size } = fitFace({ model, face: reading.face, camera, shape, rig, world, known: closeUp && offsetsOf(closeUp) }))
     const joined = joinHead(model, shape, { rig, world }, size)
     ;({ rig, world } = joined)
-    fitHands(rig, world, camera, reading.hands)
+    // a hand that was not found cannot be in front of the face, and hardly beside the person
+    const { crop, size: side, classes } = reading.body
+    const k = side / (2 * crop.half)
+    fitHands(rig, world, camera, reading.hands, (x, y) => {
+      const [u, v] = [(x - crop.cx + crop.half) * k, (y - crop.cy + crop.half) * k]
+      return u < 0 || v < 0 || u >= side || v >= side ? 0 : 1.4 * samplePlane(classes.faceSkin, u, v) + 0.3 * (1 - samplePlane(mask, u, v))
+    })
     return { camera, mask, expression, closeUp, offsets: joined.offsets, state: { ...state, shape, rig, world, matrices: skinMatrices(rig, world) } }
   }
 

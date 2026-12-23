@@ -97,6 +97,21 @@ const plain = new Float32Array(SIZE * SIZE)
 
 const onHead = (i: number) => i % SIZE > 0.62 * SIZE && i < 0.852 * SIZE * SIZE
 
+/** Texels of the island that holds the area below the base layer. Tongue and gums lie next to it in the map, but are red. */
+const onTrunk = (() => {
+  const { uvQuads, baseLayer } = model
+  const parent = Int32Array.from({ length: model.uvs.length / 2 }, (_, i) => i)
+  const find = (i: number): number => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]]
+    return i
+  }
+  for (let q = 0; q < uvQuads.length; q += 4) for (let k = 1; k < 4; k++) parent[find(uvQuads[q + k])] = find(uvQuads[q])
+  const votes = new Map<number, number>()
+  for (let q = 0; q < uvQuads.length; q += 4) if (baseLayer.hidden[q >> 2]) votes.set(find(uvQuads[q]), (votes.get(find(uvQuads[q])) ?? 0) + 1)
+  const [trunk] = [...votes].sort((a, b) => b[1] - a[1])[0]
+  return (i: number) => raster.triangle[i] >= 0 && find(uvQuads[(raster.triangle[i] >> 1) * 4]) === trunk
+})()
+
 /** 0 where painted hair may be: the scalp and two centimetres around it. Rises to 1 over a little more than another one. */
 const bald = new Float32Array(SIZE * SIZE).fill(1)
 {
@@ -181,7 +196,7 @@ for (const source of FILES) {
   const filled = floatImage(SIZE, SIZE, 3)
   const headOnly = floatImage(SIZE, SIZE, 3)
   for (let i = 0; i < weight.length; i++) for (let c = 0; c < 3; c++) headOnly.data[i * 3 + c] = filled.data[i * 3 + c] = byteToLinear(px[i * 4 + c])
-  pullPush(filled, { width: SIZE, height: SIZE, data: Float32Array.from(weight, (w, i) => (w >= 0.999 && !onHead(i) ? 1 : 0)) })
+  pullPush(filled, { width: SIZE, height: SIZE, data: Float32Array.from(weight, (w, i) => (w >= 0.999 && onTrunk(i) ? 1 : 0)) })
   pullPush(headOnly, { width: SIZE, height: SIZE, data: Float32Array.from(weight, (w, i) => (w >= 0.999 && onHead(i) && !browZone[i] ? 1 : 0)) })
   // painted brows would lie beside the brow cards: what is darker than its surroundings there goes away
   const ratio = new Float32Array(browZone.length)

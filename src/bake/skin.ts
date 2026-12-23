@@ -144,7 +144,7 @@ export function bakeSkin({ model, surface, photo, closeUp, reach, base, size, sh
   const { data: gloss } = gaussianBlur(sheen, size / 2048)
   for (let i = 0; i < size * size; i++) extra.data[i * 4] = Math.round(255 * Math.sqrt(Math.min(1, gloss[i])))
   for (let i = 3; i < color.data.length; i += 4) color.data[i] = 255
-  for (const map of [color, relief]) grow(map, covered, Math.round(size / 256))
+  for (const map of [color, relief, extra]) grow(map, covered, Math.round(size / 256))
   return { color, normal: relief, extra }
 }
 
