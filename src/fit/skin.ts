@@ -15,6 +15,7 @@ import { innerSkin } from './inner'
 import { linkOutline, matchSurface, outlineOf, pullInside, signedDistance, targetOf, type Target } from './evidence'
 import { unpose } from './patch'
 import { displace, Planes } from './register'
+import { seat } from './seat'
 import type { MeasuredSurface } from './surface'
 
 /** Landmark rings around the openings of eyes and mouth. */
@@ -35,8 +36,6 @@ function weightOf(model: BodyModel, names: RegExp): Float32Array {
 }
 
 export interface SkinFit {
-  /** Camera-space skin vertices. */
-  points: Float32Array
   /** How well each of the 13380 skin vertices was seen, 0 to 1. */
   seen: Float32Array
   /** Offsets at rest, without the expression, on all 19158 base vertices. */
@@ -140,12 +139,20 @@ export function fitSkin({ model, rest, posed, expression, matrices, triangles, c
   const units = model.express(new Float32Array(rest.length), expression)
   const residual = new Float32Array(rest.length)
   for (let i = 0; i < SKIN_VERTS * 3; i++) residual[i] = relaxed[i] - units[i] - rest[i]
-  completeResidual(model, residual, seen, rest)
-  return { points, seen, residual }
+  const rims = OPENINGS.map((ring) => ring.map((id) => rimOf(model, id)))
+  completeResidual(model, residual, seen, rest, face ? rims.flat() : [])
+  seat(model, rest, residual, rims[2])
+  return { seen, residual }
 }
 
-/** Fills unseen skin from its mirror side and carries the offsets over to the helper surfaces. */
-function completeResidual(model: BodyModel, residual: Float32Array, seen: Float32Array, rest: Float32Array): void {
+/** The vertex a landmark mostly lies on. */
+function rimOf({ faceIds, faceWeights }: BodyModel, id: number): number {
+  const best = [0, 1, 2].reduce((a, k) => (faceWeights[id * 3 + k] > faceWeights[id * 3 + a] ? k : a), 0)
+  return faceIds[id * 3 + best]
+}
+
+/** Fills unseen skin from its mirror side and calms the rest. Around the `rims` of eyes and mouth the landmarks have the last word. */
+function completeResidual(model: BodyModel, residual: Float32Array, seen: Float32Array, rest: Float32Array, rims: number[]): void {
   const edges = edgesOf(model.quads, rest, SKIN_VERTS)
   const planes = new Planes()
   const flat = new Float32Array(SKIN_VERTS * 3)
@@ -165,6 +172,11 @@ function completeResidual(model: BodyModel, residual: Float32Array, seen: Float3
     for (let c = 0; c < 3; c++) planes.vertex(i, c === 0 ? 1 : 0, c === 1 ? 1 : 0, c === 2 ? 1 : 0, target[c], edges.area[i] * trust * 4)
   }
   const field = displace(flat, edges, planes, { length: 0.006, bend: 0.2 }, residual.slice(0, SKIN_VERTS * 3), edges.area.map((a) => a * 0.02))
-  residual.set(field)
+  for (let i = 0; i < SKIN_VERTS; i++) {
+    let near = Infinity
+    for (const v of rims) near = Math.min(near, Math.hypot(rest[i * 3] - rest[v * 3], rest[i * 3 + 1] - rest[v * 3 + 1], rest[i * 3 + 2] - rest[v * 3 + 2]))
+    const exact = 1 - smoothstep(0.008, 0.02, near)
+    for (let c = 0; c < 3; c++) residual[i * 3 + c] = field[i * 3 + c] + (residual[i * 3 + c] - field[i * 3 + c]) * exact
+  }
 }
 

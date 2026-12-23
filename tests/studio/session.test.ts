@@ -9,7 +9,7 @@ import { createStudioState } from '@/studio/state'
 import { averageShape } from '@/body/BodyModel'
 import { PerspectiveCamera, Group } from 'three/webgpu'
 
-vi.mock('@/studio/measure', () => ({ measureBody: () => ({ height: 1.7, chest: 0.9, waist: 0.7, hips: 0.95, insideLeg: 0.78, shoulders: 0.4 }) }))
+vi.mock('@/body/measure', () => ({ measureBody: () => ({ height: 1.7, chest: 0.9, waist: 0.7, hips: 0.95, insideLeg: 0.78, shoulders: 0.4 }) }))
 
 interface Fitting {
   items: OutfitItem[]

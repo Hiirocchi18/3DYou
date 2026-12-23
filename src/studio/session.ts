@@ -20,7 +20,7 @@ import type { Performer } from '@/motion'
 import type { AvatarView, Shot, Stage } from '@/render'
 import { adjustToPose, changesBetween, sameCut, type Shown } from './changes'
 import type { Engine } from './engine'
-import { measureBody } from './measure'
+import { measureBody } from '@/body/measure'
 import type { Part, StudioState } from './state'
 
 /** A body slider rests when it has not moved for this long, in milliseconds. */

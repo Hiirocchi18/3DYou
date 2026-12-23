@@ -293,7 +293,17 @@ export class Stage {
 
   /** Draws one picture now. */
   renderOnce(dt = 0): void {
+    this.turnFrame()
     this.step(dt)
+  }
+
+  /**
+   * three.js draws the scene once per frame of its loop and reuses that picture until the next one. A picture made
+   * between two frames has to say that it is a new one, or it would be the last one, stretched.
+   */
+  private turnFrame(): void {
+    const { _nodes } = this.renderer as unknown as { _nodes: { nodeFrame: { update(): void } } }
+    _nodes.nodeFrame.update()
   }
 
   // --- pictures and films ---
@@ -310,6 +320,7 @@ export class Stage {
       floor.group.visible = !transparent
       u.cut.value = transparent ? 1 : 0
       const seed = u.seed.value
+      this.turnFrame()
       this.draw()
       u.seed.value = seed
       // copied in the same task, so the enlarged canvas never reaches the screen
@@ -318,6 +329,7 @@ export class Stage {
         u.cut.value = 0
         this.lights.setQuality(this.pace.quality)
         this.setSize(w, h, Math.min(window.devicePixelRatio || 1, TIERS[this.pace.quality].pixelRatio) * this.pace.scale)
+        this.turnFrame()
         this.draw()
       })
     } finally {

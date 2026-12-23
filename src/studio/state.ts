@@ -1,7 +1,7 @@
 /** What the studio is doing right now. None of it belongs to the document, and none of it is undone. */
 import { create } from 'zustand'
 import type { Shot } from '@/render'
-import type { Measurements } from './measure'
+import type { Measurements } from '@/body/measure'
 
 /** The pieces of an avatar that load and fail on their own. */
 export const PARTS = ['body', 'skin', 'outfit', 'hair', 'motion', 'hands'] as const

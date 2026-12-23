@@ -1,13 +1,14 @@
 /**
  * Shows what the reconstruction made of a photo, on the real stage. Parameters: webgl=1
  * In the console: await measure('/photo.jpg') runs the whole way from the photo, await load('/scan.pack') opens a stored
- * scan, await see({ shot, orbit, light, pose }) draws a picture and returns it as a data URL, await keep() returns the
- * scan as bytes.
+ * scan, await see({ shot, orbit, light, pose }) draws a picture and returns it as a data URL, where('head') tells where a
+ * part of the body is in the photo, await keep() returns the scan as bytes.
  */
 import { newAvatar, type AvatarSpec } from '@/avatar/spec'
 import type { Performance, Scan } from '@/avatar/types'
-import { BodyModel } from '@/body/BodyModel'
-import { restPose } from '@/body/skeleton'
+import { BodyModel, SKIN_VERTS } from '@/body/BodyModel'
+import { BONES, restPose } from '@/body/skeleton'
+import { skinPositions } from '@/core/mesh'
 import { HairView } from '@/hair'
 import { poseFor } from '@/motion'
 import { packScan, unpackScan } from '@/project'
@@ -30,16 +31,6 @@ interface Look {
   height?: number
   /** Leaves out clothes or hair. */
   without?: ('clothes' | 'hair')[]
-}
-
-declare global {
-  interface Window {
-    ready: boolean
-    measure: (url: string, answers?: Partial<ScanAnswers>) => Promise<Record<string, unknown>>
-    load: (url: string) => Promise<Record<string, unknown>>
-    see: (look: Look) => Promise<string>
-    keep: () => Promise<Uint8Array>
-  }
 }
 
 const q = new URLSearchParams(location.search)
@@ -65,6 +56,32 @@ async function dress(next: Scan) {
   view.root.position.y = soleDepth(garments)
   await view.ready
   return { frame: next.shape.macros.frame, garments: next.garments.map((g) => `${g.id} ${g.offsets.length / 3}`), hair: next.hair?.count ?? 0, beard: next.beard?.count ?? 0, notes: next.notes, eyes: next.eyes, tones: next.tones }
+}
+
+const PARTS = { head: /^head/, hands: /^(hand|thumb|index|middle|ring|pinky)/, feet: /^(foot|ball)/, trunk: /^(spine|pelvis)/, body: /./ }
+
+/** Left, top, right and bottom of a part in the photo, as shares of its width and height. */
+function where(part: keyof typeof PARTS): number[] {
+  if (!scan) throw new Error('Load a scan first')
+  const { model: m, camera: c } = { model, camera: scan.camera }
+  view.apply({ pose: scan.pose, face: scan.expression, gaze: scan.gaze, planted: { l: true, r: true } })
+  const at = skinPositions(view.basePositions, m.skinBones, m.skinWeights, view.skin)
+  const [x, y, z, w] = c.rotation
+  const box = [1, 1, 0, 0]
+  for (let v = 0; v < SKIN_VERTS; v++) {
+    if (!PARTS[part].test(BONES[m.skinBones[v * 4]] ?? '')) continue
+    // the inverse of the camera's turn
+    const p = [at[v * 3] - c.position[0], at[v * 3 + 1] - c.position[1] + view.root.position.y, at[v * 3 + 2] - c.position[2]]
+    const t = [2 * (-y * p[2] + z * p[1]), 2 * (-z * p[0] + x * p[2]), 2 * (-x * p[1] + y * p[0])]
+    const q = [p[0] + w * t[0] - y * t[2] + z * t[1], p[1] + w * t[1] - z * t[0] + x * t[2], p[2] + w * t[2] - x * t[1] + y * t[0]]
+    const px = (c.cx + (c.focal * q[0]) / -q[2]) / c.width
+    const py = (c.cy - (c.focal * q[1]) / -q[2]) / c.height
+    box[0] = Math.min(box[0], px)
+    box[1] = Math.min(box[1], py)
+    box[2] = Math.max(box[2], px)
+    box[3] = Math.max(box[3], py)
+  }
+  return box
 }
 
 const blobUrl = (blob: Blob) => new Promise<string>((resolve) => {
@@ -113,6 +130,8 @@ Object.assign(window, {
     stage.renderOnce(1 / 30)
     return blobUrl(await stage.still({ width, height }))
   },
+  where,
+  size: () => [scan!.camera.width, scan!.camera.height],
   keep: async () => packScan(scan!),
   ready: true,
 })

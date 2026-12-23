@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { averageShape, BodyModel } from '@/body/BodyModel'
 import type { BodyPackData } from '@/body/pack'
 import { readPack } from '@/core/pack'
-import { measureBody } from '@/studio/measure'
+import { measureBody } from '@/body/measure'
 
 it('measures the average body like a tape would', async () => {
   const model = new BodyModel(await readPack<BodyPackData>(new Uint8Array(readFileSync('public/assets/body.pack'))))
