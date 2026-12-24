@@ -15,23 +15,19 @@ const ABOVE = 0.04
 /** Longest way over a shoulder. */
 const WAY = 0.32
 
-/** Takes such strands over the shoulder to the back. `posed` are the strands as in the photo, `rest` the same strands at rest. */
-export function behindBody({ input, views, field: inPhoto }: Scene, posed: ArrayLike<number>, rest: Float32Array, field: BodyField): void {
-  const { neck_01: neck } = input.model.joints(input.rest)
-  const level = neck[1] + ABOVE
-  const ridge = neck[2] - 0.01
+/** For a point of strands in the pose of the photo: 1 where the photo shows hair before the body, -1 where it hangs behind the body, 0 where nobody knows. */
+function sideOf({ views, field }: Pick<Scene, 'views' | 'field'>, posed: ArrayLike<number>): (a: number) => number {
   const px = [0, 0]
   /** True when a ray that goes on behind a point meets no body: then the hair does not lie before it. */
   const free = (a: number): boolean => {
     const d = Math.hypot(posed[a], posed[a + 1], posed[a + 2])
     for (let way = 0.01; way < 0.3; way += 0.01) {
       const k = 1 + way / d
-      if (inPhoto.at(posed[a] * k, posed[a + 1] * k, posed[a + 2] * k) < 0.002) return false
+      if (field.at(posed[a] * k, posed[a + 1] * k, posed[a + 2] * k) < 0.002) return false
     }
     return true
   }
-  /** 1 where the photo shows hair before the body, -1 where it hangs behind the body, 0 where nobody knows. */
-  const seen = (a: number): number => {
+  return (a) => {
     for (const v of views) {
       const d = v.project(posed[a], posed[a + 1], posed[a + 2], px)
       if (!v.covers(px[0], px[1])) continue
@@ -41,6 +37,15 @@ export function behindBody({ input, views, field: inPhoto }: Scene, posed: Array
     }
     return 0
   }
+}
+
+/** Takes such strands over the shoulder to the back. `posed` are the strands as in the photo, `rest` the same strands at rest. */
+export function behindBody({ input, views, field: inPhoto }: Scene, posed: ArrayLike<number>, rest: Float32Array, field: BodyField): void {
+  const { neck_01: neck } = input.model.joints(input.rest)
+  const level = neck[1] + ABOVE
+  const ridge = neck[2] - 0.01
+  const px = [0, 0]
+  const seen = sideOf({ views, field: inPhoto }, posed)
   const visible = (a: number): boolean => {
     for (const v of views) {
       const d = v.project(posed[a], posed[a + 1], posed[a + 2], px)
@@ -82,5 +87,11 @@ export function behindBody({ input, views, field: inPhoto }: Scene, posed: Array
     for (let round = 0; round < 6; round++) for (let i = 2; i < POINTS; i++) move[i] = (move[i - 1] + 2 * move[i] + move[Math.min(POINTS - 1, i + 1)]) / 4
     for (let i = 2; i < POINTS; i++) rest[o + i * 3 + 2] -= move[i]
   }
-  closeLanes(rest, level, ridge, (a) => seen(a) <= 0)
+}
+
+/** Spreads the hair on the back where the photo does not show it. */
+export function closeBack(scene: Scene, posed: ArrayLike<number>, rest: Float32Array): void {
+  const { neck_01: neck } = scene.input.model.joints(scene.input.rest)
+  const seen = sideOf(scene, posed)
+  closeLanes(rest, neck[1] + ABOVE, neck[2] - 0.01, (a) => seen(a) <= 0)
 }

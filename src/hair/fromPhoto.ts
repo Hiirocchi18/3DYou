@@ -10,7 +10,7 @@
 import type { PhotoHairInput, Strands } from '@/avatar/types'
 import { clamp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
-import { behindBody } from './behindBody'
+import { behindBody, closeBack } from './behindBody'
 import { besideFace, hangBack } from './besideFace'
 import { BodyField } from './field'
 import { finish } from './finish'
@@ -124,7 +124,10 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
   const margin = head.cropped ? 0.0004 : 0.0015
   settle(hair, settled, levels, margin)
   const kept = head.cropped ? null : new Set(keepOutline(scene, hair, levels))
-  if (kept) settle(hair, settled, levels, margin)
+  if (kept) {
+    closeBack(scene, poseStrands(levels, hair.positions, POINTS, input.matrices), hair.positions)
+    settle(hair, settled, levels, margin)
+  }
   // colours come from where the strands lie in the end, and count on the shade that they will have there
   paintFromPhoto(scene, { ...hair, positions: poseStrands(levels, hair.positions, POINTS, input.matrices) }, growth, rand, { positions: hair.positions, field: settled, levels })
   return orderStrands(hair, kept ? order.filter((s) => kept.has(s)) : order)
@@ -207,7 +210,7 @@ function styled(scene: Scene, roots: Roots, rand: Random, wanted: number, extra:
   const each = clamp(Math.ceil(wanted / total), 4, 7)
   const lockOfGuide = Int32Array.from({ length: total }, (_, g) => (g < before ? locks.of[g] : 100000 + g))
   const thick = clamp(head.height / 0.03, 0.15, 1)
-  let positions = multiply(guided, POINTS, { each, root: 0.0024, tip: cut.long ? 0.005 : curls ? 0.0014 : 0.0024 * thick, ragged: cut.long ? 0.14 : 0.5, point: cut.long ? 0.7 : 0, frizz: (curls ? 0.0008 : 0.0014) * thick, loose: 0.035 }, rand)
+  let positions = multiply(guided, POINTS, { each, root: 0.0024, tip: cut.long ? 0.005 : curls ? 0.0014 : 0.0024 * thick, ragged: cut.long ? 0.14 : 0.5, point: cut.long ? 0.45 : 0, frizz: (curls ? 0.0008 : 0.0014) * thick, loose: 0.035 }, rand)
   // tufts have a whole number of hairs, so some are left out evenly to get the number that was asked for
   const chosen = Array.from({ length: total * each }, (_, s) => s).filter((s) => hash(s * 3 + 11) * total * each < wanted)
   const every = positions
@@ -272,6 +275,7 @@ function roped(scene: Scene, guides: Float32Array, rootOf: number[], texture: Te
   const laid = restStrands(levels, guides, POINTS, input.matrices)
   behindBody(scene, guides, laid, settled)
   const kept = keepOutline(scene, { count: rootOf.length, positions: laid }, levels)
+  closeBack(scene, poseStrands(levels, laid, POINTS, input.matrices), laid)
   const count = kept.length
   const hung = new Float32Array(count * POINTS * 3)
   kept.forEach((g, k) => hung.set(laid.subarray(g * POINTS * 3, (g + 1) * POINTS * 3), k * POINTS * 3))

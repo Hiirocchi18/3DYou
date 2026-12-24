@@ -13,7 +13,7 @@ import { POINTS } from './strands'
 const CELL = 0.01
 const MOST = 0.075
 /** Metres above the outside of the cloth. Hair is drawn nearer than it is (`ON_TOP`), so it may lie a little lower and keeps its shape. */
-const SUNK = -0.008
+const SUNK = -0.004
 /** Metres below the neck that hair reaches at most. */
 const REACH = 0.65
 /** Clothes that hair can lie on. */

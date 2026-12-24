@@ -17,8 +17,8 @@ import { POINTS, shorten } from './strands'
 /** Metres that hair may come out, and most that it is moved. */
 const OUT = 0.003
 const MOST = 0.03
-/** Shortest share of a strand that is worth keeping. */
-const LEAST = 0.25
+/** Shortest piece of a strand that is worth keeping, in metres. It still covers the scalp. */
+const LEAST = 0.015
 
 interface Sight {
   view: PhotoHair
@@ -113,7 +113,7 @@ export function keepOutline({ views, input }: Scene, hair: Pick<Strands, 'count'
       if (free < 1 || positions[a + 1] > levels.head) continue
       if (outside(shown[a], shown[a + 1], shown[a + 2], nearer(i)) > OUT * 1.5) free = (i - 0.7) / (POINTS - 1)
     }
-    if (free < LEAST) continue
+    if (free * along < LEAST) continue
     const own = shown.slice(o, o + row)
     shorten(own, POINTS, free)
     positions.set(restStrands(levels, own, POINTS, matrices), o)

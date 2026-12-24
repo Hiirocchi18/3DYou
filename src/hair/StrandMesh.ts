@@ -198,7 +198,7 @@ export class StrandMesh {
         const line = normalize(modelWorldMatrix.mul(vec4(axis, 0)).xyz).toVar()
         const left = info.y.sub(along)
         // ends taper to nothing, and hairs come out of the skin thinner than they are further on
-        const taper = smoothstep(0, min(info.y.mul(0.35), 0.05).add(0.002), left).mul(smoothstep(-0.0015, 0.004, along.add(info.y.mul(0.02))).mul(0.5).add(0.5))
+        const taper = smoothstep(0, min(info.y.mul(0.35), 0.03).add(0.002), left).mul(smoothstep(-0.0015, 0.004, along.add(info.y.mul(0.02))).mul(0.5).add(0.5))
         const radius = info.x.mul(u.thick).mul(mix(float(0.75), float(1.25), info.z)).mul(taper).toVar()
         if (shadow) {
           const eye = cameraPosition.sub(world)

@@ -87,8 +87,8 @@ function tuckIn({ views, field }: Scene, positions: Float32Array): void {
 }
 
 /** Share of single hairs and of whole wisps that leave the outline. */
-const LOOSE = 0.008
-const WISPS = 0.05
+const LOOSE = 0.005
+const WISPS = 0.025
 
 /** A photo keeps single hairs that stand off the outline, which the measured outline has lost. Without them hair looks cut out. */
 function flyaway(scene: Scene, growth: Growth, rand: Random): void {
@@ -117,7 +117,7 @@ function flyaway(scene: Scene, growth: Growth, rand: Random): void {
     // only against the background, never over the face or the clothes
     if (l < 3 || view.nearest(view.front, px[0] + (gx / l) * 6, px[1] - (gy / l) * 6) > 0) continue
     const length = strandLength(positions, POINTS, s)
-    const far = Math.min(0.022, length * 0.16) * (0.2 + own(2) ** 2)
+    const far = Math.min(0.014, length * 0.16) * (0.2 + own(2) ** 2)
     const [phase, turns] = [own(3) * 6.28, 3 + 5 * own(4)]
     const rise = length < 0.12 ? far * 0.4 * own(5) : 0
     for (let i = 1; i < POINTS; i++) {
