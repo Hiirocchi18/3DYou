@@ -151,7 +151,7 @@ function ankleStrap(cover: Float32Array, { rest, columns, rows }: Built, { width
 
 function strapped({ cover, told }: ReturnType<typeof strapsOf>, upper: Built, slot: Slot): Float32Array {
   const { width, height } = slot
-  const cut = cutStraps({ width, height, cover, told, side: sideOf(upper.points, upper.columns, upper.rows, width, height) })
+  const cut = cutStraps({ width, height, cover, told, side: sideOf(upper.shape, upper.columns, upper.rows, width, height) })
   return cut ?? straps(ankleStrap(cover, upper, slot), width, height)
 }
 
@@ -186,6 +186,8 @@ interface Built {
   rows: number
   /** In the frame of the shoe, at rest, and in the photo. */
   points: Float32Array
+  /** The same before it touched the foot: straps are straight on it. */
+  shape: Float32Array
   rest: Float32Array
   posed: Float32Array
   normals: Float32Array
@@ -201,6 +203,7 @@ interface Made {
 function shoeOf(side: Side, form: FootForm, last: Last, plan: FeetFit['plan'], matrices: ArrayLike<number>, body: Pick<ShoesInput, 'rest' | 'triangles' | 'model' | 'skinVertices'>, { open, top }: Pick<Collar, 'open' | 'top'>): Made {
   const { sheets } = shapeShoe(plan, form, FINE)
   const [upper] = sheets
+  const shape = upper.points.slice()
   const usual = shoeSkin(last, upper.points)
   const foot = footIn(last, body.rest, body.triangles, body.model, body.skinVertices, usual.bones)
   if (open) wrap(upper.points, upper.columns, upper.rows, foot)
@@ -226,7 +229,7 @@ function shoeOf(side: Side, form: FootForm, last: Last, plan: FeetFit['plan'], m
       const posed = skinPositions(rest, bones, weights, matrices)
       const normals = vertexNormals(posed, faces)
       if (id !== 'block') closeSeam(normals, columns, rows)
-      return { id, columns, rows, points, rest, posed, normals, faces, bones, weights }
+      return { id, columns, rows, points, shape: id === 'upper' ? shape : points, rest, posed, normals, faces, bones, weights }
     }),
   }
 }
