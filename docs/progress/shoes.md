@@ -71,3 +71,7 @@ pictures from all sides in photo light and studio.
 3. 141: (length done) white sole slightly pink in photo light.
 4. 145: toe less pointed than in the photo; the socks (clothes layer) are smeared.
 5. Whole scans of all twelve in the renderer, in photo light and studio, from 45, 90 and 180 degrees.
+
+Known: under closed shoes the skin is pressed as far in as the leather (`shoeFoot.ts`), so a foot without its shoes has a deep
+hollow under the instep and a flat big toe (066 most, 183 less). It could keep its plain shape where the shoe hides it surely, but
+the wrapping of the upper (`makeRoom`), the anchors and the socks read the same skin and would have to use the tights instead.
