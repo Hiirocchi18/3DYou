@@ -33,6 +33,11 @@ Whatever the photo's camera sees of the strands has the colour of the photo ther
 `photoColor.ts`); before, guessed dark strands showed beside the face and at the nape. Close by, ribbons get curved halves
 between their points (`CURVED` in `StrandMesh.ts`), so the outline shows no corners.
 
+Hair beside the face hangs at the ear from the start (`hangBack` in `besideFace.ts` corrects the measured distance), slivers of hair
+on the rim of the neck hang behind it, long hairs before a hidden ear are left out. So nothing crosses throat or cheek from the
+side any more (183, 058). Strands outside the photo's outline are tucked in (`tuckIn` in `finish.ts`). Hair that the photo does not
+show is as light as what it shows (the back of 066 was acid yellow, the back of 207 grey).
+
 **In the middle of:** looking at all twelve new scans (lab/qa_*.pack) from all sides, then regrown kinds, catalogue, movement.
 
 **Still gives the avatar away (Dec 24):**

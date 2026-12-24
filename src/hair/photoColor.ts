@@ -46,6 +46,8 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
   const along = new Float32Array(count * points)
   /** Share of a pixel's own hue that is believed. */
   const plain = new Float32Array(count * points)
+  /** Share of the light that reaches a point. */
+  const shades = new Float32Array(count * points).fill(1)
   const samples: number[][] = Array.from({ length: BINS }, () => [])
   const color = new Float32Array(3)
   const normal: Vec3 = [0, 0, 1]
@@ -88,6 +90,7 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
       // hair that the photo shows in shade is not dark itself, but the deepest strands were not what it showed
       const shade = Math.max(0.42, hairShade(before[o + 3] / 255))
       unlight(sun, open[0] / l, open[1] / l, open[2] / l, shade, color)
+      shades[i] = shade
     }
     // the pixels of thin locks are half skin or background
     const pure = smoothstep(1, 5, samplePlane(view.edge, px[0], px[1]))
@@ -95,7 +98,8 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
     plain[i] = 0.3 + (0.5 + 0.2 * seen) * pure
     known[i] = w * (0.75 + 0.25 * pure)
     rgb.set(color, i * 3)
-    if (w > 0.8 && mask > 0.9 && i % 7 === 0) samples[Math.min(BINS - 1, Math.floor(along[i] / BIN))].push(color[0], color[1], color[2])
+    // hair elsewhere is as light as what the photo shows, not as light as that would be without any shade
+    if (w > 0.8 && mask > 0.9 && i % 7 === 0) samples[Math.min(BINS - 1, Math.floor(along[i] / BIN))].push(color[0] * shades[i], color[1] * shades[i], color[2] * shades[i])
   }
   // pixels far darker or lighter than all hair at that height belong to clothes, shadows between them or the sky
   const range = samples.map((list) => {
@@ -106,7 +110,7 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
   for (let i = 0; i < known.length; i++) {
     if (!known[i]) continue
     const [lo, hi, usual] = range[Math.min(BINS - 1, Math.floor(along[i] / BIN))]
-    const l = light(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2])
+    const l = light(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]) * shades[i]
     const k = clamp(l, lo, hi) / Math.max(l, 1e-4)
     // what is dark in light hair shows the colour of its surroundings rather than its own
     if (usual) plain[i] *= 0.4 + 0.6 * smoothstep(0.2, 0.7, l / usual)
@@ -214,7 +218,12 @@ function steadyHue(samples: number[][], rgb: Float32Array, known: Float32Array, 
     return share.length ? percentile(share, 0.5) : 1
   }) as Vec3
   const all = usual(samples.flat())
-  const hues = samples.map((list) => (list.length > 150 ? usual(list) : all))
+  // few pixels at one height may all be a hand or a tree
+  const hues = samples.map((list) => {
+    const own = usual(list)
+    const sure = 0.75 * smoothstep(150, 3000, list.length)
+    return all.map((v, c) => v + (own[c] - v) * sure) as Vec3
+  })
   const pull = (list: number[] | Float32Array, o: number, hue: Vec3, keep: number) => {
     const light = 0.2126 * list[o] + 0.7152 * list[o + 1] + 0.0722 * list[o + 2]
     for (let c = 0; c < 3; c++) list[o + c] = Math.max(0, light * (hue[c] + (list[o + c] / Math.max(0.004, light) - hue[c]) * keep))

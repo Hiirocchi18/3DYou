@@ -10,8 +10,9 @@
 import type { PhotoHairInput, Strands } from '@/avatar/types'
 import { clamp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
+import { besideFace, hangBack } from './besideFace'
 import { BodyField } from './field'
-import { besideFace, finish } from './finish'
+import { finish } from './finish'
 import { Hairline } from './hairline'
 import { bundle } from './bundle'
 import { readTexture, usualTexture, type HairKind, type Texture } from './kind'
@@ -92,7 +93,10 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
     const brow = smoothstep(0.5, 0.75, q[2] / l) * (1 - smoothstep(0.4, 0.65, q[1] / l))
     return on * head.liftAt(q) * (1 - 0.6 * brow) + (1 - on) * 0.01
   }
-  for (const v of views) v.settle(field, height, nearest, joints.head[1])
+  for (const v of views) {
+    v.settle(field, height, nearest, joints.head[1])
+    hangBack(scene, v)
+  }
   const rand = random(options.seed ?? 1)
   const wanted = options.strands ?? 48000
   const hairline = new Hairline(scene)

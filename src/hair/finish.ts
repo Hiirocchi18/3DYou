@@ -7,9 +7,10 @@ import { samplePlane } from '@/core/image'
 import type { PhotoHair } from './photoView'
 import { clamp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
+import { beforeEar } from './besideFace'
 import type { Growth, Scene } from './fromPhoto'
 import type { Hairline } from './hairline'
-import { hash, MARK, type Random, type Roots } from './scalp'
+import { hash, type Random, type Roots } from './scalp'
 import { POINTS, shorten, shuffled, strandLength } from './strands'
 
 /** Share of the hairs that may fly over the outline, and how far. */
@@ -31,6 +32,8 @@ export function finish(scene: Scene, hairline: Hairline, roots: Roots, growth: G
     const full = hairline.density(roots.places.subarray(r, r + 3), p, (rand() - 0.5) * 0.006)
     if (full < 0.6 && rand() > full * 1.6 + 0.03) continue
     const length = strandLength(positions, POINTS, s)
+    // short hairs before the ear are a guess on the cheek that the photo does not show, and long ones would cross it
+    if (length > 0.05 && beforeEar(scene, p)) continue
     const fine = smoothstep(0, 0.9, full)
     radii[s] *= 0.45 + 0.55 * fine
     if (length < 0.12) shorten(positions, POINTS, 0.4 + 0.6 * fine, o)
@@ -40,7 +43,6 @@ export function finish(scene: Scene, hairline: Hairline, roots: Roots, growth: G
     kept.push(s)
   }
   pick(growth, kept, [])
-  overClothes(scene, growth)
   thicken(scene, growth, most, rand)
   if (head.height > 0.012) flyaway(scene, growth, rand)
 }
@@ -138,91 +140,6 @@ function pick(growth: Growth, kept: number[], added: { of: number; way: Float32A
   growth.root = Int32Array.from(all, (s) => growth.root[s])
   growth.lock = Int32Array.from(all, (s) => growth.lock[s])
   growth.edge = Float32Array.from(all, (s) => growth.edge[s])
-}
-
-/**
- * Hair that the photo shows beside the face may lie anywhere along its ray, and hair on the hidden cheek is a guess. Left
- * there it would cross the face when the avatar turns, so both go back to where long hair hangs, at the ear. What the photo
- * shows in front of the face stays.
- */
-export function besideFace({ head, field, input, views }: Scene, positions: Float32Array): void {
-  const { posed } = input
-  const { axes, skull } = head
-  const [q, p, n]: Vec3[] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
-  const px = [0, 0]
-  head.place(posed[MARK.ear * 3], posed[MARK.ear * 3 + 1], posed[MARK.ear * 3 + 2], q)
-  const ear = q[2]
-  const move = new Float32Array(POINTS * 3)
-  // from the temple down the border runs to the ear
-  const beyond = () => (q[1] > 0.45 ? 0 : q[2] - ear - 0.75 * smoothstep(0.02, 0.45, q[1]))
-  for (let o = 0; o < positions.length; o += POINTS * 3) {
-    let any = false
-    move.fill(0)
-    for (let i = 2; i < POINTS; i++) {
-      const a = o + i * 3
-      const [x, y, z] = [positions[a], positions[a + 1], positions[a + 2]]
-      head.place(x, y, z, q)
-      const over = beyond()
-      if (over <= 0) continue
-      const d = views[0].project(x, y, z, px)
-      const front = views[0].covers(px[0], px[1]) ? views[0].nearest(views[0].front, px[0], px[1]) : 0
-      const hidden = front > 0 && samplePlane(views[0].mask, px[0], px[1]) < 0.5 && d > front + 0.004
-      for (let c = 0; c < 3; c++) p[c] = positions[a + c]
-      if (hidden) {
-        for (let c = 0; c < 3; c++) p[c] -= axes[2][c] * over * skull.radii[2]
-        const inside = 0.004 - field.at(p[0], p[1], p[2])
-        field.away(p[0], p[1], p[2], n)
-        if (inside > 0) for (let c = 0; c < 3; c++) p[c] += n[c] * inside
-      } else {
-        const far = Math.hypot(x, y, z)
-        for (let step = 1; step <= 22; step++) {
-          const k = 1 + (step * 0.005) / far
-          if (field.at(x * k, y * k, z * k) < 0.002) break
-          p[0] = x * k
-          p[1] = y * k
-          p[2] = z * k
-          head.place(p[0], p[1], p[2], q)
-          if (beyond() <= 0) break
-        }
-      }
-      for (let c = 0; c < 3; c++) move[i * 3 + c] = p[c] - positions[a + c]
-      any = true
-    }
-    if (!any) continue
-    for (let round = 0; round < 3; round++) for (let i = 3; i < POINTS * 3; i++) move[i] = (move[i - 3] + 2 * move[i] + move[i + 3 < POINTS * 3 ? i + 3 : i]) / 4
-    for (let i = 3; i < POINTS * 3; i++) positions[o + i] += move[i]
-  }
-}
-
-/** Hair that the photo shows in front of a collar or a scarf lies on it, however thick that is. */
-function overClothes({ views, input }: Scene, { positions, lock }: Growth): void {
-  const px = [0, 0]
-  const top = input.model.joints(input.posed).neck_01[1] + 0.07
-  const need = new Float32Array(POINTS)
-  for (let s = 0; s < lock.length; s++) {
-    const o = s * POINTS * 3
-    if (positions[o + (POINTS - 1) * 3 + 1] > top) continue
-    let any = false
-    for (let i = 0; i < POINTS; i++) {
-      need[i] = 0
-      const [x, y, z] = [positions[o + i * 3], positions[o + i * 3 + 1], positions[o + i * 3 + 2]]
-      if (y > top) continue
-      const view = views.find((v) => v.project(x, y, z, px) > 0 && v.covers(px[0], px[1]))
-      if (!view || samplePlane(view.mask, px[0], px[1]) < 0.5) continue
-      const front = view.nearest(view.front, px[0], px[1])
-      const over = -z - (front - 0.005 - 0.008 * hash(lock[s] * 3 + 1))
-      if (front <= 0 || over <= 0 || over > 0.07) continue
-      need[i] = over
-      any = true
-    }
-    if (!any) continue
-    // a strand comes forward as a whole, not point by point
-    for (let round = 0; round < 3; round++) for (let i = 1; i < POINTS; i++) need[i] = Math.max(need[i] * 0.8, (need[i - 1] + need[i] + need[Math.min(POINTS - 1, i + 1)]) / 3)
-    for (let i = 1; i < POINTS; i++) {
-      const k = 1 - need[i] / -positions[o + i * 3 + 2]
-      for (let c = 0; c < 3; c++) positions[o + i * 3 + c] *= k
-    }
-  }
 }
 
 /** Layers of hair that let no light through, and how far behind the outside of the hair they may lie. */
