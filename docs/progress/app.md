@@ -34,6 +34,7 @@ Start page, measuring, studio, dialogs, saving, export, and the build.
 - Pressed and seen in the built app: garments of every shelf but the jackets, colour, fabric, pattern, fit and length of a T-shirt, hair, beard and brow cards, hair tapes, clips. All react and undo.
 - A HEIC file, a text file named .jpg, a tiny person and an empty wall end with a clear sentence and another try.
 - The heading of the start page touches nothing at any window from 320 to 1920 px wide.
+- `tests/e2e/studio.mjs` passes against the build of 19:35 UTC without a photo, up to opening a saved avatar without a network. Its part with a photo did not run again; the same way was walked by hand.
 
 ## Not looked at in the last round
 
