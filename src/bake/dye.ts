@@ -32,13 +32,16 @@ const WHITEST = 0.9
 
 type Triple = [number, number, number]
 
-/** Moves the slow part of the colours of one garment into its light: changes `own`, `lab` and `lit` of the looks. */
-export function settleCloth(looks: Look[], garment: number): void {
+/**
+ * Moves the slow part of the colours of one garment into its light: changes `own`, `lab` and `lit` of the looks.
+ * Returns which of its cloths each cell shows, 0 where that is open, or null for a garment that is hardly seen.
+ */
+export function settleCloth(looks: Look[], garment: number): (Uint16Array | null)[] | null {
   const mine = looks.map((look) => maskOf(look, garment))
   const calm = looks.map((look, p) => (mine[p] ? averaged(look, mine[p], logs(look, mine[p]), CALM) : null))
   const cells: [part: number, cell: number][] = []
   mine.forEach((mask, p) => mask?.forEach((m, i) => m && cells.push([p, i])))
-  if (cells.length < 400) return
+  if (cells.length < 400) return null
   const kinds = kindsOf(looks, calm, mine, cells)
 
   // the slow tone of each kind against what is usual for it
@@ -75,6 +78,7 @@ export function settleCloth(looks: Look[], garment: number): void {
       lab.set(linearToLab(own[i * 3], own[i * 3 + 1], own[i * 3 + 2]), i * 3)
     }
   })
+  return kinds
 }
 
 /** The part of a slow change (in logs) that is light. */

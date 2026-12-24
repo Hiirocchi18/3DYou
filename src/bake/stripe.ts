@@ -3,6 +3,7 @@
  * their front half: where they begin and how they run is measured there, and the other half follows on the hidden side.
  */
 import { ARM_L, ARM_R, LEG_L, LEG_R, TRUNK } from '@/fit/shell'
+import { smoothstep } from '@/core/linalg'
 import type { Look } from './look'
 
 /** Difference in colour (Lab, without lightness) from the usual cloth, which light alone never makes. */
@@ -223,13 +224,16 @@ export function drawStripes(looks: Look[], garments: number): void {
         if (!stripe) return
         // the limb with the clearer view knows the colour
         paint(looks[part], { ...stripe, colour: best.colour })
-        if (left === LEG_L) paint(looks[TRUNK], upwards({ ...stripe, colour: best.colour }, looks[TRUNK]))
+        if (left === LEG_L) paint(looks[TRUNK], upwards({ ...stripe, colour: best.colour }, looks[TRUNK], looks[part].roll.columns))
       })
     }
 }
 
-/** The stripe of a leg goes on along the hip up to the waist. */
-function upwards(stripe: Stripe, trunk: Look): Stripe {
+/** Rows at the lower end of the trunk over which a stripe comes from where it lies on the leg. */
+const JOIN = 45
+
+/** The stripe of a leg with so many columns goes on along the hip up to the waist. */
+function upwards(stripe: Stripe, trunk: Look, columns: number): Stripe {
   const { columns: W, rows: H } = trunk.roll
   const { side } = stripe
   const start = stripe.inner.findIndex((v) => !Number.isNaN(v))
@@ -239,7 +243,11 @@ function upwards(stripe: Stripe, trunk: Look): Stripe {
   const wide = start < 0 ? 0 : (side * (stripe.outer[start] - stripe.inner[start])) / 2
   const inner = Float32Array.from(edge, (e, r) => (start !== 0 || r < H * 0.6 ? NaN : Number.isNaN(e) ? seam - side * wide : side * Math.max(side * (seam - side * wide), side * (e + side))))
   even(inner, 8)
-  return { ...stripe, inner, outer: inner.map((v) => v + side * 2 * wide) }
+  const outer = inner.map((v) => v + side * 2 * wide)
+  if (start >= 0)
+    for (const [line, from] of [[inner, stripe.inner[start]], [outer, stripe.outer[start]]] as const)
+      for (let r = Math.max(0, H - JOIN); r < H; r++) line[r] += ((from / columns) * W - line[r]) * smoothstep(H - JOIN, H - 1, r)
+  return { ...stripe, inner, outer }
 }
 
 /** Puts the stripe on the cells that the photo does not show well, and forgets plain cloth that the photo seems to show there. */

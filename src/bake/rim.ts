@@ -47,9 +47,21 @@ export function ringsFrom(marked: ArrayLike<number>, open: (i: number) => boolea
   return { steps, from }
 }
 
-/** Moves the odd tone of the rim from the own colour of a garment into its light. */
-export function evenRim({ roll: { columns: W, rows: H, triangle }, known, label, own, lit, lab, drawn }: Look, garment: number): void {
+/**
+ * Moves the odd tone of the rim from the own colour of a garment into its light. `kinds` tells which of its cloths each
+ * cell shows: a jacket is not compared with the shirt in it.
+ */
+export function evenRim(look: Look, garment: number, kinds: Uint16Array | null = null): void {
+  const { roll: { columns: W, rows: H }, known, label } = look
   const mine = Uint8Array.from(known, (k, i) => (k && label[i] === garment ? 1 : 0))
+  const all = new Set(kinds ?? [])
+  all.delete(0)
+  if (!kinds || all.size < 2) return evenKind(look, mine)
+  const { from } = ringsFrom(kinds.map((k, i) => (mine[i] ? k : 0)), (i) => mine[i] > 0, W, H, 2 * RIM)
+  for (const kind of all) evenKind(look, mine.map((m, i) => (m && from[i] >= 0 && kinds[from[i]] === kind ? 1 : 0)))
+}
+
+function evenKind({ roll: { columns: W, rows: H, triangle }, known, own, lit, lab, drawn }: Look, mine: Uint8Array): void {
   if (mine.reduce((sum, m) => sum + m, 0) < 600) return
   const hidden = Uint8Array.from(known, (k, i) => (!k && triangle[i] >= 0 ? 1 : 0))
   const { steps } = ringsFrom(hidden, (i) => mine[i] > 0, W, H, RIM)
@@ -77,9 +89,18 @@ export function evenRim({ roll: { columns: W, rows: H, triangle }, known, label,
     }
     return most
   }
+  // what this cloth looks like all over, because the inside can be bleached by a lamp as well
+  const usual = here.map((m) => {
+    const values = m.filter((v, i) => mine[i] && i % 5 === 0 && !Number.isNaN(v)).sort()
+    return values[values.length >> 1] ?? 0
+  })
+  const off = (c: number[]) => Math.abs(c[0] + c[1] + c[2] - usual[0] - usual[1] - usual[2])
   for (let i = 0; i < W * H; i++) {
     if (!mine[i] || !steps[i] || Number.isNaN(there[0][i])) continue
-    const [a, b] = [here, there].map((m) => [m[0][i], m[1][i], m[2][i]])
+    const a = here.map((m) => m[i])
+    const deep = there.map((m) => m[i])
+    const b = off(deep) > 0.9 ? usual : deep
+    if (off(a) < off(b) && off(b) > 0.45) continue
     const brighter = a[0] + a[1] + a[2] - b[0] - b[1] - b[2]
     // deep shade between the legs is lit by the sky alone, and a lamp at the side bleaches slowly, while stripes have an edge
     if (brighter > 3 * BRIGHTER || !sameDye(a, b, 2.6, brighter < -1.5 ? 0.6 : 0.4)) if (brighter < 0 || steepest(i) > EDGE || !(isLamp(b, a) || sameDye(a, b, 1.2, 0.9))) continue

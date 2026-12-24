@@ -73,11 +73,6 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
       return endOf(r * W + ((g.start + (e === 0 ? -1 : g.count) + W) % W))
     }),
   )
-  withoutMarks(ends)
-  if (roll.part === TRUNK) {
-    const middle = gaps.map((_, r) => (known[r * W + (W >> 1)] ? endOf(r * W + (W >> 1)) : null))
-    for (const side of ends) withoutShirt(side, middle)
-  }
   const profiles = ends.map((side) => calmLabels(side.map((e) => (e ? e.label : null))))
   const limb = isArm(roll.part) || isLeg(roll.part)
   const plan = matched(profiles.map((p) => sections(p, limb)), H)
@@ -95,15 +90,20 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
     return null
   }
   /** Share of the front at this height that has about this colour. */
-  const share = (r: number, g: number, colour: number[]) => {
+  const share = (r: number, g: number, colour: number[], reach = 8) => {
     let hits = 0
     let rows = 0
-    for (let q = Math.max(0, r - 8); q <= Math.min(H - 1, r + 8); q += 4, rows++)
+    for (let q = Math.max(0, r - reach); q <= Math.min(H - 1, r + reach); q += Math.max(1, reach >> 1), rows++)
       for (let c = 0; c < W; c += 4) {
         const i = q * W + c
         if (known[i] && seen[i] === g && apart(wide.subarray(i * 3, i * 3 + 3), colour) < 12) hits++
       }
     return (hits * 8) / (rows * W)
+  }
+  withoutMarks(ends, (end, r) => share(r, end.label, end.near, 1) > 0.55 * (known.subarray(r * W, r * W + W).reduce((n, k) => n + (k ? 1 : 0), 0) / (W / 2)))
+  if (roll.part === TRUNK) {
+    const middle = gaps.map((_, r) => (known[r * W + (W >> 1)] ? endOf(r * W + (W >> 1)) : null))
+    for (const side of ends) withoutShirt(side, middle)
   }
   const cache = new Map<number, [End | null, End | null]>()
   const pair = (r: number, g: number) => {
@@ -111,7 +111,7 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
     let p = cache.get(key)
     if (!p) {
       p = [toneAt(0, r, g), toneAt(1, r, g)]
-      if (g >= 0) p = agreed(p[0], p[1], usual[g], roll.part === TRUNK ? smoothstep(0.15, 0.06, r * CELL) : 0, (c) => share(r, g, c))
+      if (g >= 0) p = agreed(p[0], p[1], usual[g], roll.part === TRUNK ? smoothstep(0.15, 0.06, r * CELL) : 0, (c) => Math.max(share(r, g, c), share(r, g, c, 1)))
       cache.set(key, p)
     }
     return p
@@ -200,9 +200,10 @@ const PEEP = 4000
 
 /**
  * A forearm in front of the belly leaves its skin on the cloth when the measured arm lies a little beside the one
- * in the photo. Skin in the midst of one garment is such a trace, and the cloth goes on there.
+ * in the photo. Skin in the midst of one garment is such a trace, and the cloth goes on there. With `unseen` only
+ * places count that the photo hardly shows, because trousers can be torn.
  */
-export function withoutPeeps({ roll: { columns: W, rows: H, triangle }, known, firm }: Pick<Look, 'roll' | 'known' | 'firm'>, { label, tone }: Pick<Back, 'label' | 'tone'>, usual: number[][]): void {
+export function withoutPeeps({ roll: { columns: W, rows: H, triangle }, known, firm }: Pick<Look, 'roll' | 'known' | 'firm'>, { label, tone }: Pick<Back, 'label' | 'tone'>, usual: number[][], unseen = false): void {
   const seen = new Uint8Array(W * H)
   for (let s = 0; s < W * H; s++) {
     if (seen[s] || triangle[s] < 0 || label[s] !== -1) continue
@@ -225,6 +226,7 @@ export function withoutPeeps({ roll: { columns: W, rows: H, triangle }, known, f
       }
     }
     if (open || around < 0 || group.length > PEEP) continue
+    if (unseen && group.filter((i) => known[i]).length > 0.1 * group.length) continue
     for (const i of group) {
       label[i] = around
       known[i] = firm[i] = 0
@@ -362,9 +364,10 @@ const MARK = 32
 
 /**
  * A badge, a print or a frayed tear that lies at the edge of the visible part would run around the back as a stripe.
- * Whatever is short and shows on one side only takes the tone of the rows around it.
+ * Whatever is short and shows on one side only takes the tone of the rows around it. `across` tells whether the visible
+ * part has the colour of this end all across, as the stripes at the end of a sleeve do.
  */
-export function withoutMarks(ends: (Pick<End, 'label' | 'near' | 'wide'> | null)[][]): void {
+export function withoutMarks(ends: (Pick<End, 'label' | 'near' | 'wide'> | null)[][], across: (end: Pick<End, 'label' | 'near'>, row: number) => boolean = () => false): void {
   const calm = ends.map((side) =>
     side.map((end, r) => {
       if (!end || end.label < 0) return null
@@ -381,7 +384,7 @@ export function withoutMarks(ends: (Pick<End, 'label' | 'near' | 'wide'> | null)
       const other = was[1 - e][r]
       const marked = (key: 'near' | 'wide') => apart(end[key], usual[key]) > 10 && !(other?.label === end.label && apart(other.near, end.near) < 14)
       const [near, wide] = [marked('near'), marked('wide')]
-      if (near || wide) side[r] = { ...end, near: near ? usual.near : end.near, wide: wide || near ? usual.wide : end.wide }
+      if ((near || wide) && !across(end, r)) side[r] = { ...end, near: near ? usual.near : end.near, wide: wide || near ? usual.wide : end.wide }
     }),
   )
 }
@@ -416,7 +419,7 @@ export function withoutShirt(ends: (Pick<End, 'label' | 'near' | 'wide'> | null)
 /** Metres from one cell to another of the same row, going up in columns. */
 function distance(arc: Float32Array, whole: number, from: number, to: number): number {
   const d = arc[to] - arc[from]
-  return d >= 0 ? d : d + whole
+  return d > 0 ? d : d + whole
 }
 
 function widest(known: Uint8Array, row: number, W: number): { start: number; count: number } | null {

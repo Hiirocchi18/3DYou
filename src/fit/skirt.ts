@@ -29,6 +29,8 @@ const ROOM = 0.004
 const TURNS = 72
 /** Length below the seam over which the tube takes the width of the photo, in metres. */
 const BLEND = 0.1
+/** Share of the way around within which cloth that spans both legs takes part in the movement of either. */
+const GAP = 0.14
 
 export interface SkirtInput {
   model: BodyModel
@@ -352,8 +354,17 @@ function skinOf(model: BodyModel, rest: Float32Array, points: Float32Array, shel
       })
     })
   }
-  // even it out between the two legs, more so further down
+  // even it out between the two legs, more so further down, and most where it spans the gap between them
   const rows = (n - first) / columns
+  const sides = Float32Array.from({ length: columns }, (_, k) => points[(first + k) * 3])
+  const [left, right] = [Math.min(...sides), Math.max(...sides)]
+  const deep = Float32Array.from({ length: columns }, (_, k) => points[(first + k) * 3 + 2])
+  const middle = (Math.min(...deep) + Math.max(...deep)) / 2
+  // in front it has to rise with a knee, at the back it hangs from the seat
+  const between = sides.map((x, k) => {
+    const aside = Math.abs((2 * (x - left)) / Math.max(1e-6, right - left) - 1)
+    return deep[k] < middle ? smoothstep(0.95, 0.4, aside) : smoothstep(0.6, 0.2, aside)
+  })
   for (let round = 0; round < 12; round++) {
     const next = dense.slice()
     for (let r = 1; r < rows; r++) {
@@ -366,6 +377,28 @@ function skinOf(model: BodyModel, rest: Float32Array, points: Float32Array, shel
     }
     dense = next
   }
+  // three wide averages along each row are as good as hundreds of small steps
+  let wide = dense
+  const radius = Math.round(columns * GAP)
+  for (let round = 0; round < 3; round++) {
+    const next = new Float32Array(dense.length)
+    for (let r = 1; r < rows; r++)
+      for (let b = 0; b < B; b++) {
+        const value = (k: number) => wide[(r * columns + ((k + columns) % columns)) * B + b]
+        let sum = 0
+        for (let k = -radius; k <= radius; k++) sum += value(k)
+        for (let k = 0; k < columns; k++) {
+          next[(r * columns + k) * B + b] = sum / (2 * radius + 1)
+          sum += value(k + radius + 1) - value(k - radius)
+        }
+      }
+    wide = next
+  }
+  for (let r = 1; r < rows; r++)
+    for (let k = 0; k < columns; k++) {
+      const pull = between[k] * smoothstep(0, 8, r)
+      for (let o = (r * columns + k) * B, b = 0; b < B; b++, o++) dense[o] = lerp(dense[o], wide[o], pull)
+    }
   for (let i = first; i < n; i++) {
     const own = dense.subarray((i - first) * B, (i - first + 1) * B)
     const four = [...own.keys()].filter((b) => own[b] > 0).sort((a, b) => own[b] - own[a]).slice(0, 4)
@@ -404,12 +437,17 @@ function hemOf(points: Float32Array, triangles: Uint32Array, columns: number, ro
   const found = new Float32Array(columns).fill(-1)
   for (let k = 0; k < columns; k++) {
     let last = -1
+    // the first row in which something else lies in front
+    let covered = -1
     for (let j = 0; j <= rows; j++) {
       const v = at(j, k) * 3
       const [x, y, inv] = [view[v], view[v + 1], view[v + 2]]
       const facing = -(normals[v] * points[v] + normals[v + 1] * points[v + 1] + normals[v + 2] * points[v + 2]) / Math.hypot(points[v], points[v + 1], points[v + 2])
       if (facing < 0.3 || !(x > 1 && y > 1 && x < camera.width - 1 && y < camera.height - 1)) continue
-      if (1 / inv > 1 / inverse.data[Math.floor(y) * camera.width + Math.floor(x)] + 0.02 || worn.carried[Math.floor(y) * camera.width + Math.floor(x)]) continue
+      if (1 / inv > 1 / inverse.data[Math.floor(y) * camera.width + Math.floor(x)] + 0.02 || worn.carried[Math.floor(y) * camera.width + Math.floor(x)]) {
+        if (covered < last) covered = j
+        continue
+      }
       if (samplePlane(share, x, y) <= 0.5) continue
       last = j
       if (j === rows) break
@@ -418,10 +456,13 @@ function hemOf(points: Float32Array, triangles: Uint32Array, columns: number, ro
       const [a, b] = [samplePlane(share, x, y), samplePlane(share, view[w], view[w + 1])]
       if (b < 0.5) last = j + (a - 0.5) / (a - b)
     }
-    found[k] = last
+    // below a bag the hem is somewhere further down
+    found[k] = covered > last && covered - last < 3 ? -1 : last
   }
   return closeHem(found)
 }
+
+const middleOfFew = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]
 
 /** Fills unknown places of a closed line evenly and takes jumps and steps out of it. */
 export function closeHem(found: Float32Array): Float32Array {
@@ -436,10 +477,13 @@ export function closeHem(found: Float32Array): Float32Array {
   })
   if (!known.length) return new Float32Array(n).fill(Math.max(1, ...found))
   let out = new Float32Array(n)
+  // where the photo ends the cloth turns away, and a single column says little
+  const calm = (i: number, way: number) => middleOfFew(Array.from({ length: Math.min(9, known.length) }, (_, d) => found[known[(i + way * d + known.length * 9) % known.length]]))
   known.forEach((k, i) => {
     const next = known[(i + 1) % known.length]
     const way = ((next - k + n - 1) % n) + 1
-    for (let d = 0; d < way; d++) out[(k + d) % n] = lerp(found[k], found[next], smoothstep(0, 1, d / way))
+    const [a, b] = way > 8 ? [calm(i, -1), calm(i + 1, 1)] : [found[k], found[next]]
+    for (let d = 0; d < way; d++) out[(k + d) % n] = lerp(a, b, smoothstep(0, 1, d / way))
   })
   for (let round = 0; round < 10; round++) out = out.map((h, k) => 0.5 * h + 0.25 * (out[(k + 1) % n] + out[(k + n - 1) % n]))
   return out

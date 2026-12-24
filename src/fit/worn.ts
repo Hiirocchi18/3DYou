@@ -229,12 +229,43 @@ function carriedThings(view: View, { mask, crotch, shoulder }: WornInput, inside
       }
   }
   if (!any) return null
+  creep(view, out, inside, scale)
   // a margin of about a centimetre, because the border between the classes is soft
   for (let round = 0; round < Math.max(2, Math.round(0.008 * scale)); round++) {
     const before = out.slice()
     for (let i = size; i < n - size; i++) if (!before[i] && (before[i - 1] || before[i + 1] || before[i - size] || before[i + size])) out[i] = 1
   }
   return out
+}
+
+/** How far a bag may reach over the clothes without being named, and how far beyond that they are themselves, in metres. */
+const OVER = 0.06
+
+/** The part of a carried thing that lies over the clothes looks like it and not like the clothes behind it. */
+function creep(view: View, out: Uint8Array, inside: Uint8Array, scale: number): void {
+  const { size, classes: { clothes } } = view
+  const step = Math.max(1, Math.round(0.004 * scale))
+  const reach = Math.round(OVER * scale)
+  for (const way of [1, -1])
+    for (let y = 0; y < size; y++)
+      for (let x = 1; x < size - 1; x++) {
+        const i = y * size + x
+        if (!out[i] || out[i + way] || !inside[i + way] || clothes.data[i + way] < 0.5) continue
+        const at = (d: number) => i + way * d
+        const inRow = (d: number) => x + way * d >= 0 && x + way * d < size
+        const things = [1, 2, 3, 4, 5].map((k) => k * step).filter((d) => inRow(-d) && out[at(-d)]).map((d) => labAt(view, at(-d)))
+        const behind = [0, 1, 2, 3, 4].map((k) => reach + k * step).filter((d) => inRow(d) && clothes.data[at(d)] > 0.7).map((d) => labAt(view, at(d)))
+        if (things.length < 3 || behind.length < 3) continue
+        const [thing, cloth] = [middleLab(things), middleLab(behind)]
+        if (apart(thing, cloth) < 6) continue
+        for (let d = 1, other = 0; d < reach && inRow(d) && other < 3; d++) {
+          const here = labAt(view, at(d))
+          if (apart(here, thing) < 0.8 * apart(here, cloth)) {
+            for (let e = d - other; e <= d; e++) out[at(e)] = 1
+            other = 0
+          } else other++
+        }
+      }
 }
 
 /** Materials are below this number; limbs count in steps of it in the outline of the clothes. */

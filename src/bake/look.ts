@@ -84,8 +84,8 @@ export function readLook(input: LookInput): Look[] {
   input.garments.forEach(({ slot }, g) => {
     brighten(looks, g)
     if (slot === 'shoes') return
-    settleCloth(looks, g)
-    looks.forEach((look) => evenRim(look, g))
+    const kinds = settleCloth(looks, g)
+    looks.forEach((look, part) => evenRim(look, g, kinds?.[part]))
   })
   looks.forEach(withoutIslands)
   drawStripes(looks, input.garments.length)

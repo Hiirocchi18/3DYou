@@ -68,6 +68,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   openArms(looks[TRUNK], backs[TRUNK], bare)
   if (bare[0] || bare[1]) straps(looks[TRUNK], backs[TRUNK], usual, placesOf(looks[TRUNK].roll, input, input.body, 0).map(Math.abs), placesOf(looks[TRUNK].roll, input, input.body, 1), bare)
   withoutPeeps(looks[TRUNK], backs[TRUNK], usual)
+  for (const leg of [LEG_L, LEG_R]) if (looks[leg].known.length > 1) withoutPeeps(looks[leg], backs[leg], usual, true)
   backs.forEach((back, part) => {
     const look = looks[part]
     fills[part] = look.known.length > 1 ? compose(look, back) : emptyFill(1)
@@ -95,6 +96,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   return garments.flatMap((g, index) => {
     if (index === shoe && unseen) return []
     if (index !== shoe || !made) return sew(input, g, cuts[index], backs, points) ?? []
+    if (made.socks) return tights >= 0 ? [made.shoes] : [made.socks, made.shoes]
     const rest = besideShoes(cuts[index], looks, looks.map(({ roll }) => heightsOf(roll, input)), made.collar, { body: input.body, outer: folded })
     const more = rest && !(rest.slot === 'socks' && tights >= 0) ? sew(input, g, rest.cuts, backs, rest.points) : null
     return more && rest ? [{ ...more, id: rest.id, slot: rest.slot, layer: rest.layer, label: rest.label }, made.shoes] : [made.shoes]
