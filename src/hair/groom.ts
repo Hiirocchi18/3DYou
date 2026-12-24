@@ -11,7 +11,7 @@ import { type ClothLayer, layOnCloth } from './cloth'
 import { BodyField } from './field'
 import { lightTable } from './openness'
 import { hash, skullOf } from './scalp'
-import { hairLevels, type HairLevels } from './skin'
+import { clearance, hairLevels, type HairLevels } from './skin'
 import { POINTS, shuffled, strandLength } from './strands'
 
 /** The sliders that change the geometry, each -1 to 1. */
@@ -251,7 +251,7 @@ export interface GroomJob {
 /** Metres along the strands whose colours are compared with each other. */
 const REACH = 0.03
 /** Shares of the contrast of the photo that belong to the hair itself, from strand to strand and across the head. The rest was light. */
-const OWN = 0.45
+const OWN = 0.6
 const BROAD = 0.12
 /** Metres over which light changes across the hair. */
 const WIDTH = 0.03
@@ -512,11 +512,19 @@ export function groom(model: BodyModel, job: GroomJob): Groomed {
   const fitted = fitStrands(job.strands, job.from, job.to)
   // hair that lay closer than the margin at first may stay there, otherwise short hair would be lifted
   const clear = new Float32Array(job.strands.count * POINTS)
-  for (let s = 0; s < job.strands.count; s++) for (let i = 0; i < POINTS; i++) clear[s * POINTS + i] = Math.min(0.0015, 0.0002 + i * 0.0003)
+  const heights = hairLevels(model, job.to)
+  for (let s = 0; s < job.strands.count; s++) {
+    let along = 0
+    for (let i = 0; i < POINTS; i++) {
+      const o = (s * POINTS + i) * 3
+      if (i) along += Math.hypot(fitted[o] - fitted[o - 3], fitted[o + 1] - fitted[o - 2], fitted[o + 2] - fitted[o - 1])
+      clear[s * POINTS + i] = clearance(heights, fitted[o + 1], along, Math.min(0.0015, 0.0002 + i * 0.0003))
+    }
+  }
   shapeStrands(fitted, job.strands.count, field, job.shape, clear)
   if (job.cloth) {
     const pieces = pieceStarts(job.strands.roots, fitted, job.strands.count, job.to)
-    layOnCloth(fitted, job.strands.count, job.cloth, field, hairLevels(model, job.to).neck, pieces.some((v) => v > 0) ? { roots: job.strands.roots, starts: pieces } : null)
+    layOnCloth(fitted, job.strands.count, job.cloth, field, heights.neck, pieces.some((v) => v > 0) ? { roots: job.strands.roots, starts: pieces } : null, heights.ridge)
   }
   const { strands, every } = job.coat ? undercoat({ ...job.strands, positions: fitted }, job.to, field) : { strands: { ...job.strands, positions: fitted }, every: 0 }
   const { count } = strands

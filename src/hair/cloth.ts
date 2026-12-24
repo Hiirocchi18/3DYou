@@ -12,6 +12,8 @@ import { POINTS } from './strands'
 /** Metres per cell, and the thickest cloth that hair is lifted onto: what stands off further is a hood or a sleeve. */
 const CELL = 0.01
 const MOST = 0.075
+/** Metres above the outside of the cloth. Hair is drawn nearer than it is (`ON_TOP`), so it may lie a little lower and keeps its shape. */
+const SUNK = -0.008
 /** Metres below the neck that hair reaches at most. */
 const REACH = 0.65
 /** Clothes that hair can lie on. */
@@ -139,7 +141,7 @@ export interface Braids {
 }
 
 /** Lifts strands that would run through the clothes. */
-export function layOnCloth(positions: Float32Array, count: number, cloth: ClothLayer, field: BodyField, neck: number, braids: Braids | null = null): void {
+export function layOnCloth(positions: Float32Array, count: number, cloth: ClothLayer, field: BodyField, neck: number, braids: Braids | null = null, ridge = Infinity): void {
   if (braids) return liftBraids(positions, count, braids, field, neck, cloth)
   const move = new Float32Array(POINTS * 3)
   const p = new Float32Array(3)
@@ -147,12 +149,12 @@ export function layOnCloth(positions: Float32Array, count: number, cloth: ClothL
     const o = s * POINTS * 3
     if (positions[o + (POINTS - 1) * 3 + 1] > neck + 0.06 && positions[o + 1] > neck + 0.06) continue
     // where a strand comes to lie after the first time the clothes may be thicker
-    if (lift(positions, o, s, move, p, cloth, field, neck)) lift(positions, o, s, move, p, cloth, field, neck)
+    if (lift(positions, o, s, move, p, cloth, field, neck, ridge)) lift(positions, o, s, move, p, cloth, field, neck, ridge)
   }
 }
 
 /** Lifts one strand onto the clothes. Returns false when it did not touch them. */
-function lift(positions: Float32Array, o: number, s: number, move: Float32Array, p: Float32Array, cloth: ClothLayer, field: BodyField, neck: number): boolean {
+function lift(positions: Float32Array, o: number, s: number, move: Float32Array, p: Float32Array, cloth: ClothLayer, field: BodyField, neck: number, ridge: number): boolean {
   let along = 0
   let any = false
   move.fill(0)
@@ -163,10 +165,10 @@ function lift(positions: Float32Array, o: number, s: number, move: Float32Array,
     if (thick < 0.002) continue
     const d = field.at(positions[a], positions[a + 1], positions[a + 2])
     // strands keep the order in which they lay over each other
-    const goal = thick + 0.004 + 0.003 * hash(s * 3 + 1) + clamp(d, 0, 0.03) * 0.25
+    const goal = thick + SUNK + 0.003 * hash(s * 3 + 1) + clamp(d, 0, 0.03) * 0.25
     if (d >= goal) continue
     for (let c = 0; c < 3; c++) p[c] = positions[a + c]
-    if (p[1] < neck) field.pushBack(p, 0, goal)
+    if (p[1] < neck) field.pushBack(p, 0, goal, ridge)
     else field.push(p, 0, goal)
     for (let c = 0; c < 3; c++) move[i * 3 + c] = p[c] - positions[a + c]
     any = true

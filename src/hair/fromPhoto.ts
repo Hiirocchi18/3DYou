@@ -18,6 +18,7 @@ import { Hairline } from './hairline'
 import { bundle } from './bundle'
 import { readTexture, usualTexture, type HairKind, type Texture } from './kind'
 import { gatherLocks, wave } from './locks'
+import { keepOutline } from './outline'
 import { beardFromPhoto } from './photoBeard'
 import { paintFromPhoto } from './photoColor'
 import { readCut } from './photoCut'
@@ -26,7 +27,7 @@ import { withHairBehind } from './photoReach'
 import { PhotoHair } from './photoView'
 import { coil, lockOf, ropeOf } from './regrow'
 import { hash, random, Scalp, taper, type Random, type Roots } from './scalp'
-import { hairLevels, restStrands } from './skin'
+import { clearance, hairLevels, poseStrands, restStrands, type HairLevels } from './skin'
 import { despike, multiply, orderStrands, POINTS, resample, shuffled, smoothStrands, strandLength } from './strands'
 import { fillGaps, lowerPeaks, MAX_STEPS, strays, Tracer, trim } from './tracer'
 
@@ -109,18 +110,40 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
   const count = growth.radii.length
   const hair: Strands = { count, points: POINTS, positions, colors: new Uint8Array(count * POINTS * 3), radii: growth.radii, roots: new Uint16Array(count * 3) }
   for (let s = 0; s < count; s++) for (let c = 0; c < 3; c++) hair.roots[s * 3 + c] = roots.triangles[growth.root[s] * 3 + c]
-  paintFromPhoto(scene, hair, growth, rand)
+  const order = shuffled(count)
   if (growth.rest) {
+    paintFromPhoto(scene, hair, growth, rand)
     hair.positions = growth.rest
-    return orderStrands(hair, shuffled(count))
+    return orderStrands(hair, order)
   }
-  hair.positions = restStrands(hairLevels(input.model, input.rest), hair.positions, POINTS, input.matrices)
+  const levels = hairLevels(input.model, input.rest)
   const settled = BodyField.build(input.model, input.rest)
+  hair.positions = restStrands(levels, positions, POINTS, input.matrices)
   if (!head.cropped) behindBody(scene, positions, hair.positions, settled)
   despike(hair.positions, POINTS)
-  const nape = input.model.joints(input.rest).neck_01[1]
-  for (let i = 0; i < hair.positions.length; i += 3) if ((i / 3) % POINTS) settled[hair.positions[i + 1] < nape ? 'pushBack' : 'push'](hair.positions, i, head.cropped ? 0.0004 : 0.0015)
-  return orderStrands(hair, shuffled(count))
+  const margin = head.cropped ? 0.0004 : 0.0015
+  settle(hair, settled, levels, margin)
+  const kept = head.cropped ? null : new Set(keepOutline(scene, hair, levels))
+  if (kept) settle(hair, settled, levels, margin)
+  // colours come from where the strands lie in the end, and count on the shade that they will have there
+  paintFromPhoto(scene, { ...hair, positions: poseStrands(levels, hair.positions, POINTS, input.matrices) }, growth, rand, { positions: hair.positions, field: settled, levels })
+  return orderStrands(hair, kept ? order.filter((s) => kept.has(s)) : order)
+}
+
+/** Keeps strands at rest out of the body. */
+function settle({ positions }: Strands, field: BodyField, levels: HairLevels, margin: number): void {
+  let along = 0
+  for (let i = 0; i < positions.length; i += 3) {
+    if ((i / 3) % POINTS === 0) {
+      along = 0
+      continue
+    }
+    along += Math.hypot(positions[i] - positions[i - 3], positions[i + 1] - positions[i - 2], positions[i + 2] - positions[i - 1])
+    const y = positions[i + 1]
+    const goal = clearance(levels, y, along, margin)
+    if (y < levels.neck - 0.03) field.pushBack(positions, i, goal, levels.ridge)
+    else field.push(positions, i, goal)
+  }
 }
 
 /** Hair with a shape of its own. */
@@ -244,17 +267,21 @@ function roped(scene: Scene, guides: Float32Array, rootOf: number[], texture: Te
   smoothStrands(guides, POINTS, 4)
   besideFace(scene, guides)
   despike(guides, POINTS)
-  const count = rootOf.length
-  const lengths = Float32Array.from({ length: count }, (_, g) => strandLength(guides, POINTS, g))
+  const levels = hairLevels(input.model, input.rest)
+  const settled = BodyField.build(input.model, input.rest)
+  const laid = restStrands(levels, guides, POINTS, input.matrices)
+  behindBody(scene, guides, laid, settled)
+  const kept = keepOutline(scene, { count: rootOf.length, positions: laid }, levels)
+  const count = kept.length
+  const hung = new Float32Array(count * POINTS * 3)
+  kept.forEach((g, k) => hung.set(laid.subarray(g * POINTS * 3, (g + 1) * POINTS * 3), k * POINTS * 3))
+  const lengths = Float32Array.from({ length: count }, (_, g) => strandLength(hung, POINTS, g))
   const rope = ropeOf(texture, count, lengths.reduce((a, b) => a + b, 0))
   const tags = Uint16Array.from({ length: count * 3 }, (_, i) => Math.floor(i / 3))
-  const shown = bundle(guides, tags, rope, field, random(seed), { lengths })
-  const settled = BodyField.build(input.model, input.rest)
-  const hung = restStrands(hairLevels(input.model, input.rest), guides, POINTS, input.matrices)
-  behindBody(scene, guides, hung, settled)
+  const shown = bundle(poseStrands(levels, hung, POINTS, input.matrices), tags, rope, field, random(seed), { lengths })
   const rest = bundle(hung, tags, rope, settled, random(seed), { lengths })
   const of = Int32Array.from({ length: shown.count }, (_, s) => shown.roots[s * 3])
-  return { positions: shown.positions, rest: rest.positions, radii: shown.radii, root: of.map((g) => rootOf[g]), lock: of, edge: new Float32Array(shown.count) }
+  return { positions: shown.positions, rest: rest.positions, radii: shown.radii, root: of.map((g) => rootOf[kept[g]]), lock: of, edge: new Float32Array(shown.count) }
 }
 
 /** Clipped hair: single short hairs that stand up and lean the way the hair is combed. */

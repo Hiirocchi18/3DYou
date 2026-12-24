@@ -9,7 +9,7 @@ import { grain } from '@/render/grain'
 import type { LightUniforms } from '@/render/lightUniforms'
 import { GUIDES, PER_ROW, type Groomed } from './groom'
 import { HairMaterial } from './HairMaterial'
-import { HAIR_BONES, LOOSE } from './skin'
+import { HAIR_BONES, LOOSE, ON_TOP } from './skin'
 import { POINTS } from './strands'
 import type { Tint } from './tint'
 
@@ -169,9 +169,9 @@ export class StrandMesh {
         const along = here.w
 
         // the rule of skin.ts
-        const loose = smoothstep(LOOSE[0], LOOSE[1], along)
+        const loose = smoothstep(LOOSE[0], LOOSE[1], along).toVar()
         const back = float(1).sub(smoothstep(u.levels.z, u.levels.y, here.y)).toVar()
-        const low = float(1).sub(smoothstep(u.levels.y, u.levels.x, here.y))
+        const low = float(1).sub(smoothstep(u.levels.y, u.levels.x, here.y)).toVar()
         const wBack = loose.mul(back).toVar()
         const wNeck = loose.mul(low).mul(float(1).sub(back)).toVar()
         const wHead = float(1).sub(wBack).sub(wNeck)
@@ -237,7 +237,11 @@ export class StrandMesh {
         const lifted = mix(painted, painted.div(bright).mul(vec3(1.05, 1, 0.86)).mul(min(bright.mul(3.2).add(0.07), 0.62)), streak.mul(0.85))
         const silver = select(fract(info.z.mul(91.17)).lessThan(u.grey), float(1), u.grey.mul(0.25))
         vColor.assign(mix(lifted, vec3(0.5, 0.5, 0.51).mul(mix(float(0.7), float(1.1), lock)), silver))
-        return p.add(cross(line, eye.div(distance)).mul(corner.x).mul(wide))
+        // cloth creases and moves with the arms, hair does not. Below the chin hair is drawn a little nearer along its line of
+        // sight, which changes nothing in the picture but lets it lie on top of cloth that it would sink into
+        const nearer = loose.mul(low).mul(ON_TOP).toVar()
+        const size = float(1).sub(nearer.div(distance))
+        return p.add(eye.div(distance).mul(nearer)).add(cross(line, eye.div(distance)).mul(corner.x).mul(wide).mul(size))
       })()
 
     material.positionNode = place(false)

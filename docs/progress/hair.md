@@ -46,16 +46,23 @@ no longer count as braids (`groom.ts`), so the hair of 066 lies on the turtlenec
 Hair that hangs behind a raised arm or a turned shoulder in the photo goes over the shoulder to the back at rest (`behindBody.ts`);
 before, 183 had a thin patch of it on arm and chest.
 
-**In the middle of:** looking at all twelve new scans (lab/qa_*.pack) from all sides, then regrown kinds, catalogue, movement.
+**New (Dec 24, final round):** one reason was behind most dots, clouds and torn locks: on their way to rest strands were pushed over
+shoulders that stand differently there, and came out beside the photo's hair when posed again.
+
+- `outline.ts` poses every strand (and every braid) once more, looks at it with the photo's camera, and takes what comes out back
+  into the hair or behind the body, or cuts it there.
+- Colours are painted last, at the place where the strands end up, with the shade that the view will give them there.
+- Loose hair below the chin is drawn 2.5 cm nearer to the camera along its line of sight (`ON_TOP` in `skin.ts`). That changes no
+  outline, and hair no longer sinks into sweaters and collars. So it is pushed less out of body and cloth and keeps its shape.
+- Hair before the top of the shoulders is never pushed backwards (`ridge`).
+- The white reflection of `HairMaterial.ts` is half as strong, a third for beards: it made black hair grey and red beards colourless.
+
+**In the middle of:** checking these in the browser for all people, then hairlines (014), tips (066), the other people (302 to 405).
 
 **Still gives the avatar away (Dec 24):**
 
-1. 174, 058: strands reach the gap below the arm, but the clothes of the avatar are about a centimetre wider there than in the
-   photo and hide them. The outline of the clothes seems to include the hair (not our part).
-2. Skin below thin parts of a beard is blotchy in studio light (`src/bake/even.ts`, the lead works on it).
-3. 174: a few dots near the outline on one side.
-4. 302 and 303 are not checked yet. 014: light skin shows between the hairs at the hairline in studio light, it comes from the skin
-   texture. 058: the end of one braid curls up on the shoulder.
+1. Skin below thin parts of a beard is blotchy in studio light (`src/bake/even.ts`).
+2. 014: light skin shows between the hairs at the hairline in studio light, it comes from the skin texture.
 
 **Good to know**
 

@@ -115,10 +115,14 @@ export class BodyField {
 
   /**
    * The same for hair that hangs on the back: it moves straight backwards, so that it does not come out beside the body when
-   * the body stands differently.
+   * the body stands differently. Hair before the `ridge` of the shoulders (a depth at rest) hangs in front and stays there.
    */
-  pushBack(p: Float32Array, i: number, margin: number): void {
+  pushBack(p: Float32Array, i: number, margin: number, ridge = Infinity): void {
     if (this.at(p[i], p[i + 1], p[i + 2]) >= margin) return
+    if (p[i + 2] > ridge) {
+      this.push(p, i, margin)
+      return
+    }
     this.away(p[i], p[i + 1], p[i + 2], SCRATCH)
     if (SCRATCH[2] < 0.1) {
       const z = p[i + 2]

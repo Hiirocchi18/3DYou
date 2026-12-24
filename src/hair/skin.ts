@@ -6,22 +6,35 @@
 import type { BodyModel } from '@/body/BodyModel'
 import { BONE } from '@/body/skeleton'
 import { smoothstep } from '@/core/linalg'
+import type { Vec3 } from '@/core/vec'
 
 export const HAIR_BONES = [BONE.head, BONE.neck_01, BONE.spine_03] as const
 /** Metres along the strand over which it stops belonging to the head alone. */
 export const LOOSE: readonly [number, number] = [0.05, 0.2]
+
+/** Metres that loose hair below the chin is drawn nearer than it is, so that it lies on cloth that moves in another way. */
+export const ON_TOP = 0.025
+/** Metres that such hair may therefore sink into the shoulders before it is pushed out of its way. */
+const SINK = 0.01
+
+/** Least distance to the skin of a point `along` its strand, for hair that keeps `margin` on the head. */
+export function clearance(levels: HairLevels, y: number, along: number, margin: number): number {
+  return margin - SINK * smoothstep(LOOSE[0], LOOSE[1], along) * (1 - smoothstep(levels.neck, levels.head, y))
+}
 
 /** Heights at rest between which hair changes over: head to neck, neck to upper back. */
 export interface HairLevels {
   head: number
   neck: number
   back: number
+  /** Depth of the top of the shoulders: hair before it hangs in front. */
+  ridge: number
 }
 
 export function hairLevels(model: BodyModel, rest: ArrayLike<number>): HairLevels {
   const joints = model.joints(rest)
   const [head, neck] = [joints.head[1], joints.neck_01[1]]
-  return { head: head + 0.02, neck: neck + 0.03, back: neck - 0.09 }
+  return { head: head + 0.02, neck: neck + 0.03, back: neck - 0.09, ridge: joints.neck_01[2] - 0.01 }
 }
 
 /** Weights of head, neck and upper back for a height at rest and a distance along the strand. */
@@ -40,6 +53,13 @@ export function hairWeights(levels: HairLevels, y: number, along: number, out: n
  * The simulation and the photo both use this, so that hair that hangs in the photo hangs at rest as well.
  */
 export const HANG = 0.9
+
+/** Turns a direction at rest as the bones of the hair carry it. */
+export function carry(matrices: ArrayLike<number>, w: number[], [x, y, z]: Vec3): Vec3 {
+  const out: Vec3 = [0, 0, 0]
+  HAIR_BONES.forEach((bone, k) => { for (let r = 0; r < 3; r++) out[r] += w[k] * (matrices[bone * 16 + r] * x + matrices[bone * 16 + 4 + r] * y + matrices[bone * 16 + 8 + r] * z) })
+  return out
+}
 
 const blend = (matrices: ArrayLike<number>, w: number[], m: number[]) => {
   for (let i = 0; i < 12; i++) m[i] = 0

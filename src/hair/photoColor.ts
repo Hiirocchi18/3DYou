@@ -7,6 +7,8 @@ import type { Vec3 } from '@/core/vec'
 import type { Scene } from './fromPhoto'
 import { hairShade, lightTable } from './openness'
 import type { PhotoHair } from './photoView'
+import type { BodyField } from './field'
+import { carry, hairWeights, type HairLevels } from './skin'
 import { hash, type Random } from './scalp'
 
 const RANKS = 9
@@ -38,7 +40,14 @@ export interface Order {
   edge: Float32Array
 }
 
-export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Order, rand: Random): void {
+/** The strands at rest: the view looks up there how much light reaches them. */
+export interface AtRest {
+  positions: Float32Array
+  field: BodyField
+  levels: HairLevels
+}
+
+export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Order, rand: Random, rest?: AtRest): void {
   const { count, points, positions, colors } = hair
   const px = [0, 0]
   const rgb = new Float32Array(count * points * 3)
@@ -53,7 +62,8 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
   const normal: Vec3 = [0, 0, 1]
   const { light: sun } = scene.input
   // the light that the view will let through, so that hair in the light of the photo looks as it was photographed
-  const { before, behind } = lightTable(positions, count, hair.radii, scene.field, count * points)
+  const { before, behind } = rest ? lightTable(rest.positions, count, hair.radii, rest.field, count * points) : lightTable(positions, count, hair.radii, scene.field, count * points)
+  const weights = [1, 0, 0]
   const fronts = new Map(scene.views.map((v) => [v, frontOf(v, hair)]))
   for (let i = 0; i < count * points; i++) {
     const [x, y, z] = [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]]
@@ -85,7 +95,8 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
     else sampleColor(view.color, px[0], px[1], color)
     if (sun) {
       const o = i * 4
-      const open = [before[o] - behind[o], before[o + 1] - behind[o + 1] + 5, before[o + 2] - behind[o + 2]]
+      let open: Vec3 = [before[o] - behind[o], before[o + 1] - behind[o + 1] + 5, before[o + 2] - behind[o + 2]]
+      if (rest) open = carry(scene.input.matrices, hairWeights(rest.levels, rest.positions[i * 3 + 1], along[i], weights), open)
       const l = Math.hypot(open[0], open[1], open[2]) || 1
       // hair that the photo shows in shade is not dark itself, but the deepest strands were not what it showed
       const shade = Math.max(0.42, hairShade(before[o + 3] / 255))

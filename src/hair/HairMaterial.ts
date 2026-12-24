@@ -23,6 +23,12 @@ export interface FibreInputs {
   photo: Node<'float'>
 }
 
+/**
+ * Strength of the white reflection on the surface of a hair. It lies over the own colour, so with more of it black hair looks
+ * grey, red beards lose their red and blond hair its gold.
+ */
+const WHITE = 0.05
+
 const lobe = (x: Node<'float'>, width: Node<'float'>) => exp(x.mul(x).div(width.mul(width).mul(-2)))
 
 class FibreModel extends LightingModel {
@@ -34,7 +40,7 @@ class FibreModel extends LightingModel {
     const reflectedLight = input.reflectedLight
     const lightDirection = input.lightDirection as Node<'vec3'>
     const lightColor = input.lightColor as Node<'vec3'>
-    const { tangent, out, open, shine, own, lock } = this.f
+    const { tangent, out, open, shine, own, lock, short } = this.f
     const color = diffuseColor.rgb as Node<'vec3'>
     const view = positionViewDirection
     const sinL = clamp(dot(tangent, lightDirection), -1, 1)
@@ -58,7 +64,7 @@ class FibreModel extends LightingModel {
     const body = color.mul(clamp(facing.mul(0.62).add(0.48), 0.05, 1.1)).mul(cosL.mul(0.75).add(0.25)).mul(lit).mul(1.12)
     const wide = mix(float(1.45), float(0.75), shine.mul(0.5).add(0.5))
     const strength = mix(float(0.25), float(1.75), shine.mul(0.5).add(0.5))
-    const surface = lobe(half.add(0.055).add(jitter), wide.mul(0.085)).mul(same.mul(0.75).add(0.25)).mul(0.11)
+    const surface = lobe(half.add(0.055).add(jitter), wide.mul(0.085)).mul(same.mul(0.75).add(0.25)).mul(mix(float(WHITE), float(WHITE * 0.35), short))
     const inner = lobe(half.sub(0.085).add(jitter), wide.mul(0.17)).mul(same.mul(same)).mul(0.55)
     const through = lobe(half.sub(0.03), float(0.16)).mul(pow(float(1).sub(same), 2.5)).mul(1.5)
     // the cone of light only shows where the hair faces the lamp, else it would glow through the head
@@ -75,7 +81,7 @@ class FibreModel extends LightingModel {
     const color = diffuseColor.rgb as Node<'vec3'>
     // in the light of the photo a visible strand has to look as it was photographed
     const shade = mix(pow(max(sky, 0.001), mix(mix(float(1.6), float(0.75), short), float(0.95), paleness(color))).mul(1.3).add(0.05), smoothSky(sky), photo)
-    const gleam = float(1).sub(photo).mul(shine.mul(0.006).add(0.008)).mul(sky)
+    const gleam = float(1).sub(photo).mul(shine.mul(0.003).add(0.004)).mul(mix(float(1), float(0.4), short)).mul(sky)
     reflectedLight.indirectDiffuse.addAssign(irradiance.add(iblIrradiance).mul(1 / Math.PI).mul(color.mul(clamp(shade, 0, 1))).add(radiance.mul(gleam)))
   }
 }
