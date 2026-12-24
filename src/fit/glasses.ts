@@ -824,12 +824,23 @@ function joint(a: number, b: number): number {
   return Math.max(a, b) + (h * h * size) / 4
 }
 
-/** The smooth closed curve of so many waves through values on rays. It does not follow places that are out of line. */
-function waves(values: ArrayLike<number>, weights: ArrayLike<number>, count: number): Float64Array {
+/**
+ * The smooth closed curve through values on rays, of as few waves as explain them, at most `most`. More would follow the noise
+ * of the photo, and the edge would look like a polygon.
+ */
+function waves(values: ArrayLike<number>, weights: ArrayLike<number>, most: number): Float64Array {
+  const curves = Array.from({ length: most - 1 }, (_, k) => closedCurve(values, weights, k + 2))
+  const enough = Math.max(EXACT, 1.12 * curves[curves.length - 1].off)
+  return curves.find((c) => c.off <= enough)!.curve
+}
+
+/** The closed curve of so many waves, and how far it usually is from the values. It does not follow places that are out of line. */
+function closedCurve(values: ArrayLike<number>, weights: ArrayLike<number>, count: number): { curve: Float64Array; off: number } {
   const size = 2 * count + 1
   const basis = Array.from({ length: RAYS }, (_, n) => Array.from({ length: size }, (_, k) => (k <= count ? Math.cos((k * n * 2 * Math.PI) / RAYS) : Math.sin(((k - count) * n * 2 * Math.PI) / RAYS))))
   const out = new Float64Array(RAYS)
   const trust = Float64Array.from(weights)
+  let typical = 0
   for (let round = 0; round < 6; round++) {
     const a = new Float64Array(size * size)
     const b = new Float64Array(size)
@@ -840,16 +851,17 @@ function waves(values: ArrayLike<number>, weights: ArrayLike<number>, count: num
       }
     for (let p = 0; p < size; p++) a[p * size + p] += 1e-3 + 2e-4 * (p <= count ? p : p - count) ** 4
     const x = solveSPD(a, b)
-    if (!x) return Float64Array.from(values)
+    if (!x) return { curve: Float64Array.from(values), off: Infinity }
     const off = out.map((_, n) => {
       out[n] = basis[n].reduce((sum, v, p) => sum + v * x[p], 0) * MM
       return Math.abs(values[n] - out[n])
     })
     const usual = off.filter((_, n) => weights[n] > 0).sort()
+    typical = usual[Math.floor(usual.length * 0.7)]
     const scale = 2.5 * usual[usual.length >> 1] + 0.1 * MM
     for (let n = 0; n < RAYS; n++) trust[n] = weights[n] / (1 + (off[n] / scale) ** 2)
   }
-  return out
+  return { curve: out, off: typical }
 }
 
 /** The bridge: a band between two shallow arcs, or two bars as they are. `nasal` is where the lenses begin. */
@@ -964,6 +976,8 @@ function farEnd({ far, farTrust }: Half, edge: number): number | null {
 
 /** Points along an arm: straight from the hinge to the ear, then down behind it. */
 const STEPS = 28
+/** A curve that is so close to the edge in the photo is close enough. */
+const EXACT = 0.16 * MM
 /** Distance between the places where the height of an arm is looked at. */
 const STEP = 0.4 * MM
 export const TIP = 10
