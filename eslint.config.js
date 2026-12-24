@@ -4,7 +4,7 @@ import globals from 'globals'
 import ts from 'typescript-eslint'
 
 export default ts.config(
-  { ignores: ['dist', 'vendor', 'public', 'node_modules', '.work'] },
+  { ignores: ['dist', 'vendor', 'public', 'node_modules', '.work', 'tools/lab'] },
   js.configs.recommended,
   ...ts.configs.recommended,
   {

@@ -1,0 +1,23 @@
+# Lab
+
+Rough tools for judging scans of real photos, kept here so that the work can go on on another machine. They are not part
+of the app, are not linted, and may go once the app is finished. They expect a working folder `S` (see the first lines
+of each script) with this layout; change the path to your own:
+
+```
+photos/real/<key>_<name>.jpg   test photos of adults, CC0 (names in photos.txt; not in the repository)
+readings/<key>.pack            what the networks said, written by read.cjs
+lab/raw/<key>.bin              the photo as raw pixels: width, height (uint32), then RGBA
+lab/                           the .ts and .sh files of this folder; results land here as <name>_<key>.pack and .bin
+build/scan/                    the files of pictures/; pictures land here
+```
+
+| What | How |
+| --- | --- |
+| Freeze a copy of the code and serve it | `snap.sh lead 5188` |
+| Read photos with the networks | `PORT=5188 OUT=readings node read.cjs 183 000` |
+| Whole scan of a person | `ROOT=$S/snap/lead NAME=pr ./run.sh t40.ts 183` (`FRESH=1` repeats the body fit) |
+| Only the skin again | `KEEP=1 BASE=pr NAME=ps ./run.sh skin.ts 183` |
+| Photo, avatar in the photo's light, avatar in studio light | `PORT=5188 pictures/bodies.sh out pr 183`, `pictures/faces.sh out.jpg pr 183 058` |
+| Any other view | `node pictures/run.cjs <pack> <prefix> '[{"shot":"face","light":"studio"}]'` |
+| Pose of a photo in several crops | `poses/run.cjs`, `poses/arms.cjs`, `poses/draw.py` |
