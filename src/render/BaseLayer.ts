@@ -1,9 +1,13 @@
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, MeshPhysicalNodeMaterial, type Node, type SkinnedMesh } from 'three/webgpu'
-import { attribute, dot, float, fwidth, mix, normalView, positionViewDirection, sin, smoothstep, uv, vec3, vec4 } from 'three/tsl'
+import { attribute, dot, float, fwidth, mix, normalView, positionViewDirection, sin, smoothstep, uniform, uv, vec4 } from 'three/tsl'
 import { SKIN_VERTS, VERTS, type BodyModel } from '@/body/BodyModel'
 import { RenderSurface, refineSkin } from '@/body/surface'
 import { applyStencil, vertexNormals, type Stencil } from '@/core/mesh'
 import { rigged, type PoseSkeleton } from './pose'
+
+/** Of the plain layer by itself, and below skirts, where it has to look like the inside of the skirt. */
+const PLAIN = '#8a9197'
+const LINING = '#1f2023'
 
 /**
  * The plain tank top and shorts that are always there. Clothes may cover them, but nothing removes them:
@@ -11,6 +15,8 @@ import { rigged, type PoseSkeleton } from './pose'
  */
 export class BaseLayer {
   readonly mesh: SkinnedMesh
+  /** What the cloth is dyed with now. */
+  readonly color = new Color(PLAIN)
   private readonly shell: RenderSurface
   private readonly stencil: Stencil
   private readonly points: Float32Array
@@ -59,8 +65,7 @@ export class BaseLayer {
     // counted from left to right in front and from front to back at the sides, so that none runs around the leg
     const rib = mix(ribs(at.x), ribs(at.y), smoothstep(0.62, 0.78, attribute<'float'>('side', 'float')))
     const facing = dot(normalView, positionViewDirection).abs()
-    const cloth = new Color('#8a9197')
-    material.colorNode = vec4(vec3(cloth.r, cloth.g, cloth.b).mul(rib.mul(0.07).add(1)).mul(mix(float(1.15), float(1), smoothstep(0, 0.55, facing))), 1)
+    material.colorNode = vec4(uniform(this.color).mul(rib.mul(0.07).add(1)).mul(mix(float(1.15), float(1), smoothstep(0, 0.55, facing))), 1)
     material.roughness = 0.92
     material.specularIntensity = 0.4
     this.material = material
@@ -103,8 +108,9 @@ export class BaseLayer {
     }
   }
 
-  /** Leaves out what clothes cover, and returns which skin vertices the remaining layer hides. */
-  cover(covers: { top: boolean; bottom: boolean }, hides: Uint8Array): Uint8Array {
+  /** Leaves out what clothes cover, and returns which skin vertices the remaining layer hides. Below a skirt it shows only from far down. */
+  cover(covers: { top: boolean; bottom: boolean }, hides: Uint8Array, skirt = false): Uint8Array {
+    this.color.set(skirt ? LINING : PLAIN)
     const { tris, part, hidden } = this.model.baseLayer
     const near = this.nearest
     const kept: number[] = []

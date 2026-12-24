@@ -233,7 +233,7 @@ export class AvatarView {
         mesh.renderOrder = part.fabric.weave === 'glass' ? 9 + garment.layer * 0.01 : garment.layer * 0.01
       }
     }
-    const under = this.base.cover(covers, hides)
+    const under = this.base.cover(covers, hides, garments.some(({ slot, covers }) => (slot === 'dress' || slot === 'bottom') && !covers.bottom))
     for (let v = 0; v < SKIN_VERTS; v++) hides[v] |= under[v]
     this.geometry.setIndex(new BufferAttribute(this.surface.visibleTriangles(hides), 1))
     this.shade.wear(Array.from(this.garments, ([part, { geometry }]) => ({ part, geometry })))

@@ -115,3 +115,5 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 - Dec 24, 18:02 UTC — Smiles: the lips end where the teeth begin (`smile` in `src/fit/lips.ts`), measured by the red of the lip; the landmarks were up to a pixel (1.5 mm)
   inside the lower lip of 066 and inside the teeth of 401 and 501. An opening full of teeth is told apart from one with a dark gap, and two rows that touch from a
   single one by the dark line between them (`seamIn` in `src/photo/teeth.ts`): 066 has two rows, 404 one. Tests in `tests/photo/teeth.test.ts`.
+- Dec 24, 18:12 UTC — The plain layer below a skirt or dress is dark like the inside of the skirt (`LINING` in `src/render/BaseLayer.ts`, also in the export).
+  Skirts of a photo no longer count as covering the legs: `betweenLegs` in `src/wardrobe/scan.ts` looks for cloth between the thighs. Test: `tests/wardrobe/skirt.test.ts`.

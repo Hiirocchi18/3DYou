@@ -2,7 +2,7 @@
  * Reads the avatar off the stage: meshes, painted textures, skeleton and movements. Drawing needs the graphics
  * card of the stage and stays on this thread, in short pieces; encoding and writing happen in a worker.
  */
-import { Color, type BufferGeometry, type MeshPhysicalNodeMaterial, type Node, type NodeMaterial, type SkinnedMesh } from 'three/webgpu'
+import { type BufferGeometry, type MeshPhysicalNodeMaterial, type Node, type NodeMaterial, type SkinnedMesh } from 'three/webgpu'
 import { float, vec3 } from 'three/tsl'
 import type { GarmentPart, RigMesh } from '@/avatar/types'
 import { SHADED } from '@/body/eyes'
@@ -210,10 +210,9 @@ export class Collector {
   }
 
   private addBase(): void {
-    const { mesh } = this.source.view['base']
+    const { mesh, color: { r, g, b } } = this.source.view['base']
     const layer = this.source.view['body'].baseLayer
     if (!mesh.visible && !this.options.whole) return
-    const { r, g, b } = new Color('#8a9197')
     const material = this.materials.push(plainMaterial('Base layer', { color: [r, g, b, 1], roughness: 0.92, twoSided: true })) - 1
     this.addRigged('Base layer', mesh.geometry, material, this.options.whole ? layer.tris : mesh.geometry.index!.array)
   }

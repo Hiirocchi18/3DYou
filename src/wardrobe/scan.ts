@@ -2,6 +2,7 @@
 import type { FittedGarment, ScanGarment } from '@/avatar/types'
 import type { OutfitItem } from '@/avatar/spec'
 import { TORN } from '@/bake/lit'
+import { SKIN_VERTS } from '@/body/BodyModel'
 import { BONE } from '@/body/skeleton'
 import { smoothstep } from '@/core/linalg'
 import { triangulate } from '@/core/mesh'
@@ -129,6 +130,23 @@ function lowerStraps(positions: Float32Array, { bones, weights }: ScanShape, for
   }
 }
 
+/** Trousers have cloth between the thighs, a skirt has none, and then one can look up to the plain layer below it. */
+export function betweenLegs({ positions, indices }: Pick<ClothMesh, 'positions' | 'indices'>, base: Float32Array): boolean {
+  // the legs part at the lowest skin in the middle of the body
+  let fork = -1
+  for (let v = 0; v < SKIN_VERTS; v++) if (Math.abs(base[v * 3]) < 0.004 && (fork < 0 || base[v * 3 + 1] < base[fork * 3 + 1])) fork = v
+  const [height, depth] = [base[fork * 3 + 1], base[fork * 3 + 2]]
+  const tree = contactTree(positions, indices)
+  let [near, all] = [0, 0]
+  for (let v = 0; v < SKIN_VERTS; v++) {
+    const [x, y, z] = [base[v * 3], base[v * 3 + 1], base[v * 3 + 2]]
+    if (y > height - 0.015 || y < height - 0.09 || Math.abs(x) > 0.05 || Math.abs(z - depth) > 0.04) continue
+    all++
+    if (tree.closest(x, y, z, 0.025)) near++
+  }
+  return near > 0.25 * all
+}
+
 /** Skin this far outside of the cloth still belongs under it, in metres: the body was measured without its clothes. */
 const POKE = 0.012
 
@@ -156,7 +174,7 @@ export function buildScan(source: ScanShape, form: Form, ease = 0): FittedGarmen
     id: source.id, slot: source.slot, layer: source.layer,
     parts: [{ id: 'main', label: source.label, mesh, fabric, color: '#ffffff', twoSided: true, exposed: source.exposed }],
     hides: hiddenSkin(form, [torn.includes(1) ? { positions: mesh.positions, indices: mesh.indices.filter((_, i) => !torn[mesh.indices[i - (i % 3)]] && !torn[mesh.indices[i - (i % 3) + 1]] && !torn[mesh.indices[i - (i % 3) + 2]]) } : mesh], 0.045, 2, POKE),
-    covers: { top: source.slot === 'top' || dress, bottom: source.slot === 'bottom' },
+    covers: { top: source.slot === 'top' || dress, bottom: source.slot === 'bottom' && betweenLegs(mesh, form.base) },
   }
 }
 
