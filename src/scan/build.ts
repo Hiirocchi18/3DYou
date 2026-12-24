@@ -41,6 +41,7 @@ import { readWorn, type Worn } from '@/fit/worn'
 import { strandsFromPhoto } from '@/hair/fromPhoto'
 import { strandLength } from '@/hair/strands'
 import { pixelsPerMetre } from '@/photo/scale'
+import { readMouth, type MouthLook } from '@/photo/teeth'
 import type { Reading } from '@/photo/types'
 import { measureBody } from '@/body/measure'
 import type { ScanAnswers } from '.'
@@ -99,6 +100,8 @@ export class ScanBuilder {
   private strands: { hair: Strands | null; beard: Strands | null } = { hair: null, beard: null }
   private readonly triangles: Uint32Array
   private readonly reading: Reading
+  /** What the photo shows between the lips. */
+  private readonly mouth: MouthLook | null
 
   constructor(
     private readonly assets: BuildAssets,
@@ -110,6 +113,7 @@ export class ScanBuilder {
     this.triangles = triangulate(assets.model.quads)
     const { face, detail, portrait } = reading
     this.reading = { ...reading, face: face && settleLips(face, detail), portrait: portrait && { ...portrait, face: settleLips(portrait.face, portrait.detail) } }
+    this.mouth = this.reading.face && readMouth(this.reading.face, detail)
   }
 
   /** Camera, pose, build, face and the surface of the skin. Returns the tapes with their lengths. */
@@ -166,23 +170,23 @@ export class ScanBuilder {
   private surface(fit: Fit): Body {
     const { assets, reading, triangles } = this
     const { model } = assets
-    const { camera, mask, expression, state, closeUp, offsets } = fit
+    const { camera, mask, state, closeUp, offsets } = fit
     const { shape, matrices } = state
     const rest = model.shape(shape).map((v, i) => v + offsets[i])
-    const pose = (from: Float32Array) => skinPositions(model.express(from.slice(), expression), model.skinBones, model.skinWeights, matrices)
+    const pose = (from: Float32Array, look: Expression) => skinPositions(model.express(from.slice(), look), model.skinBones, model.skinWeights, matrices)
     // what the closer photo has shown of the head stays as it is
     const known = closeUp && offsetsOf(closeUp)
     const start = known ? rest.map((v, i) => v + known[i]) : rest
-    const posed = pose(start)
+    const posed = pose(start, fit.expression)
     const head = measureSurface(reading.head, reading.head.matte, camera, posed, triangles, 0.1)
     const body = measureSurface(reading.body, mask, camera, posed, triangles, 0.16)
-    const { residual } = fitSkin({ model, rest: start, posed, expression, matrices, triangles, camera, head, body: { surface: body, mask }, face: reading.face, kept: closeUp?.share })
+    const { residual, expression } = fitSkin({ model, rest: start, posed, expression: fit.expression, matrices, triangles, camera, head, body: { surface: body, mask }, face: reading.face, mouth: this.mouth, kept: closeUp?.share })
     if (known) for (let i = 0; i < residual.length; i++) residual[i] += known[i]
     if (fit.feet && !fit.feet.bare) shodFeet(model, state.rig, rest, residual, fit.feet, SKIN_VERTS)
     const ownRest = rest.map((v, i) => v + residual[i])
     for (let i = 0; i < residual.length; i++) residual[i] += offsets[i]
-    const own = { rest: ownRest, posed: pose(ownRest) }
-    return { ...fit, rest, posed, own, points: own.posed.slice(0, SKIN_VERTS * 3), head, body, residual }
+    const own = { rest: ownRest, posed: pose(ownRest, expression) }
+    return { ...fit, expression, rest, posed, own, points: own.posed.slice(0, SKIN_VERTS * 3), head, body, residual }
   }
 
   /** Cuts the clothes of the photo into garments that can be worn, with their textures. */

@@ -9,6 +9,7 @@ import { alignPoints, smoothstep } from '@/core/linalg'
 import { skinPositions } from '@/core/mesh'
 import type { PhotoCamera } from '@/core/raster'
 import { add, qBasis, qInv, qMul, rotate, sub, type Quat, type Vec3 } from '@/core/vec'
+import { readMouth } from '@/photo/teeth'
 import type { FaceResult, Portrait } from '@/photo/types'
 import { edgesOf } from './edges'
 import { fitFace } from './face'
@@ -69,7 +70,7 @@ function withHead(rig: Rig, { q, p }: WorldPose): WorldPose {
 
 /** Returns null when the photo does not fit this person. */
 export function fitPortrait({ model, portrait, shape: start, triangles }: PortraitInput): (CloseUp & { expression: Expression }) | null {
-  const { face, head, width, height } = portrait
+  const { face, head, detail, width, height } = portrait
   const rig = makeRig(model.joints(model.shape(start)))
   const plain = model.shape(start).slice()
   const found = (portrait.focal ? [portrait.focal] : LENSES)
@@ -80,13 +81,13 @@ export function fitPortrait({ model, portrait, shape: start, triangles }: Portra
     .reduce((a, b) => (b.error < a.error ? b : a))
   if (found.error > WORST) return null
 
-  const { camera, shape, expression } = found
+  const { camera, shape } = found
   const matrices = skinMatrices(rig, withHead(rig, found.world))
   const rest = model.shape(shape).slice()
-  const pose = (from: Float32Array) => skinPositions(model.express(from.slice(), expression), model.skinBones, model.skinWeights, matrices)
-  const posed = pose(rest)
+  const pose = (from: Float32Array, expression: Expression) => skinPositions(model.express(from.slice(), expression), model.skinBones, model.skinWeights, matrices)
+  const posed = pose(rest, found.expression)
   const surface = measureSurface(head, head.matte, camera, posed, triangles, 0.1)
-  const { residual, seen } = fitSkin({ model, rest, posed, expression, matrices, triangles, camera, head: surface, body: null, face })
+  const { residual, seen, expression } = fitSkin({ model, rest, posed, expression: found.expression, matrices, triangles, camera, head: surface, body: null, face, mouth: readMouth(face, detail) })
 
   // only the head: how neck and shoulders are held is unknown
   const ofHead = weightOf(model, /^head$/)
@@ -94,6 +95,6 @@ export function fitPortrait({ model, portrait, shape: start, triangles }: Portra
   const known = spreadValues(edges, seen, edges.area, 0.012)
   const share = new Float32Array(rest.length / 3).fill(1)
   for (let v = 0; v < SKIN_VERTS; v++) share[v] = smoothstep(0.35, 0.9, ofHead[v]) * smoothstep(0.08, 0.4, known[v])
-  const points = pose(rest.map((v, i) => v + residual[i])).slice(0, SKIN_VERTS * 3)
+  const points = pose(rest.map((v, i) => v + residual[i]), expression).slice(0, SKIN_VERTS * 3)
   return { camera, shape, expression, residual, share, points, surface }
 }

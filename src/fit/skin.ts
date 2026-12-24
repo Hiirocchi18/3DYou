@@ -10,10 +10,12 @@ import { gaussianBlur, type Plane } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
 import { rasterTriangles, type PhotoCamera } from '@/core/raster'
 import { vertexNormals } from '@/core/mesh'
+import type { MouthLook } from '@/photo/teeth'
 import type { FaceResult } from '@/photo/types'
 import { edgesOf } from './edges'
 import { innerSkin } from './inner'
 import { linkOutline, matchSurface, outlineOf, pullInside, signedDistance, targetOf, type Target } from './evidence'
+import { settleMouth, shut } from './mouth'
 import { unpose } from './patch'
 import { displace, Planes } from './register'
 import { seat, type SeatInput } from './seat'
@@ -39,8 +41,10 @@ export function weightOf(model: BodyModel, names: RegExp): Float32Array {
 export interface SkinFit {
   /** How well each of the 13380 skin vertices was seen, 0 to 1. */
   seen: Float32Array
-  /** Offsets at rest, without the expression, on all 19158 base vertices. */
+  /** Offsets at rest, without the expression, on all 19158 base vertices. The lips of this face are closed. */
   residual: Float32Array
+  /** The expression that brings the face with these offsets to the photo. */
+  expression: Expression
 }
 
 export interface SkinInput {
@@ -56,6 +60,8 @@ export interface SkinInput {
   /** Without it only the head is brought to the photo, however neck and shoulders are held there. */
   body: { surface: MeasuredSurface; mask: Plane } | null
   face: FaceResult | null
+  /** What the photo shows between the lips, or null when they are closed. */
+  mouth: MouthLook | null
   /** How much of each vertex is known from a better photo already and stays where it is, 0 to 1. */
   kept?: Float32Array | null
 }
@@ -78,7 +84,7 @@ export function skinTrust({ view }: MeasuredSurface, face: FaceResult | null): P
   return trust
 }
 
-export function fitSkin({ model, rest, posed, expression, matrices, triangles, camera, head, body, face, kept }: SkinInput): SkinFit {
+export function fitSkin({ model, rest, posed, expression, matrices, triangles, camera, head, body, face, mouth, kept }: SkinInput): SkinFit {
   const start = posed.slice(0, SKIN_VERTS * 3)
   const edges = edgesOf(model.quads, start, SKIN_VERTS)
   const targets: [Target, number][] = [[targetOf(head, skinTrust(head, face), 0.004), 1]]
@@ -141,10 +147,11 @@ export function fitSkin({ model, rest, posed, expression, matrices, triangles, c
   if (kept) for (let i = 0; i < SKIN_VERTS * 3; i++) residual[i] *= 1 - kept[(i / 3) | 0]
   const rims = OPENINGS.map((ring) => ring.map((id) => rimOf(model, id)))
   completeResidual(model, residual, seen, rest, face ? rims.flat() : [])
-  if (kept) return { seen, residual }
+  if (kept) return { seen, residual, expression: face && !mouth ? shut(expression) : expression }
   const corners = { l: [rimOf(model, 362), rimOf(model, 263)], r: [rimOf(model, 133), rimOf(model, 33)] } satisfies SeatInput['corners']
-  seat({ model, rest, residual, expression, iris: face && irisOf(face, camera, model, posed), corners, nose: rimOf(model, 2), lip: rimOf(model, 13) })
-  return { seen, residual }
+  const nose = rimOf(model, 2)
+  seat({ model, rest, residual, expression, iris: face && irisOf(face, camera, model, posed), corners, nose, lip: rimOf(model, 13) })
+  return { seen, residual, expression: face ? settleMouth({ model, rest, residual, expression, look: mouth, nose }) : expression }
 }
 
 /** Radius of the irises in metres. A turned eye shows a narrower iris, but not a lower one. */

@@ -1,0 +1,76 @@
+import { beforeAll, describe, expect, it } from 'vitest'
+import { averageShape, SKIN_VERTS, VERTS, type BodyModel, type Expression } from '@/body/BodyModel'
+import { lipGaps, lipsOf } from '@/body/lips'
+import { settleMouth, teethAt } from '@/fit/mouth'
+import type { MouthLook } from '@/photo/teeth'
+import { loadBody } from '../render/setup'
+
+let model: BodyModel
+let rest: Float32Array
+let nose: number
+beforeAll(async () => {
+  model = await loadBody()
+  rest = model.shape(averageShape()).slice()
+  nose = model.faceIds[2 * 3]
+})
+
+const plus = (a: Float32Array, b: Float32Array) => a.map((v, i) => v + b[i])
+const settle = (residual: Float32Array, expression: Expression, look: MouthLook | null) => {
+  const before = model.express(plus(rest, residual), expression)
+  const next = settleMouth({ model, rest, residual, expression, look, nose })
+  const neutral = plus(rest, residual)
+  return { before, next, neutral, photo: model.express(neutral.slice(), next) }
+}
+/** A mouth that is open by so many metres, all of it in the shape of the face. */
+const parted = (by: number) => {
+  const { side, share } = lipsOf(model)
+  const residual = new Float32Array(VERTS * 3)
+  for (let v = 0; v < SKIN_VERTS; v++) residual[v * 3 + 1] = (side[v] * share[v] * by) / 2
+  return residual
+}
+const seen = (upper: number, lower: number): MouthLook => ({ upper, lower, teeth: null, dark: null, gap: 10 })
+
+describe('the lips of the base mesh', () => {
+  it('are crossed by lines from one corner to the other', () => {
+    const { columns, side, share } = lipsOf(model)
+    expect(columns.length).toBe(15)
+    columns.forEach(({ x }, i) => i && expect(x).toBeGreaterThan(columns[i - 1].x))
+    for (const { upper, lower } of columns) expect(rest[upper[0] * 3 + 1]).toBeGreaterThan(rest[lower[0] * 3 + 1])
+    expect(side.filter((s) => s > 0).length).toBeGreaterThan(100)
+    expect(Math.max(...share)).toBe(1)
+  })
+})
+
+describe('a mouth from a photo', () => {
+  it('that is closed stays closed, seen from above and from below', () => {
+    const { neutral, photo, next } = settle(parted(0.002), { mouthSmileLeft: 0.3, mouthSmileRight: 0.3, jawOpen: 0.04 }, null)
+    for (const p of [neutral, photo]) for (const gap of lipGaps(model, p)) expect(gap).toBeLessThan(0.0003)
+    expect(next.mouthSmileLeft).toBe(0.3)
+  })
+
+  it('that is open is closed at rest, and looks the same in the photo', () => {
+    const { before, neutral, photo, next } = settle(parted(0.004), { jawOpen: 0.15, mouthSmileLeft: 0.4, mouthSmileRight: 0.4 }, seen(0.4, 0))
+    for (const gap of lipGaps(model, neutral)) expect(gap).toBeLessThan(0.0003)
+    const middle = (p: Float32Array) => lipGaps(model, p, [0])[7]
+    expect(middle(before)).toBeGreaterThan(0.006)
+    expect(Math.abs(middle(photo) - middle(before))).toBeLessThan(0.0015)
+    expect(next.mouthSmileLeft).toBe(0.4)
+    // cheeks, chin and nose do not move
+    let most = 0
+    for (let v = 0; v < SKIN_VERTS; v++) if (!lipsOf(model).side[v]) for (let c = 0; c < 3; c++) most = Math.max(most, Math.abs(photo[v * 3 + c] - before[v * 3 + c]))
+    expect(most).toBeLessThan(0.0005)
+  })
+
+  it('has its teeth where they were seen', () => {
+    const { photo } = settle(parted(0.004), { jawOpen: 0.25 }, seen(0.5, 0.3))
+    const { columns } = lipsOf(model)
+    const { upper, lower } = columns[7]
+    const [top, bottom] = [Math.min(...upper.map((v) => photo[v * 3 + 1])), Math.max(...lower.map((v) => photo[v * 3 + 1]))]
+    const teeth = teethAt(photo)
+    expect((top - teeth.upper) / (top - bottom)).toBeGreaterThan(0.35)
+    expect((top - teeth.upper) / (top - bottom)).toBeLessThan(0.65)
+    expect((teeth.lower - bottom) / (top - bottom)).toBeGreaterThan(0.15)
+    expect((teeth.lower - bottom) / (top - bottom)).toBeLessThan(0.45)
+    expect(teeth.upper).toBeGreaterThan(teeth.lower)
+  })
+})

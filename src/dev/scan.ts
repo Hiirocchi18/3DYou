@@ -4,6 +4,7 @@
  * scan, await see({ shot, orbit, light, pose }) draws a picture and returns it as a data URL, where('head') tells where a
  * part of the body is in the photo, await keep() returns the scan as bytes.
  */
+import { Matrix4 } from 'three/webgpu'
 import { newAvatar, type AvatarSpec } from '@/avatar/spec'
 import type { Performance, Scan } from '@/avatar/types'
 import { BodyModel, SKIN_VERTS } from '@/body/BodyModel'
@@ -33,6 +34,8 @@ interface Look {
   without?: ('clothes' | 'hair')[]
   /** Exposures that are averaged. One is fast, two dozen are what a saved picture gets. */
   exposures?: number
+  /** Only this part of the shot 'photo': left, top, right and bottom as shares of the photo. */
+  crop?: [number, number, number, number] | null
 }
 
 const q = new URLSearchParams(location.search)
@@ -86,6 +89,22 @@ function where(part: keyof typeof PARTS): number[] {
   return box
 }
 
+/** While set, the camera only shows this part of the photo's frame. */
+let cropped: Look['crop'] = null
+{
+  const { camera } = stage
+  const usual = camera.updateProjectionMatrix.bind(camera)
+  camera.updateProjectionMatrix = () => {
+    if (!cropped || !scan) return usual()
+    camera.aspect = scan.camera.width / scan.camera.height
+    usual()
+    const [x0, y0, x1, y1] = cropped
+    const [w, h] = [x1 - x0, y1 - y0]
+    camera.projectionMatrix.premultiply(new Matrix4().set(1 / w, 0, 0, -(x0 + x1 - 1) / w, 0, 1 / h, 0, (y0 + y1 - 1) / h, 0, 0, 1, 0, 0, 0, 0, 1))
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
+  }
+}
+
 const blobUrl = (blob: Blob) => new Promise<string>((resolve) => {
   const reader = new FileReader()
   reader.onload = () => resolve(reader.result as string)
@@ -108,7 +127,7 @@ Object.assign(window, {
     return { seconds: Math.round((performance.now() - started) / 1000), times, ...(await dress(result)) }
   },
   load: async (url: string) => dress(await unpackScan(new Uint8Array(await (await fetch(url)).arrayBuffer()))),
-  see: async ({ shot = 'full', orbit = 0, lift = 0, zoom = 1, light = 'photo', backdrop = 'wall', pose = 'photo', width = 900, height = 1200, without = [], exposures = 1 }: Look) => {
+  see: async ({ shot = 'full', orbit = 0, lift = 0, zoom = 1, light = 'photo', backdrop = 'wall', pose = 'photo', width = 900, height = 1200, without = [], exposures = 1, crop = null }: Look) => {
     if (!scan) throw new Error('Load a scan first')
     const flat = light === 'flat'
     Object.assign(spec.scene, { light: flat ? 'photo' : light, backdrop, depth: 0, grain: 0, vignette: 0 })
@@ -135,7 +154,13 @@ Object.assign(window, {
     }
     hair.update(1 / 30, view.skin)
     stage.renderOnce(1 / 30)
-    return blobUrl(await stage.still({ width, height, exposures, patience: Infinity }))
+    cropped = crop
+    try {
+      return await blobUrl(await stage.still({ width, height, exposures, patience: Infinity }))
+    } finally {
+      cropped = null
+      stage.camera.updateProjectionMatrix()
+    }
   },
   where,
   size: () => [scan!.camera.width, scan!.camera.height],

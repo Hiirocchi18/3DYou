@@ -2,7 +2,8 @@
  * Where the lips part. The face landmarks sometimes take the wet, shining part of full lips for an open mouth, and then
  * the avatar shows its teeth where the person has closed lips. The pixels know better: at the end of a lip its colour
  * changes, so an edge that the landmarks claim has to be seen. If there is none, but one nearer to the other lip, the
- * landmarks are moved there.
+ * landmarks are moved there. Around closed lips the landmarks always leave a little gap. Those lips meet in the dark line
+ * between them.
  */
 import type { Expression } from '@/body/BodyModel'
 import type { FaceUnit } from '@/body/sliders'
@@ -19,6 +20,8 @@ const OUTER_LOW = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291]
 const PARTING: FaceUnit[] = ['jawOpen', 'mouthUpperUpLeft', 'mouthUpperUpRight', 'mouthLowerDownLeft', 'mouthLowerDownRight', 'mouthFunnel']
 /** Narrower mouths in pixels are left as they are. */
 const LEAST = 14
+/** Gaps between the lips below so many pixels are none. */
+const THIN = 1.6
 const COLUMNS = 41
 /** How different colours are that count as one step: brightness, redness and warmth, each as logs. */
 const STEP = [0.6, 0.3, 0.3]
@@ -81,7 +84,29 @@ export function settleLips(face: FaceResult, { image, x: left, y: top, scale }: 
     return { s, from, up: (up - from) / step, low: (low - from) / step, row }
   })
   const claimed = middle(columns.map((c) => c.low - c.up)) * step
-  if (claimed < Math.max(1, width * 0.03)) return face
+
+  /** The line between closed lips: the darkest way from one side to the other near a line that is roughly right. */
+  const seamNear = (line: number[]) => {
+    const reach = Math.max(2, Math.round((width * 0.05) / step))
+    const ways = columns.map(({ row }, k) => {
+      const bright = middle(row.map((f) => f[0]))
+      return Array.from({ length: 2 * reach + 1 }, (_, i) => {
+        const at = line[k] + i - reach
+        return row[clamp(Math.round(at), 0, row.length - 1)][0] - bright + 0.5 * ((i - reach) / reach) ** 2
+      })
+    })
+    const cost = [ways[0]]
+    const from: number[][] = []
+    for (let k = 1; k < ways.length; k++) {
+      const before = cost[k - 1]
+      from.push(ways[k].map((_, i) => [i - 2, i - 1, i + 1, i + 2].reduce((best, j) => (j >= 0 && j < before.length && before[j] + 0.12 * Math.abs(j - i) < before[best] + 0.12 * Math.abs(best - i) ? j : best), i)))
+      cost.push(ways[k].map((v, i) => v + before[from[k - 1][i]] + 0.12 * Math.abs(from[k - 1][i] - i)))
+    }
+    let i = cost[cost.length - 1].reduce((best, v, j, all) => (v < all[best] ? j : best), 0)
+    const path = [i]
+    for (let k = from.length - 1; k >= 0; k--) path.unshift((i = from[k][i]))
+    return calm(path.map((v, k) => line[k] + v - reach))
+  }
 
   /** Colours of a lip between two shares of its height. */
   const lip = (upper: boolean) =>
@@ -117,33 +142,43 @@ export function settleLips(face: FaceResult, { image, x: left, y: top, scale }: 
       return place
     })
   }
-  let lows = calm(ends(false, (k) => columns[k].up))
-  let ups = calm(ends(true, (k) => lows[k]))
-  const height = () => middle(lows.map((v, k) => Math.max(0, v - ups[k]))) * step
-  // what the landmarks say stands unless it is clearly wrong
-  if (claimed - height() < Math.max(1, claimed * 0.3)) return face
+  /** Edges of both lips in every column, and the height of the opening in pixels. Null where the landmarks are right. */
+  const settled = (): { ups: number[]; lows: number[]; found: number } | null => {
+    // a gap this thin is the shadow between closed lips
+    if (claimed < Math.max(THIN, width * 0.03)) {
+      const seam = seamNear(columns.map((c) => (c.up + c.low) / 2))
+      return { ups: seam, lows: seam, found: 0 }
+    }
+    let lows = calm(ends(false, (k) => columns[k].up))
+    let ups = calm(ends(true, (k) => lows[k]))
+    const height = () => middle(lows.map((v, k) => Math.max(0, v - ups[k]))) * step
+    // what the landmarks say stands unless it is clearly wrong
+    if (claimed - height() < Math.max(1, claimed * 0.3)) return null
 
-  // the edge that was found can be one of a highlight: between the lips it is dark, or there are teeth
-  const bodies = [...lip(true), ...lip(false)]
-  const gaps = columns.map(({ s, row }, k): Point => {
-    const near = bodies.filter((p) => Math.abs(p.s - s) < 0.2).map((p) => p.f)
-    const [bright, red] = [middle(near.map((f) => f[0])), middle(near.map((f) => f[1]))]
-    const [from, to] = [clamp(Math.round(ups[k]), 0, row.length - 1), clamp(Math.round(lows[k]), 0, row.length - 1)]
-    const between = row.slice(from, to + 1)
-    if (between.length < 2 || between.filter((f) => f[1] < red - 0.35 && f[0] > bright - 0.7).length > between.length * 0.3) return [ups[k], lows[k]]
-    const seam = between.reduce((best, f, i) => (f[0] < between[best][0] ? i : best), 0)
-    let [first, last] = [seam, seam]
-    while (first > 0 && between[first - 1][0] < bright - 0.6) first--
-    while (last < between.length - 1 && between[last + 1][0] < bright - 0.6) last++
-    return [from + first, from + last]
-  })
-  ups = calm(gaps.map((gap) => gap[0]))
-  lows = calm(gaps.map((gap) => gap[1]))
-  const found = height()
-  // a gap this thin is the shadow between closed lips
-  const shut = found < Math.max(1.6, width * 0.05)
-  const seams = lows.map((v, k) => (v + ups[k]) / 2)
-  const [newUps, newLows] = shut ? [seams, seams] : [ups, lows]
+    // the edge that was found can be one of a highlight: between the lips it is dark, or there are teeth
+    const bodies = [...lip(true), ...lip(false)]
+    const gaps = columns.map(({ s, row }, k): Point => {
+      const near = bodies.filter((p) => Math.abs(p.s - s) < 0.2).map((p) => p.f)
+      const [bright, red] = [middle(near.map((f) => f[0])), middle(near.map((f) => f[1]))]
+      const [from, to] = [clamp(Math.round(ups[k]), 0, row.length - 1), clamp(Math.round(lows[k]), 0, row.length - 1)]
+      const between = row.slice(from, to + 1)
+      if (between.length < 2 || between.filter((f) => f[1] < red - 0.35 && f[0] > bright - 0.7).length > between.length * 0.3) return [ups[k], lows[k]]
+      const seam = between.reduce((best, f, i) => (f[0] < between[best][0] ? i : best), 0)
+      let [first, last] = [seam, seam]
+      while (first > 0 && between[first - 1][0] < bright - 0.6) first--
+      while (last < between.length - 1 && between[last + 1][0] < bright - 0.6) last++
+      return [from + first, from + last]
+    })
+    ups = calm(gaps.map((gap) => gap[0]))
+    lows = calm(gaps.map((gap) => gap[1]))
+    const found = height()
+    if (found >= Math.max(THIN, width * 0.05)) return { ups, lows, found }
+    const seam = seamNear(lows.map((v, k) => (v + ups[k]) / 2))
+    return { ups: seam, lows: seam, found: 0 }
+  }
+  const lips = settled()
+  if (!lips) return face
+  const { ups, lows, found } = lips
 
   const moved = points.slice()
   const within = (line: number[], s: number) => {
@@ -158,12 +193,12 @@ export function settleLips(face: FaceResult, { image, x: left, y: top, scale }: 
     if (t <= from || t >= to) continue
     // both lips stretch or shrink between their outer edge, which stays, and the inner one
     const ease = clamp(Math.min(s, 1 - s) / 0.12, 0, 1)
-    const newUp = lerp(up, from + within(newUps, s) * step, ease)
-    const newLow = lerp(low, from + within(newLows, s) * step, ease)
+    const newUp = lerp(up, from + within(ups, s) * step, ease)
+    const newLow = lerp(low, from + within(lows, s) * step, ease)
     const now = t <= up ? lerp(from, newUp, (t - from) / Math.max(1e-6, up - from)) : t >= low ? lerp(to, newLow, (to - t) / Math.max(1e-6, to - low)) : lerp(newUp, newLow, (t - up) / Math.max(1e-6, low - up))
     for (let c = 0; c < 2; c++) moved[id * 3 + c] += (down[c] * (now - t)) / scale
   }
-  const share = shut ? 0 : found / claimed
+  const share = found ? found / claimed : 0
   const expression: Expression = { ...face.expression }
   for (const unit of PARTING) if (expression[unit]) expression[unit] = expression[unit]! * share
   return { ...face, points: moved, expression }

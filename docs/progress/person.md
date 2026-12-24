@@ -5,7 +5,8 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 
 **Still gives the avatar away (Dec 24):**
 
-1. Teeth are too bright and too visible between slightly open lips (161, 174, 207). *(next)*
+1. Colours inside the mouth: teeth get one mixed colour of teeth and dark, tongue and gums shine through between the rows (066). *(in work:
+   light by the slit between the lips, in `src/render/HeadParts.ts`)* Patches along the inner rim of the lower lip (000, 058).
 2. Eyes in the photo's light are darker than in the photo (000, 066, 161); 058 gets greenish irises, 017 brown ones instead of light.
 3. Hands in pockets (017, 000) lie outside; 145's lower hand belongs under the other arm.
 4. 014: a mask over the face is taken for skin; a clear message is missing.
@@ -22,3 +23,9 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   eleven people. Hair is judged against the skin beside it, so a brow in a patch of sun is dark. The CC0 skins had make-up painted into
   their faces (dark lids, light foreheads), which every scan inherited: `src/bake/neutral.ts` evens that out before a photo is compared
   with them. Light spots smaller than a mole go. Tests: `tests/bake/{brows,neutral,even}.test.ts`.
+- Dec 24, 04:15 UTC — Mouths. `src/photo/teeth.ts` reads from the photo how far upper and lower teeth reach into an opening of a few pixels.
+  `src/fit/lips.ts` lets closed lips meet in the dark line between them (the landmarks always leave a gap). `src/fit/mouth.ts` turns an open
+  mouth into expression, so that the face at rest has closed lips, closes the slits in the corners, and puts both rows of teeth where they
+  were seen. The lines over the lips are in `src/body/lips.ts`. Looked at on 161 066 141 058 000 174: closed mouths have no black slits any
+  more, open ones show the teeth of the photo. Tests: `tests/photo/teeth.test.ts`, `tests/fit/mouth.test.ts`. The new parts are used by the
+  builder, but the stored scans of the lab are still made without them.
