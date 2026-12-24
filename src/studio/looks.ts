@@ -22,11 +22,19 @@ export const LOOKS: readonly Look[] = [
   { id: 'evening', label: 'Evening', hint: 'Dark eyes, red lips', skin: { smooth: 0.6, shine: 0.42, relief: 0.7, blush: 0.35 }, makeup: { lips: { color: '#b01c26', amount: 0.85, gloss: 0.4 }, shadow: { color: '#3b3a40', amount: 0.55 }, liner: { color: '#1a1412', amount: 0.85 }, lashes: 0.95, brows: { color: null, amount: 0.4 } } },
 ]
 
-export const applyLook = (look: Look) => ({ skin, makeup }: AvatarSpec): Partial<AvatarSpec> => ({
-  skin: { ...skin, ...look.skin },
-  // the avatar's own lip and brow colours come through again with a bare face
-  makeup: look.id === 'natural' ? bare : { ...makeup, ...look.makeup },
-})
+/** "As it is" means as this avatar came: its own skin from the photo, and no make-up it did not have. */
+const own = (look: Look, home: AvatarSpec): Pick<Look, 'skin' | 'makeup'> => {
+  if (look.id !== 'natural') return look
+  const { smooth, shine, relief, blush } = home.skin
+  return { skin: { smooth, shine, relief, blush }, makeup: home.makeup }
+}
 
-export const wearsLook = (look: Look, { skin, makeup }: AvatarSpec): boolean =>
-  (Object.keys(look.skin) as (keyof Look['skin'])[]).every((k) => Math.abs(skin[k] - look.skin[k]) < 0.005) && JSON.stringify(makeup) === JSON.stringify(look.makeup)
+export const applyLook = (look: Look, home: AvatarSpec) => ({ skin }: AvatarSpec): Partial<AvatarSpec> => {
+  const { skin: on, makeup } = own(look, home)
+  return { skin: { ...skin, ...on }, makeup }
+}
+
+export const wearsLook = (look: Look, { skin, makeup }: AvatarSpec, home: AvatarSpec): boolean => {
+  const { skin: on, makeup: painted } = own(look, home)
+  return (Object.keys(on) as (keyof Look['skin'])[]).every((k) => Math.abs(skin[k] - on[k]) < 0.005) && JSON.stringify(makeup) === JSON.stringify(painted)
+}

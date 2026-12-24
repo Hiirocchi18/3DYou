@@ -10,6 +10,7 @@ import css from './panels.module.css'
 
 export function FinishPanel() {
   const spec = useAvatar((s) => s.spec)
+  const home = useAvatar((s) => s.home)
   const hasPhoto = useAvatar((s) => s.scan !== null)
   const { eyes, makeup } = spec
   return (
@@ -18,7 +19,7 @@ export function FinishPanel() {
       <Section title="One-tap looks">
         <div className={css.looks} role="group" aria-label="Looks">
           {LOOKS.map((look) => (
-            <button key={look.id} type="button" className={css.look} aria-pressed={wearsLook(look, spec)} onClick={() => useAvatar.getState().edit(`look ${look.id}`, applyLook(look))}>
+            <button key={look.id} type="button" className={css.look} aria-pressed={wearsLook(look, spec, home)} onClick={() => useAvatar.getState().edit(`look ${look.id}`, applyLook(look, home))}>
               <b>{look.label}</b>
               <span>{look.hint}</span>
             </button>
