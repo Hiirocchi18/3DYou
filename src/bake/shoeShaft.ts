@@ -34,3 +34,17 @@ function drawnIn(body: Float32Array, outer: Float32Array, from: number): Float32
   }
   return out
 }
+
+/** Without feet in the photo, shoes are only known from the shafts of boots. */
+export function shaftsSeen(looks: Look[], heights: Float32Array[], shoe: number): boolean {
+  let [boot, all] = [0, 0]
+  looks.forEach(({ known, label }, part) => {
+    if (!isLeg(part)) return
+    known.forEach((k, i) => {
+      if (!k || heights[part][i] < BOOT || heights[part][i] > SHAFT + 0.05) return
+      all++
+      if (label[i] === shoe) boot++
+    })
+  })
+  return boot > 0.5 * all && boot > 0
+}

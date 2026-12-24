@@ -111,6 +111,9 @@ interface Window {
 
 /** Below the ankle joint by this much begins what is certainly foot and not the hem of the trousers. */
 const HEM = 0.035
+/** So much of a foot has to be in the picture, in square metres, and so much when the pose network is not sure of it. */
+const ENOUGH = 0.0045
+const DOUBTED = 0.0063
 /** Size of a pixel while fitting, in metres. */
 const GRAIN = 0.003
 const ROUGH = { columns: 36, upper: 10 }
@@ -136,8 +139,11 @@ export function fitFeet(input: FeetInput): FeetFit | null {
   const windows: Window[] = []
   for (const side of SIDES) {
     const window = forms[side] && seen[side] > 0.12 ? windowOf(side, input, cam, step, legs) : null
-    // the pose network doubts feet that cross. They are there when enough of them is in the picture
-    if (window && window.sure > (seen[side] > 0.35 ? 40 : 700)) windows.push(window)
+    if (!window) continue
+    // The pose network also places feet that are outside of the picture, and doubts those that cross. What counts is how
+    // much of them can be seen.
+    const area = window.sure * (-world.p[BONE[`foot_${side}`]][2] / cam.focal) ** 2
+    if (area > (seen[side] > 0.35 ? ENOUGH : DOUBTED)) windows.push(window)
   }
   if (!windows.length) return null
   const sides = windows.map((w) => w.side)
