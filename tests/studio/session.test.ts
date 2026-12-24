@@ -40,7 +40,7 @@ function fakes() {
     play: vi.fn(async (id: string) => void log.push(`play ${id}`)), hold: vi.fn(async () => void log.push('hold')), hand: vi.fn(async (side: string, id: string | null) => void log.push(`hand ${side} ${id}`)),
     update: () => ({ pose: newPose(), face: {}, gaze: { yaw: 0, pitch: 0 }, planted: { l: true, r: true } }),
   }
-  const hair = { object: {}, setSpec: vi.fn(async () => void log.push('hair')), setBody: note('hair body'), update: vi.fn(), dispose: note('dispose hair'), onScalp: null }
+  const hair = { object: {}, setSpec: vi.fn(async () => void log.push('hair')), setBody: note('hair body'), setGarments: vi.fn(async () => {}), update: vi.fn(), dispose: note('dispose hair'), onScalp: null }
   const fitOutfit = (items: OutfitItem[], _: unknown, { signal }: { signal: AbortSignal }) =>
     new Promise<FittedGarment[]>((resolve, reject) => {
       log.push(`fit ${items.map((i) => i.garment).join('+')}`)

@@ -15,7 +15,8 @@ import { poseFor } from '@/motion'
 import { packScan, unpackScan } from '@/project'
 import { AvatarView, Stage, type Shot } from '@/render'
 import { scanPhoto, specFromScan, type ScanAnswers } from '@/scan'
-import { fitOutfit, soleDepth } from '@/wardrobe'
+import { fitOutfit } from '@/wardrobe'
+import { BAREFOOT, stanceOf, standIn } from '@/fit/shoeStance'
 
 interface Look {
   shot?: Shot
@@ -45,6 +46,7 @@ const view = new AvatarView(model, stage)
 const hair = new HairView(stage, model)
 hair.onScalp = (...scalp) => view.setScalp(...scalp)
 let scan: Scan | null = null
+let stance = BAREFOOT
 let spec: AvatarSpec = newAvatar()
 
 async function dress(next: Scan) {
@@ -59,7 +61,8 @@ async function dress(next: Scan) {
   const garments = await fitOutfit(spec.outfit, { model, positions: view.basePositions }, { scans: Object.fromEntries(next.garments.map((g) => [g.id, g])) })
   view.setGarments(garments)
   await hair.setGarments(garments)
-  view.root.position.y = soleDepth(garments)
+  stance = stanceOf(garments.filter((g) => g.slot === 'shoes').flatMap((g) => g.parts.map((p) => p.mesh)), view.rig)
+  view.root.position.y = stance.depth
   await view.ready
   return { frame: next.shape.macros.frame, garments: next.garments.map((g) => `${g.id} ${g.offsets.length / 3}`), hair: next.hair?.count ?? 0, beard: next.beard?.count ?? 0, notes: next.notes, eyes: next.eyes, tones: next.tones }
 }
@@ -141,6 +144,8 @@ Object.assign(window, {
       gaze: still ? scan.gaze : { yaw: 0, pitch: 0 },
       planted: { l: true, r: true },
     }
+    held.pose = { hip: [...held.pose.hip], q: held.pose.q.slice() }
+    standIn(stance, view.rig, held.pose, held.planted)
     view.apply(held)
     stage.show(shot, view, false)
     if (orbit || lift || zoom !== 1) {

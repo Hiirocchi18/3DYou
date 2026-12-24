@@ -14,6 +14,7 @@ import { averageShape, type BodyModel, type BodyShape, type Expression } from '@
 import { BONE_COUNT, SIDES, type Pose } from '@/body/skeleton'
 import type { FaceUnit } from '@/body/sliders'
 import type { Vec3 } from '@/core/vec'
+import { BAREFOOT, stanceOf, standIn } from '@/fit/shoeStance'
 import type { HairView } from '@/hair'
 import { copyPose, newPose } from '@/motion/fk'
 import type { Performer } from '@/motion'
@@ -62,6 +63,8 @@ export class StudioSession {
   private heights: { key: string; at: number[] } | null = null
   private cloths: Cloth[] = []
   private lift = 0
+  /** How high heels are. Clips are made for flat feet. */
+  private stance = BAREFOOT
   /** How the photo is framed while comparing, and what for. */
   private framed: { key: string; fit: Fit } | null = null
 
@@ -356,7 +359,8 @@ export class StudioSession {
     this.calm()
     this.garments = garments
     this.view.setGarments(garments)
-    this.lift = engine.soleDepth(garments)
+    this.stance = stanceOf(garments.filter((g) => g.slot === 'shoes').flatMap((g) => g.parts.map((p) => p.mesh)), this.view.rig)
+    this.lift = this.stance.raise.l || this.stance.raise.r ? this.stance.depth : engine.soleDepth(garments)
     for (const { parts } of garments)
       for (const part of parts) {
         const at = this.view.garmentMesh(part)?.geometry.attributes.position
@@ -419,6 +423,7 @@ export class StudioSession {
     acting.gaze.pitch = (still ? 0 : live.gaze.pitch) + share * (scan?.gaze.pitch ?? 0)
     acting.planted.l = live.planted.l
     acting.planted.r = live.planted.r
+    standIn(this.stance, view.rig, acting.pose, acting.planted)
     view.apply(acting)
     if (this.cloths.length) {
       const moves = spec.motion.physics && !still
