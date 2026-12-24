@@ -24,7 +24,9 @@ A closed shoe is widened wherever foot, tights or lining need room (`makeRoom` i
 leather any more: the dark specks in the shafts of 000 and 207 and the dark ring of 066 are gone. A turned-up trouser leg that
 was taken for the shoe (141) closes the collar at its usual height.
 
-**In the middle of:** the small gap of skin between tights and boot of 000.
+Tights end inside the boot (000), and the shaft of the clothes layer comes in to the boot at the ankle (066, `shoeShaft.ts`).
+
+**In the middle of:** small flecks of skin at the edge of the sole of 066; first look at whole scans in the renderer.
 
 **What the next person must know**
 
@@ -35,8 +37,8 @@ was taken for the shoe (141) closes the collar at its usual height.
 
 **Still gives the avatar away (Dec 24):**
 
-1. 000: a narrow band of skin between the top of the boot and the tights.
-2. 066: seen from the side, the shaft of the clothes layer stands away from the boot in front.
+1. 066: flecks of skin along the edge of the sole.
+2. Feet that are cut off in the photo, and bare feet: a test run is ready but was not made.
 3. 141: shoes look a little short, white sole slightly pink in photo light.
 4. 145: toe less pointed than in the photo; the socks (clothes layer) are smeared.
-5. Not looked at yet: bare feet, feet that are cut off, other poses, whole scans in the renderer.
+5. Whole scans of all twelve in the renderer, in photo light and studio, from 45, 90 and 180 degrees.

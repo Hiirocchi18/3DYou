@@ -49,7 +49,10 @@ const SOCK = 0.116
 export const BOOT = 0.15
 /** Boots that reach beyond this height get a shaft with the folds of the photo. */
 export const SHAFT = 0.21
+/** The same when tights go into it. */
 const LOW_BOOT = 0.12
+/** Tights end a little inside of a boot. */
+const INTO = 0.008
 
 export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, photo: ShoePhoto, around: Surroundings): Collar {
   const { shot } = photo
@@ -121,7 +124,7 @@ export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, 
   }
   // where tights go in one sees the end of a boot, however low it is
   if (top > (around.tights ? LOW_BOOT : BOOT)) {
-    const y = Math.min(top, 0.2)
+    const y = Math.min(top + (around.tights && !shaft ? INTO : 0), 0.2)
     return { opening: { back: y, side: y, front: y }, top, hidden, open, shaft }
   }
   const [front, side, back] = ends.map(({ top, cut }, i) => {

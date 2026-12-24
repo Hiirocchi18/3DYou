@@ -83,8 +83,8 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   const made = shoe >= 0 && shoes && light ? bakeShoes(garments[shoe], garments, shoes, { shot: input.shot, light, share: garments[shoe].share, crop: input.crop }) : null
   return garments.flatMap((g, index) => {
     if (index !== shoe || !made) return sew(input, g, cuts[index], backs, points) ?? []
-    const rest = besideShoes(cuts[index], looks, looks.map(({ roll }) => heightsOf(roll, input)), made.collar)
-    const more = rest && !(rest.slot === 'socks' && tights >= 0) ? sew(input, g, rest.cuts, backs, folded) : null
+    const rest = besideShoes(cuts[index], looks, looks.map(({ roll }) => heightsOf(roll, input)), made.collar, { body: input.body, outer: folded })
+    const more = rest && !(rest.slot === 'socks' && tights >= 0) ? sew(input, g, rest.cuts, backs, rest.points) : null
     return more && rest ? [{ ...more, id: rest.id, slot: rest.slot, layer: rest.layer, label: rest.label }, made.shoes] : [made.shoes]
   })
 }

@@ -1,12 +1,16 @@
 /** What the clothes layer still has to add to a pair of shoes: the shaft of a tall boot, or the socks above low shoes. */
 import type { ScanGarment } from '@/avatar/types'
 import { isFoot, isLeg } from '@/fit/shell'
-import { smoothstep } from '@/core/linalg'
+import { lerp, smoothstep } from '@/core/linalg'
 import type { Cut } from './cuts'
 import type { Look } from './look'
 import { BOOT, SHAFT, type Collar } from './shoeCollar'
 
-export function besideShoes(cuts: Cut[], looks: Look[], heights: Float32Array[], { top, opening, open }: Collar): (Pick<ScanGarment, 'id' | 'slot' | 'layer' | 'label'> & { cuts: Cut[] }) | null {
+/** Distance of a shaft from the leg where it meets the boot, and the height over which it widens to what the photo shows. */
+const CLOSE = 0.013
+const WIDEN = 0.075
+
+export function besideShoes(cuts: Cut[], looks: Look[], heights: Float32Array[], { top, opening, open }: Collar, { body, outer }: { body: Float32Array; outer: Float32Array }): (Pick<ScanGarment, 'id' | 'slot' | 'layer' | 'label'> & { cuts: Cut[]; points: Float32Array }) | null {
   const shaft = top > SHAFT
   if (open || (!shaft && (top > BOOT || top < opening.front + 0.012))) return null
   const from = shaft ? opening.front - 0.035 : 0.045
@@ -15,5 +19,18 @@ export function besideShoes(cuts: Cut[], looks: Look[], heights: Float32Array[],
     const within = (i: number) => (shaft && isFoot(part) ? 0 : smoothstep(from - 0.004, from + 0.004, heights[part][i]))
     return { ...cut, mask: cut.mask.map((v, i) => (looks[part].roll.triangle[i] < 0 ? 0 : v * within(i))) }
   })
-  return shaft ? { id: 'photo:shaft', slot: 'shoes', layer: 1, label: 'Shaft of the boots from the photo', cuts: kept } : { id: 'photo:socks', slot: 'socks', layer: 0, label: 'Socks from the photo', cuts: kept }
+  return shaft ? { id: 'photo:shaft', slot: 'shoes', layer: 1, label: 'Shaft of the boots from the photo', cuts: kept, points: drawnIn(body, outer, from) } : { id: 'photo:socks', slot: 'socks', layer: 0, label: 'Socks from the photo', cuts: kept, points: outer }
+}
+
+/** A shaft that stood away from the ankle would look like trousers over a shoe. */
+function drawnIn(body: Float32Array, outer: Float32Array, from: number): Float32Array {
+  const out = outer.slice()
+  for (let i = 0; i < out.length; i += 3) {
+    if (outer[i + 1] > from + WIDEN) continue
+    const far = Math.hypot(outer[i] - body[i], outer[i + 1] - body[i + 1], outer[i + 2] - body[i + 2])
+    if (far <= CLOSE) continue
+    const share = lerp(CLOSE / far, 1, smoothstep(from + 0.012, from + WIDEN, outer[i + 1]))
+    for (let k = 0; k < 3; k++) out[i + k] = lerp(body[i + k], outer[i + k], share)
+  }
+  return out
 }
