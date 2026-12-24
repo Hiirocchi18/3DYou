@@ -51,6 +51,8 @@ export interface SeenSkin {
   brows: Uint8Array
   lipped: Uint8Array
   lips: Vec3 | null
+  /** How much a texel is mixed with the dark between the lips: its light is known, its own colour is not. */
+  mixed: Uint8Array
   /** Texels to a pixel of the photo, per triangle. */
   coarseness: Float32Array
   /** What the alpha of the skin map becomes, see roots.ts. */
@@ -144,25 +146,43 @@ function lipsOf(parts: Uint8Array, { shot, detail, light, cast, tone: skin }: Sk
   return { tone, share }
 }
 
-/**
- * How much a pixel beside the opening of the mouth is mixed with the dark between the lips, 0 to 1. Such a pixel belongs
- * to the light of the photo, but its colour is not that of the lip.
- */
-function seamOf(face: FaceResult | null, { x: left, y: top, scale }: Detail): (x: number, y: number) => number {
-  if (!face) return () => 0
+/** Where the photo shows eyeballs, teeth or the dark between the lips instead of skin, finer than its pixels. */
+interface Openings {
+  within(x: number, y: number): boolean
+  /**
+   * How much a pixel beside the opening of the mouth is mixed with the dark between the lips, 0 to 1. Such a pixel belongs
+   * to the light of the photo, but its colour is not that of the lip.
+   */
+  seam(x: number, y: number): number
+}
+
+function openingsOf(face: FaceResult | null, { x: left, y: top, scale }: Detail): Openings {
+  if (!face) return { within: () => false, seam: () => 0 }
   const at = (id: number) => [(face.points[id * 3] - left) * scale, (face.points[id * 3 + 1] - top) * scale]
-  const ring = OPENINGS[2].map(at)
+  const rings = OPENINGS.map((ids) => ids.map(at))
+  const boxes = rings.map((ring) => [0, 1].map((c) => [ring.reduce((m, p) => Math.min(m, p[c]), Infinity), ring.reduce((m, p) => Math.max(m, p[c]), -Infinity)]))
   const apart = (a: number, b: number) => Math.hypot(at(a)[0] - at(b)[0], at(a)[1] - at(b)[1])
   const wide = Math.min(1.8, 0.16 * (apart(0, 13) + apart(14, 17)))
-  return (x, y) => {
-    let least = Infinity
-    ring.forEach(([ax, ay], i) => {
-      const [bx, by] = ring[(i + 1) % ring.length]
-      const l = (bx - ax) ** 2 + (by - ay) ** 2
-      const t = l ? clamp(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / l, 0, 1) : 0
-      least = Math.min(least, Math.hypot(x - ax - (bx - ax) * t, y - ay - (by - ay) * t))
-    })
-    return 1 - smoothstep(0.35 * wide, wide, least)
+  const beside = (k: number, x: number, y: number, by: number) => x > boxes[k][0][0] - by && x < boxes[k][0][1] + by && y > boxes[k][1][0] - by && y < boxes[k][1][1] + by
+  const inside = (k: number, x: number, y: number) => {
+    const ring = rings[k]
+    let odd = false
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) if (ring[i][1] > y !== ring[j][1] > y && x < ((ring[j][0] - ring[i][0]) * (y - ring[i][1])) / (ring[j][1] - ring[i][1]) + ring[i][0]) odd = !odd
+    return odd
+  }
+  return {
+    within: (x, y) => rings.some((_, k) => beside(k, x, y, 0) && inside(k, x, y)),
+    seam(x, y) {
+      if (!beside(2, x, y, wide)) return 0
+      let least = Infinity
+      rings[2].forEach(([ax, ay], i, ring) => {
+        const [bx, by] = ring[(i + 1) % ring.length]
+        const l = (bx - ax) ** 2 + (by - ay) ** 2
+        const t = l ? clamp(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / l, 0, 1) : 0
+        least = Math.min(least, Math.hypot(x - ax - (bx - ax) * t, y - ay - (by - ay) * t))
+      })
+      return 1 - smoothstep(0.35 * wide, wide, least)
+    },
   }
 }
 
@@ -185,6 +205,78 @@ export interface Growth {
   behind: Float32Array | null
 }
 
+interface Look {
+  xy: Float32Array
+  size: number
+  tris: ArrayLike<number>
+  pointTris: ArrayLike<number>
+  /** Texels to a pixel of the photo, per triangle. */
+  coarseness: Float32Array
+  sight(a: number, b: number, c: number, b0: number, b1: number, b2: number): number
+}
+
+/**
+ * 1 where the photo shows a place, fading out where it is no longer seen. Between the pixels of the photo a surface below
+ * another one, like the lower lip, appears here and there; without this the skin would end in a ragged line. `pixels` is the
+ * usual size of a pixel of the photo in texels.
+ */
+function clearly({ xy, size, tris, pointTris, coarseness, sight }: Look): { clear: Float32Array; pixels: number } {
+  const [onMap, seen] = [plane(size, size), plane(size, size)]
+  const sizes: number[] = []
+  rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
+    onMap.data[pixel] = 1
+    if (sight(pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2], b0, b1, b2) < 0.01) return
+    seen.data[pixel] = 1
+    if (pixel % 97 === 0) sizes.push(coarseness[t])
+  })
+  const pixels = clamp(sizes.sort((a, b) => a - b)[sizes.length >> 1] ?? 2, 1.5, 9)
+  const [some, all] = [seen, onMap].map((of) => gaussianBlur(of, 0.7 * pixels).data)
+  return { clear: some.map((v, i) => (all[i] ? smoothstep(0.4, 0.9, v / all[i]) : 0)), pixels }
+}
+
+/** What the photo shows goes on for some texels beyond the line where a surface disappears, less and less surely. */
+function goOn({ color, lit, trust }: Shown, size: number, steps: number): void {
+  const beside = (i: number) => [i % size ? i - 1 : -1, (i + 1) % size ? i + 1 : -1, i - size, i + size]
+  const known = trust.map((v) => (v > 40 ? 1 : 0))
+  const next = (from: ArrayLike<number>) => {
+    const found = new Set<number>()
+    for (let k = 0; k < from.length; k++) for (const j of beside(from[k])) if (j >= 0 && j < known.length && !known[j]) found.add(j)
+    return [...found]
+  }
+  const border: number[] = []
+  for (let i = 0; i < known.length; i++) if (known[i] && beside(i).some((j) => j >= 0 && j < known.length && !known[j])) border.push(i)
+  let front = next(border)
+  for (let step = 0; step < steps && front.length; step++) {
+    const news = front.map((i) => {
+      const sum = [0, 0, 0, 0, 0, 0, 0]
+      let count = 0
+      for (const j of beside(i)) {
+        if (j < 0 || j >= known.length || !known[j]) continue
+        count++
+        for (let k = 0; k < 3; k++) {
+          sum[k] += color[j * 3 + k]
+          sum[3 + k] += lit[j * 3 + k]
+        }
+        sum[6] += trust[j]
+      }
+      return sum.map((v) => v / count)
+    })
+    front.forEach((i, n) => {
+      const it = news[n]
+      const sure = (it[6] * (steps - step)) / (steps - step + 1)
+      if (sure > trust[i]) {
+        for (let k = 0; k < 3; k++) {
+          color[i * 3 + k] = it[k]
+          lit[i * 3 + k] = it[3 + k]
+        }
+        trust[i] = sure
+      }
+      known[i] = 1
+    })
+    front = next(front)
+  }
+}
+
 export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, { scalp, behind: scalpBehind }: Growth): SeenSkin {
   const { points: base3, shot, detail, light, face, tone, cast, beard } = photo
   const points = surface.points(base3)
@@ -196,7 +288,7 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
   let depth = 0
   for (let i = 2; i < base3.length; i += 3) depth -= (base3[i] * 3) / base3.length
   const lashes = lashesOf(face, detail, (0.001 * shot.camera.focal) / depth)
-  const seam = seamOf(face, detail)
+  const openings = openingsOf(face, detail)
   const mixed = new Uint8Array(size * size)
   const bearded = beard && applyStencil(surface.stencil, beard, 1)
   const weakest = least(light)
@@ -231,29 +323,37 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
   const area = (p: ArrayLike<number>, stride: number, a: number, b: number, c: number) => Math.abs((p[b * stride] - p[a * stride]) * (p[c * stride + 1] - p[a * stride + 1]) - (p[c * stride] - p[a * stride]) * (p[b * stride + 1] - p[a * stride + 1]))
   const coarseness = Float32Array.from({ length: tris.length / 3 }, (_, t) => Math.sqrt(area(xy, 2, tris[t * 3], tris[t * 3 + 1], tris[t * 3 + 2]) / Math.max(1e-6, area(flat, 3, pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2]))))
   const fine = pores(base, size)
-  rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
-    const [a, b, c] = [pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2]]
+  /** How well the photo shows a place, whose normal is left in `n`, and its pixel in `at`. */
+  let facing = 0
+  let far = 0
+  const sight = (a: number, b: number, c: number, b0: number, b1: number, b2: number): number => {
     const px = b0 * points[a * 3] + b1 * points[b * 3] + b2 * points[c * 3]
     const py = b0 * points[a * 3 + 1] + b1 * points[b * 3 + 1] + b2 * points[c * 3 + 1]
     const pz = b0 * points[a * 3 + 2] + b1 * points[b * 3 + 2] + b2 * points[c * 3 + 2]
     for (let k = 0; k < 3; k++) n[k] = b0 * normals[a * 3 + k] + b1 * normals[b * 3 + k] + b2 * normals[c * 3 + k]
     const l = Math.hypot(n[0], n[1], n[2]) || 1
     for (let k = 0; k < 3; k++) n[k] /= l
-    const facing = -(n[0] * px + n[1] * py + n[2] * pz) / Math.hypot(px, py, pz)
-    if (facing < 0.1) return
+    facing = -(n[0] * px + n[1] * py + n[2] * pz) / Math.hypot(px, py, pz)
+    if (facing < 0.1) return 0
+    far = -pz
     shot.place(px, py, pz, at)
-    let w = smoothstep(0.12, 0.42, facing) * shot.visible(at[0], at[1], at[2], 0.004 + 0.004 * (1 - facing))
+    return smoothstep(0.12, 0.42, facing) * shot.visible(at[0], at[1], at[2], 0.004 + 0.004 * (1 - facing))
+  }
+  const { clear, pixels } = clearly({ xy, size, tris, pointTris, coarseness, sight })
+  rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
+    const [a, b, c] = [pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2]]
+    let w = sight(a, b, c, b0, b1, b2)
     if (w <= 0) return
     w *= shot.material(at[0], at[1], share)
     const onScalp = scalp ? b0 * scalp[a] + b1 * scalp[b] + b2 * scalp[c] : 0
     const pure = shot.pureSkin(at[0], at[1])
     const part = parts[(at[1] | 0) * detail.image.width + (at[0] | 0)]
-    if (w <= 0.01 || part === OPENING) return
+    if (w <= 0.01 || openings.within(at[0], at[1])) return
     // within the face only strands can lie over the skin, whatever else the networks see in a beard
     const strands = shot.hairAround(at[0], at[1])
     // the first centimetre of the hair, just as the photo shows it
     const grown = scalpBehind ? grows(b0 * scalpBehind[a] + b1 * scalpBehind[b] + b2 * scalpBehind[c]) : 0
-    const behind = grown > 0 && strands > 0.02 ? (shot.skinAway(at[0], at[1]) * -pz) / shot.camera.focal / Math.max(0.35, facing) : 0
+    const behind = grown > 0 && strands > 0.02 ? (shot.skinAway(at[0], at[1]) * far) / shot.camera.focal / Math.max(0.35, facing) : 0
     const rim = grown * (1 - smoothstep(RIM, DEEP, behind)) * smoothstep(0.5, 0.85, share[SKIN] + share[HAIR])
     /** How much this texel shows hair instead of skin. */
     const hairy = Math.max(rim, onScalp) * smoothstep(0.15, 0.6, share[HAIR])
@@ -261,7 +361,8 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
     cover[pixel] = Math.round(255 * coverOf(rim * smoothstep(0.15, 0.6, share[HAIR]), grown * smoothstep(RIM, DEEP, behind)))
     // relief first, because the light is taken away with the normal that will be shown
     shot.normal(at[0], at[1], m)
-    const turn = w * Math.min(1, 1.35 - Math.acos(Math.min(1, m[0] * n[0] + m[1] * n[1] + m[2] * n[2])))
+    const blend = part >= OPENING ? openings.seam(at[0], at[1]) : 0
+    const turn = w * clear[pixel] * (1 - blend) * Math.min(1, 1.35 - Math.acos(Math.min(1, m[0] * n[0] + m[1] * n[1] + m[2] * n[2])))
     for (let k = 0; k < 3; k++) m[k] = n[k] + (m[k] - n[k]) * Math.max(0, turn)
     const ml = Math.hypot(m[0], m[1], m[2])
     for (let k = 0; k < 3; k++) m[k] /= ml
@@ -294,7 +395,7 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
     let left = channelsOf(kept)
     const lip = part && lips ? lips.share(at[0], at[1]) : 0
     lipped[pixel] = Math.round(255 * lip)
-    if (part === LIP) mixed[pixel] = Math.round(255 * seam(at[0], at[1]))
+    mixed[pixel] = Math.round(255 * blend)
     brows[pixel] = Math.round(255 * clamp(Math.max(lashes(at[0], at[1]), cast.brows(at[0], at[1])), 0, 1))
     drawn[pixel] = Math.round(255 * clamp(Math.max(hairy, brows[pixel] / 255, bearded ? b0 * bearded[a] + b1 * bearded[b] + b2 * bearded[c] : 0), 0, 1))
     let off = 0
@@ -336,8 +437,9 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
 
   // keep away from strands, collars and highlights: their colour bleeds into the pixels beside them. Brows below a shining forehead stay
   const margin = gaussianBlur(morph(doubt, size / 340), size / 700).data
-  for (let i = 0; i < size * size; i++) color.data[i * 4 + 3] *= (1 - smoothstep(0.1, 0.7, margin[i] * (1 - brows[i] / 255))) * (1 - mixed[i] / 255)
-  return { color, relief, shadow, shown, lamp, matte, sheen, plain, drawn, brows, lipped, lips: lips && lips.tone, coarseness, cover }
+  for (let i = 0; i < size * size; i++) if (color.data[i * 4 + 3]) color.data[i * 4 + 3] *= (1 - smoothstep(0.1, 0.7, margin[i] * (1 - brows[i] / 255))) * clear[i]
+  goOn(shown, size, Math.round(2.5 * pixels))
+  return { color, relief, shadow, shown, lamp, matte, sheen, plain, drawn, brows, lipped, mixed, lips: lips && lips.tone, coarseness, cover }
 }
 
 /** Lips have more blood than skin, whatever shines on them. Null when this is something else, for example a mask. */

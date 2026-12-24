@@ -30,6 +30,9 @@ it('evens out the painted face, and keeps lips, nostrils and the inside of the l
 
   const base = rgba(SIZE, SIZE)
   const paint = (x: number, y: number) => {
+    // a dark corner and a glint on the lips
+    if (Math.hypot(x - 238, y - 380) < 6) return [0.05, 0.02, 0.02]
+    if (Math.hypot(x - 270, y - 380) < 2) return [0.6, 0.5, 0.5]
     const part = PARTS.find((p) => Math.hypot(x - p.x, y - p.y) < p.r * 0.8)
     if (part) return [0.2, 0.05, 0.05]
     // painted shade around the eyes, and light on the forehead
@@ -38,12 +41,19 @@ it('evens out the painted face, and keeps lips, nostrils and the inside of the l
   }
   for (let i = 0; i < SIZE * SIZE; i++) base.data.set([...paint(i % SIZE, Math.floor(i / SIZE)).map(toByte), 255], i * 4)
 
-  const even = neutralFace(base, model, surface, Float32Array.from([1, 1, 1, 1]))
+  const found = neutralFace(base, model, surface, Float32Array.from([1, 1, 1, 1]))
+  const even = found.map
   const level = (x: number, y: number) => Math.log(linear[even.data[(y * SIZE + x) * 4 + 1]] / TONE[1])
   expect(Math.abs(level(160, 245))).toBeLessThan(0.12)
   expect(Math.abs(level(256, 30))).toBeLessThan(0.12)
   for (const { x, y } of PARTS) expect(level(x, y)).toBeLessThan(-1.4)
+  // lips have one colour, which is told, together with where they are
+  const { lips, lipTone } = found
+  expect(Math.exp(lipTone[0])).toBeCloseTo(0.2, 1)
+  expect(lips[380 * SIZE + 256]).toBe(255)
+  expect(lips[380 * SIZE + 320]).toBe(0)
+  for (const x of [238, 270]) expect(Math.abs(level(x, 380) - level(256, 380))).toBeLessThan(0.15)
   // the map itself is not changed, and asking again costs nothing
   expect(linear[base.data[(245 * SIZE + 160) * 4 + 1]] / TONE[1]).toBeCloseTo(0.4, 1)
-  expect(neutralFace(base, model, surface, Float32Array.from([1, 1, 1, 1]))).toBe(even)
+  expect(neutralFace(base, model, surface, Float32Array.from([1, 1, 1, 1]))).toBe(found)
 })

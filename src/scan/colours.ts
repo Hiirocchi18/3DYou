@@ -99,7 +99,9 @@ export function inMouth(shot: MouthShot | null, lamp: ArrayLike<number>): { mout
   const dark = (1 - look.upper - look.lower) * look.gap > GAPES ? look.dark : null
   const teeth = look.teeth ?? dark
   const against = (seen: Vec3, own: Vec3) => seen.map((v, c) => clamp(v / (own[c] * lamp[c]), 0.03, 1.6)) as Vec3
-  return { mouth: teeth ? against(teeth, usual.teeth) : TEETH, ...(dark && { deep: against(dark, usual.flesh) }) }
+  // the hue of almost nothing is noise
+  const level = dark && luminance(...against(dark, usual.flesh))
+  return { mouth: teeth ? against(teeth, usual.teeth) : TEETH, ...(level && { deep: against(dark, usual.flesh).map((v) => clamp(v, 0.65 * level, 1.35 * level)) as Vec3 }) }
 }
 
 export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light: Float32Array, browAt: (x: number, y: number) => number, mouth: MouthShot | null): FaceColours {

@@ -21,7 +21,7 @@ import { evenOut, headShare } from './even'
 import { layOver } from './layers'
 import { neutralFace } from './neutral'
 import { coverOf, covers, grows } from './roots'
-import { seeSkin, type SkinMap, type SkinPhoto } from './seen'
+import { seeSkin, type SeenSkin, type SkinMap, type SkinPhoto } from './seen'
 import { settleLight } from './settle'
 import { hueByte, ofBytes, shareByte } from './shadows'
 import { EPS, linear, lookup, toByte } from './texels'
@@ -80,7 +80,7 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
     for (let k = i * 4; k < i * 4 + 4; k++) if (bones[k] === headBone || bones[k] === neckBone) sum += weights[k]
     return headShare(sum)
   })
-  const base = neutralFace(painted, model, surface, head)
+  const { map: base, lips: onLips, lipTone } = neutralFace(painted, model, surface, head)
   const xy = Float32Array.from(uvs, (v, i) => (i % 2 ? 1 - v : v) * size)
   const map: SkinMap = { surface, xy, size, base }
   const growth = { scalp: shortHair ? applyStencil(surface.stencil, scalpOf(model), 1) : null, behind: behind && !shortHair ? applyStencil(surface.stencil, behind, 1) : null }
@@ -93,8 +93,14 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
   const from = lookup(base, size)
   const rgb = new Float32Array(3)
   const { tone } = photo
+  // beside the dark between the lips the own colour of the lips goes on
+  const without = ({ color: { data }, mixed }: SeenSkin) => mixed.forEach((v, i) => (data[i * 4 + 3] *= 1 - v / 255))
+  without(seenSkin)
+  let lips = seenSkin.lips
   if (closeUp) {
     const near = seeSkin(map, closeUp, growth)
+    without(near)
+    lips ??= near.lips
     layOver(map, seenSkin, near, { net, share: applyStencil(surface.stencil, closeUp.share.subarray(0, SKIN_VERTS), 1), usual: tone.map((v, k) => Math.log((v + EPS) / (closeUp.tone[k] + EPS))) })
   }
 
@@ -136,8 +142,15 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
   }
 
   const fill = new Float64Array(3)
-  const filled = (q: number, a: number, b: number, c: number, b0: number, b1: number, b2: number, of: Float32Array[]) => {
-    for (let k = 0; k < 3; k++) fill[k] = (linear[base.data[q + k]] + EPS) * Math.exp(b0 * of[k][a] + b1 * of[k][b] + b2 * of[k][c]) - EPS
+  const redder = lips && lips.map((v, k) => Math.log(v + EPS) - lipTone[k])
+  /** The colour that is to be expected at a texel of the map, and how far the photo beside it goes beyond that. */
+  const filled = (q: number, a: number, b: number, c: number, b0: number, b1: number, b2: number, beyond: Float32Array[] | null) => {
+    const lip = redder ? onLips[q >> 2] / 255 : 0
+    for (let k = 0; k < 3; k++) {
+      const at = (of: Float32Array) => b0 * of[a] + b1 * of[b] + b2 * of[c]
+      const usual = at(fields[k])
+      fill[k] = (linear[base.data[q + k]] + EPS) * Math.exp(usual + (lip && (redder![k] - usual) * lip) + (beyond ? at(beyond[k]) : 0)) - EPS
+    }
   }
   const lightAt = (pixel: number) => ofBytes(shadow[pixel * 3], shadow[pixel * 3 + 1], shadow[pixel * 3 + 2])
   // lips, beards, shaded folds: at the edge of the photo the fill starts with the colours that end there
@@ -150,7 +163,7 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
     const o = pixel * 4
     if (!color.data[o + 3]) return
     const [a, b, c] = [pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2]]
-    filled(from(pixel), a, b, c, b0, b1, b2, fields)
+    filled(from(pixel), a, b, c, b0, b1, b2, null)
     let off = 0
     for (let k = 0; k < 3; k++) {
       rgb[k] = linear[color.data[o + k]]
@@ -170,7 +183,6 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
   /** Values where a photo ends, fading out over the skin behind that edge. */
   const fading = (weight: Float64Array, sum: (v: number) => number) => spreadValues(net, Float64Array.from(weight, (w, v) => (w > 0 ? sum(v) / w : 0)), weight.map((w) => w * texel * 25), FADE, 0, 1)
   const edge = [0, 1, 2].map((k) => fading(seen, (v) => step3[v * 3 + k]))
-  const whole = fields.map((field, k) => field.map((v, i) => v + edge[k][i]))
   // shadows run on as well, and as far as they do they stand for everything that keeps light away
   const near = fading(first, (v) => first[v])
   const [dim, warm, rosy] = shaded.map((sum) => fading(first, (v) => sum[v]))
@@ -191,7 +203,7 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
       relief.data[o + 3] = hueByte(here.rosy * own + at(rosy) * (1 - own))
     }
     if (w < 1) {
-      filled(from(pixel), a, b, c, b0, b1, b2, whole)
+      filled(from(pixel), a, b, c, b0, b1, b2, edge)
       for (let k = 0; k < 3; k++) color.data[o + k] = toByte(w > 0 ? linear[color.data[o + k]] * w + fill[k] * (1 - w) : fill[k])
     }
     // what the light of the photo does not explain

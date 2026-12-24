@@ -5,13 +5,11 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 
 **Still gives the avatar away (Dec 24):**
 
-1. *(in work)* Mouth: the skin of the stored scans still has patches along the inner rim of the lower lip (fixed in `seen.ts`, to be
-   looked at after new scans).
-2. Eyes in the photo's light are darker than in the photo (000, 066, 161); 058 gets greenish irises, 017 brown ones instead of light.
-3. Hands in pockets (017, 000) lie outside; 145's lower hand belongs under the other arm.
-4. 014: a mask over the face is taken for skin; a clear message is missing.
-5. 303 (half-turned head): the far half of the face is poor.
-6. 141: small red dots on nose and brow, and one half of the beard is thinner than in the photo.
+1. *(in work)* Eyes in the photo's light are darker than in the photo (000, 066, 161); 058 gets greenish irises, 017 brown ones instead of light.
+2. Hands in pockets (017, 000) lie outside; 145's lower hand belongs under the other arm.
+3. 014: a mask over the face is taken for skin; a clear message is missing.
+4. 303 (half-turned head): the far half of the face is poor.
+5. 141: small red dots on nose and brow, and one half of the beard is thinner than in the photo.
 
 **Steps**
 
@@ -35,3 +33,8 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   shows the colours of the photo and studio light shows plain teeth. Teeth were made again (`tools/lib/teeth.ts`): rounder crowns that touch
   each other, enamel from neck to edge, shade between neighbours. The dark seam between the lips stays out of the lips' own colour
   (`seamOf` in `seen.ts`). Everything about the mouth of the base mesh is in `src/body/mouth.ts`. Tests: `tests/render/mouth.test.ts`.
+- Dec 24, 04:50 UTC — Rims of lips, looked at on 000 and 058: in the photo's light the mouths can no longer be told from the photo, and in
+  studio light no patches are left. Four causes: the CC0 lips had painted dark corners and glints (`neutral.ts` now gives them one colour);
+  lips that the photo does not show were filled with the skin's tone instead of the person's lip colour (`skin.ts`); eyes and mouth were cut
+  out pixel by pixel, which left a comb (`openingsOf` in `seen.ts` tests against the outline); normals and light ended in a hard line where a
+  surface disappears (`clearly`, `goOn`). Tests: `tests/scan/mouth.test.ts`, `tests/bake/neutral.test.ts`.

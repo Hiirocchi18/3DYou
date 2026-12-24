@@ -1,12 +1,13 @@
 /**
- * The CC0 skins are paintings: their faces have dark lids, shaded folds and light on nose and forehead. A person's own skin
- * has nothing of that, so the skin that the photo is compared with gets an even face. Pores, freckles, lips, nostrils and
- * the inside of the lids stay.
+ * The CC0 skins are paintings: their faces have dark lids, shaded folds and light on nose and forehead, and their lips dark
+ * corners and glints. A person's own skin has nothing of that, so the skin that the photo is compared with gets an even face
+ * and even lips. Pores, freckles, nostrils and the inside of the lids stay.
  */
 import type { BodyModel } from '@/body/BodyModel'
 import type { RenderSurface } from '@/body/surface'
 import { gaussianBlur, plane, type Rgba } from '@/core/image'
 import { rasterTriangles } from '@/core/raster'
+import type { Vec3 } from '@/core/vec'
 import { OPENINGS } from '@/fit/skin'
 import { fan, LIPS, NOSTRILS } from './rings'
 import { EPS, linear, toByte } from './texels'
@@ -14,14 +15,23 @@ import { EPS, linear, toByte } from './texels'
 /** Steps of lightness, `warm` and `rosy` over more than a few millimetres that bare faces have, and those of finer things. */
 const LARGE = [0.07, 0.05, 0.035]
 const FINE = [0.12, 0.05, 0.035]
+/** The same for lips. */
+const LIP = [0.07, 0.03, 0.03]
 /** Texels, for a map of 2048: what counts as fine. */
 const SOFT = 7
 
 const bend = (v: number, limit: number) => limit * Math.tanh(v / limit)
-const cache = new WeakMap<Rgba, Rgba>()
+const cache = new WeakMap<Rgba, Neutral>()
+
+export interface Neutral {
+  map: Rgba
+  /** Where the lips are on that map, a byte per texel, and their colour there as logs. */
+  lips: Uint8Array
+  lipTone: Vec3
+}
 
 /** `head` tells how much each point of the surface belongs to the head. */
-export function neutralFace(base: Rgba, model: BodyModel, { tris, pointTris, uvs }: RenderSurface, head: Float32Array): Rgba {
+export function neutralFace(base: Rgba, model: BodyModel, { tris, pointTris, uvs }: RenderSurface, head: Float32Array): Neutral {
   const known = cache.get(base)
   if (known) return known
   const { width: w, height: h } = base
@@ -35,7 +45,8 @@ export function neutralFace(base: Rgba, model: BodyModel, { tris, pointTris, uvs
     const [x, y] = [pixel % w, (pixel / w) | 0]
     ;[x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)]
   })
-  if (x1 < 0) return base
+  const lips = new Uint8Array(w * h)
+  if (x1 < 0) return { map: base, lips, lipTone: [0, 0, 0] }
   const [cw, ch] = [x1 - x0 + 1, y1 - y0 + 1]
   const inside = plane(cw, ch)
   const logs = [plane(cw, ch), plane(cw, ch), plane(cw, ch)]
@@ -48,10 +59,12 @@ export function neutralFace(base: Rgba, model: BodyModel, { tris, pointTris, uvs
     logs[1].data[i] = (r - b) / 2
     logs[2].data[i] = (r + b) / 4 - g / 2
   }
+  const mouth = plane(cw, ch)
+  fan(ringOf(model, LIPS).map(([u, v]) => [u * w - x0, v * h - y0]), 0.98, mouth)
   const parts = plane(cw, ch)
   for (const [ring, k] of [[LIPS, 1.06], [OPENINGS[0], 0.98], [OPENINGS[1], 0.98], [NOSTRILS[0], 0.95], [NOSTRILS[1], 0.95]] as const) fan(ringOf(model, ring).map(([u, v]) => [u * w - x0, v * h - y0]), k, parts)
   const soft = (SOFT * w) / 2048
-  const { data: part } = gaussianBlur(parts, soft / 3)
+  const [{ data: part }, { data: lip }] = [gaussianBlur(parts, soft / 3), gaussianBlur(mouth, soft / 3)]
 
   const count = gaussianBlur(inside, soft).data
   const even = logs.map((of, k) => {
@@ -66,17 +79,24 @@ export function neutralFace(base: Rgba, model: BodyModel, { tris, pointTris, uvs
       return tone + bend(around - tone, LARGE[k]) + bend(v - around, FINE[k])
     })
   })
-  const out: Rgba = { width: w, height: h, data: base.data.slice() }
+  const red = logs.map((of) => {
+    const list = Array.from(of.data.filter((_, i) => inside.data[i] && lip[i] > 0.95)).sort((a, b) => a - b)
+    return list[list.length >> 1] ?? 0
+  })
+  const channels = ([level, warm, rosy]: number[]): Vec3 => [level + warm + rosy, level - rosy, level - warm + rosy]
+  const map: Rgba = { width: w, height: h, data: base.data.slice() }
   for (let i = 0; i < inside.data.length; i++) {
     const pixel = ((i / cw) | 0) * w + (i % cw) + y0 * w + x0
+    if (!inside.data[i]) continue
+    lips[pixel] = Math.round(255 * lip[i])
     const amount = share.data[pixel] * (1 - part[i])
-    if (!inside.data[i] || amount <= 0) continue
-    const [level, warm, rosy] = logs.map((of, k) => of.data[i] + (even[k][i] - of.data[i]) * amount)
-    const rgb = [level + warm + rosy, level - rosy, level - warm + rosy]
-    for (let k = 0; k < 3; k++) out.data[pixel * 4 + k] = toByte(Math.exp(rgb[k]) - EPS)
+    if (amount <= 0 && !lips[pixel]) continue
+    const rgb = channels(logs.map((of, k) => of.data[i] + (even[k][i] - of.data[i]) * amount + (red[k] + bend(of.data[i] - red[k], LIP[k]) - of.data[i]) * lip[i]))
+    for (let k = 0; k < 3; k++) map.data[pixel * 4 + k] = toByte(Math.exp(rgb[k]) - EPS)
   }
-  cache.set(base, out)
-  return out
+  const found = { map, lips, lipTone: channels(red) }
+  cache.set(base, found)
+  return found
 }
 
 /** Face landmarks on the skin map, 0 to 1 from its upper left corner. */
