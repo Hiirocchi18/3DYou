@@ -25,7 +25,11 @@ Braids are lifted onto clothes as a whole (`liftBraids`).
 The simulation knows the clothes too (`ClothLayer`), so hair stays on them in every pose; from behind it used to sink in.
 Regrown kinds: long waves and curls are visible, coily hair stands out from the head, braids and locs cover the whole scalp.
 
-**In the middle of:** looking at the regrown kinds on 066, 183 and 017 from all sides.
+**New (Dec 24, last round):** hair lies on what is worn NOW: `HairView.setGarments(garments)`, called by the studio after each
+fitting and by the scan page. The worker compares the old and the new clothes at the hair (`sameFor`) and answers at once when
+nothing changed there.
+
+**In the middle of:** looking at all twelve new scans (lab/qa_*.pack) from all sides, then regrown kinds, catalogue, movement.
 
 **Still gives the avatar away (Dec 24):**
 
@@ -35,7 +39,6 @@ Regrown kinds: long waves and curls are visible, coily hair stands out from the 
 3. 174: a few dots near the outline on one side.
 4. 302 and 303 are not checked yet. 014: light skin shows between the hairs at the hairline in studio light, it comes from the skin
    texture. 058: the end of one braid curls up on the shoulder.
-5. Hair stands on the clothes of the scan even when another outfit is worn: the view is not told what is worn.
 
 **Good to know**
 

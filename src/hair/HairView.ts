@@ -1,14 +1,14 @@
 /** Hair, beard and brows of one avatar on the stage. */
 import { Group, type Object3D } from 'three/webgpu'
 import type { HairSpec } from '@/avatar/spec'
-import type { Scan, Strands } from '@/avatar/types'
+import type { FittedGarment, Scan, Strands } from '@/avatar/types'
 import type { BodyModel } from '@/body/BodyModel'
 import type { Rig } from '@/body/skeleton'
 import { connect, type Client } from '@/core/rpc'
 import type { Vec3 } from '@/core/vec'
 import type { Stage } from '@/render'
 import type { Quality } from '@/render/quality'
-import { ClothLayer, clothPoints } from './cloth'
+import { ClothLayer, clothPoints, wornPoints } from './cloth'
 import { BodyField } from './field'
 import { ownFactor, PLAIN, type Groomed, type HairShape } from './groom'
 import type { HairHandlers, Layer } from './handlers'
@@ -46,6 +46,8 @@ interface LayerState {
   shown: string
   /** The last job that was shown with fewer strands. */
   draft: string
+  /** What the hair on screen was made for, without the clothes below it. */
+  made: string
   busy: Promise<void> | null
   hair: Groomed | null
 }
@@ -63,6 +65,9 @@ export class HairView {
   private scanBody: Float32Array | null = null
   private body: Float32Array | null = null
   private bodyVersion = 0
+  /** What is worn now. Null as long as nobody has told, then hair lies on the clothes of the scan. */
+  private worn: FittedGarment[] | null = null
+  private wornVersion = 0
   private sim: HairSim | null = null
   private field: BodyField | null = null
   private disposed = false
@@ -73,7 +78,7 @@ export class HairView {
   ) {
     this.object.name = 'Hair'
     this.object.matrixAutoUpdate = false
-    const make = (layer: Layer): LayerState => ({ mesh: new StrandMesh(stage.light, layer), wanted: null, sent: '', shown: '', draft: '', busy: null, hair: null })
+    const make = (layer: Layer): LayerState => ({ mesh: new StrandMesh(stage.light, layer), wanted: null, sent: '', shown: '', draft: '', made: '', busy: null, hair: null })
     this.layers = { hair: make('hair'), beard: make('beard'), brows: make('brows') }
     for (const layer of LAYERS) this.object.add(this.layers[layer].mesh.mesh)
   }
@@ -120,6 +125,16 @@ export class HairView {
     this.refresh().catch((error: unknown) => console.warn('Hair could not be fitted', error))
   }
 
+  /**
+   * Other clothes are worn, or the same ones were fitted again: long hair is laid anew where they differ.
+   * Positions are read when the work begins, so garments that follow a changing body in place need no further call.
+   */
+  setGarments(garments: FittedGarment[]): Promise<void> {
+    this.worn = garments
+    this.wornVersion++
+    return this.refresh()
+  }
+
   private want(layer: Layer, id: string, strands: Strands | null, shape: HairShape, choice: HairSpec['kind'] = 'photo'): void {
     const state = this.layers[layer]
     if (id === 'none' || (id === 'photo' && !strands)) state.wanted = null
@@ -144,11 +159,13 @@ export class HairView {
 
   private async work(layer: Layer): Promise<void> {
     const state = this.layers[layer]
+    // whoever changes the body lets the clothes follow it in the same breath
+    await Promise.resolve()
     for (;;) {
       const { wanted } = state
       if (this.disposed) return
       if (!wanted) {
-        state.shown = state.draft = ''
+        state.shown = state.draft = state.made = ''
         state.hair = null
         state.mesh.clear()
         if (layer === 'hair') this.sim = null
@@ -157,22 +174,28 @@ export class HairView {
       }
       if (!this.body) return
       const { shape, key, style, strands, kind } = wanted
-      const job = `${key} ${this.bodyVersion} ${shape.length} ${shape.volume} ${shape.curl} ${shape.frizz}`
+      const top = layer === 'hair'
+      const make = `${key} ${this.bodyVersion} ${shape.length} ${shape.volume} ${shape.curl} ${shape.frizz}`
+      const job = top ? `${make} ${this.wornVersion}` : make
       if (job === state.shown) return
       const known = state.sent === key
+      // only the clothes are others: the hair stays when they are the same to it
+      const again = known && state.made === make
       // a slider or a new body: show a thinner answer first, it is ready several times sooner
-      const share = known && state.draft !== job && layer === 'hair' && !!state.hair ? DRAFT : 1
+      const share = known && !again && state.draft !== make && top && !!state.hair ? DRAFT : 1
       let result
       try {
-        result = await this.call('dress', { layer, style, key, kind, body: this.body, shape, share, ...(layer === 'hair' && this.scan?.garments.length ? { cloth: clothPoints(this.scan.garments, this.body, this.model.joints(this.body).neck_01[1]) } : {}), ...(style || known ? {} : { strands: strands ?? undefined, from: this.scanBody ?? undefined }) })
+        result = await this.call('dress', { layer, style, key, kind, body: this.body, shape, share, again, ...(top ? { cloth: this.clothes(this.body) } : {}), ...(style || known ? {} : { strands: strands ?? undefined, from: this.scanBody ?? undefined }) })
       } catch (error) {
         state.sent = ''
         throw error
       }
       if (this.disposed) return
       state.sent = key
-      if (share < 1) state.draft = job
+      if (share < 1) state.draft = make
       else state.shown = job
+      if (!result.hair) continue
+      state.made = share < 1 ? '' : make
       if (state.wanted !== wanted && !state.wanted) continue
       state.hair = result.hair
       state.mesh.set(result.hair, share)
@@ -182,6 +205,13 @@ export class HairView {
       }
       this.tellScalp(layer)
     }
+  }
+
+  /** Points on the clothes that long hair can lie on. */
+  private clothes(body: Float32Array): Float32Array | undefined {
+    const neck = this.model.joints(body).neck_01[1]
+    if (this.worn) return wornPoints(this.worn, neck)
+    return this.scan?.garments.length ? clothPoints(this.scan.garments, body, neck) : undefined
   }
 
   private tellScalp(layer: Layer): void {

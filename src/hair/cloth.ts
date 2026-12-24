@@ -2,7 +2,7 @@
  * Long hair lies on what the avatar wears, and a sweater stands a few centimetres off the body. The garments of a scan are
  * laid into a coarse grid that knows how thick the clothes are around the shoulders, and strands are lifted onto them.
  */
-import type { ScanGarment } from '@/avatar/types'
+import type { FittedGarment, ScanGarment } from '@/avatar/types'
 import { clamp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import type { BodyField } from './field'
@@ -14,15 +14,36 @@ const CELL = 0.01
 const MOST = 0.045
 /** Metres below the neck that hair reaches at most. */
 const REACH = 0.65
+/** Clothes that hair can lie on. */
+const LAID = new Set(['top', 'dress', 'outer'])
 
 /** Outer points of the clothes near the shoulders and the back, at rest on a body. */
 export function clothPoints(garments: ScanGarment[], body: ArrayLike<number>, neck: number): Float32Array {
   const out: number[] = []
   for (const g of garments) {
-    if (g.slot !== 'top' && g.slot !== 'dress' && g.slot !== 'outer') continue
+    if (!LAID.has(g.slot)) continue
     for (let i = 0; i < g.offsets.length; i += 3) {
       const p = [0, 1, 2].map((c) => g.offsets[i + c] + body[g.bindIds[i] * 3 + c] * g.bindWeights[i] + body[g.bindIds[i + 1] * 3 + c] * g.bindWeights[i + 1] + body[g.bindIds[i + 2] * 3 + c] * g.bindWeights[i + 2])
       if (p[1] > neck - REACH) out.push(...p)
+    }
+  }
+  return Float32Array.from(out)
+}
+
+/** The same of clothes that are fitted to a body already. Wide triangles count with their middle too. */
+export function wornPoints(garments: FittedGarment[], neck: number): Float32Array {
+  const out: number[] = []
+  const low = neck - REACH
+  for (const { slot, parts } of garments) {
+    if (!LAID.has(slot)) continue
+    for (const { mesh } of parts) {
+      const { positions: p, indices } = mesh
+      for (let i = 0; i < p.length; i += 3) if (p[i + 1] > low) out.push(p[i], p[i + 1], p[i + 2])
+      for (let t = 0; t < indices.length; t += 3) {
+        const [a, b, c] = [indices[t] * 3, indices[t + 1] * 3, indices[t + 2] * 3]
+        if (p[a + 1] < low || Math.hypot(p[a] - p[b], p[a + 1] - p[b + 1], p[a + 2] - p[b + 2]) < CELL * 1.5) continue
+        for (let k = 0; k < 3; k++) out.push((p[a + k] + p[b + k] + p[c + k]) / 3)
+      }
     }
   }
   return Float32Array.from(out)
@@ -99,6 +120,16 @@ export class ClothLayer {
     for (let k = 0; k < 8; k++) sum += thick[j + (k & 1) + (k & 2 ? nx : 0) + (k & 4 ? nx * ny : 0)] * (k & 1 ? tx : 1 - tx) * (k & 2 ? ty : 1 - ty) * (k & 4 ? tz : 1 - tz)
     return sum
   }
+}
+
+/** Whether hair that lies on the one would lie the same on the other. `points` holds x, y, z and anything fourth. */
+export function sameFor(points: Float32Array, a: ClothLayer | null, b: ClothLayer | null): boolean {
+  let other = 0
+  for (let i = 0; i < points.length; i += 4) {
+    const [x, y, z] = [points[i], points[i + 1], points[i + 2]]
+    if (Math.abs((a?.at(x, y, z) ?? 0) - (b?.at(x, y, z) ?? 0)) > 0.004) other++
+  }
+  return other <= points.length / 4 / 200
 }
 
 /** Braids are laid from short pieces: the scalp triangle of the braid that each belongs to, and how far along it begins. */

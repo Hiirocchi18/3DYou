@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Strands } from '@/avatar/types'
-import { ClothLayer, layOnCloth } from '@/hair/cloth'
+import type { FittedGarment, Strands } from '@/avatar/types'
+import { ClothLayer, layOnCloth, sameFor, wornPoints } from '@/hair/cloth'
 import { groom, ownFactor, PLAIN } from '@/hair/groom'
 import { POINTS } from '@/hair/strands'
 import { bed, model } from './setup'
@@ -51,6 +51,29 @@ describe('hair on clothes', () => {
   it('knows no cloth where none is worn', () => {
     expect(ClothLayer.build(new Float32Array(0), field)).toBeNull()
     expect(ClothLayer.build(sweater(), field)!.at(0, neck + 0.2, 0)).toBe(0)
+  })
+})
+
+describe('hair and the clothes worn now', () => {
+  const worn = (slot: FittedGarment['slot'], positions: Float32Array): FittedGarment[] => [{ id: slot, slot, layer: 2, parts: [{ mesh: { positions, indices: new Uint32Array(0) } } as FittedGarment['parts'][number]], hides: new Uint8Array(0), covers: { top: false, bottom: false } }]
+  const layer = (garments: FittedGarment[]) => ClothLayer.build(wornPoints(garments, neck), field)
+
+  it('comes down to the body when the sweater is taken off', () => {
+    const [on, off] = [curtain(40), curtain(40)]
+    const sweatered = layer(worn('top', sweater()))
+    expect(layer([])).toBeNull()
+    layOnCloth(on, 40, sweatered!, field, neck)
+    const mid = (POINTS >> 1) * 3
+    expect(field.at(on[mid], on[mid + 1], on[mid + 2])).toBeGreaterThan(field.at(off[mid], off[mid + 1], off[mid + 2]) + 0.015)
+    const points = Float32Array.from({ length: (on.length / 3) * 4 }, (_, i) => (i % 4 < 3 ? on[(i >> 2) * 3 + (i % 4)] : 0))
+    expect(sameFor(points, sweatered, null)).toBe(false)
+    expect(sameFor(points, sweatered, layer(worn('top', sweater())))).toBe(true)
+  })
+
+  it('does not care about shoes, nor about clothes it does not touch', () => {
+    expect(wornPoints(worn('shoes', sweater()), neck)).toHaveLength(0)
+    const short = new Float32Array(400).map((_, i) => [0, neck + 0.2, 0, 0][i % 4])
+    expect(sameFor(short, layer(worn('top', sweater())), null)).toBe(true)
   })
 })
 

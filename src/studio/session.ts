@@ -362,6 +362,7 @@ export class StudioSession {
         const at = this.view.garmentMesh(part)?.geometry.attributes.position
         if (at) at.needsUpdate = true
       }
+    this.hair.setGarments(garments).catch((error: unknown) => console.warn('Hair could not be laid on the clothes', error))
     this.loosen()
   }
 

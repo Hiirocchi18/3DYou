@@ -58,6 +58,7 @@ async function dress(next: Scan) {
   await hair.setSpec(spec.hair, next)
   const garments = await fitOutfit(spec.outfit, { model, positions: view.basePositions }, { scans: Object.fromEntries(next.garments.map((g) => [g.id, g])) })
   view.setGarments(garments)
+  await hair.setGarments(garments)
   view.root.position.y = soleDepth(garments)
   await view.ready
   return { frame: next.shape.macros.frame, garments: next.garments.map((g) => `${g.id} ${g.offsets.length / 3}`), hair: next.hair?.count ?? 0, beard: next.beard?.count ?? 0, notes: next.notes, eyes: next.eyes, tones: next.tones }

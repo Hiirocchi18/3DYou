@@ -2,7 +2,7 @@
 import { BodyModel } from '@/body/BodyModel'
 import type { Strands } from '@/avatar/types'
 import { transfer, type CallContext } from '@/core/rpc'
-import { ClothLayer } from './cloth'
+import { ClothLayer, sameFor } from './cloth'
 import { BodyField } from './field'
 import type { HairPiece } from './fromMesh'
 import { groom, type Groomed, type HairShape } from './groom'
@@ -10,7 +10,7 @@ import type { HairKind } from './kind'
 import { loadStyle } from './library'
 import { regrow } from './regrow'
 import { Scalp } from './scalp'
-import { firstStrands, orderStrands, shuffled } from './strands'
+import { firstStrands, orderStrands, POINTS, shuffled } from './strands'
 
 export type Layer = 'hair' | 'beard' | 'brows'
 
@@ -29,6 +29,8 @@ export interface DressJob {
   shape: HairShape
   /** Clothes that long hair lies on, see `clothPoints`. */
   cloth?: Float32Array
+  /** Nothing but the clothes has changed since the last whole answer. */
+  again?: boolean
   /** Share of the strands to work on: fewer give a quick answer while a slider moves. */
   share: number
 }
@@ -40,7 +42,8 @@ export interface ConvertJob {
 }
 
 export interface Dressed {
-  hair: Groomed
+  /** Null when the clothes have changed where no hair lies. */
+  hair: Groomed | null
   /** Grid of distances to the body, for the simulation. */
   field: BodyField | null
   cloth: ClothLayer | null
@@ -49,6 +52,8 @@ export interface Dressed {
 let model: Promise<BodyModel> | undefined
 let scalp: Scalp | undefined
 const sources = new Map<Layer, { key: string; strands: Strands; from: Float32Array }>()
+/** The clothes below the last whole hair, and some of its points. */
+let laid: { cloth: ClothLayer | null; points: Float32Array } | null = null
 /** The average body and the one worn last. */
 const fields: { body: Float32Array; field: BodyField }[] = []
 
@@ -64,6 +69,13 @@ const fieldOf = (model: BodyModel, body: Float32Array): BodyField => {
   if (fields.length > 1) fields.pop()
   fields.push({ body, field })
   return field
+}
+/** Every 17th point, which goes around all places along the strands. */
+const somePoints = ({ points, count }: Groomed): Float32Array => {
+  const n = Math.floor((count * POINTS) / 17)
+  const out = new Float32Array(n * 4)
+  for (let i = 0; i < n; i++) out.set(points.subarray(i * 68, i * 68 + 4), i * 4)
+  return out
 }
 const same = (a: Float32Array, b: Float32Array) => a.length === b.length && a.every((v, i) => v === b[i])
 
@@ -83,9 +95,12 @@ export const hairHandlers = {
     check()
     const strands = job.share < 1 ? firstStrands(source.strands, job.share) : source.strands
     const cloth = job.cloth ? ClothLayer.build(job.cloth, field) : null
-    const hair = groom(model, { strands, from: source.from, to: job.body, shape: job.shape, field, moves: job.layer === 'hair', coat: job.layer === 'hair', photo: !job.style, cloth })
+    const top = job.layer === 'hair'
+    if (top && job.again && laid && sameFor(laid.points, laid.cloth, cloth)) return { hair: null, field: null, cloth: null }
+    const hair = groom(model, { strands, from: source.from, to: job.body, shape: job.shape, field, moves: top, coat: top, photo: !job.style, cloth })
+    if (top) laid = job.share < 1 ? null : { cloth, points: somePoints(hair) }
     const { points, colors, before, behind, info, links, guides } = hair
-    return transfer({ hair, field: job.layer === 'hair' ? field : null, cloth }, [points, colors, before, behind, info, links, guides].map((a) => a.buffer))
+    return transfer({ hair, field: top ? field : null, cloth }, [points, colors, before, behind, info, links, guides].map((a) => a.buffer))
   },
 
   async convert({ pieces, body: rest }: ConvertJob, { check, progress }: CallContext): Promise<Strands> {
