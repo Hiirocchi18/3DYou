@@ -225,7 +225,7 @@ export function likeness(rgb: ArrayLike<number>, shoe: number[], other: number[]
   return far < least ? 1 : along / far
 }
 
-type Picture = Pick<Panel, 'width' | 'height' | 'color' | 'cover' | 'weight' | 'told'>
+export type Picture = Pick<Panel, 'width' | 'height' | 'color' | 'cover' | 'weight' | 'told'>
 
 /** The same sheet seen from the other side of the foot. */
 function mirrored({ width: w, height: h, color, cover, weight, told }: Picture): Picture {
@@ -288,17 +288,17 @@ function fill(top: Picture, below: Picture): Picture {
   return out
 }
 
-/** Completes the same sheet of both shoes. `usual` is the colour of a sheet that the photo shows nowhere. */
-export function completePair(pair: (Panel | null)[], usual: number[]): Picture[] {
-  const blank = (like: Panel): Picture => ({ ...like, color: new Float32Array(like.color.length), cover: new Float32Array(like.cover.length).fill(1), weight: new Float32Array(like.weight.length), told: new Float32Array(like.weight.length) })
-  const some = pair.find((p) => p !== null) as Panel
+/** Completes the same sheet of both shoes. `usual` is the colour of a sheet that the photo shows nowhere, `finish` fills what neither shoe shows. */
+export function completePair(pair: (Picture | null | undefined)[], usual: number[], finish: (picture: Picture, usual: number[]) => void = settle): Picture[] {
+  const blank = (like: Picture): Picture => ({ ...like, color: new Float32Array(like.color.length), cover: new Float32Array(like.cover.length).fill(1), weight: new Float32Array(like.weight.length), told: new Float32Array(like.weight.length) })
+  const some = pair.find((p) => p) as Picture
   const own = pair.map((p): Picture => p ?? blank(some))
   return own.map((mine, side) => {
     const other = own[1 - side]
     let picture = fill(mine, other)
     picture = fill(picture, mirrored(mine))
     picture = fill(picture, mirrored(other))
-    settle(picture, usual)
+    finish(picture, usual)
     return picture
   })
 }

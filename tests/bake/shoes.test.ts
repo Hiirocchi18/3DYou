@@ -4,6 +4,7 @@ import { averageShape, BodyModel, SKIN_VERTS } from '@/body/BodyModel'
 import type { BodyPackData } from '@/body/pack'
 import { BONE, BONES, makeRig, skinMatrices, type Rig } from '@/body/skeleton'
 import { evenLight, mainOf } from '@/bake/shoeLight'
+import { goOn } from '@/bake/shoeSock'
 import { cutStraps } from '@/bake/shoeStraps'
 import { footIn, makeRoom, moveAlong, wrap } from '@/bake/shoeWrap'
 import { skinPositions, triangulate, vertexNormals } from '@/core/mesh'
@@ -13,6 +14,24 @@ import { formsOf } from '@/fit/feet'
 import { facesOf, shapeShoe, usualShoe } from '@/fit/shoe'
 import { shodFeet } from '@/fit/shoeFoot'
 import { lastOf, shoeSkin, toRest } from '@/fit/shoePose'
+
+describe('socks', () => {
+  it('go on with their stripes around the leg and up below the trousers', () => {
+    const [width, height] = [90, 60]
+    const count = width * height
+    const picture = { width, height, color: new Float32Array(count * 3), cover: new Float32Array(count).fill(1), weight: new Float32Array(count), told: new Float32Array(count) }
+    const stripe = (y: number) => (y % 10 < 5 ? 0.6 : 0.1)
+    for (let y = 20; y < 40; y++)
+      for (let x = 30; x < 60; x++) {
+        picture.weight[y * width + x] = 1
+        picture.color.fill(stripe(y), (y * width + x) * 3, (y * width + x) * 3 + 3)
+      }
+    goOn(picture, [0.9, 0.9, 0.9])
+    for (const x of [0, 45, 89]) for (let y = 20; y < 40; y++) expect(picture.color[(y * width + x) * 3]).toBeCloseTo(stripe(y), 5)
+    // above and below there is nothing but the two colours either
+    expect([...picture.color].every((v) => Math.abs(v - 0.6) < 1e-5 || Math.abs(v - 0.1) < 1e-5)).toBe(true)
+  })
+})
 
 describe('straps', () => {
   const [width, height] = [240, 100]

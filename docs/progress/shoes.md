@@ -39,6 +39,10 @@ shoe (`shoeShare.ts`): without it 141 lost its stripe, laces and white sole. San
 The straps of 125 are read from the shoe that tells more, not from the mean of both; the edge of the insole under the arch is no
 strap, something always holds the toes, and the leather of the heel closes where the photo does not look (`shoeStraps.ts`).
 
+Socks above low shoes are a garment of the fitted shoes now (`shoeSock.ts`): the photo is laid on a tube around the ankle where the
+fitted foot is, levelled by height, and the pattern goes on around the leg and up below the trousers. Before, 145 had smeared
+socks with skin between them and the trousers, and 017 lost its stripes. `shoeSheet.ts` holds what shoes and socks share.
+
 Threads of a sock no longer colour the collar (145), and the skin under the heel does not pull a thorn out of the leather (017).
 
 A shaft lies in the layer above its boot, and the boot goes in to the leg below it (`goUnder`): both had fought for the same place
