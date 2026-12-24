@@ -29,6 +29,18 @@ Tights end inside the boot (000), and the shaft of the clothes layer comes in to
 Feet that the photo does not show get no shoes: `fitFeet` wants 45 square centimetres of foot in the picture (the pose network
 claims to see ankles that lie outside of it), and `bakeClothes` leaves out shoes that nobody saw, except the shafts of boots.
 
+Small heel drops (up to about 2 cm) are all in the sole now (`dropOf` in `fit/shoe.ts`): the foot stays level in the shoe, so the
+sole rests on the ground in every pose. Only real heels raise the foot. The fit holds on to the length of the foot and to flat
+soles much more firmly: 141 had become a short wedge in whole scans.
+
+A shaft lies in the layer above its boot, and the boot goes in to the leg below it (`goUnder`): both had fought for the same place
+and left a black fringe (066, 207).
+
+`fit/shoeStance.ts` lets heels stand in every pose: clips are made for flat feet, so 000 and 125 tip backwards on their heels in all
+poses but that of the photo. **It is tested but not wired in yet**, because that belongs in `studio/session.ts` and `dev/scan.ts`:
+after `setGarments` `this.stance = stanceOf(meshes of slot 'shoes', view.rig)` and `this.lift = this.stance.depth`; every frame, before
+`view.apply(acting)`, `standIn(this.stance, view.rig, acting.pose, acting.planted)`. The photo's own pose is left as it is.
+
 **In the middle of:** whole scans of all twelve with this code (scratch: `full.sh`, about 25 minutes), then `feet.sh` for the
 pictures from all sides in photo light and studio.
 
@@ -43,6 +55,6 @@ pictures from all sides in photo light and studio.
 
 1. (done) 066: flecks of skin along the edge of the sole: skin is pressed inside the wall of the sole as well.
 2. (done) Feet that are cut off get no shoes, and bare feet stay bare: both seen in the renderer with a changed photo of 183.
-3. 141: shoes look a little short, white sole slightly pink in photo light.
+3. 141: (length done) white sole slightly pink in photo light.
 4. 145: toe less pointed than in the photo; the socks (clothes layer) are smeared.
 5. Whole scans of all twelve in the renderer, in photo light and studio, from 45, 90 and 180 degrees.

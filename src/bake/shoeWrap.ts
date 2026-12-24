@@ -139,6 +139,24 @@ export function makeRoom(sheet: Float32Array, columns: number, rows: number, foo
   }
 }
 
+/** Distance from the skin of what is hidden below a shaft, and the height over which a boot goes there. */
+const HIDDEN = 0.0065
+const GOING = 0.012
+
+/** Lays the top of a boot close to the leg from a height on, so that the shaft that begins there lies over it everywhere. */
+export function goUnder(sheet: Float32Array, columns: number, foot: FootInShoe, from: number): void {
+  if (!foot.faces.length) return
+  const seek = skinSeeker(foot)
+  const [at, out] = [[0, 0, 0], [0, 0, 0]]
+  for (let i = (columns + 1) * 3; i < sheet.length; i += 3) {
+    const share = smoothstep(from, from + GOING, sheet[i + 1])
+    if (!share) continue
+    seek(sheet[i], sheet[i + 1], sheet[i + 2], at, out)
+    const far = out.reduce((sum, v, k) => sum + v * (sheet[i + k] - at[k]), 0)
+    if (far > HIDDEN) for (let k = 0; k < 3; k++) sheet[i + k] -= out[k] * (far - HIDDEN) * share
+  }
+}
+
 /** Weights that make an upper bend at the ankle exactly where the skin in it does, or skin comes through. At the ball it bends like its sole. */
 export function moveAlong(sheet: Float32Array, columns: number, rows: number, weights: Float32Array, { points, shares }: FootInShoe): Float32Array {
   if (!points.length) return weights

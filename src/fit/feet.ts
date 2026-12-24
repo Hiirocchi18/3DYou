@@ -11,7 +11,7 @@ import { skinPositions, vertexNormals } from '@/core/mesh'
 import { projectPoints, rasterTriangles, type PhotoCamera } from '@/core/raster'
 import { add, cross, dot, qAxis, qBasis, qFromVector, qInv, qMul, qToVector, qUnit, rotate, sub, unit, type Quat, type Vec3 } from '@/core/vec'
 import type { View } from '@/photo/types'
-import { facesOf, footForm, shapeShoe, usualShoe, type FootForm, type Shape, type ShoePlan, type Stand } from './shoe'
+import { dropOf, facesOf, footForm, shapeShoe, usualShoe, type FootForm, type Shape, type ShoePlan, type Stand } from './shoe'
 import { viewCamera } from './surface'
 
 export interface FeetInput {
@@ -169,10 +169,10 @@ export function fitFeet(input: FeetInput): FeetFit | null {
       { prior: 0, sigma: 0.09, low: -0.4, high: 0.4, step: 0.02 },
       { prior: 0, sigma: 0.07, low: -0.4, high: 0.4, step: 0.02 },
       // length of the foot against the one the body fit gave it
-      { prior: 1, sigma: 0.1, low: 0.78, high: 1.28, step: 0.015 },
+      { prior: 1, sigma: 0.05, low: 0.78, high: 1.28, step: 0.015 },
     ]
     if (bare) knobs.slice(0, 6).forEach((k, i) => i !== 1 && Object.assign(k, { prior: [0.003, 0, 0.1, 0.02, 0.003, 0.003][i], sigma: 1e-3 }))
-    const flat = Math.asin(clamp((base.heel - base.front) / 0.14, 0, 0.9))
+    const flat = Math.asin(clamp(dropOf(base) / 0.14, 0, 0.9))
     for (let i = 0; i < sides.length; i++)
       knobs.push(
         { prior: 0, sigma: 0.35, low: -1.2, high: 1.2, step: 0.02 },
@@ -238,7 +238,7 @@ export function fitFeet(input: FeetInput): FeetFit | null {
           }
           knobs.forEach((k, i) => (out[n++] = (at[i] - k.prior) / k.sigma))
           // wedges are rare: without a block the heel is hardly higher than the ball
-          out[n++] = base.block || bare ? 0 : Math.max(0, at[5] - at[4] - 0.012) / 0.008
+          out[n++] = base.block || bare ? 0 : Math.max(0, at[5] - at[4] - 0.01) / 0.003
           for (const { place } of all) {
             // the toes stand flat, unless the photo says otherwise clearly
             const normal = rotate(qMul(place.turn, qAxis(X, -place.bend)), [0, 1, 0])

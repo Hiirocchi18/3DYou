@@ -160,10 +160,16 @@ function sized(foot: FootForm, size: number): FootForm {
   return { ...foot, ankle: scaled(foot.ankle), ball: scaled(foot.ball), length: foot.length * size, fore: along(foot.fore), aft: along(foot.aft), outer: across(foot.outer), inner: across(foot.inner) }
 }
 
+/**
+ * How much higher the foot stands at the heel than at the ball. The small drop of a flat shoe is all in its sole: the foot stays
+ * level, so that the sole rests on the ground in every pose, whose feet are flat.
+ */
+export const dropOf = ({ heel, front }: Pick<ShoePlan, 'heel' | 'front'>): number => (heel - front) * smoothstep(0.018, 0.036, heel - front)
+
 export function standOf(plan: ShoePlan, bare: FootForm): Stand {
   const foot = sized(bare, plan.size)
   const zb = foot.ball[2]
-  const raise = Math.asin(clamp((plan.heel - plan.front) / Math.max(0.08, zb - 0.03), -0.1, 0.9))
+  const raise = Math.asin(clamp(dropOf(plan) / Math.max(0.08, zb - 0.03), 0, 0.9))
   const [c, s] = [Math.cos(raise), Math.sin(raise)]
   const shift = BACK + zb * c - 0.025 * s
   const onFoot = ([x, y, z]: Vec3): Vec3 => [x, plan.front + y * c - (z - zb) * s, shift + (z - zb) * c + y * s]

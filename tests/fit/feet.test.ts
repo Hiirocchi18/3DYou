@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { averageShape, BodyModel, SKIN_VERTS } from '@/body/BodyModel'
 import type { BodyPackData } from '@/body/pack'
-import { BONE, BONES, makeRig, skinMatrices, type Rig, type WorldPose } from '@/body/skeleton'
+import { BONE, BONES, makeRig, restPose, SIDES, skinMatrices, solvePose, type Rig, type WorldPose } from '@/body/skeleton'
 import { plane, rgba } from '@/core/image'
 import { skinPositions, triangulate, vertexNormals } from '@/core/mesh'
 import { readPack } from '@/core/pack'
@@ -12,6 +12,7 @@ import { formsOf, placeFeet, placeShoe, turned, type Standing } from '@/fit/feet
 import { facesOf, shapeShoe, usualShoe, type ShoePlan } from '@/fit/shoe'
 import { shodFeet } from '@/fit/shoeFoot'
 import { fromShoe, lastOf, shoeSkin, toRest } from '@/fit/shoePose'
+import { stanceOf, standIn } from '@/fit/shoeStance'
 
 const SIZE = 320
 let model: BodyModel
@@ -43,6 +44,33 @@ describe('a shoe', () => {
       // both ends of the sheets around the shoe meet
       for (const { id, columns, rows, points } of sheets)
         if (id !== 'block') for (let r = 0; r <= rows; r++) for (let k = 0; k < 3; k++) expect(points[r * (columns + 1) * 3 + k]).toBeCloseTo(points[(r * (columns + 1) + columns) * 3 + k], 4)
+    }
+  })
+
+  it('stands on heel and toes when a pose for flat feet is played', () => {
+    const forms = formsOf(model, rest, rig, SKIN_VERTS)
+    for (const plan of [...plans, { ...usualShoe(), front: 0.018, heel: 0.03 }]) {
+      const soles = SIDES.flatMap((side) => {
+        const last = lastOf(rig, plan, forms[side]!)
+        return shapeShoe(plan, forms[side]!, { columns: 48, upper: 12 }).sheets.map(({ points }) => ({ ...shoeSkin(last, points), positions: toRest(last, points) }))
+      })
+      const stance = stanceOf(soles, rig)
+      const pose = restPose(rig)
+      const lowest = () => {
+        const matrices = skinMatrices(rig, solvePose(rig, pose))
+        const [heel, toe] = [[], []] as number[][]
+        for (const { positions, bones, weights } of soles) {
+          const at = skinPositions(positions, bones, weights, matrices)
+          for (let v = 0; v < at.length / 3; v++) (weights[v * 4 + 1] > 0.6 ? toe : heel).push(at[v * 3 + 1] + stance.depth)
+        }
+        return [Math.min(...heel), Math.min(...toe)]
+      }
+      standIn(stance, rig, pose, { l: true, r: true })
+      for (const y of lowest()) expect(Math.abs(y)).toBeLessThan(0.0025)
+      // a foot that stands like that already stays as it is
+      const before = pose.hip[1]
+      standIn(stance, rig, pose, { l: true, r: true })
+      expect(pose.hip[1]).toBeCloseTo(before, 3)
     }
   })
 

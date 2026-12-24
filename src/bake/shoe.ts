@@ -17,7 +17,8 @@ import { findSeam } from './shoeSeam'
 import { drawLight, evenLight, takeLight } from './shoeLight'
 import { completePair, middleOf, shootPanels, strapsOf, type Panel, type ShoePhoto, type Surroundings } from './shoeSkin'
 import { cutStraps, sideOf } from './shoeStraps'
-import { footIn, makeRoom, moveAlong, wrap } from './shoeWrap'
+import { shaftFrom } from './shoeShaft'
+import { footIn, goUnder, makeRoom, moveAlong, wrap } from './shoeWrap'
 import { CLOTH, OTHER, SKIN } from './shot'
 import { EPS, toByte } from './texels'
 
@@ -42,9 +43,6 @@ const GAP = 6
 const LINING = 40
 /** Rows of the lining: height below the edge of the collar in rows of the upper, and distance from it. It ends turned over on itself, so that no edge stays open. */
 const INNER = [[0, 0.0012], [0, 0.0026], [1, 0.0032], [3, 0.0033], [6, 0.0033], [10, 0.0033], [12, 0.0033], [10, 0.0033]]
-/** Heights at rest between which a boot goes under the shaft that the clothes layer adds. */
-const UNDER = [0.15, 0.168]
-
 type Id = Sheet['id']
 interface Slot {
   x: number
@@ -209,7 +207,7 @@ function shoeOf(side: Side, form: FootForm, last: Last, plan: FeetFit['plan'], m
   if (open) wrap(upper.points, upper.columns, upper.rows, foot)
   else {
     makeRoom(upper.points, upper.columns, upper.rows, foot, plan.opening.back > 0.12 && top <= SHAFT)
-    if (top > SHAFT) goUnder(upper.points, upper.columns, upper.rows)
+    if (top > SHAFT) goUnder(upper.points, upper.columns, foot, shaftFrom(plan.opening) + last.stand.foot(last.stand.ankle)[1] - last.stand.ankle[1])
   }
   const along = moveAlong(upper.points, upper.columns, upper.rows, usual.weights, foot)
   sheets.push(open ? insoleOf(upper) : liningOf(upper))
@@ -231,16 +229,6 @@ function shoeOf(side: Side, form: FootForm, last: Last, plan: FeetFit['plan'], m
       if (id !== 'block') closeSeam(normals, columns, rows)
       return { id, columns, rows, points, shape: id === 'upper' ? shape : points, rest, posed, normals, faces, bones, weights }
     }),
-  }
-}
-
-/** Draws the top of a boot in, so that the shaft lies over it. */
-function goUnder(points: Float32Array, columns: number, rows: number): void {
-  const normals = vertexNormals(points, facesOf({ columns, rows }, 0, true))
-  closeSeam(normals, columns, rows)
-  for (let i = 0; i < points.length; i += 3) {
-    const deep = 0.005 * smoothstep(UNDER[0], UNDER[1], points[i + 1])
-    for (let k = 0; k < 3; k++) points[i + k] -= normals[i + k] * deep
   }
 }
 
