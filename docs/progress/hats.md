@@ -10,10 +10,13 @@ outline in the photo's camera is that of the photo; then every direction gives w
 mirrored ring by ring to the far side, shade of more than a centimetre goes into the light. `src/bake/hatOn.ts`: the hair builder gets a photo without the hat,
 with short hair where the scalp below it is, and `pressHair` keeps all strands under the cloth. `src/scan/build.ts` only calls these.
 
-**In the middle of:** first whole scans (501, 503) and their pictures.
+**New:** a beanie that sits high and leaves only a narrow arch is found too (506). The square around the head grows when what is worn on it does not fit
+(`withRoom`: 501 by a fifth, 505 to the most allowed; all people without a hat keep theirs). The stored readings are older than that.
+
+**In the middle of:** pictures of the finished avatars of 506 and 501, then 503, then the fallback from the wardrobe for 502 and 505.
 
 **Good to know**
 
-- The head view of a face in profile can miss most of the head (505): the square comes from `headOf` in `photo/vision.ts`.
+- The head view of a face in profile can miss most of the head (505): the pose is simply wrong there (shoulders above the nose).
 - When the face fills the whole photo (502), the matte takes a dark beanie for background, and no hat is found.
 - Reading a photo needs 4 GB of memory; it crashes the browser when others are at work.

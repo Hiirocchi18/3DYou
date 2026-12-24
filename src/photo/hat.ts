@@ -7,7 +7,7 @@
 import { components, gaussianBlur, morph, plane, samplePlane, type Plane } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
 import type { Cover } from './covers'
-import type { Detail, FaceResult, PosePoint, Reading, View } from './types'
+import type { Crop, Detail, FaceResult, PosePoint, Reading, View } from './types'
 
 export interface Hat {
   /** 1 on the hat, 0 beside it, on the pixels of the head view. */
@@ -37,8 +37,32 @@ const ON_TOP = -0.42
 /** Area on top of the head and width of the smallest hat, in units of the face. People without one stay below a tenth of both. */
 const LEAST_AREA = 0.28
 const LEAST_WIDTH = 0.8
+/** A beanie pulled up from the forehead leaves only a narrow arch: then it is enough that it takes this share of the head just above the forehead. Nobody without a hat has more than a tenth. */
+const LEAST_ARCH = 0.4
 /** Share of the places beside the cheeks that a hood covers. */
 const HOODED = 0.55
+
+/** The square around a head never grows by more than this. */
+const MOST_ROOM = 1.9
+
+/**
+ * The square around the head, from the pose, made large enough for what the person wears on it: a high hat, or a head in
+ * profile whose size the pose gets wrong. `matte` shows the person in the square `body`. Heads that fit keep their square.
+ */
+export function withRoom(head: Crop, matte: Plane, body: Crop): Crop {
+  const k = matte.width / (2 * body.half)
+  const heights: number[] = []
+  for (let i = -4; i <= 4; i++) {
+    // up from the middle of the head to where the person ends; a raised arm beside the head is not reached this way
+    const x = (head.cx + (i / 10) * head.half - body.cx + body.half) * k
+    let y = (head.cy - body.cy + body.half) * k
+    while (y > 0 && samplePlane(matte, x, y) > 0.5) y--
+    heights.push(head.cy - (y / k + body.cy - body.half))
+  }
+  heights.sort((a, b) => a - b)
+  const high = heights[heights.length - 3]
+  return high > head.half ? { ...head, half: Math.min(high * 1.06, head.half * MOST_ROOM) } : head
+}
 
 /** Where the head lies in a view, from the marks of the face or, for faces that turn away, from the pose. */
 export function headFrame({ crop, size }: Pick<View, 'crop' | 'size'>, face: FaceResult | null, pose: PosePoint[]): HeadFrame | null {
@@ -77,7 +101,7 @@ export function findHat(view: View, face: FaceResult | null, pose: PosePoint[]):
       if (!inside(i) || d > LOWEST) continue
       const own = classes.hair.data[i] + classes.bodySkin.data[i] + classes.faceSkin.data[i]
       // further down cloth is a collar, a scarf or a shirt
-      thing.data[i] = 1 - own - (d > CLOTH_LOWEST ? classes.clothes.data[i] : 0)
+      thing.data[i] = 1 - own - classes.clothes.data[i] * smoothstep(CLOTH_LOWEST, CLOTH_LOWEST + 0.35, d)
     }
   // thin bridges, such as the rim of doubt around hair or the arm of glasses, join nothing
   const thin = Math.max(1, tall * 0.035)
@@ -100,10 +124,11 @@ export function findHat(view: View, face: FaceResult | null, pose: PosePoint[]):
   const all = [...chosen].map((id) => count.get(id)!)
   const area = all.reduce((sum, c) => sum + c.area, 0) / (tall * tall)
   const width = Math.max(...all.map((c) => c.to)) - Math.min(...all.map((c) => c.from))
-  if (!all.length || area < LEAST_AREA || width < LEAST_WIDTH || hooded(view, frame)) return null
+  if (!all.length || hooded(view, frame)) return null
+  if ((area < LEAST_AREA || width < LEAST_WIDTH) && !arched(labels, chosen, size, frame)) return null
 
   // back to the full size, but not beyond what is a thing
-  const near = morph({ width: size, height: size, data: Float32Array.from(labels, (l) => (chosen.has(l) ? 1 : 0)) }, thin + 1.5)
+  const near = morph({ width: size, height: size, data: Float32Array.from(labels, (l) => (chosen.has(l) ? 1 : 0)) }, 2 * thin + 2)
   const rough = { width: size, height: size, data: near.data.map((v, i) => (v > 0.5 && thing.data[i] > 0.5 ? 1 : 0)) }
   return { mask: whole(rough, view, frame), view: { crop: view.crop, size }, unit: tall / TALL }
 }
@@ -112,6 +137,19 @@ export function findHat(view: View, face: FaceResult | null, pose: PosePoint[]):
 function shrink(mask: Plane, radius: number): Plane {
   const out = morph({ ...mask, data: mask.data.map((v) => (v > 0.5 ? 0 : 1)) }, radius)
   return { ...out, data: out.data.map((v) => 1 - v) }
+}
+
+/** Whether the hat closes over the forehead from one side to the other, where every other head has hair or skin. */
+function arched(labels: ArrayLike<number>, chosen: Set<number>, size: number, { x, y, down, tall }: HeadFrame): boolean {
+  let [sum, n] = [0, 0]
+  for (let d = -0.75; d < -0.54; d += 0.03)
+    for (let a = -0.4; a < 0.41; a += 0.04) {
+      const [px, py] = [Math.round(x + (down[0] * d + down[1] * a) * tall), Math.round(y + (down[1] * d - down[0] * a) * tall)]
+      if (px < 0 || py < 0 || px >= size || py >= size) continue
+      n++
+      if (chosen.has(labels[py * size + px])) sum++
+    }
+  return n > 0 && sum / n > LEAST_ARCH
 }
 
 /** A hood goes on beside both cheeks. It belongs to the clothes. */

@@ -9,6 +9,7 @@ import { FACE_UNITS } from '@/body/sliders'
 import { guidedFilter, resizePlane, type Plane, type Rgba } from '@/core/image'
 import { assetUrl } from '@/core/load'
 import { DOUBT, eachOnce, giveHands, ownHands, reachFor, withArmsOf, type FoundHand, type Hands } from './arms'
+import { withRoom } from './hat'
 import { loadModel } from './models'
 import { pixelsPerMetre } from './scale'
 import type { ClassMap, Crop, Detail, FaceResult, NormalMap, PersonBox, Portrait, PosePoint, Reading } from './types'
@@ -487,10 +488,10 @@ export async function readPhoto(photo: Source, { person, focal = null, onStep = 
   const [left, top] = placeIn(rough, x0 / 512, y0 / 512)
   const [right, bottom] = placeIn(rough, (x1 + 1) / 512, (y1 + 1) / 512)
   const bodyCrop: Crop = { cx: (left + right) / 2, cy: (top + bottom) / 2, half: Math.max(bottom - top, right - left) * 0.54 }
-  const headCrop = headOf(pose)
   const bodyImage = cut(photo, bodyCrop, BODY_SIZE).image
-  const headImage = cut(photo, headCrop, HEAD_SIZE).image
   const bodyMatte = await outlineIn(photo, bodyCrop, BODY_SIZE, 768)
+  const headCrop = withRoom(headOf(pose), bodyMatte, bodyCrop)
+  const headImage = cut(photo, headCrop, HEAD_SIZE).image
   onStep('outline', 0.6)
   const headMatte = await outlineIn(photo, headCrop, HEAD_SIZE, 512)
   check()

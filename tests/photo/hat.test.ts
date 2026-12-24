@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { plane, rgba } from '@/core/image'
-import { findHat, hatAsHair, hatCover } from '@/photo/hat'
+import { findHat, hatAsHair, hatCover, withRoom } from '@/photo/hat'
 import type { PosePoint, View } from '@/photo/types'
 
 const SIZE = 256
@@ -51,5 +51,23 @@ describe('hats in the photo', () => {
     const cover = hatCover(hat, { x: 0, y: 0, scale: 2 })
     expect(cover(256, 170)).toBeGreaterThan(0.95)
     expect(cover(256, 280)).toBe(0)
+  })
+
+  it('finds a beanie that is pulled up to the hairline, and none on a head with thin doubt around it', () => {
+    // the network is only sure of a narrow arch: hair or nothing above it
+    const arch = (depth: number) => head('faceSkin', 0, (x, y) => (Math.hypot((x - 128) / 42, (y - 130) / 60) < 1 && Math.hypot((x - 128) / (42 - depth), (y - 130) / (60 - depth)) > 1 && y < 150 ? 'other' : null))
+    expect(findHat(arch(16), null, pose)).not.toBeNull()
+    expect(findHat(arch(3), null, pose)).toBeNull()
+  })
+
+  it('makes room for high hats and leaves the square around every other head as it is', () => {
+    const body = { cx: 500, cy: 500, half: 500 }
+    const matte = (top: number) => ({ width: 100, height: 100, data: Float32Array.from({ length: 10000 }, (_, i) => (i / 100 >= top / 10 && Math.abs((i % 100) - 50) < 12 ? 1 : 0)) })
+    const square = { cx: 500, cy: 300, half: 100 }
+    expect(withRoom(square, matte(220), body)).toBe(square)
+    const wide = withRoom(square, matte(150), body)
+    expect(wide.cy - wide.half).toBeLessThan(150)
+    expect(wide.half).toBeLessThan(180)
+    expect(withRoom(square, matte(0), body).half).toBeCloseTo(190)
   })
 })
