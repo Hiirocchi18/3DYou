@@ -66,7 +66,11 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
 
   // the widest hidden stretch of every row and what lies at its two ends
   const gaps = Array.from({ length: H }, (_, r) => widest(known, r * W, W))
-  const endOf = (i: number): End => ({ label: seen[i], near: [0, 1, 2].map((k) => tone[i * 3 + k]), wide: [0, 1, 2].map((k) => wide[i * 3 + k]) })
+  const endOf = (i: number): End => {
+    const [near, far] = [tone, wide].map((t) => Array.from(t.subarray(i * 3, i * 3 + 3)))
+    const own = usual[seen[i]]
+    return look.mixed[i] && own && apart(near, own) > 14 ? { label: seen[i], near: own, wide: own } : { label: seen[i], near, wide: far }
+  }
   const ends = [0, 1].map((e) =>
     gaps.map((g, r) => {
       if (!g) return null
@@ -78,12 +82,18 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
   const plan = matched(profiles.map((p) => sections(p, limb)), H)
   const toneAt = (e: number, r: number, g: number): End | null => {
     // a slanted hem: take the tone of this garment from the nearest row that shows it
-    for (let d = 0; d < H; d++)
+    let first: End | null = null
+    let until = H
+    for (let d = 0; d < until; d++)
       for (const q of [r - d, r + d]) {
         const end = ends[e][q]
-        if (end?.label === g) return end
+        if (end?.label !== g) continue
+        // above a crossed arm only the shirt of an open jacket may be left: a few rows on is the jacket
+        if (!d || !usual[g] || apart(end.near, usual[g]) < OTHER) return end
+        if (!first) until = Math.min(H, d + 40)
+        first ??= end
       }
-    return null
+    return first
   }
   const around = (r: number) => {
     for (let d = 1; d < H; d++) for (const q of [r - d, r + d]) if (gaps[q] && gaps[q].count < 0.8 * W) return gaps[q]
@@ -112,6 +122,8 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
     if (!p) {
       p = [toneAt(0, r, g), toneAt(1, r, g)]
       if (g >= 0) p = agreed(p[0], p[1], usual[g], roll.part === TRUNK ? smoothstep(0.15, 0.06, r * CELL) : 0, (c) => Math.max(share(r, g, c), share(r, g, c, 1)))
+      // cloth that a lamp bleached at the edge of the visible part stays there
+      p = p.map((e) => (e && (e.soft || !gaps[r]) && e.near[1] > e.wide[1] && apart(e.near, e.wide) > GLARE ? { ...e, near: e.wide } : e)) as typeof p
       cache.set(key, p)
     }
     return p
@@ -266,11 +278,13 @@ function bridge({ roll, known, mixed }: Look, label: Int8Array, tone: Float32Arr
     if (own && apart(near, own) > 14 && (mixed[i] || usual.some((other, g) => g !== label[i] && apart(near, other) < 0.6 * apart(near, own)))) return own
     return own && apart(near, own) > apart(far, own) + 4 ? (apart(far, own) < 12 ? own : far) : near
   }
+  const turns = turnsOf(known, label, W, H, calm)
   for (let c = 0; c < W; c++) {
     let last = -1
     for (let r = 0; r < H; r++) {
       const i = r * W + c
       if (!known[i]) continue
+      const turn = turns.get(i)
       if (last >= 0 && r - last > 1 && r - last <= BRIDGE)
         for (let q = last + 1; q < r; q++) {
           const j = q * W + c
@@ -287,12 +301,59 @@ function bridge({ roll, known, mixed }: Look, label: Int8Array, tone: Float32Arr
             }
           }
           label[j] = label[t < 0.5 ? a : b]
-          const [one, two] = label[a] === label[b] ? [calm(a), calm(b)] : [calm(t < 0.5 ? a : b), calm(t < 0.5 ? a : b)]
+          const whole = turn === undefined ? null : calm(t < turn ? a : b)
+          const [one, two] = whole ? [whole, whole] : label[a] === label[b] ? [calm(a), calm(b)] : [calm(t < 0.5 ? a : b), calm(t < 0.5 ? a : b)]
           for (let k = 0; k < 3; k++) tone[j * 3 + k] = one[k] * (1 - t) + two[k] * t
         }
       last = r
     }
   }
+}
+
+/** An edge that differs this much from the cloth behind it is glare, and does not fade into the hidden side. */
+const GLARE = 16
+/** Colours further apart than this are two cloths of one garment, as an open jacket and its shirt. */
+const OTHER = 25
+
+/**
+ * Where one cloth of a garment ends and the next begins behind a crossed arm. Their border runs straight from where it is
+ * above to where it is below. Fraction of the way down, by the first cell that shows again.
+ */
+function turnsOf(known: Uint8Array, label: Int8Array, W: number, H: number, calm: (i: number) => ArrayLike<number>): Map<number, number> {
+  const turns = new Map<number, number>()
+  const above = new Int32Array(W).fill(-1)
+  for (let r = 0; r < H; r++) {
+    // the hidden stretch that ends in this row or close to it, per column
+    for (let c = 0; c < W; c++) {
+      const i = r * W + c
+      if (!known[i]) continue
+      const a = above[c]
+      above[c] = r
+      if (a < 0 || r - a < 2 || r - a > BRIDGE || label[a * W + c] !== label[i] || label[i] < 0) continue
+      if (apart(calm(a * W + c), calm(i)) > OTHER) turns.set(i, a)
+    }
+  }
+  const columns = new Map<number, number>()
+  for (const [i, a] of turns) columns.set(i % W, Math.max(columns.get(i % W) ?? 0, i - a))
+  for (const [i, a] of turns) {
+    const [top, c] = [calm(a * W + (i % W)), i % W]
+    // on which side the upper cloth goes on, and how far it is to the ends of this stretch
+    const reach = [-1, 1].map((way) => {
+      let d = 1
+      while (d < W / 4 && columns.has((c + way * d + W) % W)) d++
+      const next = (c + way * d + W) % W
+      let q = a
+      while (q >= 0 && !(known[q * W + next] && label[q * W + next] === label[i])) q--
+      let below = (i / W) | 0
+      while (below < H && !(known[below * W + next] && label[below * W + next] === label[i])) below++
+      const like = (row: number) => row >= 0 && row < H && apart(calm(row * W + next), top) < OTHER / 2
+      return { d, upper: like(q) && like(below) }
+    })
+    const [left, right] = reach
+    const upper = left.upper && right.upper ? 1 : left.upper ? right.d / (left.d + right.d) : right.upper ? left.d / (left.d + right.d) : 0.5
+    turns.set(i, upper)
+  }
+  return turns
 }
 
 /** The nearest cell of the same row that the photo shows, up to a hand's width away, or -1. */

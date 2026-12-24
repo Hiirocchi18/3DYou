@@ -114,6 +114,7 @@ function quilt({ look, label, garment, fill, detail, tone, down, up }: Work): vo
     }
   }
   if (shown < 200 || last < 0) return
+  withoutTrim(clean, tone, shown)
   const now = detail.slice()
   const busy = edgeEnergy(detail, clean, W, H)
   const calm = quantile(busy, clean, 0.4)
@@ -404,6 +405,20 @@ function edgeEnergy(detail: Float32Array, clean: Uint8Array, W: number, H: numbe
       out[i] = Math.abs(detail[x * CHANNELS] - detail[i * CHANNELS]) + Math.abs(detail[y * CHANNELS] - detail[i * CHANNELS])
     }
   return blur(out, W, H, 1)
+}
+
+/** Distance in tone (lightness counts less) from which on cloth is a trim, and the largest share that one has of a garment. */
+const FAR = 12
+const TRIM = 0.08
+
+/** Takes out narrow collars, cuffs and badges of another colour. A second cloth, as the shirt in a jacket, stays. */
+function withoutTrim(clean: Uint8Array, tone: Float32Array, shown: number): void {
+  const middle = [0, 1, 2].map((k) => quantile(Float32Array.from(clean, (_, i) => tone[i * 3 + k]), clean, 0.5))
+  const far: number[] = []
+  clean.forEach((yes, i) => {
+    if (yes && Math.hypot(...middle.map((m, k) => tone[i * 3 + k] - m)) > FAR) far.push(i)
+  })
+  if (far.length < TRIM * shown) for (const i of far) clean[i] = 0
 }
 
 /** Takes out buttons, zips, pockets and prints: they sit in one place and must not turn up again on the back. */
