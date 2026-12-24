@@ -4,9 +4,11 @@ import type { Vec3 } from '@/core/vec'
 import type { LidCurves } from './lids'
 import { random } from './textures'
 
-const UPPER = 120
-const LOWER = 62
+const UPPER = 130
+const LOWER = 64
 const RINGS = 6
+/** Neighbouring hairs lean towards each other in small tufts of about so many. */
+const TUFT = 3.4
 
 /** Eyelashes hair by hair, rooted on the lids and laid out anew whenever these move. */
 export class Lashes {
@@ -15,8 +17,8 @@ export class Lashes {
   readonly color = uniform(new Color('#0f0a08'))
   /** 1 is natural. */
   length = 1
-  /** How thick the hairs are where they leave the lid: dense lashes merge into a dark line there. */
-  roots = 0.5
+  /** How long, thick and dense they are, from hardly any to a dark line along the lid. A half is usual. */
+  fullness = 0.5
   private readonly positions: Float32Array
   private readonly normals: Float32Array
   private readonly seeds: Float32Array
@@ -64,12 +66,11 @@ export class Lashes {
 
   /** `centres` are those of the two eyeballs. */
   place(lids: LidCurves, centres: readonly Vec3[]): void {
-    const { positions, normals, seeds } = this
+    const { positions, normals, seeds, fullness } = this
     const radii = this.geometry.attributes.uv.array as Float32Array
     const root: Vec3 = [0, 0, 0]
     const before: Vec3 = [0, 0, 0]
     const after: Vec3 = [0, 0, 0]
-    const back: Vec3 = [0, 0, 0]
     let h = 0
     let w = 0
     for (let s = 0; s < 2; s++) {
@@ -84,13 +85,13 @@ export class Lashes {
           const s1 = seeds[h * 4 + 1]
           const s2 = seeds[h * 4 + 2]
           const s3 = seeds[h * 4 + 3]
-          const u = (i + 0.2 + s0 * 0.6) / count // 0 inner to 1 outer corner
-          const from = upper ? 0.06 + u * 0.93 : 0.16 + u * 0.8
+          const u = (i + s0) / count // 0 inner to 1 outer corner
+          const from = upper ? 0.07 + u * 0.92 : 0.2 + u * 0.76
           const t = lids.along(s, upper ? 0 : 1, from)
-          lids.onLid(s, 3 + s1 * 0.4, t, root)
+          // two or three uneven rows
+          lids.onLid(s, 2.75 + s1 * 0.75, t, root)
           lids.onLid(s, 3, t - 0.02, before)
           lids.onLid(s, 3, t + 0.02, after)
-          lids.onLid(s, 2.2, t, back)
           // frame at the root: along the lid towards the outer corner, out of the eye, and up
           const sign = upper ? 1 : -1
           let tx = (after[0] - before[0]) * sign
@@ -117,25 +118,31 @@ export class Lashes {
             uy = -uy
             uz = -uz
           }
-          // longest in the outer third, short at the inner corner
-          const shape = upper ? 0.5 + 0.5 * Math.sin(Math.PI * Math.min(1, 0.12 + u * 0.72)) : 0.6 + 0.4 * Math.sin(Math.PI * u)
-          const size = (upper ? 0.0086 : 0.0042) * shape * (0.72 + s2 * 0.4) * this.length
-          // hairs lean outwards in the outer half and gather a little in clumps
-          const lean = (u - 0.34) * (upper ? 1.05 : 0.7) + (s3 - 0.5) * 0.28 + Math.sin(u * 60) * 0.06
-          const rise = upper ? -0.42 + u * 0.12 : -0.05
-          const curl = upper ? 1.2 + s1 * 0.3 : 0.75
-          const thick = (upper ? 0.000058 : 0.00004) * (0.8 + s2 * 0.4)
+          // the hairs of a tuft meet at its middle, a little before their tips
+          const tuft = Math.floor((i + 0.6 * s0) / TUFT)
+          const chance = seeds[(tuft * 7 + s * 31 + (upper ? 0 : 13)) % seeds.length]
+          const gather = ((tuft + 0.5) * TUFT - i - s0) / TUFT
+          // longest in the outer third, short at the inner corner; young hairs between the grown ones
+          const shape = upper ? 0.42 + 0.58 * Math.sin(Math.PI * Math.min(1, 0.1 + u * 0.72)) : 0.55 + 0.45 * Math.sin(Math.PI * (0.1 + 0.8 * u))
+          const grown = s2 < 0.22 ? 0.45 + s3 * 0.3 : 0.8 + s2 * 0.25
+          const size = (upper ? 0.0066 + 0.003 * fullness : 0.0031 + 0.0016 * fullness) * shape * grown * this.length
+          const lean = (u - 0.36) * (upper ? 1.15 : 0.8) + (chance - 0.5) * 0.34 + (s3 - 0.5) * 0.2
+          // they leave the lid forwards and a little down, and then curve up
+          const rise = (upper ? -0.72 + u * 0.1 : -0.12) + (s1 - 0.5) * 0.24
+          const curl = (upper ? 1.18 : 0.8) + (chance - 0.5) * 0.3
+          const thick = (upper ? 0.00003 : 0.000024) * (0.6 + 0.8 * fullness) * (s2 < 0.22 ? 0.7 : 1)
           let px = root[0]
           let py = root[1]
           let pz = root[2]
           for (let r = 0; r < RINGS; r++) {
             const a = r / (RINGS - 1)
-            const angle = rise + curl * a * (0.3 + 0.7 * a)
+            const angle = rise + curl * a * (0.35 + 0.65 * a)
             const c = Math.cos(angle)
             const e = Math.sin(angle)
-            let dx = ox * c + ux * e + tx * lean
-            let dy = oy * c + uy * e + ty * lean
-            let dz = oz * c + uz * e + tz * lean
+            const side = lean + gather * 0.5 * a
+            let dx = ox * c + ux * e + tx * side
+            let dy = oy * c + uy * e + ty * side
+            let dz = oz * c + uz * e + tz * side
             l = Math.hypot(dx, dy, dz) || 1
             dx /= l
             dy /= l
@@ -146,7 +153,7 @@ export class Lashes {
               py += dy * step
               pz += dz * step
             }
-            const radius = thick * (1 - a * a * 0.85) * (1 + (upper ? 3.4 : 0.8) * this.roots * Math.max(0, 1 - 4 * a))
+            const radius = thick * (1 - a * a * 0.8) * (1 + (upper ? 3.2 : 0.8) * fullness * Math.max(0, 1 - 4 * a))
             // two directions across the hair
             const bx = dy * tz - dz * ty
             const by = dz * tx - dx * tz

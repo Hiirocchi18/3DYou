@@ -226,13 +226,13 @@ export type Gaze = { yaw: number; pitch: number }
 export const sightOf = ({ yaw, pitch }: Gaze, headTurn: Quat): Vec3 => rotate(headTurn, [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)])
 
 /**
- * Where the eyes look, from the centres of the irises: angles relative to the head, yaw towards the
- * avatar's own left, pitch up.
+ * Where the eyes look, from the centres of the irises among the landmarks: angles relative to the head, yaw
+ * towards the avatar's own left, pitch up.
  */
-export function fitGaze(face: FaceResult, camera: PhotoCamera, eyes: { l: Vec3; r: Vec3 }, radius: number, headTurn: Quat): Gaze {
+export function fitGaze(points: Float32Array, camera: PhotoCamera, eyes: { l: Vec3; r: Vec3 }, radius: number, headTurn: Quat): Gaze {
   const look: Vec3[] = []
   for (const [centre, id] of [[eyes.r, 468], [eyes.l, 473]] as const) {
-    const ray = unit([(face.points[id * 3] - camera.cx) / camera.focal, -(face.points[id * 3 + 1] - camera.cy) / camera.focal, -1])
+    const ray = unit([(points[id * 3] - camera.cx) / camera.focal, -(points[id * 3 + 1] - camera.cy) / camera.focal, -1])
     const along = dot(ray, centre)
     const miss = sub(mul(ray, along), centre)
     const off = len(miss)

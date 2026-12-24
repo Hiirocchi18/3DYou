@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { luminance } from '@/core/image'
 import type { Vec3 } from '@/core/vec'
-import { unmixEye } from '@/scan/unmix'
+import { lightEyes, unmixEye, type EyePlace } from '@/scan/unmix'
 
 const PARTS: Record<'white' | 'iris' | 'pupil' | 'skin' | 'lashes', Vec3> = { white: [0.3, 0.27, 0.25], iris: [0.03, 0.06, 0.08], pupil: [0.004, 0.004, 0.004], skin: [0.45, 0.25, 0.17], lashes: [0.03, 0.02, 0.014] }
 
@@ -56,12 +56,20 @@ function photograph(radius: number, blur: number, { lamp, pupil = 0.36, iris = P
   return { colour, place: { opening, iris: [cx, cy] as [number, number], radius } }
 }
 
+type Colours = { white: Vec3; iris: Vec3; pupil: Vec3 }
+
+/** The parts of a single eye that decides on its own whether it is a dark one. */
+function read(colour: (x: number, y: number) => Vec3, place: EyePlace, usual: Colours) {
+  const { settle, ...parts } = unmixEye(colour, place, usual)
+  return { ...parts, ...settle(1 - lightEyes(parts.iris, parts.white)) }
+}
+
 describe('small eyes', () => {
   const usual = { white: [0.28, 0.26, 0.24] as Vec3, iris: [0.05, 0.024, 0.01] as Vec3, pupil: [0.004, 0.004, 0.004] as Vec3 }
   for (const [radius, blur] of [[3.5, 0.8], [6, 1], [18, 1.2]])
     it(`tell the colour of an iris of ${radius} pixels`, () => {
       const { colour, place } = photograph(radius, blur)
-      const { white, iris, lashes, above, glint } = unmixEye(colour, place, usual)
+      const { white, iris, lashes, above, glint } = read(colour, place, usual)
       // a blue iris in a frame of skin looks brown in single pixels
       expect(iris[2]).toBeGreaterThan(iris[0] * 1.5)
       expect(luminance(...iris) / luminance(...PARTS.iris)).toBeGreaterThan(0.7)
@@ -76,7 +84,7 @@ describe('small eyes', () => {
   for (const radius of [5, 14])
     it(`show where a lamp shines on an iris of ${radius} pixels`, () => {
       const { colour, place } = photograph(radius, 0.9, { lamp: { at: [0.35, 0.2], radius: 0.2, colour: [1.4, 1.4, 1.4] } })
-      const { iris, glint } = unmixEye(colour, place, usual)
+      const { iris, glint } = read(colour, place, usual)
       expect(glint!.at[0]).toBeCloseTo(0.35, 0)
       expect(Math.hypot(glint!.at[0] - 0.35, glint!.at[1] - 0.2)).toBeLessThan(0.15)
       const power = 1.4 * Math.PI * (0.2 * radius) ** 2
@@ -90,7 +98,7 @@ describe('small eyes', () => {
     it(`do not take the sky in a brown eye of ${radius} pixels for blue`, () => {
       const brown: Vec3 = [0.045, 0.02, 0.009]
       const { colour, place } = photograph(radius, 0.8, { iris: brown, pupil: 0.3, lamp: { at, radius: 0.4, colour: [0.03, 0.05, 0.1] } })
-      const { iris, glint } = unmixEye(colour, place, usual)
+      const { iris, glint } = read(colour, place, usual)
       expect(iris[0] / iris[2]).toBeGreaterThan(2)
       expect(luminance(...iris) / luminance(...brown)).toBeGreaterThan(0.6)
       expect(luminance(...iris) / luminance(...brown)).toBeLessThan(1.6)
@@ -101,8 +109,19 @@ describe('small eyes', () => {
   for (const pupil of [0.2, 0.42])
     it(`tell how wide a pupil of ${pupil} is`, () => {
       const { colour, place } = photograph(10, 0.9, { iris: [0.12, 0.15, 0.16], pupil })
-      const { aperture, glint } = unmixEye(colour, place, usual)
+      const { aperture, glint } = read(colour, place, usual)
       expect(Math.abs(aperture - pupil)).toBeLessThan(0.07)
       expect(glint).toBeNull()
     })
+
+  it('know light irises from dark ones that mirror the sky, in light of any colour', () => {
+    const lamps: Vec3[] = [[1, 1, 1], [1.3, 0.95, 0.6], [0.7, 0.9, 1.3]]
+    const white: Vec3 = [0.56, 0.52, 0.49]
+    const judge = (own: Vec3, lamp: Vec3) => lightEyes(own.map((v, c) => v * lamp[c]) as Vec3, white.map((v, c) => v * lamp[c]) as Vec3)
+    for (const lamp of lamps) {
+      for (const blue of [[0.08, 0.12, 0.15], [0.12, 0.13, 0.12], [0.2, 0.24, 0.24]] as Vec3[]) expect(judge(blue, lamp)).toBeGreaterThan(0.8)
+      // brown, brown below a white sky, and black below a blue one
+      for (const brown of [[0.1, 0.045, 0.02], [0.13, 0.09, 0.07], [0.05, 0.05, 0.08]] as Vec3[]) expect(judge(brown, lamp)).toBeLessThan(0.2)
+    }
+  })
 })

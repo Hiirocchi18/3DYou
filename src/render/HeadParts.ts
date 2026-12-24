@@ -46,6 +46,8 @@ export class HeadParts {
   private readonly eyes: { mesh: Mesh; material: EyeMaterial; centre: Vec3; radius: number }[] = []
   private readonly lids: LidCurves
   private readonly lashes = new Lashes()
+  /** How far the lashes have the colour of the brows instead of the usual dark one. */
+  private fair = 0
   private readonly centres: Vec3[] = []
   private readonly tear: { geometry: BufferGeometry; positions: Float32Array; normals: Float32Array }
   private readonly shade = new LidShade()
@@ -134,7 +136,7 @@ export class HeadParts {
       this.eyes.push({ mesh, material, centre: this.centres[s], radius: 0.015 })
     }
     this.add(this.lashes.geometry, this.lashes.material, 'lashes').renderOrder = 3
-    this.tear = this.buildTear()
+    this.tear = this.buildTear(studio)
     const shade = this.add(this.shade.geometry, this.shade.material, 'eye shade')
     shade.renderOrder = 0.5
     shade.receiveShadow = false
@@ -184,13 +186,14 @@ export class HeadParts {
   }
 
   /** The line of tears on the lower lid: a tiny concave fillet between lid and eyeball that catches light. */
-  private buildTear() {
+  private buildTear(studio: Node<'float'>) {
     const strip = this.strip(LID_STEPS + 1, TEAR_ROWS)
     const material = buildTearlineNodeMaterial({ name: 'Tears' }, { tearline_opacity: 0.5 })
     material.side = DoubleSide
     material.roughness = 0.12
     material.clearcoat = 0
-    material.opacityNode = (material.opacityNode as Node<'float'>).mul(float(1).sub(smoothstep(0, 1, uv().y)))
+    // the photo shows the wet edge of the lid with everything else
+    material.opacityNode = (material.opacityNode as Node<'float'>).mul(float(1).sub(smoothstep(0, 1, uv().y))).mul(studio)
     const mesh = this.add(strip.geometry, material, 'tears')
     mesh.renderOrder = 1
     mesh.receiveShadow = false
@@ -298,10 +301,12 @@ export class HeadParts {
   setScan(scan: Pick<Scan, 'eyes' | 'shade'> | null): void {
     this.mouthShade.value.setRGB(...(scan?.shade?.mouth ?? TEETH))
     this.deep.value.setRGB(...(scan?.shade?.deep ?? DEEP))
-    this.lashes.roots = scan?.eyes.lashes ?? 0.5
+    this.lashes.fullness = scan?.eyes.lashes ?? 0.5
+    // in a photo, light lashes are hardly there
+    this.fair = Math.max(0, 1 - 2.4 * this.lashes.fullness)
     this.eyes.forEach(({ material }, s) => {
       material.setMeasured(scan?.eyes ?? null)
-      if (scan) material.setPhoto(scan.shade?.eyes[s] ?? OPEN, scan.shade?.glints[s] ?? null)
+      if (scan) material.setPhoto(scan.shade?.eyes[s] ?? OPEN, scan.shade?.glints[s] ?? null, scan.shade?.looks?.[s] ?? null)
     })
   }
 
@@ -310,7 +315,7 @@ export class HeadParts {
     // half is natural, one is mascara
     const m = spec.makeup.lashes
     this.lashes.length = 0.62 + m * 0.76
-    this.lashes.color.value.set('#1c120c').lerp(new Color('#040303'), m)
+    this.lashes.color.value.set('#100b08').lerp(new Color().setRGB(...browColor), 0.85 * this.fair).lerp(new Color('#040303'), Math.max(0, 2 * m - 1))
     if (spec.makeup.brows.color) this.browColor.value.set(spec.makeup.brows.color)
     else this.browColor.value.setRGB(...browColor)
     this.browAmount.value = 0.85 + spec.makeup.brows.amount * 0.6

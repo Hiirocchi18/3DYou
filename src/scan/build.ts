@@ -14,13 +14,13 @@ import { behindHairline } from '@/bake/roots'
 import { bakeSkin, beardShare } from '@/bake/skin'
 import { unroll } from '@/bake/unroll'
 import { averageShape, SKIN_VERTS, type BodyModel, type Expression } from '@/body/BodyModel'
-import { eyeOf } from '@/body/eyes'
+import { eyeOf, PUPIL } from '@/body/eyes'
 import { BONE, BONES, skinMatrices, toPose, TWISTS } from '@/body/skeleton'
 import { RenderSurface } from '@/body/surface'
 import { distanceTo, linearToLab, samplePlane, srgbToLinear, type Plane, type Rgba } from '@/core/image'
 import { skinPositions, triangulate } from '@/core/mesh'
 import { projectPoints, rasterTriangles, type PhotoCamera } from '@/core/raster'
-import { rotate, type Vec3 } from '@/core/vec'
+import { rotate, type Quat, type Vec3 } from '@/core/vec'
 import { fitBody, uprightOf } from '@/fit/body'
 import { fitCloth, type ClothFit } from '@/fit/cloth'
 import { fitFace, fitGaze, sightOf } from '@/fit/face'
@@ -34,7 +34,7 @@ import { joinHead } from '@/fit/neck'
 import { settleLips } from '@/fit/lips'
 import { fitPortrait, type CloseUp } from '@/fit/portrait'
 import { shodFeet } from '@/fit/shoeFoot'
-import { fitSkin } from '@/fit/skin'
+import { fitSkin, OPENINGS } from '@/fit/skin'
 import { fitSkirt } from '@/fit/skirt'
 import { materialMap, measureSurface, viewCamera, type MeasuredSurface } from '@/fit/surface'
 import { readWorn, type Worn } from '@/fit/worn'
@@ -47,6 +47,7 @@ import { measureBody } from '@/body/measure'
 import type { ScanAnswers } from '.'
 import { MouthOpening } from '@/render/mouthLight'
 import { faceColours, type MouthShot } from './colours'
+import { lookOnEye } from './eyeLook'
 import { glintOf, usualGlint } from './glint'
 import { movedWorld, placeInWorld, turnOf } from './frame'
 import { measuredTapes, type Tape } from './marks'
@@ -56,6 +57,8 @@ const STRANDS = 48000
 const SKIN_MAP = 2048
 /** Hair shorter than this is drawn on the scalp as well. */
 const CROPPED = 0.013
+/** Radius of an iris in pixels from which on the photo shows the shape of what shines on it. */
+const LARGE = 9
 const HAND = /^(hand|thumb|index|middle|ring|pinky)/
 
 export interface BuildAssets {
@@ -90,6 +93,8 @@ interface Body extends Fit {
   body: MeasuredSurface
   residual: Float32Array
 }
+
+type PortraitSkin = SkinPhoto & { share: Float32Array }
 
 export class ScanBuilder {
   private body!: Body
@@ -263,20 +268,9 @@ export class ScanBuilder {
     const { rig, world } = b.state
     const seen = (id: number) => reading.pose[id].visibility
     const placement = placeInWorld(rig, world, uprightOf(b.state), Math.min(1, Math.max(seen(27), seen(28)) * 1.3), b.points)
-    const colours = face && faceColours(face, detail, shot, light.light, cast.brows, this.betweenLips())
-    const closer = near && faceColours(near.face!, near.detail, near.shot, near.light, near.cast.brows, null)
-    const best = closer && closer.sharpness > (colours?.sharpness ?? 0) ? closer : colours
+    const { gaze, eyes, shade, lips, brows } = this.features(shot, tone, cast.brows, near, placement.turn)
     const hair = strands.hair ? meanColour(strands.hair) : null
-    const [left, right] = (['l', 'r'] as const).map((side) => eyeOf(model, b.own.posed, side))
     const scale = photo.width / reading.width
-    const headTurn = turnOf(rig, world, 'head')
-    const gaze = face ? fitGaze(face, b.camera, { l: left.centre, r: right.centre }, left.radius, headTurn) : { yaw: 0, pitch: 0 }
-    const lamps = turnLight(light.light, placement.turn)
-    const glints = colours?.glints.map((seen, k) => {
-      if (seen === undefined) return usualGlint(lamps, colours.shade.eyes[k])
-      const glint = seen && glintOf(seen, colours.sharpness, [left, right][k], sightOf(gaze, headTurn), b.camera)
-      return glint && { ...glint, towards: rotate(placement.turn, glint.towards) }
-    }) as [Glint | null, Glint | null] | undefined
     return {
       id,
       photo,
@@ -286,16 +280,54 @@ export class ScanBuilder {
       expression: b.expression,
       gaze,
       camera: { width: photo.width, height: photo.height, focal: b.camera.focal * scale, cx: b.camera.cx * scale, cy: b.camera.cy * scale, position: placement.shift, rotation: placement.turn },
-      light: lamps,
+      light: turnLight(light.light, placement.turn),
       body,
-      eyes: best?.eyes ?? DEFAULT_EYES,
-      ...(colours && glints && { shade: { ...colours.shade, glints } }),
-      tones: { skin: tone, lips: best?.lips ?? [tone[0] * 0.8, tone[1] * 0.55, tone[2] * 0.58], hair: hair ?? best?.brows ?? DARK, brows: best?.brows ?? hair ?? DARK },
+      eyes,
+      ...(shade && { shade }),
+      tones: { skin: tone, lips: lips ?? [tone[0] * 0.8, tone[1] * 0.55, tone[2] * 0.58], hair: hair ?? brows ?? DARK, brows: brows ?? hair ?? DARK },
       garments: this.garments,
       hair: strands.hair,
       beard: strands.beard,
       notes: remarksOn(reading, turnOf(rig, world, 'spine_03'), !!b.closeUp),
     }
+  }
+
+  /** Eyes, lips and brows: their colours, where the eyes look, and how the light of the photo lies on them. `turn` leads from the camera to the world. */
+  private features(shot: Shot, tone: Vec3, browAt: (x: number, y: number) => number, near: PortraitSkin | null, turn: Quat): { gaze: Scan['gaze']; eyes: Scan['eyes']; shade?: Scan['shade']; lips: Vec3 | null; brows: Vec3 | null } {
+    const { body: b, light: { light }, reading: { face, detail } } = this
+    const { model } = this.assets
+    const colours = face && faceColours(face, detail, shot, light, tone, browAt, this.betweenLips())
+    const closer = near && faceColours(near.face!, near.detail, near.shot, near.light, tone, near.cast.brows, null)
+    const best = closer && closer.sharpness > (colours?.sharpness ?? 0) ? closer : colours
+    const eyes = best?.eyes ?? DEFAULT_EYES
+    const known = { eyes, lips: best?.lips ?? null, brows: best?.brows ?? null }
+    if (!face || !colours) return { gaze: { yaw: 0, pitch: 0 }, ...known }
+
+    const [left, right] = (['l', 'r'] as const).map((side) => eyeOf(model, b.own.posed, side))
+    const headTurn = turnOf(b.state.rig, b.state.world, 'head')
+    // the colours tell where the irises are a little better than the network
+    const irises = Float32Array.from(face.points)
+    for (const [k, id] of [[0, 473], [1, 468]]) {
+      const at = colours.parts[k]?.at
+      if (at) irises.set([at[0] / detail.scale + detail.x, at[1] / detail.scale + detail.y], id * 3)
+    }
+    const gaze = fitGaze(irises, b.camera, { l: left.centre, r: right.centre }, left.radius, headTurn)
+    const sight = sightOf(gaze, headTurn)
+    // the photo shows on large eyes what shape a reflection has, so it belongs to the picture of their light
+    const spots = colours.glints.map((spot) => (colours.sharpness < LARGE ? spot : null))
+    const marks = model.faceLandmarks(b.points)
+    const looks = [left, right].map((eye, k) => {
+      const seen = colours.parts[k]
+      if (!seen) return null
+      const opening = OPENINGS[1 - k].map((id) => Array.from(marks.subarray(id * 3, id * 3 + 3)) as Vec3)
+      return lookOnEye({ shot, light, seen, glint: spots[k] ?? null, own: { ...eyes, pupil: eyes.pupil ?? PUPIL }, shade: colours.shade.eyes[k], eye, sight, headTurn, opening })
+    }) as [Rgba | null, Rgba | null]
+    const glints = spots.map((spot, k) => {
+      if (spot === undefined) return usualGlint(turnLight(light, turn), colours.shade.eyes[k])
+      const glint = spot && glintOf(spot, colours.sharpness, [left, right][k], sight, b.camera)
+      return glint && { ...glint, towards: rotate(turn, glint.towards) }
+    }) as [Glint | null, Glint | null]
+    return { gaze, ...known, shade: { ...colours.shade, glints, looks } }
   }
 
   /** What the photo shows between the lips, and what the avatar would show there in white light. */
@@ -309,7 +341,7 @@ export class ScanBuilder {
   }
 
   /** The closer photo as a source of skin, with the light measured in it. */
-  private portraitSkin({ camera, points, share }: CloseUp, beard: Float32Array | null): SkinPhoto & { share: Float32Array } {
+  private portraitSkin({ camera, points, share }: CloseUp, beard: Float32Array | null): PortraitSkin {
     const { triangles } = this
     const { head, detail, face } = this.reading.portrait!
     const { light, albedo } = lightOn(head, head.matte)

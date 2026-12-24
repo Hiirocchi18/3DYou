@@ -19,19 +19,28 @@ export interface EyePlace {
 }
 
 export interface EyeParts {
-  /** White, iris and pupil as they would be without the shade of the lids. */
+  /** White and iris as they would be without the shade of the lids. The iris still has on it what it mirrors. */
   white: Vec3
   iris: Vec3
-  pupil: Vec3
-  /** The edge of the upper lid with its lashes, and the skin above it. */
+  /** The edge of the upper lid with its lashes, and the skin above and below the eye. */
   lashes: Vec3
   above: Vec3
+  below: Vec3
   /** Share of the differences between the pixels that the parts do not explain. */
   error: number
   /** Blur of the photo in pixels. */
   blur: number
-  /** Radius of the pupil as a share of that of the iris. */
+  /** Middle and radius of the iris, and the radius of the pupil as a share of it. */
+  at: Point
+  radius: number
   aperture: number
+  /** Takes the light off that the eye mirrors. `dark` tells how certain it is that the iris is a dark one. */
+  settle: (dark: number) => Settled
+}
+
+export interface Settled {
+  /** The colour of the iris itself. */
+  iris: Vec3
   /** The brightest reflection on the iris: its place from the middle of the iris, in radii, and its light times its size in pixels. */
   glint: { at: Point; power: Vec3 } | null
 }
@@ -47,7 +56,7 @@ interface Solved {
 }
 
 /** White, iris, pupil, lashes with the shade below them, skin above, skin below. */
-const PARTS = 6
+export const PARTS = 6
 const BLURS = [0.45, 0.7, 1, 1.4, 2, 2.8]
 const ROUNDS = 5
 /** How many pixels the usual colour of a part weighs as much as. Lashes and skin can have any. */
@@ -55,8 +64,13 @@ const TRUST = [0.7, 1.5, 5, 0.5, 0, 0]
 /** Sizes of pupils to try besides the usual one, and how much evidence these need: more, the smaller the eye is. */
 const APERTURES = [0.2, 0.25, 0.36, 0.43, 0.5]
 const UNLIKELY = 4
-/** Below this share of the brightness of the white, no iris is anything but brown. */
-const DARK = 0.13
+/** Colour of the white of an eye. It hardly differs between people. */
+export const WHITE: Vec3 = [0.56, 0.52, 0.49]
+/** What an eye mirrors of the open sky, as if it were a colour of its own. */
+const SKY: Vec3 = [0.04, 0.05, 0.065]
+/** Reflections lie within so many radii from the middle of the iris, and at most so far below it. */
+const OUTER = 0.85
+const LOWEST = 0.35
 /** Share of the light that the deepest shade below a lid keeps away. */
 const TAKEN = 1 - luminance(...SHADED)
 /** Radius of an iris in pixels that is enough to see its colour. Larger ones are looked at in coarser steps. */
@@ -107,67 +121,90 @@ function blurred(map: Float64Array, width: number, height: number, sigma: number
 /** JPEG keeps colours at half the resolution of the brightness: so many pixels of blur more. */
 const COLOUR_BLUR = 0.95
 
-/** `colour` gives the light at a place of the photo. `usual` are the colours to expect where the photo tells little. */
-export function unmixEye(colour: (x: number, y: number) => Vec3, { opening, iris, radius: r }: EyePlace, usual: { white: Vec3; iris: Vec3; pupil: Vec3 }): EyeParts {
-  // a pixel of the photo is cut into so many, or several pixels are taken as one
-  const step = Math.max(1, Math.round(r / PLENTY))
-  const cuts = r / step < 7 ? 4 : 2
-  const margin = Math.max(1.5, 0.75 * r)
-  const x0 = Math.floor(Math.min(...opening.map((p) => p[0])) - margin)
-  const y0 = Math.floor(Math.min(...opening.map((p) => p[1])) - margin)
-  const width = Math.ceil((Math.max(...opening.map((p) => p[0])) + margin - x0) / step)
-  const height = Math.ceil((Math.max(...opening.map((p) => p[1])) + margin - y0) / step)
-  const w = width * cuts
-  // what does not depend on the place of the iris
-  const lids = new Uint8Array(w * height * cuts)
-  const light = new Float32Array(lids.length).fill(1)
-  const far = new Uint8Array(width * height)
-  const place = (x: number, y: number): Point => [x0 + ((x + 0.5) / cuts) * step, y0 + ((y + 0.5) / cuts) * step]
-  const centreOf = (pixel: number): Point => [x0 + ((pixel % width) + 0.5) * step, y0 + (Math.floor(pixel / width) + 0.5) * step]
-  for (let y = 0; y < height * cuts; y++)
-    for (let x = 0; x < w; x++) {
-      const { depth, above, upper, lower } = depthIn(opening, ...place(x, y))
-      if (depth > 0) light[y * w + x] = 1 - lidShade((upper * IRIS_SIZE) / r, (lower * IRIS_SIZE) / r) * TAKEN
-      lids[y * w + x] = above && depth > -0.22 * r && depth < 0.2 * r ? 3 : depth <= 0 ? (above ? 4 : 5) : 0
-      if (depth < -margin) far[Math.floor(y / cuts) * width + Math.floor(x / cuts)] = 1
-    }
-  // brightness, and how much stronger red and blue are
-  const split = ([red, green, blue]: Vec3): Vec3 => {
-    const l = 0.2126 * red + 0.7152 * green + 0.0722 * blue
-    return [l, red - l, blue - l]
+/** Brightness, and how much stronger red and blue are. */
+export const split = ([red, green, blue]: Vec3): Vec3 => {
+  const l = luminance(red, green, blue)
+  return [l, red - l, blue - l]
+}
+export const joined = ([l, red, blue]: Vec3): Vec3 => [l + red, l - (0.2126 * red + 0.0722 * blue) / 0.7152, l + blue].map((v) => Math.max(0, v)) as Vec3
+
+/** The parts of an eye on the pixels of a photo: white, iris, pupil, lashes, skin above and skin below. */
+export class EyeRaster {
+  /** Pixels that are taken as one, and pixels of this grid in the photo. */
+  readonly step: number
+  readonly x0: number
+  readonly y0: number
+  readonly width: number
+  readonly height: number
+  /** Those that tell something, as numbers of the grid. */
+  readonly pixels: number[] = []
+  /** A pixel is cut into so many each way. */
+  private readonly cuts: number
+  private readonly lids: Uint8Array
+  /** Light that the lids let through. */
+  private readonly light: Float32Array
+
+  /** `plenty` is the radius of an iris in pixels from which on several of them are taken as one. */
+  constructor(private readonly place: EyePlace, plenty = PLENTY) {
+    const { opening, radius: r } = place
+    const step = (this.step = Math.max(1, Math.round(r / plenty)))
+    const cuts = (this.cuts = r / step < 7 ? 4 : 2)
+    const margin = Math.max(1.5, 0.75 * r)
+    this.x0 = Math.floor(Math.min(...opening.map((p) => p[0])) - margin)
+    this.y0 = Math.floor(Math.min(...opening.map((p) => p[1])) - margin)
+    const width = (this.width = Math.ceil((Math.max(...opening.map((p) => p[0])) + margin - this.x0) / step))
+    const height = (this.height = Math.ceil((Math.max(...opening.map((p) => p[1])) + margin - this.y0) / step))
+    const w = width * cuts
+    this.lids = new Uint8Array(w * height * cuts)
+    this.light = new Float32Array(this.lids.length).fill(1)
+    const far = new Uint8Array(width * height)
+    for (let y = 0; y < height * cuts; y++)
+      for (let x = 0; x < w; x++) {
+        const { depth, above, upper, lower } = depthIn(opening, ...this.at(x, y))
+        if (depth > 0) this.light[y * w + x] = 1 - lidShade((upper * IRIS_SIZE) / r, (lower * IRIS_SIZE) / r) * TAKEN
+        this.lids[y * w + x] = above && depth > -0.22 * r && depth < 0.2 * r ? 3 : depth <= 0 ? (above ? 4 : 5) : 0
+        if (depth < -margin) far[Math.floor(y / cuts) * width + Math.floor(x / cuts)] = 1
+      }
+    for (let i = 0; i < far.length; i++) if (!far[i]) this.pixels.push(i)
   }
-  const joined = ([l, red, blue]: Vec3): Vec3 => [l + red, l - (0.2126 * red + 0.0722 * blue) / 0.7152, l + blue].map((v) => Math.max(0, v)) as Vec3
-  const pixels: number[] = []
-  const values: number[] = []
-  for (let y = 0; y < height; y++)
-    for (let x = 0; x < width; x++) {
-      if (far[y * width + x]) continue
+
+  private at(x: number, y: number): Point {
+    return [this.x0 + ((x + 0.5) / this.cuts) * this.step, this.y0 + ((y + 0.5) / this.cuts) * this.step]
+  }
+
+  /** Middle of a pixel of the grid in the photo. */
+  middle(pixel: number): Point {
+    return [this.x0 + ((pixel % this.width) + 0.5) * this.step, this.y0 + (Math.floor(pixel / this.width) + 0.5) * this.step]
+  }
+
+  /** Brightness and hue of each pixel, three numbers each. */
+  read(colour: (x: number, y: number) => Vec3): number[] {
+    const { step, x0, y0, width } = this
+    return this.pixels.flatMap((pixel) => {
       const rgb: Vec3 = [0, 0, 0]
       for (let j = 0; j < step; j++)
         for (let i = 0; i < step; i++) {
-          const one = colour(x0 + x * step + i + 0.5, y0 + y * step + j + 0.5)
+          const one = colour(x0 + (pixel % width) * step + i + 0.5, y0 + Math.floor(pixel / width) * step + j + 0.5)
           for (let c = 0; c < 3; c++) rgb[c] += one[c] / (step * step)
         }
-      pixels.push(y * width + x)
-      values.push(...split(rgb))
-    }
-  const count = pixels.length
-  const mean = [0, 1, 2].map((c) => values.reduce((sum, v, i) => (i % 3 === c ? sum + v : sum), 0) / count)
-  const spread = values.reduce((sum, v, i) => sum + (v - mean[i % 3]) ** 2, 0) || 1
-  const expected = [usual.white, usual.iris, usual.pupil, usual.pupil].map(split)
+      return split(rgb)
+    })
+  }
 
-  // how much of each part is in a pixel with the blur of the photo: for the brightness, and for the colour
-  const draw = (blur: number, [cx, cy]: Point, aperture: number): Float64Array[] => {
+  /** How much of each part is in a pixel with the blur of the photo: for the brightness, and for the colour. */
+  draw(blur: number, [cx, cy]: Point, aperture: number): Float64Array[] {
+    const { cuts, width, height, step, lids, pixels } = this
+    const w = width * cuts
     const drawn = new Float64Array(lids.length * PARTS)
     for (let i = 0; i < lids.length; i++) {
-      const [x, y] = place(i % w, Math.floor(i / w))
-      const d = Math.hypot(x - cx, y - cy) / r
+      const [x, y] = this.at(i % w, Math.floor(i / w))
+      const d = Math.hypot(x - cx, y - cy) / this.place.radius
       if (lids[i]) drawn[i * PARTS + lids[i]] = 1
-      else drawn[i * PARTS + (d < aperture ? 2 : d < 1 ? 1 : 0)] = light[i]
+      else drawn[i * PARTS + (d < aperture ? 2 : d < 1 ? 1 : 0)] = this.light[i]
     }
     return [blur, Math.hypot(blur, COLOUR_BLUR)].map((sigma) => {
       const soft = blurred(drawn, w, height * cuts, (Math.hypot(sigma, 0.29) / step) * cuts)
-      const out = new Float64Array(count * PARTS)
+      const out = new Float64Array(pixels.length * PARTS)
       pixels.forEach((at, i) => {
         const [x, y] = [(at % width) * cuts, Math.floor(at / width) * cuts]
         for (let j = 0; j < cuts; j++) for (let k = 0; k < cuts; k++) for (let p = 0; p < PARTS; p++) out[i * PARTS + p] += soft[((y + j) * w + x + k) * PARTS + p] / (cuts * cuts)
@@ -175,6 +212,19 @@ export function unmixEye(colour: (x: number, y: number) => Vec3, { opening, iris
       return out
     })
   }
+}
+
+/** `colour` gives the light at a place of the photo. `usual` are the colours to expect where the photo tells little. */
+export function unmixEye(colour: (x: number, y: number) => Vec3, place: EyePlace, usual: { white: Vec3; iris: Vec3; pupil: Vec3 }): EyeParts {
+  const { opening, iris, radius: r } = place
+  const raster = new EyeRaster(place)
+  const { step, pixels } = raster
+  const values = raster.read(colour)
+  const count = pixels.length
+  const mean = [0, 1, 2].map((c) => values.reduce((sum, v, i) => (i % 3 === c ? sum + v : sum), 0) / count)
+  const spread = values.reduce((sum, v, i) => sum + (v - mean[i % 3]) ** 2, 0) || 1
+  const expected = [usual.white, usual.iris, usual.pupil, usual.pupil].map(split)
+  const draw = (blur: number, at: Point, aperture: number) => raster.draw(blur, at, aperture)
   /** `scale` is the usual difference to count the error with, on the pixels in `where`, so that several solutions can be compared. */
   const solve = (shares: Float64Array[], scale?: number, where?: Uint8Array): Solved => {
     const weights = new Float64Array(count).fill(1)
@@ -244,7 +294,7 @@ export function unmixEye(colour: (x: number, y: number) => Vec3, { opening, iris
   // how wide the pupil is only shows in the iris
   const { usual: scale, error } = best
   const onIris = (i: number) => {
-    const [x, y] = centreOf(pixels[i])
+    const [x, y] = raster.middle(pixels[i])
     return Math.hypot(x - at[0], y - at[1]) < 0.9 * r && depthIn(opening, x, y).depth > 0
   }
   const near = Uint8Array.from(pixels, (_, i) => (onIris(i) ? 1 : 0))
@@ -259,53 +309,67 @@ export function unmixEye(colour: (x: number, y: number) => Vec3, { opening, iris
     if (cost < least * 0.985) [best, least, aperture, shares] = [other, cost, next, from]
   }
 
-  // Something shines on every eye, a lamp or the sky, and it can only add light. So the colour of an iris is that of its
-  // darker half, and the rest is what it mirrors. Blue irises are light ones: in a dark one, blue is the sky, and its
-  // warmer half counts.
   const { parts, usual: noise } = best
-  const brown = 1 - smoothstep(DARK, 2 * DARK, parts[3] / Math.max(1e-3, parts[0]))
-  const own = pixels.flatMap((_, i) => {
-    const [much, hued] = [shares[0][i * PARTS + 1], shares[1][i * PARTS + 1]]
-    if (much < 0.25 || hued < 0.15 || !near[i]) return []
-    const [l, red, blue] = [0, 1, 2].map((c) => best.off[i * 3 + c] / (c ? hued : much) + parts[3 + c])
-    return [{ l, red, blue, weight: much * hued * best.weights[i] }]
-  })
-  if (own.length > 6) {
-    const rank = (of: (p: (typeof own)[0]) => number) => new Map([...own].sort((a, b) => of(a) - of(b)).map((p, i) => [p, i]))
-    const [bright, cool] = [rank((p) => p.l), rank((p) => (p.blue - p.red) / Math.max(noise, p.l))]
-    const place = (p: (typeof own)[0]) => bright.get(p)! + brown * cool.get(p)!
-    const half = own.reduce((sum, p) => sum + p.weight, 0) / 2
-    const sums = expected[1].map((v) => v * TRUST[1])
-    let all = TRUST[1]
-    for (const p of own.sort((a, b) => place(a) - place(b))) {
-      const w = Math.min(p.weight, half + TRUST[1] - all)
-      if (w <= 0) break
-      all += w
-      ;[p.l, p.red, p.blue].forEach((v, c) => (sums[c] += w * v))
-    }
-    sums.forEach((v, c) => (parts[3 + c] = v / all))
-  }
   const of = (p: number) => joined([parts[p * 3], parts[p * 3 + 1], parts[p * 3 + 2]])
-  const [white, iris_, pupil, lashes, above] = [0, 1, 2, 3, 4].map(of)
-  const found = { white, iris: iris_, pupil, lashes, above, error, blur, aperture }
+  const [white, plain, , lashes, above, below] = [0, 1, 2, 3, 4, 5].map(of)
 
-  // the pupil mirrors as well, so its colour counts as light on it
-  for (let c = 0; c < 3; c++) parts[6 + c] = expected[2][c]
-  const off = left(shares, parts)
-  const shiny = pixels.flatMap((pixel, i) => {
-    if (!near[i]) return []
-    const [x, y] = centreOf(pixel)
-    // blue light counts as much as any other
-    const light = joined([Math.max(0, off[i * 3]), off[i * 3 + 1], off[i * 3 + 2]]).reduce((sum, v) => sum + v / 3, 0)
-    // least in the black of the pupil, where nothing else could be
-    const black = shares[0][i * PARTS + 2] > 0.4
-    return light > Math.max(1.5 * noise, (black ? 0.1 : 0.14) * parts[0]) ? [{ x, y, i, light }] : []
-  })
-  if (!shiny.length) return { ...found, glint: null }
-  const top = shiny.reduce((a, b) => (b.light > a.light ? b : a))
-  const spot = shiny.filter(({ x, y }) => Math.hypot(x - top.x, y - top.y) < 0.55 * r)
-  const total = spot.reduce((sum, p) => sum + p.light, 0)
-  const power = joined([0, 1, 2].map((c) => spot.reduce((sum, { i }) => sum + off[i * 3 + c], 0) * step * step) as Vec3)
-  const middleOf = (axis: 'x' | 'y', k: 0 | 1) => (spot.reduce((sum, p) => sum + p.light * p[axis], 0) / total - at[k]) / r
-  return { ...found, glint: { at: [middleOf('x', 0), middleOf('y', 1)], power } }
+  // Something shines on every eye, a lamp or the sky, and it can only add light. So the colour of an iris is that of its
+  // darker half, and the rest is what it mirrors. In a dark iris, blue is the sky, and its warmer half counts.
+  const settle = (dark: number): Settled => {
+    const now = parts.slice()
+    const own = pixels.flatMap((_, i) => {
+      const [much, hued] = [shares[0][i * PARTS + 1], shares[1][i * PARTS + 1]]
+      if (much < 0.25 || hued < 0.15 || !near[i]) return []
+      const [l, red, blue] = [0, 1, 2].map((c) => best.off[i * 3 + c] / (c ? hued : much) + parts[3 + c])
+      return [{ l, red, blue, weight: much * hued * best.weights[i] }]
+    })
+    if (own.length > 6) {
+      const rank = (of: (p: (typeof own)[0]) => number) => new Map([...own].sort((a, b) => of(a) - of(b)).map((p, i) => [p, i]))
+      const [bright, cool] = [rank((p) => p.l), rank((p) => (p.blue - p.red) / Math.max(noise, p.l))]
+      const order = (p: (typeof own)[0]) => bright.get(p)! + dark * cool.get(p)!
+      const half = own.reduce((sum, p) => sum + p.weight, 0) / 2
+      const sums = expected[1].map((v) => v * TRUST[1])
+      let all = TRUST[1]
+      for (const p of own.sort((a, b) => order(a) - order(b))) {
+        const w = Math.min(p.weight, half + TRUST[1] - all)
+        if (w <= 0) break
+        all += w
+        ;[p.l, p.red, p.blue].forEach((v, c) => (sums[c] += w * v))
+      }
+      sums.forEach((v, c) => (now[3 + c] = v / all))
+    }
+    const iris = joined([now[3], now[4], now[5]])
+
+    // the pupil mirrors as well, so its colour counts as light on it
+    for (let c = 0; c < 3; c++) now[6 + c] = expected[2][c]
+    const off = left(shares, now)
+    const shiny = pixels.flatMap((pixel, i) => {
+      if (!near[i]) return []
+      const [x, y] = raster.middle(pixel)
+      // blue light counts as much as any other
+      const light = joined([Math.max(0, off[i * 3]), off[i * 3 + 1], off[i * 3 + 2]]).reduce((sum, v) => sum + v / 3, 0)
+      // least in the black of the pupil, where nothing else could be
+      const black = shares[0][i * PARTS + 2] > 0.4
+      return light > Math.max(1.5 * noise, (black ? 0.1 : 0.14) * parts[0]) ? [{ x, y, i, light }] : []
+    })
+    if (!shiny.length) return { iris, glint: null }
+    const top = shiny.reduce((a, b) => (b.light > a.light ? b : a))
+    const spot = shiny.filter(({ x, y }) => Math.hypot(x - top.x, y - top.y) < 0.55 * r)
+    const total = spot.reduce((sum, p) => sum + p.light, 0)
+    const power = joined([0, 1, 2].map((c) => spot.reduce((sum, { i }) => sum + off[i * 3 + c], 0) * step * step) as Vec3)
+    const [x, y] = (['x', 'y'] as const).map((axis, k) => (spot.reduce((sum, p) => sum + p.light * p[axis], 0) / total - at[k]) / r)
+    // light comes from above. What is bright at the lower edge is the white of the eye, or its wet lid
+    return { iris, glint: y < LOWEST && Math.hypot(x, y) < OUTER ? { at: [x, y], power } : null }
+  }
+  return { white, iris: plain, lashes, above, below, error, blur, at, radius: r, aperture, settle }
+}
+
+/**
+ * How certain it is that irises are blue, grey or green, from 0 to 1. Whatever the light: a brown one has far more red than
+ * green in it. Dark ones mirror the sky, which can turn them blue. But the sky adds only a few hundredths of the light, and
+ * no more green than blue.
+ */
+export function lightEyes(iris: Vec3, white: Vec3): number {
+  const [red, green] = iris.map((v, c) => (v / Math.max(1e-4, white[c])) * WHITE[c] - SKY[c])
+  return smoothstep(0, 0.03, green) * smoothstep(0.65, 0.95, green / Math.max(0.004, red))
 }

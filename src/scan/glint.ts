@@ -4,14 +4,14 @@ import { DOME, DOME_AT, IRIS, type Eye } from '@/body/eyes'
 import { luminance } from '@/core/image'
 import type { PhotoCamera } from '@/core/raster'
 import { add, dot, mul, sub, unit, type Vec3 } from '@/core/vec'
-import type { EyeParts } from './unmix'
+import type { Settled } from './unmix'
 
 /**
  * `sight` is where the eye looks, in the space of the camera, and so is the direction that comes back. The reflection is
  * looked for beside the iris of the avatar, which can lie a little off the one in the photo. `pixels` is the radius of the
  * iris in the photo.
  */
-export function glintOf({ at, power }: NonNullable<EyeParts['glint']>, pixels: number, { centre, radius }: Eye, sight: Vec3, camera: PhotoCamera): Glint | null {
+export function glintOf({ at, power }: NonNullable<Settled['glint']>, pixels: number, { centre, radius }: Eye, sight: Vec3, camera: PhotoCamera): Glint | null {
   const middle = add(centre, mul(sight, DOME_AT * radius))
   const curve = DOME * radius
   // the iris seen from the front, as wide as the pixels say

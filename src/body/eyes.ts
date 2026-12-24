@@ -24,8 +24,20 @@ export const DOME = 0.6
 /** Where on the line of sight the centre of this dome lies, seen from the centre of the ball. */
 export const DOME_AT = Math.sqrt(1 - DOME_EDGE * DOME_EDGE) - Math.sqrt(DOME * DOME - DOME_EDGE * DOME_EDGE)
 
+/**
+ * What the photo's light does on an eye lies in a picture that is fixed to the head: directions from the centre of the
+ * ball, seen from the front, all of them from side to side and up to this share of the radius above and below. The first
+ * half of its rows holds how much of the light gets there, the second one what the wet eye mirrors, both per channel, with
+ * the lowest row first and as square roots of a share of the most.
+ */
+export const EYE_CHART = 0.62
+export const EYE_LIGHT = 4
+export const EYE_GLOSS = 2
+
 /** Lids are about this thick, in eyeball radii. Whatever lies further away moves freely. */
 const LID = 0.065
+/** And at least about this. */
+const THIN = 0.03
 /** Distance from the ball, in radii, up to which skin belongs to the lids, and from which it has nothing to do with them. */
 const RIM = 0.12
 const FREE = 0.42
@@ -120,9 +132,12 @@ export function glide(model: BodyModel, positions: Float32Array, eyes: Record<Si
       const y = positions[at + 1] - centre[1]
       const z = positions[at + 2] - centre[2]
       const d = Math.sqrt(x * x + y * y + z * z) || 1e-6
-      const wanted = radius * (1 + corneaAt((x * look[0] + y * look[1] + z * look[2]) / d) + Math.min(height[i], LID))
+      const ball = 1 + corneaAt((x * look[0] + y * look[1] + z * look[2]) / d)
+      const wanted = radius * (ball + Math.min(height[i], LID))
       if (d >= wanted) continue
-      const k = 1 + (wanted / d - 1) * share[i]
+      // skin beyond the lids moves less, but nothing that covers the ball may sink into it
+      const least = height[i] > THIN ? radius * (ball + THIN) : 0
+      const k = Math.max(1 + (wanted / d - 1) * share[i], least / d)
       positions[at] = centre[0] + x * k
       positions[at + 1] = centre[1] + y * k
       positions[at + 2] = centre[2] + z * k

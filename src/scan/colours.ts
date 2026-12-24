@@ -10,10 +10,8 @@ import { PUPIL } from '@/body/eyes'
 import { OPENINGS } from '@/fit/skin'
 import type { MouthLook } from '@/photo/teeth'
 import type { Detail, FaceResult } from '@/photo/types'
-import { unmixEye, type EyeParts } from './unmix'
+import { lightEyes, unmixEye, WHITE, type EyeParts, type Settled } from './unmix'
 
-/** Colour of the white of an eye. It hardly differs between people. */
-const WHITE: Vec3 = [0.56, 0.52, 0.49]
 /** Eyes that are too small in the photo get a middle brown. */
 const IRIS: Vec3 = [0.105, 0.047, 0.02]
 /** Radius of an iris in pixels below which its colour is a guess, and from which it is certain. */
@@ -39,7 +37,9 @@ export interface FaceColours {
   /** Light on the left and the right eye against the light on skin, and teeth against usual ones in the light between the lips. */
   shade: { eyes: [Vec3, Vec3]; mouth: Vec3; deep?: Vec3 }
   /** What shines on the left and the right eye. Undefined where the photo is too small to tell. */
-  glints: [EyeParts['glint'] | undefined, EyeParts['glint'] | undefined]
+  glints: [Settled['glint'] | undefined, Settled['glint'] | undefined]
+  /** The parts of the left and the right eye in the photo, if it shows them. */
+  parts: [EyeParts | null, EyeParts | null]
   lips: Vec3 | null
   brows: Vec3 | null
   /** Radius of the irises in pixels of the detail image. */
@@ -73,13 +73,16 @@ function between(colours: Vec3[], from: number, to: number): Vec3 | null {
   return [0, 1, 2].map((c) => part.reduce((sum, rgb) => sum + rgb[c], 0) / part.length) as Vec3
 }
 
-/** Keeps an iris within the narrow range of hues that irises have, from brown over green to blue. Dark ones are brown. */
-function natural([red, green, blue]: Vec3): Vec3 {
-  const cool = smoothstep(0.5, 0.85, blue / Math.max(1e-4, red)) * smoothstep(0.04, 0.085, luminance(red, green, blue))
+/**
+ * Keeps an iris within the narrow range of hues that irises have, from brown (`cool` 0) over green to blue (1). The hue of a
+ * light one is that of a grey-blue eye unless its `radius` in pixels is large enough to know better.
+ */
+function natural([red, green, blue]: Vec3, cool: number, radius: number): Vec3 {
   const g = Math.max(1e-4, green)
-  const warmth = clamp(red / g, lerp(1.65, 0.5, cool), lerp(2.4, 1.1, cool))
-  const depth = clamp(blue / g, lerp(0.28, 0.6, cool), lerp(0.5, 1.45, cool))
-  const level = clamp(luminance(red, green, blue), lerp(0.014, 0.04, cool), lerp(0.085, 0.17, cool))
+  const trust = lerp(0.35, 1, smoothstep(3, 10, radius))
+  const warmth = lerp(clamp(red / g, 1.65, 2.4), lerp(0.84, clamp(red / g, 0.58, 1.1), trust), cool)
+  const depth = lerp(clamp(blue / g, 0.28, 0.5), lerp(1.08, clamp(blue / g, 0.55, 1.4), trust), cool)
+  const level = clamp(luminance(red, green, blue), lerp(0.014, 0.06, cool), lerp(0.085, 0.13, cool))
   const k = level / luminance(warmth, 1, depth)
   return [warmth * k, k, depth * k]
 }
@@ -104,7 +107,8 @@ export function inMouth(shot: MouthShot | null, lamp: ArrayLike<number>): { mout
   return { mouth: teeth ? against(teeth, usual.teeth) : TEETH, ...(level && { deep: against(dark, usual.flesh).map((v) => clamp(v, 0.65 * level, 1.35 * level)) as Vec3 }) }
 }
 
-export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light: Float32Array, browAt: (x: number, y: number) => number, mouth: MouthShot | null): FaceColours {
+/** `tone` is the own colour of the skin. */
+export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light: Float32Array, tone: Vec3, browAt: (x: number, y: number) => number, mouth: MouthShot | null): FaceColours {
   const at = (id: number): [number, number] => [(face.points[id * 3] - detail.x) * detail.scale, (face.points[id * 3 + 1] - detail.y) * detail.scale]
   const each = (ring: Ring, visit: (rgb: Vec3, x: number, y: number) => void) => {
     const xs = ring.map((p) => p[0])
@@ -140,26 +144,36 @@ export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light:
   const rgb = [0, 0, 0]
   const looked = places.map((place, k) => {
     if (areas[k] < 0.5 * Math.max(...areas) || place.radius < BLURRED) return null
-    const parts = unmixEye((x, y) => [...(shot.color(x, y, rgb), rgb)] as Vec3, place, { white: usual, iris: times(IRIS, 1), pupil: times([1, 1, 1], 0.004) })
+    // eyes that lie deep in the shade have skin around them that does too
+    const around: number[] = []
+    const [near, far] = [1.3, 1.8].map((size) => scaled(place.opening, size))
+    each(far, (skin, x, y) => {
+      if (!inside(near, x, y)) around.push(luminance(...skin) / luminance(...(tone.map((v, c) => v * lamp[c]) as Vec3)))
+    })
+    const reached = around.length ? clamp(around.sort((a, b) => a - b)[around.length >> 1] * 1.15, 0.05, 1.2) : 1
+    const parts = unmixEye((x, y) => [...(shot.color(x, y, rgb), rgb)] as Vec3, place, { white: usual.map((v) => v * reached) as Vec3, iris: times(IRIS, reached), pupil: times([1, 1, 1], 0.004) })
     return { ...parts, weight: areas[k] / (0.1 + parts.error) }
   })
   const seen = looked.flatMap((e) => e ?? [])
   const total = seen.reduce((sum, e) => sum + e.weight, 0)
-  const mean = (part: 'white' | 'iris', usually: Vec3) => (total ? ([0, 1, 2].map((c) => seen.reduce((sum, e) => sum + e.weight * e[part][c], 0) / total) as Vec3) : usually)
+  const mean = (of: Vec3[], usually: Vec3) => (total ? ([0, 1, 2].map((c) => seen.reduce((sum, e, i) => sum + e.weight * of[i][c], 0) / total) as Vec3) : usually)
   const radius = Math.max(...places.map((e) => e.radius))
   const known = smoothstep(BLURRED, SHARP, radius)
   // how much of the light gets to an eye; the skin around tints it, but part of that hue is only mixed in by the blur
   const lightOn = (white: Vec3) => lamp.map((l, c) => {
-    const level = clamp(luminance(...white) / luminance(...(lamp.map((v, i) => v * WHITE[i]) as Vec3)), 0.12, 1.1)
+    const level = clamp(luminance(...white) / luminance(...(lamp.map((v, i) => v * WHITE[i]) as Vec3)), 0.03, 1.1)
     const hue = white[c] / (l * WHITE[c]) / Math.max(1e-4, luminance(...(white.map((v, i) => v / (lamp[i] * WHITE[i])) as Vec3)))
     return lerp(OPEN[c], level * clamp(hue, 0.6, 1.6) ** 0.8, known)
   }) as Vec3
-  const both = mean('white', usual)
+  const both = mean(seen.map((e) => e.white), usual)
   const onBoth = lightOn(both)
   // the nose can keep the light from one of them, if they are large enough to see the difference
   const onEyes = [1, 0].map((k) => (looked[k] ? lightOn(mix(both, looked[k].white, smoothstep(1.2 * BLURRED, 1.5 * SHARP, places[k].radius))) : onBoth)) as [Vec3, Vec3]
-  const glints = [1, 0].map((k) => (looked[k] && places[k].radius > 1.3 * BLURRED ? looked[k].glint : undefined)) as FaceColours['glints']
-  const iris = mix(IRIS, natural(mean('iris', times(IRIS, 1)).map((v, c) => v / (lamp[c] * onBoth[c])) as Vec3), known)
+  // both eyes tell together whether they are dark, and only then what shines on them
+  const cool = total ? lightEyes(mean(seen.map((e) => e.iris), IRIS), both) : 0
+  const settled = looked.map((e) => e?.settle(1 - cool) ?? null)
+  const glints = [1, 0].map((k) => (settled[k] && places[k].radius > 1.3 * BLURRED ? settled[k].glint : undefined)) as FaceColours['glints']
+  const iris = mix(IRIS, natural(mean(settled.flatMap((e) => (e ? [e.iris] : [])), times(IRIS, 1)).map((v, c) => v / (lamp[c] * onBoth[c])) as Vec3, cool, radius), known)
   const rim = iris.map((v) => Math.max(0.002, v * 0.45)) as Vec3
   // both pupils are always equally wide
   const pupil = total ? seen.reduce((sum, e) => sum + e.weight * e.aperture, 0) / total : PUPIL
@@ -176,5 +190,5 @@ export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light:
   const brows: Vec3[] = []
   for (const ring of BROWS) each(scaled(ring.map(at), 2), (rgb, x, y) => browAt(x, y) > 0.7 && brows.push(own(rgb, x, y)))
 
-  return { eyes: { iris, rim, white: [...WHITE], lashes, pupil }, shade: { eyes: onEyes, ...inMouth(mouth, lamp) }, glints, lips: between(lips, 0.2, 0.8), brows: between(brows, 0.02, 0.3), sharpness: radius }
+  return { eyes: { iris, rim, white: [...WHITE], lashes, pupil }, shade: { eyes: onEyes, ...inMouth(mouth, lamp) }, glints, parts: [looked[1], looked[0]], lips: between(lips, 0.2, 0.8), brows: between(brows, 0.02, 0.3), sharpness: radius }
 }

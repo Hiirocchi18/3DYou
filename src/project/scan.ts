@@ -6,6 +6,7 @@ import type { GarmentSlot, Glint, Scan, ScanGarment, ScanNote, Strands, SurfaceM
 import { averageShape, VERTS } from '@/body/BodyModel'
 import { PUPIL } from '@/body/eyes'
 import { SKIN_BONE_COUNT } from '@/body/skeleton'
+import type { Rgba } from '@/core/image'
 import type { Quat, Vec3 } from '@/core/vec'
 import { below, count, finite, open, packMetres, shut, take, unpackMetres, type Arrays, type Packed } from './bytes'
 import { fields, isFields, isName, number, readExpression, readPose, readShape, text, vec3, vector } from './check'
@@ -98,11 +99,15 @@ export async function packScan(scan: Scan, { raw }: PackScanOptions = {}): Promi
   }
   arrays.residual = packMetres(scan.residual, FINE)
   arrays.light = scan.light
-  const { id, shape, pose, expression, gaze, camera, eyes, shade, tones, notes } = scan
+  const { looks, ...shade } = scan.shade ?? {}
+  // too small to be worth a codec
+  const onEyes = looks && (await Promise.all(looks.map((look, k) => look && putPicture(look, `eye${k}`, 'fine', arrays, true))))
+  const { id, shape, pose, expression, gaze, camera, eyes, tones, notes } = scan
   return shut(
     {
       version: SCAN_VERSION,
-      id, shape, pose, expression, gaze, camera, eyes, shade, tones, notes, garments,
+      id, shape, pose, expression, gaze, camera, eyes, tones, notes, garments,
+      shade: scan.shade && { ...shade, ...(onEyes && { looks: onEyes }) },
       residual: scan.residual.length / 3,
       photo: await putPicture(scan.photo, 'photo', 'photo', arrays, raw),
       body: await putMaps(scan.body, 'body', arrays, raw),
@@ -186,6 +191,7 @@ export async function unpackScan(bytes: Uint8Array): Promise<Scan> {
   // before highlights had a place of their own, red said what the photo had seen: shown as light it would blind
   if (!from.shade && body.extra) for (let i = 0; i < body.extra.data.length; i += 4) body.extra.data[i] = 0
   const tone = (v: unknown, fallback: Vec3) => vec3(v, 4, fallback).map((x) => Math.max(0, x)) as Vec3
+  const looks = (await Promise.all([0, 1].map((k) => (isFields(pair(shade.looks)[k]) ? getPicture(pair(shade.looks)[k], `eye${k}`, arrays, budget) : null)))) as [Rgba | null, Rgba | null]
   return {
     id: from.id,
     photo: await getPicture(from.photo, 'photo', arrays, budget),
@@ -198,7 +204,7 @@ export async function unpackScan(bytes: Uint8Array): Promise<Scan> {
     light: finite(take(arrays.light, Float32Array, 27, 'The light of the photo'), 27, 1000, 'The light of the photo'),
     body,
     eyes: { iris: tone(eyes.iris, [0.09, 0.05, 0.03]), rim: tone(eyes.rim, [0.03, 0.02, 0.012]), white: tone(eyes.white, [0.6, 0.56, 0.52]), lashes: number(eyes.lashes, 0, 1, 0.5), pupil: number(eyes.pupil, 0.1, 0.7, PUPIL) },
-    shade: { eyes: [0, 1].map((k) => tone(pair(shade.eyes)[k], [0.52, 0.46, 0.42])) as [Vec3, Vec3], mouth: tone(shade.mouth, [0.95, 0.92, 0.88]), ...(shade.deep ? { deep: tone(shade.deep, [1, 1, 1]) } : null), glints: [0, 1].map((k) => getGlint(pair(shade.glints)[k])) as [Glint | null, Glint | null] },
+    shade: { eyes: [0, 1].map((k) => tone(pair(shade.eyes)[k], [0.52, 0.46, 0.42])) as [Vec3, Vec3], mouth: tone(shade.mouth, [0.95, 0.92, 0.88]), ...(shade.deep ? { deep: tone(shade.deep, [1, 1, 1]) } : null), glints: [0, 1].map((k) => getGlint(pair(shade.glints)[k])) as [Glint | null, Glint | null], ...(shade.looks ? { looks } : null) },
     tones: { skin: tone(tones.skin, [0.5, 0.3, 0.2]), lips: tone(tones.lips, [0.4, 0.15, 0.13]), hair: tone(tones.hair, [0.03, 0.02, 0.01]), brows: tone(tones.brows, [0.03, 0.02, 0.01]) },
     garments,
     hair: getStrands(from.hair, 'hair', arrays),

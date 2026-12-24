@@ -5,7 +5,8 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 
 **Still gives the avatar away (Dec 24):**
 
-1. *(in work)* Eyes in the photo's light are darker than in the photo (000, 066, 161); 058 gets greenish irises, 017 brown ones instead of light.
+1. *(in work)* Eyes: skin around 017's eyes is folded over itself (white spot above the lashes, dark arc beside the outer corner in
+   studio light); 174 opens the eyes wider than in the photo; 207's closed lids.
 2. Hands in pockets (017, 000) lie outside; 145's lower hand belongs under the other arm.
 3. 014: a mask over the face is taken for skin; a clear message is missing.
 4. 303 (half-turned head): the far half of the face is poor.
@@ -38,3 +39,8 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   lips that the photo does not show were filled with the skin's tone instead of the person's lip colour (`skin.ts`); eyes and mouth were cut
   out pixel by pixel, which left a comb (`openingsOf` in `seen.ts` tests against the outline); normals and light ended in a hard line where a
   surface disappears (`clearly`, `goOn`). Tests: `tests/scan/mouth.test.ts`, `tests/bake/neutral.test.ts`.
+- Dec 24, 08:10 UTC — Eyes carry the photo's own light. `src/scan/eyeLook.ts` compares the drawn eye with the photo pixel by pixel and lays
+  two small pictures around each ball: how much light falls there, and what the wet eye mirrors (sky, windows). Both eyes decide together
+  whether irises are light or brown (`lightEyes`): 017 has grey-blue ones now, 174 lies in the shade like in the photo. Lashes are finer,
+  stand in small tufts, and take length, density and colour from the photo; the wet edge of the lid is drawn in studio light only.
+  `tools/lab/eyefit.ts` recomputes only the eyes of stored scans (20 s per person). Tests: `tests/scan/{unmix,eyeLook}.test.ts`.

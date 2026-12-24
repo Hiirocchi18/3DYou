@@ -185,9 +185,9 @@ export interface Scan {
   /**
    * Per colour channel: the share of the photo's light that gets past the lids to either eye, the left one first; how teeth,
    * and the tongue and cheeks behind them, look in the photo against usual ones in the light that gets between the lips. Then
-   * what shines on either cornea.
+   * what shines on either cornea, and how the rest of the light lies on either eye (EYE_CHART in body/eyes.ts).
    */
-  shade?: { eyes: [Vec3, Vec3]; mouth: Vec3; deep?: Vec3; glints: [Glint | null, Glint | null] }
+  shade?: { eyes: [Vec3, Vec3]; mouth: Vec3; deep?: Vec3; glints: [Glint | null, Glint | null]; looks?: [Rgba | null, Rgba | null] }
   /** Mean colours (linear RGB) measured in the photo. */
   tones: { skin: Vec3; lips: Vec3; hair: Vec3; brows: Vec3 }
   garments: ScanGarment[]

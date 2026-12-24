@@ -1,8 +1,9 @@
-import { BufferAttribute, BufferGeometry, Color, MeshPhysicalNodeMaterial, Vector3, type Node, type Texture } from 'three/webgpu'
+import { BufferAttribute, BufferGeometry, Color, DataTexture, LinearFilter, MeshPhysicalNodeMaterial, Vector3, type Node, type Texture } from 'three/webgpu'
 import { atan, cameraPosition, clamp, dot, float, fwidth, length, log2, max, mix, modelWorldMatrixInverse, normalize, normalLocal, positionLocal, reflect, refract, smoothstep, texture, transformNormalToView, uniform, varying, vec2, vec3, vec4 } from 'three/tsl'
 import type { EyeSpec } from '@/avatar/spec'
 import type { Glint, Scan } from '@/avatar/types'
-import { DOME, DOME_AT, DOME_EDGE, IRIS, PUPIL } from '@/body/eyes'
+import { DOME, DOME_AT, DOME_EDGE, EYE_CHART, EYE_GLOSS, EYE_LIGHT, IRIS, PUPIL } from '@/body/eyes'
+import type { Rgba } from '@/core/image'
 import type { Vec3 } from '@/core/vec'
 import type { LightUniforms } from './lightUniforms'
 import { ScatterModel, warmShadow } from './ScatterModel'
@@ -62,6 +63,16 @@ const SHRUNK = 0.914
 const WIDEST = 0.62
 /** The sparkle that shows reflections as they were in the photo. */
 const NATURAL = 0.7
+/** Fibres, crypts and the dark ring take light from the iris. This gives it back, so that all of it together has the colour that was asked for. */
+const AVERAGE = 1.78
+
+/** The light of the photo on an eye, or an even one. */
+function lookTexture(look: Rgba | null): DataTexture {
+  const out = look ? new DataTexture(look.data, look.width, look.height) : new DataTexture(new Uint8Array([128, 128, 128, 255, 0, 0, 0, 255]), 1, 2)
+  out.minFilter = out.magFilter = LinearFilter
+  out.needsUpdate = true
+  return out
+}
 
 /**
  * One surface that draws the whole eye: the view ray is bent at the cornea and carried on to the iris, which
@@ -78,14 +89,19 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
     catchlight: uniform(0.7),
     /** 1 for the left eye, -1 for the right: where the inner corner is. */
     side: uniform(1),
-    /** Eye turn, to keep the corners of the eye in place while the ball rotates. */
-    turn: uniform(new Vector3(0, 0, 0)),
+    /** The head's own directions to the side and up, seen from the turned ball. They keep the corners of the eye and the light on it in place. */
+    across: uniform(new Vector3(1, 0, 0)),
+    up: uniform(new Vector3(0, 1, 0)),
+    /** Whether the photo tells how its light lies on this eye, and half a row of that picture. */
+    looked: uniform(0),
+    row: uniform(0.5),
     /** In the light of the photo: how much of it reaches the eye, and what shines on the cornea: where from, how large, in which colour. */
     shade: uniform(new Color(0.52, 0.46, 0.42)),
     lamp: uniform(new Vector3(0, 0.45, 0.9)),
     lampSize: uniform(0.985),
     lampColor: uniform(new Color(0, 0, 0)),
   }
+  private readonly look: { value: Texture }
   private readonly iris: { color: Color; rim: Color; pupil: number } = { color: DEFAULT_IRIS.clone(), rim: new Color('#2a1a10'), pupil: PUPIL }
 
   constructor(detail: Texture, light: LightUniforms, side: 1 | -1) {
@@ -114,27 +130,38 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
     const fibre = d.r
     const body = mix(u.iris, u.rim, smoothstep(0.55, 1, along).mul(0.75))
     // lighter and warmer around the pupil, streaked by fibres
-    const inner = mix(body, body.mul(vec3(1.35, 1.12, 0.85)), float(1).sub(smoothstep(0.05, 0.42, along)).mul(0.55))
-    const fibres = inner.mul(fibre.mul(1.25).add(0.3)).mul(d.g.mul(0.5).add(0.62))
+    const ringed = mix(body, body.mul(vec3(1.35, 1.12, 0.85)), float(1).sub(smoothstep(0.05, 0.42, along)).mul(0.55))
+    const fibres = ringed.mul(fibre.mul(1.25).add(0.3)).mul(d.g.mul(0.5).add(0.62))
     const limbus = smoothstep(0.8, 1.02, r)
-    const irisColor = fibres.mul(float(1).sub(limbus.mul(0.72))).mul(u.brightness.mul(0.8).add(0.3))
+    const irisColor = fibres.mul(float(1).sub(limbus.mul(0.72))).mul(u.brightness.mul(0.8).add(0.3)).mul(AVERAGE)
     const hole = smoothstep(pupil.sub(0.035), pupil.add(0.045), r.add(fibre.sub(0.5).mul(0.03)))
     const irisLit = mix(vec3(0.004, 0.0035, 0.003), irisColor, hole)
 
+    // --- the light of the photo, fixed to the head ---
+    const towards = normalize(p)
+    const [headX, headY] = [dot(towards, u.across), dot(towards, u.up)]
+    const at = vec2(headX.mul(0.5).add(0.5), clamp(headY.mul(0.5 / EYE_CHART).add(0.5), u.row, float(1).sub(u.row)).mul(0.5))
+    const look = texture(lookTexture(null), at)
+    this.look = look as unknown as { value: Texture }
+    const passed = look.rgb.mul(look.rgb).mul(EYE_LIGHT)
+    const second = look.sample(at.add(vec2(0, 0.5))).rgb
+    const mirrors = second.mul(second).mul(EYE_GLOSS)
+    // where it is known, the corners need no shade of their own
+    const plain = light.photo.mul(u.looked)
+
     // --- white ---
-    // fixed to the head: distance to the inner corner
-    const headX = p.x.add(u.turn.x).mul(u.side)
-    const corner = smoothstep(0.5, 0.8, headX.negate())
-    const outerCorner = smoothstep(0.55, 0.95, headX)
+    const inner = headX.mul(u.side).negate()
+    const corner = smoothstep(0.5, 0.8, inner).mul(float(1).sub(plain))
+    const outerCorner = smoothstep(0.35, 0.9, inner.negate()).mul(float(1).sub(plain))
     const veins = texture(detail, clamp(p.xy.mul(0.5).add(0.5), 0.01, 0.99)).level(log2(max(pixel.mul(256), 1))).a
     const blue = float(1).sub(smoothstep(1, 1.5, surface))
     const flesh = vec3(0.62, 0.27, 0.23)
-    let white: Node<'vec3'> = u.white.mul(u.brightness.mul(0.36).add(0.78))
+    let white: Node<'vec3'> = u.white.mul(u.brightness.mul(0.36).add(0.82))
     white = mix(white, white.mul(vec3(0.86, 0.93, 1.02)), blue.mul(0.6))
     white = mix(white, vec3(0.6, 0.16, 0.12), veins.mul(0.34).mul(smoothstep(0.9, 1.9, surface)))
-    white = mix(white, white.mul(vec3(1.02, 0.84, 0.76)), outerCorner.mul(0.55))
+    white = mix(white, white.mul(vec3(0.8, 0.62, 0.55)), outerCorner.mul(0.7))
     white = mix(white, flesh, corner.mul(0.75))
-    this.colorNode = vec4(mix(white, irisLit, inIris).mul(mix(vec3(1), u.shade, light.photo)), 1)
+    this.colorNode = vec4(mix(white, irisLit, inIris).mul(mix(vec3(1), passed.mul(u.shade), light.photo)), 1)
 
     // --- shape and gloss ---
     // the iris is a shallow bowl, so its far side catches the light that the cornea focuses
@@ -153,7 +180,7 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
     const mirrored = clamp(dot(reflect(v.negate(), n), lamp), 0, 1)
     const soft = float(1).sub(u.lampSize).mul(0.45)
     const reflex = smoothstep(u.lampSize.sub(soft), u.lampSize.add(soft), mirrored).mul(smoothstep(1.5, 1.05, surface))
-    this.emissiveNode = glow.add(u.lampColor.mul(reflex).mul(u.catchlight.div(NATURAL)).mul(light.photo))
+    this.emissiveNode = glow.add(u.lampColor.mul(reflex).add(mirrors).mul(u.catchlight.div(NATURAL)).mul(light.photo))
     this.receivedShadowNode = warmShadow(float(0.5)) as unknown as typeof this.receivedShadowNode
   }
 
@@ -161,10 +188,14 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
     return new ScatterModel(vec3(0.34, 0.24, 0.2), { clearcoat: true, sheen: false })
   }
 
-  /** The light of the photo: how much of it gets to the eye, before the shade of the lids, and what shines on it. */
-  setPhoto(shade: Vec3, glint: Glint | null): void {
+  /** The light of the photo: how much of it gets to the eye, before the shade of the lids, what shines on it, and how both differ from place to place. */
+  setPhoto(shade: Vec3, glint: Glint | null, look: Rgba | null): void {
     const { u } = this
     u.shade.value.setRGB(...shade)
+    this.look.value.dispose()
+    this.look.value = lookTexture(look)
+    u.looked.value = look ? 1 : 0
+    u.row.value = look ? 1 / look.height : 0.5
     if (!glint) return void u.lampColor.value.setRGB(0, 0, 0)
     // no brighter than white if it can be larger instead, so that nothing of it is lost
     const area = Math.min(SPOTS[1], Math.max(SPOTS[0], ...glint.power))
@@ -204,6 +235,13 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
   }
 
   setTurn(yaw: number, pitch: number): void {
-    this.u.turn.value.set(Math.sin(yaw), Math.sin(pitch), 0)
+    const [cy, sy, cp, sp] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch)]
+    this.u.across.value.set(cy, -sy * sp, sy * cp)
+    this.u.up.value.set(0, cp, sp)
+  }
+
+  override dispose(): void {
+    this.look.value.dispose()
+    super.dispose()
   }
 }
