@@ -84,7 +84,8 @@ describe('a foot in motion', () => {
 
   /** The upper of a shoe, and the skin that was pressed into it, both at rest. */
   const shod = (open: boolean) => {
-    const plan = usualShoe()
+    // tight and high, so that there is something to do
+    const plan = open ? usualShoe() : { ...usualShoe(), width: 0.088, box: 0.024, room: 0.01, opening: { back: 0.15, side: 0.15, front: 0.15 } }
     const form = formsOf(model, rest, rig, SKIN_VERTS).l!
     const residual = new Float32Array(rest.length)
     if (!open) shodFeet(model, rig, rest, residual, { plan, bare: false, miss: [0, 0], feet: { l: { turn: [0, 0, 0, 1], at: [0, 0, 0], bend: 0, form }, r: null } }, SKIN_VERTS)
@@ -103,6 +104,7 @@ describe('a foot in motion', () => {
     const { body, columns, rows, bones, weights, upper } = shod(false)
     for (let i = 0; i < weights.length; i += 4) expect(weights[i] + weights[i + 1] + weights[i + 2]).toBeCloseTo(1, 4)
     const faces = facesOf({ columns, rows }, 0, true)
+    let tight = 0
     for (const [ankle, ball] of [[0, 0], [0.4, 0], [-0.4, 0], [0.2, -0.6], [0, 0.3]]) {
       const matrices = bent(ankle, ball)
       const skin = skinPositions(body, model.skinBones, model.skinWeights, matrices)
@@ -117,8 +119,10 @@ describe('a foot in motion', () => {
         }
         const out = [0, 1, 2].reduce((sum, k) => sum + (leather[i + k] - skin[near + k]) * normals[near + k], 0)
         if (out < -0.001) through++
+        // tights and lining lie in between
+        if (out < 0.005) tight++
       }
-      expect(through / (leather.length / 3)).toBeLessThan(0.01)
+      expect(through).toBe(0)
       // edges stay about as long as they were
       for (const t of [0, 1, 2]) for (let f = t; f < faces.length; f += 3) {
         const [a, b] = [faces[f] * 3, faces[f - t + ((t + 1) % 3)] * 3]
@@ -126,6 +130,7 @@ describe('a foot in motion', () => {
         expect(long(leather)).toBeLessThan(long(upper) * 1.6 + 0.004)
       }
     }
+    expect(tight).toBeLessThan(30)
   }, 60000)
 
   it('lies under the straps of an open shoe', () => {

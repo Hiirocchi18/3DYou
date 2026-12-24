@@ -17,7 +17,8 @@ Sandals (125): the upper lies on the skin (`shoeWrap.ts`), its straps are the fe
 
 The line where the sole ends is read from the photo (`shoeSeam.ts`), turned-up trousers are told from the shoe by their hue, and
 the shaft of a boot that tights go into belongs to the shoe (000, 207; on black tights it ends where the picture gets calm).
-The upper bends at ankle and ball with the weights of the skin (`moveAlong` in `shoeWrap.ts`).
+The upper bends at the ankle with the weights of the skin and at the ball with those of the sole (`moveAlong` in
+`shoeWrap.ts`); taking both from the skin let toes through when the ball bends far.
 
 A closed shoe is widened wherever foot, tights or lining need room (`makeRoom` in `shoeWrap.ts`), so nothing comes through the
 leather any more: the dark specks in the shafts of 000 and 207 and the dark ring of 066 are gone. A turned-up trouser leg that

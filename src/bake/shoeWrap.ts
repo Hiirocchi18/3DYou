@@ -139,7 +139,7 @@ export function makeRoom(sheet: Float32Array, columns: number, rows: number, foo
   }
 }
 
-/** Weights that make an upper bend at the ankle and the ball exactly where the skin below it does, or skin comes through. */
+/** Weights that make an upper bend at the ankle exactly where the skin in it does, or skin comes through. At the ball it bends like its sole. */
 export function moveAlong(sheet: Float32Array, columns: number, rows: number, weights: Float32Array, { points, shares }: FootInShoe): Float32Array {
   if (!points.length) return weights
   const W = columns + 1
@@ -150,7 +150,9 @@ export function moveAlong(sheet: Float32Array, columns: number, rows: number, we
       const d = (points[v] - sheet[i]) ** 2 + (points[v + 1] - sheet[i + 1]) ** 2 + (points[v + 2] - sheet[i + 2]) ** 2
       if (d < least) [best, least] = [v, d]
     }
-    for (let k = 0; k < 3; k++) out[(i / 3) * 4 + k] = shares[best + k]
+    const shin = shares[best + 2]
+    const toes = weights[(i / 3) * 4 + 1] / Math.max(1e-6, 1 - weights[(i / 3) * 4 + 2])
+    out.set([(1 - shin) * (1 - toes), (1 - shin) * toes, shin], (i / 3) * 4)
   }
   // from vertex to vertex the weights jump
   for (let round = 0; round < 8; round++) {
