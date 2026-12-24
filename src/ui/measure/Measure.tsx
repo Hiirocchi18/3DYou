@@ -316,6 +316,7 @@ function Running({ title, progress, onCancel }: { title: React.RefObject<HTMLHea
           {bytesText(bytes.loaded)}{bytes.total > 0 && ` of ${bytesText(bytes.total)}`}. Only the first visit needs this download. After that it is kept in this browser.
         </Notice>
       )}
+      <p className={css.small}>This can take a few minutes. It goes on while you look at something else, as long as this page stays open.</p>
       <Button kind="quiet" icon={X} onClick={onCancel}>
         Stop measuring
       </Button>

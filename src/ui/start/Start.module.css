@@ -177,6 +177,21 @@
   font-size: 16px;
 }
 
+.advice .taps {
+  display: none;
+}
+
+/* nothing can be dropped with a finger */
+@media (hover: none) and (pointer: coarse) {
+  .advice .drops {
+    display: none;
+  }
+
+  .advice .taps {
+    display: inline;
+  }
+}
+
 .advice span {
   color: var(--ink-2);
   font-size: 14px;

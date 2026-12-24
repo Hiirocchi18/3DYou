@@ -1,12 +1,14 @@
 import { FolderOpen, ImageUp, Sparkles, UserRound } from 'lucide-react'
 import { useEffect, useEffectEvent, useState } from 'react'
-import { Button, SwingTag } from '@/ui/kit'
+import { Button, Notice, SwingTag } from '@/ui/kit'
 import { Curtain } from './Curtain'
+import { useCanDraw } from './graphics'
 import { StandingFigure } from './StandingFigure'
 import css from './Start.module.css'
 
 export function Start({ onPhoto, onBlank, onExample, onProject, onCredits }: { onPhoto: (file: File) => void; onBlank: () => void; onExample: () => void; onProject: () => void; onCredits: () => void }) {
   const [over, setOver] = useState(false)
+  const drawable = useCanDraw()
   const take = (files: FileList | null) => {
     const file = files?.[0]
     if (file) onPhoto(file)
@@ -64,12 +66,18 @@ export function Start({ onPhoto, onBlank, onExample, onProject, onCredits }: { o
             </svg>
             <SwingTag>
               <div className={css.form}>
+                {!drawable && (
+                  <div role="alert">
+                    <Notice tone="warn">This browser cannot draw 3D graphics, so the avatar could not be shown. Turn on hardware acceleration in its settings, or use a current version of Chrome, Edge, Safari or Firefox.</Notice>
+                  </div>
+                )}
                 <label className={css.drop} data-over={over || undefined}>
                   <StandingFigure className={css.figure} />
                   <input type="file" accept="image/*" aria-label="Choose a full-body photo" onChange={(e) => take(e.target.files)} />
                 </label>
                 <p className={css.advice}>
-                  <b>Drop a full-body photo here</b>
+                  <b className={css.drops}>Drop a full-body photo here</b>
+                  <b className={css.taps}>Start with a full-body photo</b>
                   <span>Head to shoes, arms a little away from your sides</span>
                 </p>
                 <Button kind="primary" icon={ImageUp} wide onClick={(e) => (e.currentTarget.parentElement?.querySelector('input[type=file]') as HTMLInputElement | null)?.click()}>

@@ -13,6 +13,9 @@ Start page, measuring, studio, dialogs, saving, export, and the build.
 - Closing the page during measuring, or with unsaved work, makes the browser ask first.
 - Two tabs with the same project: the later one is saved as a project of its own instead of erasing the other.
 
+- The start page says at once when a browser cannot draw in 3D, before anybody waits for a photo.
+- The waiting page says that it can take minutes and goes on in the background.
+
 ## In the middle of
 
 - Walking through the built app: every control, every width, keyboard, bad photos, export files.
