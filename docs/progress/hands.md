@@ -1,5 +1,13 @@
 # Hands and arms
 
+## Last round (Dec 24, from 19:20 UTC)
+
+- **Fingers hold together** (`readHand`): at rest the fingers of the rig stand apart like a fan (13 to 20 degrees), so side by side needs a
+  spread of its own (`sideBySide`), which is now what fingers do unless the marks speak against it. Neighbours bend alike. Marks beside the
+  skin count half. When a hand is closed but for a finger or two, those lie along the thing that is held, and close as well (`CLOSED`), and the
+  arm does not follow their marks any more (`sure`). Checked as bare hands on all twelve: 145 and 125 without a fan, 161 has fists.
+- `lab/handtest.ts` settles hands again from kept fits in seconds, but arms drift when they are settled twice (058): judge with `fitonly.ts`.
+
 **Works:** hands that the photo hides in a pocket or under the other arm are found and put there (`src/fit/tuck.ts`): `isTucked` asks the
 classes of the photo at the places of the fingers, `tuckHand` bends the arm until every part of the hand lies in front of the body where
 the photo shows skin and below its surface where it shows cloth. Crossed arms rest on each other (`CROSSED` in `src/fit/body.ts`).

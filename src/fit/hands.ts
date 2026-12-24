@@ -45,8 +45,29 @@ const RANGES: Range[] = [
   }),
 ]
 
+/** Bends of a finger that is closed around something, in radians. */
+const CLOSED = [0.95, 1.15, 0.55]
+/** The long fingers: everybody holds these side by side, and bends them much alike. */
+const LONG = [1, 2, 3, 4]
+/** Where the numbers of a finger begin. */
+const from = (finger: number) => 4 + finger * PER_FINGER
+const curlOf = (x: ArrayLike<number>, finger: number) => x[from(finger)] + x[from(finger) + 3] + x[from(finger) + 4]
+
+/** The spread that puts each finger beside its neighbours. At rest the fingers of the rig stand apart like a fan. */
+function sideBySide(rig: Rig, side: Side): number[] {
+  const lean = FINGERS.map((finger) => {
+    const [x, y] = rotate(rig.restLocal[BONE[`${finger}_01_${side}`]], rig.offset[BONE[`${finger}_02_${side}`]])
+    return Math.atan2(-x, y)
+  })
+  return lean.map((angle, f) => (f === 0 ? 0 : 0.9 * (lean[2] - angle)))
+}
+
 /** The bends of a hand that hangs loosely, or is nearly flat when `curl` is small. */
-export const looseBends = (curl = 1): Float64Array => Float64Array.from(RANGES, (r) => r.prior * curl)
+export function looseBends(rig: Rig, side: Side, curl = 1): Float64Array {
+  const bends = Float64Array.from(RANGES, (r) => r.prior * curl)
+  sideBySide(rig, side).forEach((spread, f) => (bends[from(f) + 1] += spread))
+  return bends
+}
 
 /** Whether an earlier step has set the fingers of this hand already: the body fit leaves them exactly at rest. */
 export function fingersSet(rig: Rig, world: WorldPose, side: Side): boolean {
@@ -113,11 +134,22 @@ function looseWrist(rig: Rig, world: WorldPose, camera: PhotoCamera, side: Side,
   return qUnit(best)
 }
 
-/** The turn of a wrist and the bends of its fingers that explain the 21 marks of a hand. */
-export function readHand(rig: Rig, world: WorldPose, camera: PhotoCamera, marks: Float32Array, side: Side): { turn: Quat; bends: Float64Array } {
+export interface HandShape {
+  turn: Quat
+  bends: Float64Array
+  /** How well the fingers follow each of the 21 marks: less where they are closed against what the network says. */
+  sure: Float64Array
+}
+
+/**
+ * The turn of a wrist and the bends of its fingers that explain the 21 marks of a hand. The network draws every finger
+ * somewhere, also those it can hardly see, so neighbours have a say: fingers lie side by side and bend alike unless the
+ * marks speak clearly against it. `trust` tells how far each mark can be believed, 0..1.
+ */
+export function readHand(rig: Rig, world: WorldPose, camera: PhotoCamera, marks: Float32Array, side: Side, trust?: ArrayLike<number>): HandShape {
   const wrist = BONE[`hand_${side}`]
   const at = world.p[wrist]
-  const start = looseBends()
+  const start = looseBends(rig, side)
   const metres = -at[2] / camera.focal
   const mark = (i: number): Vec3 => [marks[i * 3] * metres, -marks[i * 3 + 1] * metres, -marks[i * 3 + 2] * metres]
   // the palm's frame follows from the wrist and the knuckles by the skeleton's own rule
@@ -129,8 +161,13 @@ export function readHand(rig: Rig, world: WorldPose, camera: PhotoCamera, marks:
   const turn = twistLimit(parent, rig.restLocal[wrist], seen, 2)
   const size = len(sub(mark(9), mark(0)))
   const scratch: WorldPose = { q: [...world.q], p: [...world.p] }
-  const total = 21 * 3 + KNOBS
-  const result = levenbergMarquardt(
+  const sure = Float64Array.from({ length: 21 }, (_, i) => trust?.[i] ?? 1)
+  const followed = new Float64Array(21).fill(1)
+  const wanted = start.slice()
+  const sigmas = RANGES.map((r) => r.sigma)
+  const total = 21 * 3 + KNOBS + (LONG.length - 1) * 3
+  const solve = (begin: Float64Array) =>
+    levenbergMarquardt(
     (x, out) => {
       const q = qMul(turn, qFromVector([x[0], x[1], x[2]]))
       const points = fingersOf(rig, q, at, x, side, scratch, Math.exp(x[3]))
@@ -138,18 +175,42 @@ export function readHand(rig: Rig, world: WorldPose, camera: PhotoCamera, marks:
       for (let i = 0; i < 21; i++) {
         const [px, py] = project(camera, points[i])
         // measured from the wrist landmark, because the body fit already placed the wrist
-        out[n++] = ((px - project(camera, at)[0] - (marks[i * 3] - marks[0])) * metres) / 0.006
-        out[n++] = ((py - project(camera, at)[1] - (marks[i * 3 + 1] - marks[1])) * metres) / 0.006
-        out[n++] = (points[i][2] - at[2] - (mark(i)[2] - mark(0)[2])) / Math.max(0.02, size * 0.25)
+        out[n++] = ((px - project(camera, at)[0] - (marks[i * 3] - marks[0])) * metres * sure[i]) / 0.007
+        out[n++] = ((py - project(camera, at)[1] - (marks[i * 3 + 1] - marks[1])) * metres * sure[i]) / 0.007
+        out[n++] = ((points[i][2] - at[2] - (mark(i)[2] - mark(0)[2])) * sure[i]) / Math.max(0.02, size * 0.25)
       }
-      RANGES.forEach((r, i) => (out[n++] = (x[i] - r.prior) / r.sigma))
+      for (let i = 0; i < KNOBS; i++) out[n++] = (x[i] - wanted[i]) / sigmas[i]
+      for (const f of LONG.slice(1)) {
+        const [a, b] = [from(f - 1), from(f)]
+        out[n++] = (curlOf(x, f) - curlOf(x, f - 1) - curlOf(wanted, f) + curlOf(wanted, f - 1)) / 0.35
+        out[n++] = (x[b] - x[a] - wanted[b] + wanted[a]) / 0.3
+        out[n++] = (x[b + 1] - x[a + 1] - wanted[b + 1] + wanted[a + 1]) / 0.05
+      }
     },
-    start,
+    begin,
     total,
     { steps: new Float64Array(KNOBS).fill(2e-3), lower: Float64Array.from(RANGES, (r) => r.low), upper: Float64Array.from(RANGES, (r) => r.high), maxIterations: 30, damping: 1e-2, tolerance: 1e-5 },
   )
-  const x = result.x
-  return { bends: x, turn: qUnit(twistLimit(parent, rig.restLocal[wrist], qMul(turn, qFromVector([x[0], x[1], x[2]])), 2.1)) }
+  let { x } = solve(start)
+  // a finger that sticks out of a closed hand is nearly always one that lies along the thing that the hand holds
+  const curls = LONG.map((f) => curlOf(x, f)).sort((a, b) => a - b)
+  if (curls[2] > 1.3 && curls[0] < curls[2] - 0.35) {
+    for (const f of LONG) {
+      const straight = curlOf(x, f) < curls[2] - 0.35
+      CLOSED.forEach((bend, k) => {
+        const i = from(f) + (k ? k + 2 : 0)
+        wanted[i] = bend
+        sigmas[i] = 0.25
+      })
+      for (let i = 1; i < 5; i++) {
+        const share = straight ? (i === 1 ? 0.6 : 0.15) : 0.6
+        sure[f * 4 + i] *= share
+        followed[f * 4 + i] = share
+      }
+    }
+    x = solve(x).x
+  }
+  return { bends: x, sure: followed, turn: qUnit(twistLimit(parent, rig.restLocal[wrist], qMul(turn, qFromVector([x[0], x[1], x[2]])), 2.1)) }
 }
 
 /**
@@ -168,7 +229,7 @@ export function fitHands(rig: Rig, world: WorldPose, camera: PhotoCamera, hands:
       continue
     }
     if (!marks) {
-      const start = looseBends()
+      const start = looseBends(rig, side)
       world.q[wrist] = looseWrist(rig, world, camera, side, start, wrong)
       fingersOf(rig, world.q[wrist], at, start, side, world, 1)
       continue

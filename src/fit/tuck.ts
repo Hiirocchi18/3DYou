@@ -190,7 +190,7 @@ export function tuckHand({ model, reading, camera, mask, rig, posed, triangles, 
   let base = bases[0]
   const found = marks && readHand(rig, world, camera, marks, side)
   // the network makes up the fingers that it cannot see, but the thumb and its bends are right
-  const bends = looseBends(0.6)
+  const bends = looseBends(rig, side, 0.6)
   if (found) bends.set(found.bends.subarray(4, 9), 4)
   const bent = Float64Array.from(bends)
   const [elbowAt, wristAt] = [project(camera, world.p[elbow]), project(camera, world.p[wrist])]
@@ -319,8 +319,10 @@ export function settleHand({ model, reading, camera, mask, rig, posed, triangles
   const trunk = surfaceOf(cam, posed, trianglesOf(model, triangles, (b) => !ARM.test(b)))
   // a hand that points at the camera and one that points away from it look alike, and the network sometimes mixes them up
   const away = marks.map((v, i) => (i % 3 === 2 ? -v : v))
-  const ways = [marks, away].map((from) => readHand(rig, world, camera, from, side))
-  let { bends, turn } = ways[0]
+  // the network guesses the fingers that it draws beside the skin
+  const trust = marks.map((_, i) => (i < 21 ? 0.5 + 0.5 * smoothstep(0.1, 0.5, samplePlane(shown.skin, ...toWindow(found, i, view, camera))) : 0))
+  const ways = [marks, away].map((from) => readHand(rig, world, camera, from, side, trust))
+  let { bends, turn, sure } = ways[0]
   const upper = world.q[shoulder]
   const bend = qMul(qInv(upper), world.q[elbow])
   const [elbowAt, wristAt] = [elbow, wrist].map((bone) => project(camera, world.p[bone]))
@@ -376,8 +378,8 @@ export function settleHand({ model, reading, camera, mask, rig, posed, triangles
     for (let c = 0; c < 3; c++) out[n++] = local[c] / WRIST_RANGE[c]
     points.forEach((at, i) => {
       const [u, v] = project(camera, at)
-      out[n++] = (u - marks[i * 3]) / ppm / 0.012
-      out[n++] = (v - marks[i * 3 + 1]) / ppm / 0.012
+      out[n++] = ((u - marks[i * 3]) * sure[i]) / ppm / 0.012
+      out[n++] = ((v - marks[i * 3 + 1]) * sure[i]) / ppm / 0.012
       // what is seen lies in front of the body
       const near = project(cam, at)
       const body = depthAt(trunk, ...near)
@@ -386,7 +388,7 @@ export function settleHand({ model, reading, camera, mask, rig, posed, triangles
   }
   const limit = Float64Array.from(SETTLE, (s) => 4 * s)
   const tries = ways.map((way) => {
-    ;({ bends, turn } = way)
+    ;({ bends, turn, sure } = way)
     return { way, ...levenbergMarquardt(residuals, new Float64Array(SETTLE.length), SETTLE.length + 6 + 2 * 7 + 21 * 3, { steps: new Float64Array(SETTLE.length).fill(3e-3), lower: limit.map((v) => -v), upper: limit, maxIterations: 40, damping: 1e-2, tolerance: 1e-4 }) }
   })
   const best = tries[1].cost < OTHER_WAY * tries[0].cost ? tries[1] : tries[0]
@@ -399,19 +401,25 @@ export function settleHand({ model, reading, camera, mask, rig, posed, triangles
     }
 }
 
+/** The place of a mark in the square around the hand. */
+const toWindow = (marks: Float32Array, i: number, { camera: cam }: Window, camera: PhotoCamera): [number, number] => {
+  const k = cam.focal / camera.focal
+  return [(marks[i * 3] - camera.cx) * k + cam.cx, (marks[i * 3 + 1] - camera.cy) * k + cam.cy]
+}
+
 /**
  * The marks of a hand, those beside it moved onto it: the network draws fingers that lie behind each other next to each
  * other, on the clothes or on the background. Fingers behind a thing that is held stay where they are.
  */
-function onSkin(marks: Float32Array, { camera: cam, scale, shown }: Window, camera: PhotoCamera): Float32Array {
+function onSkin(marks: Float32Array, view: Window, camera: PhotoCamera): Float32Array {
+  const { camera: cam, scale, shown } = view
   // half a finger inside the edge of the skin
   const inner = distanceTo({ ...shown.skin, data: shown.skin.data.map((v) => 1 - v) }, 0.5)
   const k = cam.focal / camera.focal
   const out = marks.slice()
   const reach = Math.ceil(0.03 * scale)
   for (let i = 1; i < 21; i++) {
-    const u = (marks[i * 3] - camera.cx) * k + cam.cx
-    const v = (marks[i * 3 + 1] - camera.cy) * k + cam.cy
+    const [u, v] = toWindow(marks, i, view, camera)
     if (samplePlane(shown.skin, u, v) > 0.5 || samplePlane(shown.held, u, v) > 0.3) continue
     let least = reach
     for (let y = Math.max(0, Math.floor(v) - reach); y <= Math.min(PIXELS - 1, Math.floor(v) + reach); y++)
