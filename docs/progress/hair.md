@@ -64,6 +64,16 @@ shoulders that stand differently there, and came out beside the photo's hair whe
 - Studio light: the usual hue is 1.3 times as strong (`RICH`), since white reflections take hue away; more of the photo's contrast
   from strand to strand stays (`OWN`). The test about even colour in `cloth.test.ts` limits how far that may go.
 
+**New (Dec 24, 18:30 UTC, after the usage limit):**
+
+- Hair from a photo has 47 points per strand now (`FINE` in `strands.ts`): colours are measured halfway between the 24 points of the
+  way as well. With one colour every 1.7 cm neighbours showed the same highlight at different heights: that was the dotted cloud of
+  125. `refine` adds the points, `coarse` takes them out again for the groom, and the view draws them (`colors` in `groom.ts` has two
+  texels per point). Everybody outside src/hair just sees `points: 47`.
+- `pureColor` in `photoColor.ts` takes the wall or the sky out of the colour of hair near the outline.
+- `cutStrays` in `outline.ts` is the last step before painting: single hairs that came out again are cut where they leave the hair.
+  Wisps stay within 6 mm of the outline; the white dots of 207 were the gaps below wisps 14 mm away.
+
 **Left:** 303 has a thin patch on the far side of the head, where the avatar's skull is wider than the hair in the photo and strands
 are cut short (`trim` in `tracer.ts`, `bareFrom` in `finish.ts`). 302 has lost its long loose lock. 401 to 405 were not looked at.
 

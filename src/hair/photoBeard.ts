@@ -74,17 +74,14 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
     // where the photo shows nothing the beard fades out
     let sum = 0.01 * onChin
     let weight = 0.02
-    let own = 0
     for (const c of cells) {
-      // the far side of a turned face mirrors the near side
+      // the far side of a turned face mirrors the near side, and so does its skin, see bake/twins.ts
       const w = Math.exp(-((Math.abs(c.x) - Math.abs(p[0])) ** 2 + (c.y - p[1]) ** 2 + (c.z - p[2]) ** 2) / 0.00003) * (c.x * p[0] < 0 ? 0.1 : 1)
       sum += w * c.k
       weight += w
-      if (c.x * p[0] >= 0) own += w
     }
-    // the skin of the far side was not photographed, so stubble would stand on bare skin there; a full beard covers it
     // a full beard goes on where the light makes it bright, such as below the lip
-    return smoothstep(lerp(0.3, 0.15, full), lerp(0.75, 0.55, full), sum / weight) * lerp(0.6, 1, full) * lerp(lerp(0.3, 1, full), 1, smoothstep(0.1, 0.8, own / weight))
+    return smoothstep(lerp(0.3, 0.15, full), lerp(0.75, 0.55, full), sum / weight) * lerp(0.6, 1, full)
   }
   const rest = BodyField.build(input.model, input.rest, { below: 0.4, step: 0.006 })
   // the skin already shows the beard, the hairs only give it depth and an outline

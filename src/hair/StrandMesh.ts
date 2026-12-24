@@ -25,8 +25,8 @@ const COVER = 1.7
 /** Indices of a ribbon with one piece per pair of points, and of one with curved halves between them, stored after it. */
 const PLAIN = { start: 0, count: (POINTS - 1) * 6 }
 const CURVED = { start: PLAIN.count, count: PLAIN.count * 2 }
-/** Metres per pixel below which the corners of a plain ribbon would show, and the least quality that rounds them. */
-const NEAR = 0.0009
+/** Metres per pixel below which the corners of a plain ribbon and its missing colours halfway would show, and the least quality that has them. */
+const NEAR = 0.0024
 const ROUNDED = 0.5
 
 const dataTexture = (data: Float32Array<ArrayBuffer> | Uint8Array<ArrayBuffer>, width: number, height: number) => {
@@ -222,7 +222,7 @@ export class StrandMesh {
         vTangent.assign(cameraViewMatrix.mul(vec4(line, 0)).xyz)
 
         // colour: the twin of tint.ts
-        const raw = share(maps.colors)
+        const raw = textureLoad(maps.colors, ivec2(spot.x.mul(2).add(int(half.mul(2))), row)).toVar()
         const measured = raw.xyz.mul(raw.xyz).toVar()
         // the photo has its own light in its colours; other light finds the hair as it is by itself
         const plain = measured.mul(exp2(behind.w.mul(255).sub(128).div(32))).toVar()
@@ -291,7 +291,7 @@ export class StrandMesh {
       map.needsUpdate = true
     }
     put(maps.points, hair.points, wide)
-    put(maps.colors, hair.colors, wide)
+    put(maps.colors, hair.colors, wide * 2)
     put(maps.before, hair.before, wide)
     put(maps.behind, hair.behind, wide)
     put(maps.info, hair.info, PER_ROW)

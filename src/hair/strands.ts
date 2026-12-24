@@ -5,6 +5,53 @@ import { hash, type Random } from './scalp'
 /** Points per strand for every source, so that the view can use one layout. */
 export const POINTS = 24
 
+/**
+ * Points per strand of hair from a photo. Its colours change faster than its way: with one point every two centimetres
+ * neighbours would show the same highlight at different heights, which looks like noise. So there is one more between each pair.
+ */
+export const FINE = POINTS * 2 - 1
+
+/** Puts a point between each pair, on the curve that the view draws. `between` holds their colours, one after each point. */
+export function refine(strands: Strands, between: Uint8Array): Strands {
+  const { count, positions: p, colors } = strands
+  const out: Strands = { ...strands, points: FINE, positions: new Float32Array(count * FINE * 3), colors: new Uint8Array(count * FINE * 3) }
+  for (let s = 0; s < count; s++)
+    for (let i = 0; i < POINTS; i++) {
+      const from = (s * POINTS + i) * 3
+      const to = (s * FINE + i * 2) * 3
+      for (let c = 0; c < 3; c++) {
+        out.positions[to + c] = p[from + c]
+        out.colors[to + c] = colors[from + c]
+        if (i === POINTS - 1) continue
+        out.positions[to + 3 + c] = halfway(p, from + c, i)
+        out.colors[to + 3 + c] = between[from + c]
+      }
+    }
+  return out
+}
+
+/** Coordinate halfway to the next point of a strand, on the curve through its neighbours. The rule of `StrandMesh`. */
+export const halfway = (p: ArrayLike<number>, at: number, i: number): number => (p[at] + p[at + 3]) * 0.5625 - (p[i ? at - 3 : at] + p[i < POINTS - 2 ? at + 6 : at + 3]) * 0.0625
+
+/** The same strands with POINTS points, and all their colours if they have more. */
+export function coarse(strands: Strands): { strands: Strands; fine: Uint8Array | null } {
+  if (strands.points === POINTS) return { strands, fine: null }
+  if (strands.points !== FINE) throw new Error(`Hair needs ${POINTS} or ${FINE} points per strand`)
+  const known = coarser.get(strands)
+  if (known) return { strands: known, fine: strands.colors }
+  const { count } = strands
+  const out: Strands = { ...strands, points: POINTS, positions: new Float32Array(count * POINTS * 3), colors: new Uint8Array(count * POINTS * 3) }
+  for (let s = 0; s < count; s++)
+    for (let i = 0; i < POINTS * 3; i++) {
+      const from = s * FINE * 3 + i + Math.floor(i / 3) * 3
+      out.positions[s * POINTS * 3 + i] = strands.positions[from]
+      out.colors[s * POINTS * 3 + i] = strands.colors[from]
+    }
+  coarser.set(strands, out)
+  return { strands: out, fine: strands.colors }
+}
+const coarser = new WeakMap<Strands, Strands>()
+
 /** Spreads `points` evenly along a path of `count` points. Writes xyz triples at `at`. */
 export function resample(path: ArrayLike<number>, count: number, points: number, out: Float32Array, at: number, start = 0): void {
   let total = 0

@@ -12,7 +12,7 @@ import { BodyField } from './field'
 import { lightTable } from './openness'
 import { hash, skullOf } from './scalp'
 import { clearance, hairLevels, type HairLevels } from './skin'
-import { POINTS, shuffled, strandLength } from './strands'
+import { coarse, FINE, POINTS, shuffled, strandLength } from './strands'
 
 /** The sliders that change the geometry, each -1 to 1. */
 export interface HairShape {
@@ -41,7 +41,7 @@ export interface Groomed {
   rows: number
   /** Per point: position at rest and distance from the root. */
   points: Float32Array<ArrayBuffer>
-  /** Per point: square root of the linear colour, and share of the length. */
+  /** Per point and halfway to the next: square root of the linear colour, and share of the length. */
   colors: Uint8Array<ArrayBuffer>
   /** Per point: light that arrives from +x, +y, +z and from anywhere; then from -x, -y, -z, and what `ownFactor` packs. */
   before: Uint8Array<ArrayBuffer>
@@ -267,7 +267,7 @@ export const ownFactor = (byte: number): number => 2 ** ((byte - 128) / 32)
  */
 function ownColors(points: Float32Array, colors: Uint8Array, behind: Uint8Array, count: number, photo: boolean): Vec3 {
   const total = count * POINTS
-  const light = (i: number) => 0.2126 * (colors[i * 4] / 255) ** 2 + 0.7152 * (colors[i * 4 + 1] / 255) ** 2 + 0.0722 * (colors[i * 4 + 2] / 255) ** 2
+  const light = (i: number) => 0.2126 * (colors[i * 8] / 255) ** 2 + 0.7152 * (colors[i * 8 + 1] / 255) ** 2 + 0.0722 * (colors[i * 8 + 2] / 255) ** 2
   const lists: number[][] = []
   const shares: [number[], number[], number[]] = [[], [], []]
   const lights: number[] = []
@@ -276,7 +276,7 @@ function ownColors(points: Float32Array, colors: Uint8Array, behind: Uint8Array,
     const l = Math.max(0.001, light(i))
     ;(lists[Math.floor(points[i * 4 + 3] / REACH)] ??= []).push(l)
     lights.push(l)
-    for (let c = 0; c < 3; c++) shares[c].push((colors[i * 4 + c] / 255) ** 2 / l)
+    for (let c = 0; c < 3; c++) shares[c].push((colors[i * 8 + c] / 255) ** 2 / l)
   }
   const middle = lights.length ? percentile(lights, 0.5) : 0.05
   // light hair in the shade takes the colour of what is around it, while the brightest parts of dark hair mirror the sky
@@ -511,14 +511,16 @@ function undercoat(strands: Strands, body: ArrayLike<number>, field: BodyField):
   return { strands: out, every }
 }
 
+const packed = (value: number, seed: number) => clamp(Math.sqrt(value / 255) * 255 + hash(seed) - 0.5, 0, 255) + 0.5
+
 export function groom(model: BodyModel, job: GroomJob): Groomed {
   const { field } = job
-  if (job.strands.points !== POINTS) throw new Error(`Hair needs ${POINTS} points per strand`)
-  const fitted = fitStrands(job.strands, job.from, job.to)
+  const { strands: given, fine } = coarse(job.strands)
+  const fitted = fitStrands(given, job.from, job.to)
   // hair that lay closer than the margin at first may stay there, otherwise short hair would be lifted
-  const clear = new Float32Array(job.strands.count * POINTS)
+  const clear = new Float32Array(given.count * POINTS)
   const heights = hairLevels(model, job.to)
-  for (let s = 0; s < job.strands.count; s++) {
+  for (let s = 0; s < given.count; s++) {
     let along = 0
     for (let i = 0; i < POINTS; i++) {
       const o = (s * POINTS + i) * 3
@@ -526,19 +528,19 @@ export function groom(model: BodyModel, job: GroomJob): Groomed {
       clear[s * POINTS + i] = clearance(heights, fitted[o + 1], along, Math.min(0.0015, 0.0002 + i * 0.0003))
     }
   }
-  shapeStrands(fitted, job.strands.count, field, job.shape, clear)
+  shapeStrands(fitted, given.count, field, job.shape, clear)
   if (job.cloth) {
-    const pieces = pieceStarts(job.strands.roots, fitted, job.strands.count, job.to)
-    layOnCloth(fitted, job.strands.count, job.cloth, field, heights.neck, pieces.some((v) => v > 0) ? { roots: job.strands.roots, starts: pieces } : null, heights.ridge)
+    const pieces = pieceStarts(given.roots, fitted, given.count, job.to)
+    layOnCloth(fitted, given.count, job.cloth, field, heights.neck, pieces.some((v) => v > 0) ? { roots: given.roots, starts: pieces } : null, heights.ridge)
   }
-  const { strands, every } = job.coat ? undercoat({ ...job.strands, positions: fitted }, job.to, field) : { strands: { ...job.strands, positions: fitted }, every: 0 }
+  const { strands, every } = job.coat ? undercoat({ ...given, positions: fitted }, job.to, field) : { strands: { ...given, positions: fitted }, every: 0 }
   const { count } = strands
   const positions = strands.positions as Float32Array<ArrayBuffer>
 
   const rows = Math.max(1, Math.ceil(count / PER_ROW))
   const texels = rows * PER_ROW * POINTS
   const points = new Float32Array(texels * 4)
-  const colors = new Uint8Array(texels * 4)
+  const colors = new Uint8Array(texels * 8)
   const info = new Float32Array(rows * PER_ROW * 4)
   const lengths = new Float32Array(count)
   const tone: Vec3 = [0, 0, 0]
@@ -548,6 +550,8 @@ export function groom(model: BodyModel, job: GroomJob): Groomed {
   const starts = pieceStarts(strands.roots, positions, count, job.to)
   for (let s = 0; s < count; s++) {
     let along = starts[s]
+    // the undercoat has been put between the strands
+    const source = !every ? s : s % every === every - 1 ? -1 : s - Math.floor(s / every)
     for (let i = 0; i < POINTS; i++) {
       const k = s * POINTS + i
       const o = k * 3
@@ -558,10 +562,13 @@ export function groom(model: BodyModel, job: GroomJob): Groomed {
         if (v < lo[c]) lo[c] = v
         if (v > hi[c]) hi[c] = v
         // eight bits are few for dark hair: neighbouring strands round differently
-        colors[k * 4 + c] = clamp(Math.sqrt(strands.colors[o + c] / 255) * 255 + hash(o + c) - 0.5, 0, 255) + 0.5
+        const own = strands.colors[o + c]
+        colors[k * 8 + c] = packed(own, o + c)
+        colors[k * 8 + 4 + c] = packed(i === POINTS - 1 ? own : fine && source >= 0 ? fine[(source * FINE + i * 2 + 1) * 3 + c] : (own + strands.colors[o + 3 + c]) / 2, o + c + 7)
       }
       points[k * 4 + 3] = along
-      colors[k * 4 + 3] = (255 * i) / (POINTS - 1)
+      colors[k * 8 + 3] = (255 * i) / (POINTS - 1)
+      colors[k * 8 + 7] = (255 * Math.min(POINTS - 1, i + 0.5)) / (POINTS - 1)
       mean += 0.2126 * strands.colors[o] + 0.7152 * strands.colors[o + 1] + 0.0722 * strands.colors[o + 2]
     }
     for (let c = 0; c < 3; c++) tone[c] += strands.colors[(s * POINTS + 1) * 3 + c] / 255 / Math.max(1, count)
@@ -575,9 +582,9 @@ export function groom(model: BodyModel, job: GroomJob): Groomed {
   const { before, behind } = lightTable(positions, count, thick, field, texels)
   const hue = ownColors(points, colors, behind, count, job.photo ?? false)
   // neighbours stay neighbours while volume, curl or the body change, so the search is done once
-  const known = plans.get(job.strands)
+  const known = plans.get(given)
   const plan = known?.length === job.shape.length ? known : { length: job.shape.length, ...linkGuides(positions, lengths, starts, count, rows, job.moves) }
-  plans.set(job.strands, plan)
+  plans.set(given, plan)
   const links = plan.links.slice()
   const guides = new Float32Array(plan.chosen.length * wide)
   plan.chosen.forEach((s, g) => guides.set(positions.subarray(s * wide, s * wide + wide), g * wide))

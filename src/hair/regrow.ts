@@ -11,7 +11,7 @@ import { BodyField } from './field'
 import { usualTexture, type HairKind, type Texture } from './kind'
 import { gatherLocks, type LockShape } from './locks'
 import { hash, random, type Random } from './scalp'
-import { POINTS, shorten, shuffled, smoothStrands, strandLength } from './strands'
+import { coarse, POINTS, shorten, shuffled, smoothStrands, strandLength } from './strands'
 
 const ROW = POINTS * 3
 /** Most strands that braids may have. */
@@ -113,7 +113,8 @@ function standUp(positions: Float32Array, field: BodyField): void {
  * Grows the strands of a scan again as another kind of hair. `rest` are the base vertices that the strands lie on. Length,
  * way, colours and hairline stay as they were measured.
  */
-export function regrow(model: BodyModel, strands: Strands, rest: Float32Array, kind: HairKind, seed = 1): Strands {
+export function regrow(model: BodyModel, from: Strands, rest: Float32Array, kind: HairKind, seed = 1): Strands {
+  const { strands } = coarse(from)
   const field = BodyField.build(model, rest)
   const rand = random(seed)
   const texture = usualTexture(kind)
@@ -130,12 +131,12 @@ export function regrow(model: BodyModel, strands: Strands, rest: Float32Array, k
     chosen.forEach((s, g) => guides.set(out.positions.subarray(s * ROW, (s + 1) * ROW), g * ROW))
     const metres = chosen.reduce((sum, _, g) => sum + strandLength(guides, POINTS, g), 0)
     const rope = ropeOf(texture, chosen.length, metres)
-    const from: number[] = []
+    const parts: number[] = []
     const triangles = Uint16Array.from(chosen.flatMap((s) => [...strands.roots.subarray(s * 3, s * 3 + 3)]))
-    const made = bundle(guides, triangles, rope, field, rand, { from })
+    const made = bundle(guides, triangles, rope, field, rand, { from: parts })
     for (let s = 0; s < made.count; s++) {
-      const g = chosen[from[s * 3]]
-      const [a, b] = [from[s * 3 + 1], from[s * 3 + 2]]
+      const g = chosen[parts[s * 3]]
+      const [a, b] = [parts[s * 3 + 1], parts[s * 3 + 2]]
       const own = 0.8 + 0.4 * rand()
       for (let i = 0; i < POINTS; i++) {
         const at = (g * POINTS + Math.round((a + ((b - a) * i) / (POINTS - 1)) * (POINTS - 1))) * 3

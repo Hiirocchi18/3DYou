@@ -1,15 +1,16 @@
 /** Colours for strands grown from a photo: the photo itself where it shows them, its statistics elsewhere. */
 import type { Strands } from '@/avatar/types'
-import { samplePlane, type FloatImage, type Plane } from '@/core/image'
+import { floatImage, plane, pullPush, samplePlane, type FloatImage, type Plane } from '@/core/image'
 import { percentile } from '@/core/image'
 import { clamp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import type { Scene } from './fromPhoto'
 import { hairShade, lightTable } from './openness'
-import type { PhotoHair } from './photoView'
+import { signedDistance, type PhotoHair } from './photoView'
 import type { BodyField } from './field'
 import { carry, hairWeights, type HairLevels } from './skin'
 import { hash, type Random } from './scalp'
+import { halfway } from './strands'
 
 const RANKS = 9
 const BINS = 24
@@ -47,10 +48,60 @@ export interface AtRest {
   levels: HairLevels
 }
 
-export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Order, rand: Random, rest?: AtRest): void {
+/** Metres inside the outline from which hair has its own colour alone. */
+const PURE = 0.008
+
+/**
+ * Colour of the hair at a pixel. At the outline a pixel is hair mixed with the wall or the sky behind it, further in than any
+ * matte tells, because the lens blurs too. What points from the colour of the hair inside to the colour outside is taken out there.
+ */
+function pureColor(view: PhotoHair, pixel: number): (x: number, y: number, out: Float32Array) => void {
+  const { size, mask, bare, edge, color } = view
+  const reach = Math.max(3, PURE / pixel)
+  // hair fades into the skin at the hairline as well, but there the mixture is what makes it soft
+  const away = signedDistance({ ...mask, data: mask.data.map((m, i) => Math.max(m, bare.data[i])) })
+  const inside: FloatImage = { ...color, data: color.data.slice() }
+  const outside = floatImage(size, size, 3)
+  const [hair, other] = [plane(size, size), plane(size, size)]
+  const c = new Float32Array(3)
+  for (let i = 0; i < size * size; i++) {
+    hair.data[i] = mask.data[i] > 0.9 && edge.data[i] > reach * 0.8 ? 1 : mask.data[i] > 0.9 && edge.data[i] > 2 ? 0.002 : 0
+    if (mask.data[i] > 0.05 || away.data[i] > -2.5) continue
+    other.data[i] = 1
+    view.shown((i % size) + 0.5, Math.floor(i / size) + 0.5, c)
+    outside.data.set(c, i * 3)
+  }
+  pullPush(inside, hair)
+  pullPush(outside, other)
+  const [f, b] = [new Float32Array(3), new Float32Array(3)]
+  return (x, y, out) => {
+    if (samplePlane(edge, x, y) > 2) view.shown(x, y, out)
+    else sampleColor(color, x, y, out)
+    const deep = samplePlane(away, x, y)
+    if (deep > reach) return
+    sampleColor(inside, x, y, f)
+    sampleColor(outside, x, y, b)
+    let [far, along] = [0, 0]
+    for (let k = 0; k < 3; k++) {
+      far += (b[k] - f[k]) ** 2
+      along += (out[k] - f[k]) * (b[k] - f[k])
+    }
+    // where hair and wall look alike nothing shows
+    if (far < 0.0004 || along <= 0) return
+    const mixed = Math.min(1, along / far) * (1 - smoothstep(reach * 0.35, reach, deep))
+    for (let k = 0; k < 3; k++) out[k] = Math.max(0, out[k] - (b[k] - f[k]) * mixed)
+  }
+}
+
+/** Paints the strands and returns the colours halfway to the next point of each, see `refine`. */
+export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Order, rand: Random, rest?: AtRest): Uint8Array {
   const { count, points, positions, colors } = hair
   const px = [0, 0]
   const rgb = new Float32Array(count * points * 3)
+  /** What the photo shows at each point, and in which view: 0 for none. */
+  const raw = new Float32Array(count * points * 3)
+  const from = new Uint8Array(count * points)
+  const looks = scene.views.map((v, k) => pureColor(v, k ? -positions[2] / v.camera.focal : scene.grain))
   const known = new Float32Array(count * points)
   const along = new Float32Array(count * points)
   /** Share of a pixel's own hue that is believed. */
@@ -90,9 +141,10 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
     const seen = 1 - smoothstep(0.003, 0.012, under)
     const w = Math.max(seen, 1 - smoothstep(0.012, 0.035, deep)) * smoothstep(0.1, 0.5, mask) * Math.max(seen, smoothstep(-0.1, 0.35, facing))
     if (w <= 0) continue
-    // pixels at the edge are half background, so there the colour comes from further inside
-    if (samplePlane(view.edge, px[0], px[1]) > 2) view.shown(px[0], px[1], color)
-    else sampleColor(view.color, px[0], px[1], color)
+    const which = scene.views.indexOf(view)
+    looks[which](px[0], px[1], color)
+    raw.set(color, i * 3)
+    from[i] = which + 1
     if (sun) {
       const o = i * 4
       let open: Vec3 = [before[o] - behind[o], before[o + 1] - behind[o + 1] + 5, before[o + 2] - behind[o + 2]]
@@ -166,6 +218,29 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
       if (w > 0.5) carry = 1
     }
   }
+  return colorsBetween()
+
+  /** Halfway between two points that the photo shows a strand differs from their mean as the photo does. */
+  function colorsBetween(): Uint8Array {
+    const out = new Uint8Array(colors.length)
+    for (let i = 0; i < count * points; i++) {
+      const j = i % points
+      if (j === points - 1) continue
+      const o = i * 3
+      const w = from[i] && from[i] === from[i + 1] ? Math.min(known[i], known[i + 1]) : 0
+      if (w > 0) {
+        const view = scene.views[from[i] - 1]
+        view.project(halfway(positions, o, j), halfway(positions, o + 1, j), halfway(positions, o + 2, j), px)
+        looks[from[i] - 1](px[0], px[1], color)
+      }
+      for (let c = 0; c < 3; c++) {
+        const mean = (colors[o + c] + colors[o + 3 + c]) / 2
+        const usual = (raw[o + c] + raw[o + 3 + c]) / 2 + 0.002
+        out[o + c] = Math.min(253, mean * (1 + (clamp((color[c] + 0.002) / usual, 0.35, 2.5) - 1) * w) + rand())
+      }
+    }
+    return out
+  }
 }
 
 /** Distance to the nearest strand along the view axis of every pixel of a view, single loose hairs left out. */
@@ -218,7 +293,10 @@ export function lightAt(light: ArrayLike<number>, x: number, y: number, z: numbe
 /** Divides the light of the photo out of a colour. The normal and the shade are those of the hair material. */
 function unlight(light: Float32Array, x: number, y: number, z: number, shade: number, color: Float32Array): void {
   const s = lightAt(light, x, y, z)
-  for (let c = 0; c < 3; c++) color[c] = Math.min(0.9, color[c] / clamp(s[c] * shade, 0.2, 4))
+  for (let c = 0; c < 3; c++) color[c] /= clamp(s[c] * shade, 0.2, 4)
+  // a highlight that no hair colour can explain gets darker, but keeps its gold
+  const most = Math.max(color[0], color[1], color[2])
+  if (most > 0.95) for (let c = 0; c < 3; c++) color[c] *= 0.95 / most
 }
 
 /** Pulls odd hues, which are reflections of the sky or of clothes, towards the usual hue at the same height. */

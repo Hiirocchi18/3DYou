@@ -18,7 +18,7 @@ import { Hairline } from './hairline'
 import { bundle } from './bundle'
 import { readTexture, usualTexture, type HairKind, type Texture } from './kind'
 import { gatherLocks, wave } from './locks'
-import { keepOutline } from './outline'
+import { cutStrays, keepOutline } from './outline'
 import { beardFromPhoto } from './photoBeard'
 import { paintFromPhoto } from './photoColor'
 import { readCut } from './photoCut'
@@ -28,7 +28,7 @@ import { PhotoHair } from './photoView'
 import { coil, lockOf, ropeOf } from './regrow'
 import { hash, random, Scalp, taper, type Random, type Roots } from './scalp'
 import { clearance, hairLevels, poseStrands, restStrands, type HairLevels } from './skin'
-import { despike, multiply, orderStrands, POINTS, resample, shuffled, smoothStrands, strandLength } from './strands'
+import { despike, multiply, orderStrands, POINTS, refine, resample, shuffled, smoothStrands, strandLength } from './strands'
 import { fillGaps, lowerPeaks, MAX_STEPS, strays, Tracer, trim } from './tracer'
 
 /** Share of the strands that start from the scalp. The others close gaps that the photo does not have. */
@@ -112,9 +112,8 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
   for (let s = 0; s < count; s++) for (let c = 0; c < 3; c++) hair.roots[s * 3 + c] = roots.triangles[growth.root[s] * 3 + c]
   const order = shuffled(count)
   if (growth.rest) {
-    paintFromPhoto(scene, hair, growth, rand)
-    hair.positions = growth.rest
-    return orderStrands(hair, order)
+    const between = paintFromPhoto(scene, hair, growth, rand)
+    return orderStrands(refine({ ...hair, positions: growth.rest }, between), order)
   }
   const levels = hairLevels(input.model, input.rest)
   const settled = BodyField.build(input.model, input.rest)
@@ -123,14 +122,15 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
   despike(hair.positions, POINTS)
   const margin = head.cropped ? 0.0004 : 0.0015
   settle(hair, settled, levels, margin)
-  const kept = head.cropped ? null : new Set(keepOutline(scene, hair, levels))
+  let kept = head.cropped ? null : new Set(keepOutline(scene, hair, levels))
   if (kept) {
     closeBack(scene, poseStrands(levels, hair.positions, POINTS, input.matrices), hair.positions)
     settle(hair, settled, levels, margin)
+    kept = cutStrays(scene, hair, levels, kept)
   }
   // colours come from where the strands lie in the end, and count on the shade that they will have there
-  paintFromPhoto(scene, { ...hair, positions: poseStrands(levels, hair.positions, POINTS, input.matrices) }, growth, rand, { positions: hair.positions, field: settled, levels })
-  return orderStrands(hair, kept ? order.filter((s) => kept.has(s)) : order)
+  const between = paintFromPhoto(scene, { ...hair, positions: poseStrands(levels, hair.positions, POINTS, input.matrices) }, growth, rand, { positions: hair.positions, field: settled, levels })
+  return orderStrands(refine(hair, between), kept ? order.filter((s) => kept.has(s)) : order)
 }
 
 /** Keeps strands at rest out of the body. */

@@ -90,7 +90,7 @@ describe('colours of a photo in other light', () => {
     const { colors: shown, behind } = groom(model, { strands, from: bed.rest, to: bed.rest, shape: PLAIN, field, moves: false, coat: false, photo: true })
     const own = (s: number) => {
       const i = (s * POINTS + 12) * 4
-      return (shown[i] / 255) ** 2 * ownFactor(behind[i + 3])
+      return (shown[i * 2] / 255) ** 2 * ownFactor(behind[i + 3])
     }
     const mean = (from: number, to: number, step: number) => {
       let sum = 0

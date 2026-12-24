@@ -254,7 +254,7 @@ export class HairView {
       for (let i = 0; i < POINTS; i++)
         for (let c = 0; c < 3; c++) {
           out.positions[(at * POINTS + i) * 3 + c] = points[(s * POINTS + i) * 4 + c]
-          out.colors[(at * POINTS + i) * 3 + c] = Math.min(255, Math.round((colors[(s * POINTS + i) * 4 + c] / 255) ** 2 * ownFactor(behind[(s * POINTS + i) * 4 + 3]) * 255))
+          out.colors[(at * POINTS + i) * 3 + c] = Math.min(255, Math.round((colors[(s * POINTS + i) * 8 + c] / 255) ** 2 * ownFactor(behind[(s * POINTS + i) * 4 + 3]) * 255))
         }
     })
     const tint = tintOf(this.spec)
