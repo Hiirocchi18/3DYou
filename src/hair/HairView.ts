@@ -8,6 +8,7 @@ import { connect, type Client } from '@/core/rpc'
 import type { Vec3 } from '@/core/vec'
 import type { Stage } from '@/render'
 import type { Quality } from '@/render/quality'
+import { clothPoints } from './cloth'
 import { BodyField } from './field'
 import { ownFactor, PLAIN, type Groomed, type HairShape } from './groom'
 import type { HairHandlers, Layer } from './handlers'
@@ -163,7 +164,7 @@ export class HairView {
       const share = known && state.draft !== job && layer === 'hair' && !!state.hair ? DRAFT : 1
       let result
       try {
-        result = await this.call('dress', { layer, style, key, kind, body: this.body, shape, share, ...(style || known ? {} : { strands: strands ?? undefined, from: this.scanBody ?? undefined }) })
+        result = await this.call('dress', { layer, style, key, kind, body: this.body, shape, share, ...(layer === 'hair' && this.scan?.garments.length ? { cloth: clothPoints(this.scan.garments, this.body, this.model.joints(this.body).neck_01[1]) } : {}), ...(style || known ? {} : { strands: strands ?? undefined, from: this.scanBody ?? undefined }) })
       } catch (error) {
         state.sent = ''
         throw error

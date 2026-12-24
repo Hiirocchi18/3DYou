@@ -5,6 +5,7 @@ import { triangulate } from '@/core/mesh'
 import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
 import { SKIN_BONE_COUNT } from '@/body/skeleton'
 import { strandsFromPhoto } from '@/hair/fromPhoto'
+import { withHairBehind } from '@/hair/photoReach'
 import { strandLength } from '@/hair/strands'
 import { bed, buried, model, rooted, scalp } from './setup'
 
@@ -116,5 +117,31 @@ describe('hair from a photo', () => {
     const bald = input(false)
     for (const { view } of [bald.head, bald.body]) view.classes.hair.data.fill(0)
     expect(strandsFromPhoto(bald).hair).toBeNull()
+  })
+})
+
+describe('hair behind the body', () => {
+  it('is found where it shows again beside the waist, but not in the background', () => {
+    const photo = input(true)
+    const { view, camera } = photo.body
+    const { size } = view
+    // the same hair hangs beside the trunk, where it was taken for background, and something of its colour is far away
+    const beside: number[] = []
+    const far: number[] = []
+    for (let y = 0; y < size; y++) {
+      const high = ((camera.cy - y) / camera.focal) * DISTANCE + HEIGHT
+      if (high > 1.3 || high < 1.12) continue
+      for (let x = 1; x < size; x++) if (view.classes.background.data[y * size + x] > 0.5 && view.classes.faceSkin.data[y * size + x - 1] > 0.5 && x > size / 2) {
+        for (let k = 0; k < 4; k++) beside.push(y * size + x + k)
+        for (let k = 0; k < 4; k++) far.push(y * size + size - 12 + k)
+        break
+      }
+    }
+    for (const i of [...beside, ...far]) view.image.data.set([90, 57, 37], i * 4)
+    const { classes } = withHairBehind(photo, photo.body).view
+    const share = (list: number[]) => list.filter((i) => classes.hair.data[i] > 0.5).length / list.length
+    expect(beside.length).toBeGreaterThan(40)
+    expect(share(beside)).toBeGreaterThan(0.5)
+    expect(share(far)).toBe(0)
   })
 })

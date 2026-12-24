@@ -7,6 +7,7 @@ import type { BodyModel } from '@/body/BodyModel'
 import { percentile } from '@/core/image'
 import { clamp, lerp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
+import { layOnCloth } from './cloth'
 import { BodyField } from './field'
 import { lightTable } from './openness'
 import { hash, skullOf } from './scalp'
@@ -243,12 +244,17 @@ export interface GroomJob {
   coat: boolean
   /** The colours were measured in a photo, with its highlights and shades in them. */
   photo?: boolean
+  /** Points of the clothes that long hair lies on, see `clothPoints`. */
+  cloth?: Float32Array
 }
 
 /** Metres along the strands whose colours are compared with each other. */
 const REACH = 0.03
-/** Share of the contrast of the photo that belongs to the hair itself; the rest was light. */
-const OWN = 0.35
+/** Shares of the contrast of the photo that belong to the hair itself, from strand to strand and across the head. The rest was light. */
+const OWN = 0.45
+const BROAD = 0.12
+/** Metres over which light changes across the hair. */
+const WIDTH = 0.03
 
 /** Factor from the colour in the photo to the hair's own colour, as the fourth byte of `behind` holds it. */
 export const ownFactor = (byte: number): number => 2 ** ((byte - 128) / 32)
@@ -262,16 +268,24 @@ function ownColors(points: Float32Array, colors: Uint8Array, behind: Uint8Array,
   const light = (i: number) => 0.2126 * (colors[i * 4] / 255) ** 2 + 0.7152 * (colors[i * 4 + 1] / 255) ** 2 + 0.0722 * (colors[i * 4 + 2] / 255) ** 2
   const lists: number[][] = []
   const shares: [number[], number[], number[]] = [[], [], []]
+  const lights: number[] = []
   const stride = Math.max(1, Math.floor(total / 40000)) | 1
   for (let i = 0; i < total; i += stride) {
     const l = Math.max(0.001, light(i))
     ;(lists[Math.floor(points[i * 4 + 3] / REACH)] ??= []).push(l)
+    lights.push(l)
     for (let c = 0; c < 3; c++) shares[c].push((colors[i * 4 + c] / 255) ** 2 / l)
   }
-  const hue = shares.map((list) => (list.length ? percentile(list, 0.5) : 1)) as Vec3
+  const middle = lights.length ? percentile(lights, 0.5) : 0.05
+  // light hair in the shade takes the colour of what is around it, while the brightest parts of dark hair mirror the sky
+  const blond = smoothstep(0.04, 0.14, middle)
+  const sure = middle * blond
+  const hue = shares.map((list) => (list.length ? percentile(list.filter((_, i) => lights[i] >= sure), 0.5) : 1)) as Vec3
   let last = 0
   // thin bins at the longest tips follow the hair before them
-  const usual = Array.from(lists, (list) => (last = list && (list.length > 60 || !last) ? percentile(list, 0.5) : last))
+  const usual = Array.from(lists, (list) => (last = list && (list.length > 60 || !last) ? percentile(list, 0.5 + 0.15 * blond) : last))
+  const goals = new Float32Array(total)
+  const around = photo ? broadLight(points, total, (i) => Math.log(Math.max(0.0008, light(i)))) : goals
   for (let i = 0; i < total; i++) {
     if (!photo) {
       behind[i * 4 + 3] = 128
@@ -279,11 +293,50 @@ function ownColors(points: Float32Array, colors: Uint8Array, behind: Uint8Array,
     }
     const f = Math.min(usual.length - 1.001, Math.max(0, points[i * 4 + 3] / REACH - 0.5))
     const k = Math.floor(f)
-    const goal = usual.length > 1 ? usual[k] + (usual[k + 1] - usual[k]) * (f - k) : usual[0]
-    const l = Math.max(0.0008, light(i))
-    behind[i * 4 + 3] = clamp(128 + 32 * Math.log2(((goal || l) / l) ** (1 - OWN)), 0, 255)
+    const goal = Math.log((usual.length > 1 ? usual[k] + (usual[k + 1] - usual[k]) * (f - k) : usual[0]) || 0.01)
+    const l = Math.log(Math.max(0.0008, light(i)))
+    const own = goal + clamp((around[i] - goal) * BROAD + (l - around[i]) * OWN, -0.7, 0.6)
+    behind[i * 4 + 3] = clamp(128 + (32 * (own - l)) / Math.LN2, 0, 255)
   }
   return hue
+}
+
+/** Mean of a value of the points around each point, from a coarse grid. */
+function broadLight(points: Float32Array, total: number, value: (i: number) => number): Float32Array {
+  const [lo, hi]: [Vec3, Vec3] = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]]
+  for (let i = 0; i < total; i++)
+    for (let c = 0; c < 3; c++) {
+      lo[c] = Math.min(lo[c], points[i * 4 + c])
+      hi[c] = Math.max(hi[c], points[i * 4 + c])
+    }
+  const size = lo.map((v, c) => Math.ceil((hi[c] - v) / WIDTH) + 2)
+  const sums = new Float32Array(size[0] * size[1] * size[2])
+  const weights = new Float32Array(sums.length)
+  const out = new Float32Array(total)
+  const each = (i: number, visit: (cell: number, w: number) => void) => {
+    const f = lo.map((v, c) => (points[i * 4 + c] - v) / WIDTH)
+    const n = f.map(Math.floor)
+    for (let k = 0; k < 8; k++) {
+      const at = [k & 1, (k >> 1) & 1, k >> 2]
+      visit(n[0] + at[0] + size[0] * (n[1] + at[1] + size[1] * (n[2] + at[2])), at.reduce((w, a, c) => w * (a ? f[c] - n[c] : 1 - f[c] + n[c]), 1))
+    }
+  }
+  for (let i = 0; i < total; i += 3) {
+    const v = value(i)
+    each(i, (cell, w) => {
+      sums[cell] += v * w
+      weights[cell] += w
+    })
+  }
+  for (let i = 0; i < total; i++) {
+    let [sum, all] = [0, 0]
+    each(i, (cell, w) => {
+      sum += sums[cell] * w
+      all += weights[cell] * w
+    })
+    out[i] = all > 0 ? sum / all : value(i)
+  }
+  return out
 }
 
 /** A patch of skin: the strands that grow on it or, between the locks of a style, next to it. */
@@ -461,6 +514,7 @@ export function groom(model: BodyModel, job: GroomJob): Groomed {
   const clear = new Float32Array(job.strands.count * POINTS)
   for (let s = 0; s < job.strands.count; s++) for (let i = 0; i < POINTS; i++) clear[s * POINTS + i] = Math.min(0.0015, 0.0002 + i * 0.0003)
   shapeStrands(fitted, job.strands.count, field, job.shape, clear)
+  if (job.cloth) layOnCloth(fitted, job.strands.count, job.cloth, field, hairLevels(model, job.to).neck)
   const { strands, every } = job.coat ? undercoat({ ...job.strands, positions: fitted }, job.to, field) : { strands: { ...job.strands, positions: fitted }, every: 0 }
   const { count } = strands
   const positions = strands.positions as Float32Array<ArrayBuffer>

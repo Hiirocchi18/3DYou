@@ -176,7 +176,7 @@ function styled(scene: Scene, roots: Roots, rand: Random, wanted: number, extra:
   const each = clamp(Math.floor(wanted / total), 4, 7)
   const lockOfGuide = Int32Array.from({ length: total }, (_, g) => (g < before ? locks.of[g] : 100000 + g))
   const thick = clamp(head.height / 0.03, 0.15, 1)
-  const positions = multiply(guided, POINTS, { each, root: 0.0024, tip: cut.long ? 0.005 : curls ? 0.0014 : 0.0024 * thick, ragged: cut.long ? 0.35 : 0.5, frizz: (curls ? 0.0008 : 0.0014) * thick, loose: 0.035 }, rand)
+  const positions = multiply(guided, POINTS, { each, root: 0.0024, tip: cut.long ? 0.005 : curls ? 0.0014 : 0.0024 * thick, ragged: cut.long ? 0.14 : 0.5, point: cut.long ? 0.7 : 0, frizz: (curls ? 0.0008 : 0.0014) * thick, loose: 0.035 }, rand)
   if (texture.kind === 'coily') coil(positions, field, texture.size, rand)
   for (let i = 0; i < positions.length; i += 3) if ((i / 3) % POINTS) field.push(positions, i, 0.0015)
   const count = positions.length / (POINTS * 3)

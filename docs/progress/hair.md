@@ -11,16 +11,21 @@ coming out beside the body (`Tracer.keepBehind`, `BodyField.pushBack`). 183 reac
 Beards have their own colour now, measured hair by hair and freed of the light (`beardColor.ts`); they end where the photo
 shows the neck again and keep more light in studio light (`short` in `HairMaterial.ts`). 017, 141 and 145 are good.
 
-**In the middle of:** ends of long hair on shoulders and cloth.
+Long hair lies on the clothes of the scan (`cloth.ts`), so 066's lock runs over the shoulder and not through the sweater.
+Strands keep their width until the last centimetres and tufts close to a point, which ended the dotted fringe.
+In other light broad shade of the photo is taken out of the hair's own colour and streaks stay (`ownColors` in `groom.ts`);
+light hair passes light on into its depth (`HairMaterial.ts`). 125 and 000 are even now in studio light.
+
+**In the middle of:** dark holes in the hair left of 066's face, then dots around the outlines (174, 207).
 
 **Still gives the avatar away (Dec 24):**
 
 1. 174, 058: strands reach the gap below the arm, but the clothes of the avatar are about a centimetre wider there than in the
    photo and hide them. The outline of the clothes seems to include the hair (not our part).
 2. Skin below thin parts of a beard is blotchy in studio light (`src/bake/even.ts`, the lead works on it).
-3. Ragged, dotted ends where hair lies on shoulders (174, 125, 000, 207).
-4. 125: the side in the shade is noisy and olive in studio light.
-5. 207: stray dark dots around the outline.
+3. 066: dark holes behind the front lock. 174, 207: light shines through near the outline as dots.
+4. Numbers for photo light, regrown kinds and 302/303 are not checked yet.
+5. Hair stands on the clothes of the scan even when another outfit is worn: the view is not told what is worn.
 
 **Good to know**
 

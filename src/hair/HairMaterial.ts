@@ -4,7 +4,7 @@
  * is lit from behind. On top of that, strands light each other, which reads as soft shading of the whole hair.
  */
 import { DoubleSide, LightingModel, MeshStandardNodeMaterial, type PhysicalLightingModel, type LightingModelDirectInput, type Node, type NodeBuilder } from 'three/webgpu'
-import { clamp, diffuseColor, dot, exp, float, max, mix, normalize, pow, positionViewDirection, sqrt, vec3 } from 'three/tsl'
+import { clamp, diffuseColor, dot, exp, float, max, mix, normalize, pow, positionViewDirection, smoothstep, sqrt, vec3 } from 'three/tsl'
 
 export interface FibreInputs {
   /** Direction of the strand and direction out of the hair, in view space. */
@@ -47,7 +47,8 @@ class FibreModel extends LightingModel {
     const half = sinL.add(sinV).mul(0.5)
     // locks lie a little differently, which breaks the highlight that would run around the head as a ring
     const jitter = own.sub(0.5).mul(0.07).add(lock.sub(0.5).mul(0.2))
-    const arrives = open(lightDirection)
+    // blond hair passes light on from strand to strand, dark hair swallows it
+    const arrives = pow(max(open(lightDirection), 0.001), mix(float(1), float(0.5), paleness(color)))
     // light that has passed through hair takes on its colour
     const tint = mix(vec3(1), pow(max(color, vec3(0.002)), vec3(0.35)), float(1).sub(arrives))
     const lit = vec3(arrives).mul(tint)
@@ -71,12 +72,13 @@ class FibreModel extends LightingModel {
     const { irradiance, iblIrradiance, radiance, reflectedLight } = builder.context as unknown as Record<'irradiance' | 'iblIrradiance' | 'radiance', Node<'vec3'>> & { reflectedLight: { indirectDiffuse: Node<'vec3'> } }
     const color = diffuseColor.rgb as Node<'vec3'>
     // in the light of the photo a visible strand has to look as it was photographed
-    const shade = mix(pow(max(sky, 0.001), mix(float(1.6), float(0.75), short)).mul(1.3).add(0.05), smoothSky(sky), photo)
+    const shade = mix(pow(max(sky, 0.001), mix(mix(float(1.6), float(0.75), short), float(0.6), paleness(color))).mul(1.3).add(0.05), smoothSky(sky), photo)
     const gleam = float(1).sub(photo).mul(shine.mul(0.006).add(0.008)).mul(sky)
     reflectedLight.indirectDiffuse.addAssign(irradiance.add(iblIrradiance).mul(1 / Math.PI).mul(color.mul(clamp(shade, 0, 1))).add(radiance.mul(gleam)))
   }
 }
 
+const paleness = (color: Node<'vec3'>) => smoothstep(0.03, 0.3, dot(color, vec3(0.2126, 0.7152, 0.0722)))
 const smoothSky = (sky: Node<'float'>) => clamp(sky.mul(1.8).add(0.36), 0, 1)
 
 export class HairMaterial extends MeshStandardNodeMaterial {

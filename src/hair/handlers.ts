@@ -26,6 +26,8 @@ export interface DressJob {
   /** Base vertices at rest. */
   body: Float32Array
   shape: HairShape
+  /** Clothes that long hair lies on, see `clothPoints`. */
+  cloth?: Float32Array
   /** Share of the strands to work on: fewer give a quick answer while a slider moves. */
   share: number
 }
@@ -78,7 +80,7 @@ export const hairHandlers = {
     const field = fieldOf(model, job.body)
     check()
     const strands = job.share < 1 ? firstStrands(source.strands, job.share) : source.strands
-    const hair = groom(model, { strands, from: source.from, to: job.body, shape: job.shape, field, moves: job.layer === 'hair', coat: job.layer === 'hair', photo: !job.style })
+    const hair = groom(model, { strands, from: source.from, to: job.body, shape: job.shape, field, moves: job.layer === 'hair', coat: job.layer === 'hair', photo: !job.style, cloth: job.cloth })
     const { points, colors, before, behind, info, links, guides } = hair
     return transfer({ hair, field: job.layer === 'hair' ? field : null }, [points, colors, before, behind, info, links, guides].map((a) => a.buffer))
   },

@@ -109,6 +109,7 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
   }
   steadyHue(samples, rgb, known, along, plain)
   const table = rankTable(samples)
+  const blond = smoothstep(0.03, 0.25, light(table[(RANKS >> 1) * 3], table[(RANKS >> 1) * 3 + 1], table[(RANKS >> 1) * 3 + 2]))
   // between very short hairs the camera sees skin: where the photo shows them the mixture stays, elsewhere the darker colours are hair
   const cropped = scene.head.cropped
   const dim = cropped ? 0.8 : 1
@@ -129,11 +130,13 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
       const b = Math.floor(bin)
       const w = known[i]
       carry *= 0.8
+      // deep strands of blond hair still get light from the others, which the light of the photo does not know
+      const lift = hairShade(before[i * 4 + 3] / 255) ** (-0.6 * blond)
       for (let c = 0; c < 3; c++) {
         const at = (bb: number, r: number) => table[(bb * RANKS + r) * 3 + c]
         const near = at(b, lo) + (at(b, lo + 1) - at(b, lo)) * (rank - lo)
         const next = at(b + 1, lo) + (at(b + 1, lo + 1) - at(b + 1, lo)) * (rank - lo)
-        const guess = (near + (next - near) * (bin - b)) * place + shift[c] * carry
+        const guess = (near + (next - near) * (bin - b)) * place * lift + shift[c] * carry
         // what the photo shows is kept as it is, single hairs differ only a little
         const shown = rgb[i * 3 + c] * (0.92 + 0.16 * own)
         if (w > 0.5) shift[c] = shown - guess

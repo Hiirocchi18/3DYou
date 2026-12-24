@@ -67,6 +67,8 @@ export interface Children {
   frizz: number
   /** Share of children that fly away from the tuft, which softens the outline of the hair. */
   loose?: number
+  /** How far tufts close to a point at their tips, 0 to 1. */
+  point?: number
 }
 
 /**
@@ -120,7 +122,7 @@ export function multiply(guides: Float32Array, points: number, c: Children, rand
         az /= m
         const [bx, by, bz] = [ty * az - tz * ay, tz * ax - tx * az, tx * ay - ty * ax]
         const t = i / (points - 1)
-        const r = radius * (root + (tip * spread - root) * t)
+        const r = radius * (root + (tip * spread - root) * t) * (1 - (c.point ?? 0) * t ** 6)
         const wave = c.frizz * loose * t * Math.min(1, length / 0.08)
         const u = Math.cos(angle) * r + Math.sin(w1 + t * w3 * 6.28) * wave
         const v = Math.sin(angle) * r + Math.sin(w2 + t * w3 * 5.1) * wave
