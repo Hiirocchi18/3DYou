@@ -10,6 +10,8 @@ import { CELL } from './unroll'
 /** Rows below its end in which a strap is read, and the fewest of them that tell where it runs. */
 const LEAD = 28
 const FEW = 4
+/** Rows below which the neck lies no more. */
+const ABOVE = 21
 /** Rows by which hair or an arm may shorten a strap that is still read from the photo, and the share of the line that has to lie on the strap. */
 const HIDDEN = 12
 const MET = 0.8
@@ -34,7 +36,8 @@ export function strapEdges({ roll: { columns: W, rows: H, triangle }, known }: P
     if (!bare[1 - side]) continue
     const [from, to] = [side * (W >> 1), (side + 1) * (W >> 1)]
     const [garment, seen, drawn] = read(from, to)
-    if (garment < 0 || drawn.length < FEW) continue
+    // what begins beside the armhole and not above it is a top without straps
+    if (garment < 0 || drawn.length < FEW || drawn[0][0] > armhole(from, to)) continue
     // an arm in front leaves only what lies far below the shoulder, which is no strap
     const lines = seen.length >= FEW && seen[0][0] < drawn[0][0] + HIDDEN ? seen : drawn
     const widths = lines.map((l) => l[2]).sort((a, b) => a - b)
@@ -74,6 +77,12 @@ export function strapEdges({ roll: { columns: W, rows: H, triangle }, known }: P
       edge.inside[i] = soft(Math.max(across, Math.min((r - low) * CELL, wide - off)))
       edge.sure[i] = smoothstep(Math.max(row, nape) + 2 * TURN, Math.max(row, nape), r)
     }
+  }
+
+  /** First row in which the arm leaves the trunk, or the last one that is looked at. */
+  function armhole(from: number, to: number): number {
+    for (let r = ABOVE; r < H >> 1; r++) for (let c = from; c < to; c++) if (triangle[r * W + c] < 0 && triangle[(r - 1) * W + c] >= 0) return r
+    return H >> 1
   }
 
   /** The garment on the shoulder, and where it runs per row: as far as the photo shows it, and as it was drawn. */
