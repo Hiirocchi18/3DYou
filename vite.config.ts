@@ -1,4 +1,4 @@
-import { createReadStream, readFileSync, statSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defaultClientConditions, type Plugin } from 'vite'
@@ -11,26 +11,66 @@ const dir = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 const isolation = { 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp' }
 
 /** WebAssembly runtimes that their libraries load by URL. Served from this site, never from a CDN. */
-const RUNTIMES: Record<string, string> = Object.fromEntries([
-  ...['vision_wasm_module_internal.js', 'vision_wasm_module_internal.wasm'].map((f) => [`runtime/${f}`, `node_modules/@mediapipe/tasks-vision/wasm/${f}`]),
-  ...['simd-threaded', 'simd-threaded.asyncify'].flatMap((n) => ['mjs', 'wasm'].map((e) => [`runtime/ort-wasm-${n}.${e}`, `node_modules/onnxruntime-web/dist/ort-wasm-${n}.${e}`])),
+const RUNTIMES: Record<string, () => Uint8Array | string> = Object.fromEntries([
+  ...['js', 'wasm'].map((end) => [`runtime/vision_wasm_module_internal.${end}`, file(`node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_module_internal.${end}`)]),
+  ...['mjs', 'wasm'].map((end) => [`runtime/ort-wasm-simd-threaded.${end}`, file(`node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.${end}`)]),
+  ...split('ort-wasm-simd-threaded.asyncify'),
 ])
+
+function file(path: string): () => Uint8Array {
+  return () => readFileSync(dir(path))
+}
+
+/**
+ * The runtime for graphics processors is larger than the 25 MB that many static hosts allow for one file. It is served
+ * in two halves, and a small module under the name the library asks for puts them together. The library's own module
+ * stays as it is, under another name, and starts its helper threads by itself.
+ */
+function split(name: string): [string, () => Uint8Array | string][] {
+  const whole = file(`node_modules/onnxruntime-web/dist/${name}.wasm`)
+  const half = (i: number) => () => {
+    const bytes = whole()
+    const middle = Math.ceil(bytes.length / 2)
+    return i ? bytes.subarray(middle) : bytes.subarray(0, middle)
+  }
+  return [
+    [`runtime/${name}.mjs`, () => joined(name)],
+    [`runtime/${name}.core.mjs`, file(`node_modules/onnxruntime-web/dist/${name}.mjs`)],
+    [`runtime/${name}.wasm.0`, half(0)],
+    [`runtime/${name}.wasm.1`, half(1)],
+  ]
+}
+
+const joined = (name: string) => `import start from './${name}.core.mjs'
+
+const part = async (i) => {
+  const response = await fetch(new URL(\`./${name}.wasm.\${i}\`, import.meta.url))
+  if (!response.ok) throw new Error(\`The runtime could not be loaded (\${response.status}).\`)
+  return response.arrayBuffer()
+}
+
+export default async (options) => {
+  const parts = await Promise.all([part(0), part(1)])
+  return start({ ...options, wasmBinary: new Uint8Array(await new Blob(parts).arrayBuffer()) })
+}
+`
 
 const runtimes = (): Plugin => ({
   name: 'runtimes',
   configureServer(server) {
     server.middlewares.use((request, response, next) => {
-      const file = RUNTIMES[(request.url ?? '').split('?')[0].replace(/^\//, '')]
-      if (!file) return next()
-      response.setHeader('content-type', file.endsWith('.wasm') ? 'application/wasm' : 'text/javascript')
-      response.setHeader('content-length', statSync(dir(file)).size)
+      const name = (request.url ?? '').split('?')[0].replace(/^\//, '')
+      const content = RUNTIMES[name]?.()
+      if (content === undefined) return next()
+      response.setHeader('content-type', name.endsWith('.wasm') ? 'application/wasm' : name.endsWith('js') ? 'text/javascript' : 'application/octet-stream')
+      response.setHeader('content-length', Buffer.byteLength(content))
       // helper threads start from these files, and browsers block them without the same headers
-      for (const [name, value] of Object.entries(isolation)) response.setHeader(name, value)
-      createReadStream(dir(file)).pipe(response)
+      for (const [header, value] of Object.entries(isolation)) response.setHeader(header, value)
+      response.end(content)
     })
   },
   generateBundle() {
-    for (const [fileName, file] of Object.entries(RUNTIMES)) this.emitFile({ type: 'asset', fileName, source: readFileSync(dir(file)) })
+    for (const [fileName, content] of Object.entries(RUNTIMES)) this.emitFile({ type: 'asset', fileName, source: content() })
   },
 })
 
