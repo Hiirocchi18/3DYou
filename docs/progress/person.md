@@ -64,3 +64,7 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   outline, lenses and arms into a mesh with its own colours (tint and gradient of the lenses) and a picture of what the photo shows on it
   (reflections), which the photo's light uses. Traced on 401 to 405: outlines within about a millimetre of the photo on both sides, 3 s per
   person. Looked at on 402: in the photo's light hardly to be told from the photo. `tools/lab/glasslab.ts` traces stored people.
+- Dec 24, 09:45 UTC — Glasses, second step. Arms run beside the head to the root of the ear, and bend down behind it (three places on the
+  head carry them, `EARS` in `src/scan/build.ts`). Tests with glasses of a known shape on the average head, from the front and from the
+  side: outline, lens, rim and hinges are found within a millimetre (`tests/fit/glasses.test.ts`); mesh, orientation, colours, other heads
+  and storage are checked in `tests/bake/glasses.test.ts` (it found that the arms were turned inside out).

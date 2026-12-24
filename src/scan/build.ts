@@ -329,14 +329,14 @@ export class ScanBuilder {
     const towards = [0, 1, 2].map((c) => -(m[c * 4] * centre[0] + m[c * 4 + 1] * centre[1] + m[c * 4 + 2] * centre[2]) / far) as Vec3
     const color = (x: number, y: number, out: number[]) => shot.color(x, y, out)
     const input = { sight, towards, shown, color, dark: covers.dark }
-    const glasses = traceGlasses({ ...input, rest, triangles, eyes, ears: { l: at(BESIDE_EAR.l), r: at(BESIDE_EAR.r) } })
+    const glasses = traceGlasses({ ...input, rest, triangles, eyes, ears: { l: EARS.l.map(at), r: EARS.r.map(at) } })
     if (!glasses) return null
     const weakest = least(light)
     const lamp = ([x, y, z]: Vec3, out: number[]) => {
       shade(light, m[0] * x + m[4] * y + m[8] * z, m[1] * x + m[5] * y + m[9] * z, m[2] * x + m[6] * y + m[10] * z, out)
       for (let c = 0; c < 3; c++) out[c] = Math.max(weakest, out[c])
     }
-    return bakeGlasses({ ...input, glasses, rest, bridge: BRIDGE, ears: BESIDE_EAR, lamp })
+    return bakeGlasses({ ...input, glasses, rest, bridge: BRIDGE, ears: EARS, lamp })
   }
 
   /** Eyes, lips and brows: their colours, where the eyes look, and how the light of the photo lies on them. `turn` leads from the camera to the world. */
@@ -445,7 +445,8 @@ const offsetsOf = ({ residual, share }: CloseUp) => residual.map((v, i) => v * s
 const DARK: Vec3 = [0.03, 0.02, 0.014]
 /** Base vertices that carry glasses: on the bridge of the nose, and on the head beside the tops of the ears. */
 const BRIDGE = 132
-const BESIDE_EAR = { l: 12161, r: 5564 }
+/** On the head above the ears, behind them and further down. */
+const EARS = { l: [7570, 11983, 7580], r: [865, 5383, 875] }
 const DEFAULT_EYES: Scan['eyes'] = { iris: [0.105, 0.047, 0.02], rim: [0.023, 0.01, 0.005], white: [0.56, 0.52, 0.49] }
 
 function joined(a: Float32Array, b: Float32Array): Float32Array {

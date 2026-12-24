@@ -4,10 +4,10 @@
  */
 import type { ScanGarment } from '@/avatar/types'
 import { BONE } from '@/body/skeleton'
-import { floatImage, linearToSrgb, luminance, plane, pullPush, rgba, type FloatImage, type Rgba } from '@/core/image'
+import { floatImage, linearToSrgb, luminance, plane, pullPush, rgba, type FloatImage } from '@/core/image'
 import { clamp, lerp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
-import { frontNormal, onFront, type Arm, type Glasses, type Shown, type Sight } from '@/fit/glasses'
+import { frontNormal, onFront, TIP, type Arm, type Glasses, type Shown, type Sight } from '@/fit/glasses'
 import { MOST_SEEN } from './lit'
 
 const MM = 0.001
@@ -35,7 +35,7 @@ export interface GlassesBake {
   /** Base vertices at rest: the bridge of the nose, and the head beside the top of the left and the right ear. */
   rest: ArrayLike<number>
   bridge: number
-  ears: { l: number; r: number }
+  ears: { l: number[]; r: number[] }
   sight: Sight
   towards: Vec3
   shown: (x: number, y: number, out: Shown) => void
@@ -102,6 +102,13 @@ const unit = ([x, y, z]: Vec3): Vec3 => {
   return [x / l, y / l, z / l]
 }
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+/** The sides of an arm that runs `ahead`: away from the head, and what is its upper side as long as it runs to the ear. */
+function across(ahead: Vec3, side: number): { out: Vec3; up: Vec3 } {
+  const out = unit([side - ahead[0] * ahead[0] * side, -ahead[1] * ahead[0] * side, -ahead[2] * ahead[0] * side])
+  const up = cross(out, ahead)
+  return { out, up: [up[0] * side, up[1] * side, up[2] * side] }
+}
 
 /** The surface of the rounded front: how far it stands out where the edge is `d` away, and its direction. */
 function rounded(glasses: Glasses, u: number, v: number, thin: boolean): { out: number; normal: Vec3 } {
@@ -203,11 +210,13 @@ export function bakeGlasses(input: GlassesBake): ScanGarment {
   const weights = new Float32Array(n * 4)
   for (let i = 0; i < n; i++) {
     // the front rides on the nose, and the arms follow the ears
-    const ear = mesh.side[i] < 0 ? ears.r : ears.l
+    const [above, , below] = mesh.side[i] < 0 ? ears.r : ears.l
     const t = mesh.along[i]
-    bindIds.set([bridge, ear, ear], i * 3)
-    bindWeights.set([1 - t, t, 0], i * 3)
-    for (let c = 0; c < 3; c++) offsets[i * 3 + c] = mesh.positions[i * 3 + c] - (1 - t) * rest[bridge * 3 + c] - t * rest[ear * 3 + c]
+    const ids = [bridge, above, below]
+    const share = [Math.max(0, 1 - t), 1 - Math.abs(1 - t), Math.max(0, t - 1)]
+    bindIds.set(ids, i * 3)
+    bindWeights.set(share, i * 3)
+    for (let c = 0; c < 3; c++) offsets[i * 3 + c] = mesh.positions[i * 3 + c] - ids.reduce((sum, id, k) => sum + share[k] * rest[id * 3 + c], 0)
     uvs.set([mesh.at[i * 2] / WIDE, 1 - mesh.at[i * 2 + 1] / tallest], i * 2)
     bones[i * 4] = BONE.head
     weights[i * 4] = 1
@@ -231,7 +240,7 @@ function sweep(arm: Arm, side: number, thick: number, scale: number, middle: num
   const { path, tall } = arm
   const count = path.length
   // up to the ear the arm hangs between hinge and ear, and behind it on the ear alone
-  const ear = count - 10
+  const ear = count - 1 - TIP
   const rings: number[][] = []
   let length = 0
   for (let n = -1; n <= count + 2; n++) {
@@ -240,15 +249,12 @@ function sweep(arm: Arm, side: number, thick: number, scale: number, middle: num
     if (n > 0 && n < count) length += Math.hypot(p[0] - path[n - 1][0], p[1] - path[n - 1][1], p[2] - path[n - 1][2])
     const [a, b] = [path[Math.max(0, i - 1)], path[Math.min(count - 1, i + 1)]]
     const ahead = unit([b[0] - a[0], b[1] - a[1], b[2] - a[2]])
-    let out = unit(cross([0, 1, 0], ahead))
-    if (out[0] * side < 0) out = [-out[0], -out[1], -out[2]]
-    let up = unit(cross(ahead, out))
-    if (up[1] < 0) up = [-up[0], -up[1], -up[2]]
+    const { out, up } = across(ahead, side)
     // both ends close in a soft curve
     const past = n >= count ? n - count + 1 : 0
     const size = n < 0 ? 0 : [1, 0.86, 0.55, 0][past]
     const further = [0, 0.35, 0.75, 0.9][past] * Math.min(tall[i], 5 * MM) * 0.5
-    const t = Math.min(1, i / ear)
+    const t = i < ear ? i / ear : 1 + (i - ear) / TIP
     const ring: number[] = []
     for (let k = 0; k < AROUND; k++) {
       const angle = (k / AROUND) * 2 * Math.PI
@@ -267,7 +273,7 @@ function sweep(arm: Arm, side: number, thick: number, scale: number, middle: num
     for (let k = 0; k < AROUND; k++) {
       const [a, b, c, d] = [rings[n][k], rings[n][(k + 1) % AROUND], rings[n + 1][(k + 1) % AROUND], rings[n + 1][k]]
       // `out`, `up` and `ahead` make a right-handed system on one side and a left-handed one on the other
-      if (side > 0) indices.push(a, b, c, a, c, d)
+      if (side < 0) indices.push(a, b, c, a, c, d)
       else indices.push(a, c, b, a, d, c)
     }
 }
@@ -348,10 +354,7 @@ function paint(input: GlassesBake, { scale, left, top, frontRows, tallest, strip
       const [a, b] = [path[n], path[n + 1]]
       const length = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
       const ahead = unit([b[0] - a[0], b[1] - a[1], b[2] - a[2]])
-      let out = unit(cross([0, 1, 0], ahead))
-      if (out[0] * side < 0) out = [-out[0], -out[1], -out[2]]
-      let up = unit(cross(ahead, out))
-      if (up[1] < 0) up = [-up[0], -up[1], -up[2]]
+      const { out, up } = across(ahead, side)
       const [x0, x1] = [Math.floor((from + MM) * armScale), Math.min(WIDE, Math.floor((from + length + MM) * armScale))]
       from += length
       const reach = (Math.max(tall[n], tall[n + 1]) / 2 + 0.8 * MM) * armScale
@@ -363,7 +366,7 @@ function paint(input: GlassesBake, { scale, left, top, frontRows, tallest, strip
           const limit = Math.max(0, lerp(tall[n], tall[n + 1], t) / 2 - 0.5 * MM)
           const q = clamp((middle - y - 0.5) / armScale, -limit, limit)
           const point = [0, 1, 2].map((c) => lerp(a[c], b[c], t) + up[c] * q + out[c] * SLIM[+thin] * 0.5) as Vec3
-          const w = n < path.length - 9 ? read(point, out, 0.3) : 0
+          const w = n < path.length - 1 - TIP ? read(point, out, 0.3) : 0
           if (w > 0) put(k, w)
         }
     }
@@ -434,4 +437,3 @@ function gradient(image: FloatImage, what: Uint8Array, weight: Float32Array, row
   return Array.from({ length: rows }, (_, y) => lines.map(({ base, slope }) => clamp(base + slope * (y / band - 0.5 - middle), base * 0.4, Math.min(0.4, base * 2.2))) as Vec3)
 }
 
-export type { Rgba }

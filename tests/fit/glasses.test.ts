@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest'
+import { traceGlasses } from '@/fit/glasses'
+import { HALF, LENS, lensAt, MM, outlineAt, RIM, wearing } from './spectacles'
+
+/** Largest and usual distance between a traced edge and the true one, in millimetres, measured across the edge. */
+function apart(traced: (u: number, v: number) => number, real: (u: number, v: number) => number): { usual: number; most: number } {
+  const list: number[] = []
+  for (let u = 14 * MM; u < 60 * MM; u += MM) for (let v = -34 * MM; v < 20 * MM; v += MM) if (Math.abs(real(u, v)) < 0.5 * MM) list.push(Math.abs(traced(u, v) - real(u, v)) / MM)
+  list.sort((a, b) => a - b)
+  return { usual: list[list.length >> 1], most: list[Math.floor(list.length * 0.95)] }
+}
+
+describe('glasses in a photo', () => {
+  for (const { name, aside, dark } of [
+    { name: 'sunglasses from the front', aside: 0, dark: true },
+    { name: 'sunglasses from the side', aside: 0.6, dark: true },
+    { name: 'clear glasses from the front', aside: 0, dark: false },
+    { name: 'clear glasses from the other side', aside: -0.55, dark: false },
+  ])
+    it(`are traced within a millimetre: ${name}`, async () => {
+      const { input } = await wearing({ aside, dark })
+      const found = traceGlasses(input)!
+      expect(found).not.toBeNull()
+      const outline = apart((u, v) => Math.max(found.frame(u, v), found.lens(u, v)), outlineAt)
+      const lens = apart(found.lens, lensAt)
+      expect(outline.usual).toBeLessThan(0.8)
+      expect(outline.most).toBeLessThan(2)
+      expect(lens.usual).toBeLessThan(0.8)
+      expect(lens.most).toBeLessThan(2)
+      expect(Math.abs(found.half / MM - HALF)).toBeLessThan(3)
+      expect(Math.abs(found.rim / MM - RIM)).toBeLessThan(1)
+      expect(found.thin).toBe(false)
+      expect(found.middle[0] / MM).toBeCloseTo(LENS[0], -0.3)
+    })
+
+  it('are found where they are when they sit further down the nose or are bent less', async () => {
+    const { input, front } = await wearing({ aside: 0.6, front: { shift: 1 * MM, bend: 0.6, depth: 34 * MM } })
+    const found = traceGlasses(input)!
+    // a shift, a bend and a distance can stand for each other a little, the place on the sheet can not
+    for (const u of [-55, -30, 0, 30, 55]) {
+      const [p, q] = [found.front, front].map((f) => ({ x: f.shift + u * MM, z: f.depth - (u * MM) ** 2 / (2 * f.bend) }))
+      const off = p.x - q.x - ((p.z - q.z) * input.towards[0]) / input.towards[2]
+      expect(Math.abs(off) / MM).toBeLessThan(1.5)
+    }
+  })
+
+  it('have arms that end behind the ears and never run through the head', async () => {
+    const { input, at } = await wearing({ aside: 0.6 })
+    const { arms } = traceGlasses(input)!
+    expect(arms.l.seen).toBe(true)
+    expect(arms.r.seen).toBe(false)
+    for (const [side, arm] of [[1, arms.l], [-1, arms.r]] as const) {
+      const [above, , below] = side > 0 ? input.ears.l : input.ears.r
+      const tip = arm.path.at(-1)!
+      expect(Math.hypot(tip[1] - below[1], tip[2] - below[2])).toBeLessThan(6 * MM)
+      const over = arm.path.reduce((a, b) => (Math.abs(b[2] - above[2]) < Math.abs(a[2] - above[2]) ? b : a))
+      expect(Math.abs(over[1] - above[1])).toBeLessThan(6 * MM)
+      expect(side * over[0]).toBeGreaterThan(side * above[0])
+      // beside the temple: a point of the skin a good way in front of the ear
+      const temple = at(side > 0 ? 12161 : 5564)
+      const beside = arm.path.reduce((a, b) => (Math.abs(b[2] - temple[2]) < Math.abs(a[2] - temple[2]) ? b : a))
+      expect(side * beside[0]).toBeGreaterThan(side * temple[0] + MM)
+      expect(arm.tall.every((h) => h > MM && h < 18 * MM)).toBe(true)
+    }
+    // the photo shows an arm of five millimetres
+    expect(arms.l.tall[14] / MM).toBeCloseTo(5, -0.4)
+  })
+
+  it('are not made up when there are none', async () => {
+    const { input } = await wearing()
+    expect(traceGlasses({ ...input, shown: (_x, _y, out) => ((out.glasses = 0.02), (out.hair = 0)) })).toBeNull()
+  })
+})

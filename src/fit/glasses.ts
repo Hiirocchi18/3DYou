@@ -23,8 +23,8 @@ export interface GlassesInput {
   triangles: ArrayLike<number>
   /** Centres of the left and the right eyeball at rest. */
   eyes: { l: Vec3; r: Vec3 }
-  /** Where the arms lie on the head above the left and the right ear, at rest. */
-  ears: { l: Vec3; r: Vec3 }
+  /** Skin beside the arms at the left and the right ear, at rest: above the ear, behind it and further down. */
+  ears: { l: Vec3[]; r: Vec3[] }
   sight: Sight
   /** Direction to the camera in the space of the resting head. */
   towards: Vec3
@@ -108,7 +108,7 @@ const RAYS = 96
 const STRIDE = 0.4 * MM
 const SPAN = [6 * MM, 46 * MM]
 /** Outlines are cut from one piece, so they have no wobble finer than this. */
-const EVEN = 0.8 * MM
+const EVEN = 1 * MM
 /** Rims thinner than this are made of wire. */
 const WIRE = 2.1 * MM
 /** What the network must see at least to call it a frame, and how much a picture changes at a plain edge. */
@@ -851,10 +851,11 @@ function farEnd({ far, farTrust }: Half, edge: number): number | null {
 
 /** Points along an arm: straight from the hinge to the ear, then down behind it. */
 const STEPS = 28
-const TIP = 10
-const BEND = 38 * MM
+export const TIP = 10
+/** From the skin to the middle of an arm. */
+const BESIDE = 2 * MM
 
-function armOf(input: GlassesInput, front: Front, cut: Plane, hinge: number, ear: Vec3, side: 1 | -1, thin: boolean, like: Glasses['like']): Arm {
+function armOf(input: GlassesInput, front: Front, cut: Plane, hinge: number, ears: Vec3[], side: 1 | -1, thin: boolean, like: Glasses['like']): Arm {
   // the piece that holds the hinge
   const [high, low] = [-Infinity, Infinity]
   const piece = { high, low }
@@ -866,6 +867,7 @@ function armOf(input: GlassesInput, front: Front, cut: Plane, hinge: number, ear
   if (!(piece.high > piece.low)) [piece.low, piece.high] = [5 * MM, 9 * MM]
   const usual = clamp((piece.high - piece.low) * 0.8, thin ? 1.6 * MM : 4 * MM, thin ? 3 * MM : 9 * MM)
   const start = onFront(front, side * (hinge - 1.8 * MM), Math.max((piece.low + piece.high) / 2, piece.high - usual * 0.75), -1.6 * MM)
+  const [ear, behind, below] = ears.map(([x, y, z]): Vec3 => [x + side * BESIDE, y, z])
   const out = { x: 0, y: 0 }
   const rgb = [0, 0, 0]
   // the photo shows how high the arm is and where it runs, if the camera sees that side
@@ -916,24 +918,23 @@ function armOf(input: GlassesInput, front: Front, cut: Plane, hinge: number, ear
     path.push(p)
     tall.push(height(t))
   }
+  // behind the ear it bends down softly
   const [last, before] = [path[STEPS], path[STEPS - 4]]
-  const long = Math.hypot(last[0] - before[0], last[1] - before[1], last[2] - before[2])
-  let [x, y, z] = last
+  const from = [0, 1, 2].map((c) => last[c] - (last[c] - before[c]) * 4) as Vec3
+  const ends = [from, last, behind, below, [0, 1, 2].map((c) => 2 * below[c] - behind[c]) as Vec3]
   for (let n = 1; n <= TIP; n++) {
-    // bends down over the first centimetre behind the ear and follows the head from there
-    const turn = lerp(0, 0.95, smoothstep(0, 0.5, n / TIP))
-    const length = BEND / TIP
-    x += ((last[0] - before[0]) / long) * length * 0.6 - side * 0.12 * length * turn
-    y -= Math.sin(turn) * length
-    z -= Math.cos(turn) * length
-    path.push([x, y, z])
-    tall.push(lerp(tall[STEPS], Math.max(tall[STEPS] * 0.85, thin ? 3 * MM : 4 * MM), n / TIP))
+    const at = (n / TIP) * 2
+    const piece = Math.min(1, Math.floor(at))
+    const [a, b, c, d] = ends.slice(piece, piece + 4)
+    const t = at - piece
+    path.push([0, 1, 2].map((q) => 0.5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t * t + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t * t * t)) as Vec3)
+    tall.push(lerp(tall[STEPS], clamp(tall[STEPS] * 0.85, thin ? 3 * MM : 4 * MM, 7 * MM), n / TIP))
   }
-  return { path: outsideOf(input, path, side, tall), tall, seen }
+  return { path: outsideOf(input, path, side, tall, ear[2]), tall, seen }
 }
 
-/** Arms lie on the head, never in it. */
-function outsideOf({ rest, triangles }: GlassesInput, path: Vec3[], side: 1 | -1, tall: number[]): Vec3[] {
+/** Arms run beside the head, never through it. */
+function outsideOf({ rest, triangles }: GlassesInput, path: Vec3[], side: 1 | -1, tall: number[], ear: number): Vec3[] {
   const [zs, ys] = [path.map((p) => p[2]), path.map((p) => p[1])]
   const [z0, y0] = [Math.min(...zs) - 0.02, Math.min(...ys) - 0.02]
   const [w, h] = [Math.ceil((Math.max(...zs) + 0.02 - z0) / MM), Math.ceil((Math.max(...ys) + 0.02 - y0) / MM)]
@@ -947,17 +948,18 @@ function outsideOf({ rest, triangles }: GlassesInput, path: Vec3[], side: 1 | -1
     const x = side * (b0 * rest[triangles[t * 3] * 3] + b1 * rest[triangles[t * 3 + 1] * 3] + b2 * rest[triangles[t * 3 + 2] * 3])
     if (x > wide.data[i]) wide.data[i] = x
   })
-  // the ears stand out much further than the head beside them, and there the arm lies between both
+  // the ear stands out much further than the head beside it, and there the arm lies between both
+  const free = (n: number) => n < STEPS && path[n][2] > ear + 15 * MM
   const need = path.map(([x, y, z], n) => {
-    if (n > STEPS * 0.8) return side * x
+    if (!free(n)) return side * x
     let most = -Infinity
     for (let q = -tall[n] / 2; q <= tall[n] / 2; q += MM) {
       const [i, j] = [Math.floor((z - z0) / MM), Math.floor((y + q - y0) / MM)]
       if (i >= 0 && j >= 0 && i < w && j < h) most = Math.max(most, wide.data[j * w + i])
     }
-    return Math.max(side * x, most + 1.8 * MM)
+    return Math.max(side * x, most + BESIDE)
   })
   // bent softly, not kinked
-  for (let round = 0; round < 6; round++) for (let n = 1; n < path.length - 1; n++) need[n] = Math.max(need[n], (need[n - 1] + need[n + 1]) / 2)
+  for (let round = 0; round < 6; round++) for (let n = 1; n < STEPS; n++) need[n] = Math.max(need[n], (need[n - 1] + need[n + 1]) / 2)
   return path.map(([, y, z], n) => [side * need[n], y, z])
 }
