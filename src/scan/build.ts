@@ -9,6 +9,7 @@ import { underLight } from '@/bake/whites'
 import { readLook } from '@/bake/look'
 import { Shot } from '@/bake/shot'
 import type { SkinPhoto } from '@/bake/seen'
+import { heldIn } from '@/bake/held'
 import { castShadows } from '@/bake/shadows'
 import { bakeGlasses } from '@/bake/glasses'
 import { behindHairline } from '@/bake/roots'
@@ -272,7 +273,9 @@ export class ScanBuilder {
     report(0.3)
     const surface = new RenderSurface(model.quads, SKIN_VERTS, { bones: model.skinBones, weights: model.skinWeights }, { quads: model.uvQuads, uvs: model.uvs })
     const beard = strands.beard && beardShare(model)
-    const { covered } = this
+    const tips = (hand: Float32Array | null) => (hand ? [4, 8, 12, 16, 20].map((id): [number, number] => [(hand[id * 3] - detail.x) * detail.scale, (hand[id * 3 + 1] - detail.y) * detail.scale]) : [])
+    const held = heldIn(shot, light.light, tone, b.points, this.handTriangles().map((triangles, k) => ({ triangles, tips: tips(reading.hands[k ? 'r' : 'l']) })))
+    const covered: Cover | null = held && this.covered ? (x, y) => Math.max(held(x, y), this.covered!(x, y)) : (held ?? this.covered)
     const cast = castShadows({ shot, detail, light: light.light, tone, face, points: b.points, triangles: this.triangles, beard, covered })
     const photoSkin: SkinPhoto = { points: b.points, shot, detail, light: light.light, face, tone, cast, beard, covered }
     const near = b.closeUp && this.portraitSkin(b.closeUp, beard)
@@ -403,14 +406,21 @@ export class ScanBuilder {
     return { points, shot, detail, light, face, tone, share, beard, covers, covered, cast: castShadows({ shot, detail, light, tone, face, points, triangles, beard, covered }) }
   }
 
+  /** The triangles of the skin that belong to the left and to the right hand. */
+  private handTriangles(): [number[], number[]] {
+    const { skinBones, skinWeights } = this.assets.model
+    const names = [...BONES, ...TWISTS.map(([name]) => name)]
+    const isHand = (v: number, side: string) => [0, 1, 2, 3].reduce((sum, k) => sum + (HAND.test(names[skinBones[v * 4 + k]]) && names[skinBones[v * 4 + k]].endsWith(side) ? skinWeights[v * 4 + k] : 0), 0) > 0.5
+    const out: [number[], number[]] = [[], []]
+    const { triangles } = this
+    for (let t = 0; t < triangles.length; t += 3) ['_l', '_r'].forEach((side, k) => isHand(triangles[t], side) && out[k].push(triangles[t], triangles[t + 1], triangles[t + 2]))
+    return out
+  }
+
   /** Pixels of the detail image within 3 cm of a hand. */
   private aroundHands(shot: Shot): Uint8Array {
-    const { assets, body: b, triangles } = this
-    const { skinBones, skinWeights } = assets.model
-    const names = [...BONES, ...TWISTS.map(([name]) => name)]
-    const isHand = (v: number) => [0, 1, 2, 3].reduce((sum, k) => sum + (HAND.test(names[skinBones[v * 4 + k]]) ? skinWeights[v * 4 + k] : 0), 0) > 0.5
-    const list: number[] = []
-    for (let t = 0; t < triangles.length; t += 3) if (isHand(triangles[t])) list.push(triangles[t], triangles[t + 1], triangles[t + 2])
+    const { body: b } = this
+    const list = this.handTriangles().flat()
     // a quarter of the resolution is plenty for a margin of this size
     const { width, height } = shot.image
     const [w, h] = [Math.ceil(width / 4), Math.ceil(height / 4)]

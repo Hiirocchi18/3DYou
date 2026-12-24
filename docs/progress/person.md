@@ -95,3 +95,6 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 - Dec 24, 14:13 UTC — The spike at the right elbow of 174 came from the left one: unseen skin is copied from the other side, and a joint that is
   bent far asks for skin that the bones have lost. Such places no longer tell anything about the straight joint (`firmness`, `BENT` in
   `src/fit/skin.ts`). Measured with `tools/lab/elbow.ts`: largest shift 39 to 20 mm, and the outline of the arm is smooth.
+- Dec 24, 14:17 UTC — Things held in a hand are no longer painted on the fingers (`src/bake/held.ts`): every hand is compared with its own middle
+  colour. Black without red, or green, is a thing, unless it lies on a nail. Shown on 161 (strap and grip) with `tools/lab/handdump.ts` and
+  `handstat.py`; still to be seen in finished avatars.
