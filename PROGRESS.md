@@ -23,8 +23,9 @@ Handcraft). Nothing leaves the visitor's device.
 
 ## Being worked on now
 
-1. Arms that cross the body lie at the right depth (test photo 183).
-2. A look at all twelve test people with the newest hair, clothes and shoes; fix what still gives the avatar away.
+Three helpers work on [hair](docs/progress/hair.md), [clothes](docs/progress/clothes.md) and [shoes](docs/progress/shoes.md) of the
+photo, the lead on [body, pose, face and skin](docs/progress/person.md). Each of these pages lists what is left and is saved with
+the code after every step. The whole-app check comes after them.
 
 ## Next
 
@@ -57,6 +58,8 @@ npm run build && node tests/e2e/studio.mjs
 
 ## Log
 
+- **Dec 24, 03:20 UTC** All twelve test people rebuilt and looked at; the faults of each are in `docs/progress/`. The light of the
+  photo on clothes is saved with the scan now. Three helpers started, all save every step.
 - **Dec 24, 02:44 UTC** Hair tab: "Kind of hair" for hair from the photo (as in the photo, straight, wavy, curly, coily, braids,
   locs), saved in projects. All test people are being rebuilt with the newest code; photo 183 now has the right pose.
 - **Dec 24, 02:40 UTC** The three builders for hair, clothes and shoes had stopped at the usage limit. Their code compiles,
