@@ -83,8 +83,13 @@ function oddCells({ known, label, hint, lab, own }: Look, garment: number): { od
   }
   if (list.length < 30) return null
   const middle = [1, 2].map((k) => median(list.map((i) => lab[i * 3 + k])))
+  const [much, base] = [Math.hypot(...middle), Math.hypot(...usual)]
+  // the cloth itself in a glare is paler or stronger, but of the same hue
+  if (base > 12 && middle[0] * usual[0] + middle[1] * usual[1] > 0.85 * much * base) return null
   const good = list.filter((i) => {
-    const same = Math.hypot(lab[i * 3 + 1] - middle[0], lab[i * 3 + 2] - middle[1]) < SAME
+    const [a, b] = [lab[i * 3 + 1], lab[i * 3 + 2]]
+    // at the outline it mixes with what lies behind
+    const same = Math.hypot(a - middle[0], b - middle[1]) < SAME || (Math.hypot(a, b) > ODD && a * middle[0] + b * middle[1] > 0.85 * much * Math.hypot(a, b))
     if (!same) odd[i] = 0
     return same
   })
@@ -133,10 +138,12 @@ function trace(look: Look, garment: number, side: 1 | -1, odd: Uint8Array, colou
   for (let r = first - 1; r >= 0; r--) line[r] = Number.isNaN(edge[r]) ? line[r + 1] : side * Math.max(side * line[r + 1], side * (edge[r] + side))
   even(line, 5)
   const seam = W * (0.5 + side * 0.25)
-  const stripe: Stripe = { garment, side, colour, inner: line, outer: new Float32Array(H).fill(NaN), shown }
-  for (let r = 0; r < H; r++) if (!Number.isNaN(line[r])) stripe.outer[r] = line[r] + side * Math.min(WIDEST, Math.max(6, 2 * side * (seam - line[r]), side * (edge[r] - line[r]) + 4 || 0))
-  even(stripe.outer, 12)
-  return stripe
+  // it lies over the side seam, and is as wide behind it as in front of it where it shows best
+  const halves: number[] = []
+  for (let r = first; r <= last; r++) if (sure[r]) halves.push(Math.max(side * (seam - line[r]), side * (edge[r] - line[r]) / 2 || 0))
+  halves.sort((a, b) => a - b)
+  const wide = Math.min(WIDEST, Math.max(8, 2 * halves[Math.floor(halves.length * 0.6)]))
+  return { garment, side, colour, inner: line, outer: line.map((v) => v + side * wide), shown }
 }
 
 /** Moving average that leaves out what is missing. */
@@ -196,20 +203,20 @@ export function drawStripes(looks: Look[], garments: number): void {
         if (!stripe) return
         // the limb with the clearer view knows the colour
         paint(looks[part], { ...stripe, colour: best.colour })
-        if (left === LEG_L) paint(looks[TRUNK], upwards(stripe, looks[part], looks[TRUNK]))
+        if (left === LEG_L) paint(looks[TRUNK], upwards({ ...stripe, colour: best.colour }, looks[TRUNK]))
       })
     }
 }
 
 /** The stripe of a leg goes on along the hip up to the waist. */
-function upwards(stripe: Stripe, leg: Look, trunk: Look): Stripe {
+function upwards(stripe: Stripe, trunk: Look): Stripe {
   const { columns: W, rows: H } = trunk.roll
   const { side } = stripe
   const start = stripe.inner.findIndex((v) => !Number.isNaN(v))
   const seam = W * (0.5 + side * 0.25)
   const { edge } = rimOf(trunk, stripe.garment, side, new Uint8Array(trunk.known.length))
-  const scale = trunk.roll.girth[H - 1] > 0 ? (0.5 * trunk.roll.girth[Math.max(0, H - 40)]) / leg.roll.girth[Math.min(leg.roll.rows - 1, 40)] : 1
-  const wide = start < 0 ? 0 : Math.max(3, (side * (stripe.outer[start] - stripe.inner[start])) / 2 / Math.max(0.5, scale))
+  // columns of the trunk are about as wide as those of a leg
+  const wide = start < 0 ? 0 : (side * (stripe.outer[start] - stripe.inner[start])) / 2
   const inner = Float32Array.from(edge, (e, r) => (start !== 0 || r < H * 0.6 ? NaN : Number.isNaN(e) ? seam - side * wide : side * Math.max(side * (seam - side * wide), side * (e + side))))
   even(inner, 8)
   return { ...stripe, inner, outer: inner.map((v) => v + side * 2 * wide) }

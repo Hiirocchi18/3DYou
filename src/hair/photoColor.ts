@@ -109,13 +109,15 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
   }
   steadyHue(samples, rgb, known, along, plain)
   const table = rankTable(samples)
-  // between very short hairs the camera sees skin: only the darker part of the colours is hair
+  // between very short hairs the camera sees skin: where the photo shows them the mixture stays, elsewhere the darker colours are hair
   const cropped = scene.head.cropped
-  if (cropped) known.fill(0)
+  const dim = cropped ? 0.8 : 1
+  // streaks run along long hair; on short hair whole locks of one tone would be spots
+  const streak = Math.min(0.6, 0.25 + (percentile(Array.from({ length: Math.min(count, 500) }, (_, s) => along[(Math.floor((s * count) / 500) + 1) * points - 1] || 0), 0.5) / 0.3) * 0.35)
   for (let s = 0; s < count; s++) {
     // a strand is as light or dark as its lock, with a little of its own; that makes streaks instead of noise
     const own = rand()
-    const rank = clamp((hash(lock[s] * 7 + 3) * 0.6 + own * 0.4) * 1.1 - 0.05, 0, 1) * (cropped ? 0.35 : 1) * (RANKS - 1)
+    const rank = clamp((hash(lock[s] * 7 + 3) * streak + own * (1 - streak)) * 1.1 - 0.05, 0, 1) * (cropped ? 0.35 : 1) * (RANKS - 1)
     // strands at the edge of a lock lie in the shade of the next one
     const place = 1.1 - 0.35 * edge[s] ** 2
     const lo = Math.min(RANKS - 2, Math.floor(rank))
@@ -136,7 +138,7 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
         const shown = rgb[i * 3 + c] * (0.92 + 0.16 * own)
         if (w > 0.5) shift[c] = shown - guess
         // dark hair has only a few steps of eight bits, so neighbours round differently
-        colors[i * 3 + c] = Math.floor(255 * clamp((guess + (shown - guess) * w) * (cropped ? 0.8 : 1), 0.002, 0.995) + rand())
+        colors[i * 3 + c] = Math.floor(255 * clamp(guess * dim + (shown - guess * dim) * w, 0.002, 0.995) + rand())
       }
       if (w > 0.5) carry = 1
     }

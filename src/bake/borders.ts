@@ -3,7 +3,7 @@
  * another one come from fingers, straps and small errors of the fit. Left alone, each of them would pull the hem on the
  * hidden side after it.
  */
-import { TRUNK } from '@/fit/shell'
+import { LEG_L, LEG_R, TRUNK } from '@/fit/shell'
 import { blur, type Look } from './look'
 
 /** Areas below this share of the largest one of the same garment, and below this many cells, are scraps. */
@@ -15,23 +15,7 @@ const FINGERS = 1600
 /** Forgets what cannot be: small islands of a garment or of skin. */
 export function withoutIslands({ roll, known, firm, label }: Pick<Look, 'roll' | 'known' | 'firm' | 'label'>): void {
   const { columns: W, rows: H } = roll
-  const seen = new Uint8Array(known.length)
-  const areas: { label: number; cells: number[]; top: number }[] = []
-  for (let start = 0; start < known.length; start++) {
-    if (!known[start] || seen[start]) continue
-    const cells = [start]
-    seen[start] = 1
-    for (let q = 0; q < cells.length; q++) {
-      const i = cells[q]
-      const c = i % W
-      for (const j of [i - c + ((c + 1) % W), i - c + ((c + W - 1) % W), i - W, i + W]) {
-        if (j < 0 || j >= W * H || seen[j] || !known[j] || label[j] !== label[start]) continue
-        seen[j] = 1
-        cells.push(j)
-      }
-    }
-    areas.push({ label: label[start], cells, top: (start / W) | 0 })
-  }
+  const { areas } = piecesOf(known, label, W, H)
   const largest = new Map<number, number>()
   for (const { label: l, cells } of areas) largest.set(l, Math.max(largest.get(l) ?? 0, cells.length))
   for (const { label: l, cells, top } of areas) {
@@ -39,6 +23,75 @@ export function withoutIslands({ roll, known, firm, label }: Pick<Look, 'roll' |
     const scrap = l < 0 ? (roll.part === TRUNK ? top > 25 && cells.length < FINGERS : cells.length < 60) : cells.length < FEW && cells.length < SCRAP * largest.get(l)!
     if (scrap) for (const i of cells) known[i] = firm[i] = 0
   }
+}
+
+/**
+ * A highlight on trousers can look like the white top. What seems to be a second piece of a garment, below the first one
+ * and below bare skin, belongs to the garment beside it.
+ */
+export function rename({ roll, known, label }: Pick<Look, 'roll' | 'known' | 'label'>): void {
+  const { columns: W, rows: H } = roll
+  if (roll.part !== TRUNK) return
+  const { areas, of } = piecesOf(known, label, W, H)
+  areas.forEach(({ label: l, cells, top }, n) => {
+    if (l < 0 || cells.length < 60) return
+    const main = areas.reduce((a, b) => (b.label === l && b.cells.length > a.cells.length ? b : a), areas[n])
+    if (main === areas[n]) return
+    const last = main.cells.reduce((r, i) => Math.max(r, (i / W) | 0), 0)
+    if (top < last + 20) return
+    const beside = new Map<number, number>()
+    for (const i of cells) {
+      const row = i - (i % W)
+      for (const d of [1, W - 1]) {
+        const j = row + ((i + d) % W)
+        if (known[j] && of[j] !== n && label[j] >= 0) beside.set(label[j], (beside.get(label[j]) ?? 0) + 1)
+      }
+    }
+    const [next, count] = [...beside].reduce((a, b) => (b[1] > a[1] ? b : a), [-1, 0])
+    if (count > 20) for (const i of cells) label[i] = next
+  })
+}
+
+/** The same for the legs: a garment that is seen on the trunk, but not at its lower end, does not begin again further down. */
+export function renameLegs(looks: Look[]): void {
+  const trunk = looks[TRUNK]
+  const { columns: W, rows: H } = trunk.roll
+  const all = new Set<number>()
+  const low = new Set<number>()
+  trunk.known.forEach((k, i) => {
+    if (!k || trunk.label[i] < 0) return
+    all.add(trunk.label[i])
+    if (i > (H - 40) * W) low.add(trunk.label[i])
+  })
+  if (!low.size) return
+  for (const { known, label } of [looks[LEG_L], looks[LEG_R]]) {
+    const counts = new Map<number, number>()
+    known.forEach((k, i) => k && low.has(label[i]) && counts.set(label[i], (counts.get(label[i]) ?? 0) + 1))
+    const main = [...counts].reduce((a, b) => (b[1] > a[1] ? b : a), [-1, 0])[0]
+    if (main >= 0) known.forEach((k, i) => k && all.has(label[i]) && !low.has(label[i]) && (label[i] = main))
+  }
+}
+
+/** Connected cells of one label. */
+function piecesOf(known: Uint8Array, label: Int8Array, W: number, H: number): { areas: { label: number; cells: number[]; top: number }[]; of: Int32Array } {
+  const of = new Int32Array(known.length).fill(-1)
+  const areas: { label: number; cells: number[]; top: number }[] = []
+  for (let start = 0; start < known.length; start++) {
+    if (!known[start] || of[start] >= 0) continue
+    const cells = [start]
+    of[start] = areas.length
+    for (let q = 0; q < cells.length; q++) {
+      const i = cells[q]
+      const c = i % W
+      for (const j of [i - c + ((c + 1) % W), i - c + ((c + W - 1) % W), i - W, i + W]) {
+        if (j < 0 || j >= W * H || of[j] >= 0 || !known[j] || label[j] !== label[start]) continue
+        of[j] = areas.length
+        cells.push(j)
+      }
+    }
+    areas.push({ label: label[start], cells, top: (start / W) | 0 })
+  }
+  return { areas, of }
 }
 
 /** Radii in cells of the rounds in which borders are evened out. */

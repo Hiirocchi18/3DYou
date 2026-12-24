@@ -36,6 +36,13 @@ interface Placing {
 /** A portrait lens: features keep their proportions, unlike with the wide lens of a phone held close. */
 const LENS = 22
 const MOVE_SECONDS = 0.9
+/** Where the camera may go: metres from its target, and radians above and below the horizon. */
+const FAR = 9
+const ABOVE = Math.PI / 2 - 0.25
+// a little below the horizon, but never under the floor
+const BELOW = 0.22
+/** How far the target may leave the middle, metres. */
+const ASIDE = 1.2
 const UP = new Vector3(0, 1, 0)
 
 /** Orbit, zoom and pan with mouse, pen, touch and keys, and smooth moves between shots. */
@@ -46,6 +53,8 @@ export class CameraRig {
   private to: Placing | null = null
   private at = 1
   private figure = { low: 0, high: 1.7 }
+  /** Room for the target beyond the usual, because a photo is not always centred on the person. */
+  private room = { aside: ASIDE, low: 0, high: 1.7, floor: 0.03 }
   private roll = 0
   private turned = false
   private readonly swing = new Vector3()
@@ -58,17 +67,13 @@ export class CameraRig {
     controls.rotateSpeed = 0.65
     controls.zoomSpeed = 0.9
     controls.minDistance = 0.28
-    controls.maxDistance = 9
-    // a little below the horizon, but never under the floor
-    controls.minPolarAngle = 0.25
-    controls.maxPolarAngle = Math.PI / 2 + 0.22
     controls.zoomToCursor = true
     controls.addEventListener('start', () => {
       this.to = null
       this.turned = true
     })
     this.controls = controls
-    this.place({ target: new Vector3(0, 0.88, 0), around: 0, above: 0.03, distance: 5, fov: LENS, roll: 0 })
+    this.go({ target: new Vector3(0, 0.88, 0), around: 0, above: 0.03, distance: 5, fov: LENS, roll: 0 }, false)
   }
 
   setAspect(aspect: number): void {
@@ -139,13 +144,30 @@ export class CameraRig {
     return { target: target.clone(), around: Math.atan2(d.x, d.z), above: Math.asin(MathUtils.clamp(d.y / distance, -1, 1)), distance, fov: this.camera.fov, roll: this.roll }
   }
 
+  /** Lets the camera stand at all of these places, however unusual, and otherwise only where it makes sense. */
+  private allow(...places: Placing[]): void {
+    const { controls, figure } = this
+    const most = (of: (p: Placing) => number, usual: number) => Math.max(usual, ...places.map(of))
+    controls.maxDistance = most((p) => p.distance * 1.001, FAR)
+    controls.minPolarAngle = Math.PI / 2 - most((p) => p.above, ABOVE)
+    controls.maxPolarAngle = Math.PI / 2 + most((p) => -p.above, BELOW)
+    this.room = {
+      aside: most((p) => Math.max(Math.abs(p.target.x), Math.abs(p.target.z)), ASIDE),
+      low: -most((p) => -p.target.y, -figure.low),
+      high: most((p) => p.target.y, figure.high + 0.15),
+      floor: -most((p) => -(p.target.y + Math.sin(p.above) * p.distance), -0.03),
+    }
+  }
+
   private go(to: Placing, animate: boolean): void {
     if (!animate) {
       this.to = null
+      this.allow(to)
       this.place(to)
       return
     }
     this.from = this.current()
+    this.allow(this.from, to)
     // the short way round
     to.around = this.from.around + Math.atan2(Math.sin(to.around - this.from.around), Math.cos(to.around - this.from.around))
     this.to = to
@@ -192,19 +214,21 @@ export class CameraRig {
         fov: MathUtils.lerp(a.fov, b.fov, t),
         roll: MathUtils.lerp(a.roll, b.roll, t),
       })
-      if (this.at >= 1) this.to = null
+      if (this.at >= 1) {
+        this.to = null
+        this.allow(b)
+      }
       return
     }
     // panning stays near the figure
     const { target } = this.controls
-    target.x = MathUtils.clamp(target.x, -1.2, 1.2)
-    target.z = MathUtils.clamp(target.z, -1.2, 1.2)
-    target.y = MathUtils.clamp(target.y, this.figure.low, this.figure.high + 0.15)
+    const { aside, low, high, floor } = this.room
+    target.set(MathUtils.clamp(target.x, -aside, aside), MathUtils.clamp(target.y, low, high), MathUtils.clamp(target.z, -aside, aside))
     // whoever starts to turn the avatar gets a level floor back
     if (this.turned && this.roll) this.roll = Math.abs(this.roll) < 1e-4 ? 0 : this.roll * Math.exp(-7 * dt)
     this.lean()
     this.controls.update(dt)
-    if (this.camera.position.y < 0.03) this.camera.position.y = 0.03
+    if (this.camera.position.y < floor) this.camera.position.y = floor
   }
 
   dispose(): void {

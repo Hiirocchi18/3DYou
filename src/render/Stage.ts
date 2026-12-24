@@ -374,6 +374,8 @@ export class Stage {
     try {
       await Promise.all(Array.from(this.views, (view) => view.shaded()))
       this.held = true
+      // a hand on the stage would shift the camera between two exposures
+      rig.controls.enabled = false
       frame(width / height, true)
       film.setSize(width, height)
       // the canvas shows its last picture meanwhile
@@ -401,6 +403,7 @@ export class Stage {
         this.develops()
       })
     } finally {
+      rig.controls.enabled = true
       if (this.held && !this.disposed) {
         this.held = false
         frame(w / h, false)

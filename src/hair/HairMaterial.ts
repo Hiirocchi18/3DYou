@@ -69,7 +69,7 @@ class FibreModel extends LightingModel {
     const { irradiance, iblIrradiance, radiance, reflectedLight } = builder.context as unknown as Record<'irradiance' | 'iblIrradiance' | 'radiance', Node<'vec3'>> & { reflectedLight: { indirectDiffuse: Node<'vec3'> } }
     const color = diffuseColor.rgb as Node<'vec3'>
     // in the light of the photo a visible strand has to look as it was photographed
-    const shade = mix(sky.mul(1.15).add(0.1), smoothSky(sky), photo)
+    const shade = mix(pow(max(sky, 0.001), 1.6).mul(1.3).add(0.05), smoothSky(sky), photo)
     const gleam = float(1).sub(photo).mul(shine.mul(0.006).add(0.008)).mul(sky)
     reflectedLight.indirectDiffuse.addAssign(irradiance.add(iblIrradiance).mul(1 / Math.PI).mul(color.mul(clamp(shade, 0, 1))).add(radiance.mul(gleam)))
   }

@@ -1,4 +1,5 @@
-export { HairView } from './HairView'
+export { HairView, type KindChoice } from './HairView'
+export type { HairKind } from './kind'
 export { HAIR_STYLES, styleInfo, type HairStyleInfo } from './styles'
 export { strandsFromPhoto } from './fromPhoto'
 export { strandsFromMesh, strandsFromMeshFile, type HairBody } from './convert'

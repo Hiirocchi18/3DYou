@@ -231,7 +231,8 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
     }
     const [low, high] = [dim, lit].map(toneOf)
     const wide = Math.min(thick(size[a], areas.rim[a]), thick(size[b], areas.rim[b])) > WIDE
-    if ((wide && sameDye(low, high, 0.8, 0.2)) || (areas.side[lit] > 12 && thick(size[lit], areas.rim[lit]) > NARROW && size[dim] > 0.5 * size[lit] && isLamp(low, high)) || (jump / n < 0.88 * Math.hypot(...apart(a, b)) && areas.side[dim] > 12 && size[lit] > size[dim] && isGlow(low, high))) join(dim, lit)
+    const shade = areas.side[dim] > 12 && thick(size[dim], areas.rim[dim]) > NARROW && size[lit] > 2 * size[dim]
+    if (((wide || shade) && sameDye(low, high, 0.8, 0.2)) || (areas.side[lit] > 12 && thick(size[lit], areas.rim[lit]) > NARROW && size[dim] > 0.5 * size[lit] && isLamp(low, high)) || (jump / n < 0.88 * Math.hypot(...apart(a, b)) && areas.side[dim] > 12 && size[lit] > size[dim] && isGlow(low, high))) join(dim, lit)
     else touching.add(q)
   }
   // cloth on both sides of an arm is the same when only its brightness differs

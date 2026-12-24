@@ -63,6 +63,6 @@ export function readCut(scene: Scene): Cut {
     end: lowest - (edges && hidden / edges > 0.35 ? 0.05 : 0),
     ahead: { left: ahead.left > 0.0012, right: ahead.right > 0.0012 },
     fringe: forehead ? covered / forehead : 0,
-    ragged: 0.11,
+    ragged: 0.08,
   }
 }

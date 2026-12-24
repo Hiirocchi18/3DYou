@@ -167,6 +167,7 @@ function styled(scene: Scene, roots: Roots, rand: Random, wanted: number, extra:
     fillGaps(scene, tracer, roots, guides, line, keep, rand, Math.round(extra * 0.7), [1, 2, 3], 0)
     guided = Float32Array.from(guides)
   }
+  if (cut.long) besideFace(scene, guided)
   const total = guided.length / (POINTS * 3)
   // guides that led nowhere leave strands for the others
   const each = clamp(Math.floor(wanted / total), 4, 7)

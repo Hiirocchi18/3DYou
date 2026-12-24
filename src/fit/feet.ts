@@ -160,9 +160,9 @@ export function fitFeet(input: FeetInput): FeetFit | null {
       base.block ? { prior: base.heel, sigma: 0.025, low: 0.006, high: 0.13, step: 0.004 } : { prior: 0.026, sigma: 0.01, low: 0.006, high: 0.06, step: 0.004 },
       // how the ground lies against the person's upward direction
       { prior: 0, sigma: 0.09, low: -0.4, high: 0.4, step: 0.02 },
-      { prior: 0, sigma: 0.03, low: -0.15, high: 0.15, step: 0.02 },
+      { prior: 0, sigma: 0.07, low: -0.4, high: 0.4, step: 0.02 },
       // length of the foot against the one the body fit gave it
-      { prior: 1, sigma: 0.05, low: 0.9, high: 1.18, step: 0.015 },
+      { prior: 1, sigma: 0.09, low: 0.9, high: 1.28, step: 0.015 },
     ]
     if (bare) knobs.slice(0, 6).forEach((k, i) => i !== 1 && Object.assign(k, { prior: [0.003, 0, 0.1, 0.02, 0.003, 0.003][i], sigma: 1e-3 }))
     const flat = Math.asin(clamp((base.heel - base.front) / 0.14, 0, 0.9))
@@ -170,7 +170,7 @@ export function fitFeet(input: FeetInput): FeetFit | null {
       knobs.push(
         { prior: 0, sigma: 0.35, low: -1.2, high: 1.2, step: 0.02 },
         { prior: 0, sigma: 0.35, low: -1.4, high: 1.4, step: 0.02 },
-        { prior: 0, sigma: 0.25, low: -0.9, high: 0.9, step: 0.02 },
+        { prior: 0, sigma: 0.35, low: -1.1, high: 1.1, step: 0.02 },
         { prior: 0, sigma: 0.25, low: 0, high: 0.9, step: 0.03 },
         { prior: 0, sigma: 0.016, low: -0.05, high: 0.05, step: 0.003 },
         { prior: 0, sigma: 0.016, low: -0.05, high: 0.05, step: 0.003 },
@@ -186,10 +186,10 @@ export function fitFeet(input: FeetInput): FeetFit | null {
       const at = sub(add(world.p[BONE[`foot_${side}`]], [x[o + 4], x[o + 5], x[o + 6]]), rotate(turn, ankle))
       return { turn, at, bend: x[o + 3] }
     }
-    const pieces = (x: ArrayLike<number>, fine = ROUGH) => {
-      const plan = planOf(x)
+    const pieces = (x: ArrayLike<number>, block = base.block) => {
+      const plan = { ...planOf(x), block }
       return sides.map((side, i) => {
-        const shape = shapeShoe(plan, forms[side]!, fine)
+        const shape = shapeShoe(plan, forms[side]!, ROUGH)
         const place = standing(x, i, shape.stand)
         return { shape, place, drawn: drawnShoe(shape, side, place, cam) }
       })
@@ -260,18 +260,36 @@ export function fitFeet(input: FeetInput): FeetFit | null {
       }
       return wrong / Math.max(1, right)
     }
-    return { x, cost, plan: planOf(x), pieces: () => pieces(x), miss: [miss(Float64Array.from(knobs, (k) => k.prior)), miss(x)] as [number, number] }
+    /** Whether the photo shows free ground between the heel and the ball: how much of what a wedge would fill there is not shoe. */
+    const arch = () => {
+      let [free, all] = [0, 0]
+      const [open, full] = [pieces(x, 1), pieces(x, 0)]
+      for (const w of windows) {
+        const [a, b] = [open, full].map((shoes) => {
+          const depth = new Float32Array(w.target.length)
+          for (const { drawn } of shoes) paint(drawn, w, depth, new Float32Array(w.target.length * 3))
+          return depth
+        })
+        for (let i = 0; i < a.length; i++) {
+          if (a[i] > 0 || b[i] <= 0 || !w.counts[i]) continue
+          all++
+          free += 1 - w.target[i]
+        }
+      }
+      return all * pixel * pixel > 1e-4 ? free / all : 0
+    }
+    return { x, cost, arch, plan: planOf(x), pieces: () => pieces(x), miss: [miss(Float64Array.from(knobs, (k) => k.prior)), miss(x)] as [number, number] }
   }
 
   let best = attempt({}, [0.014, 0.0055])
   if (!bare) {
     const high = attempt({ heel: 0.09, front: 0.018, block: 1 }, [0.014, 0.0055])
     // a high heel has to show itself, a flat shoe is what people usually wear
-    if (high.cost + 12 < 0.75 * best.cost) best = high
+    if (high.cost + 12 < 0.75 * best.cost && high.arch() > 0.75) best = high
     const { plan } = best
     if (!plan.block && plan.heel - plan.front > 0.01) {
       const cut = attempt({ block: 1 }, [0.0055], best.x)
-      if (cut.cost < best.cost) best = cut
+      if (cut.cost < 0.965 * best.cost) best = cut
     }
   }
   const { plan, miss } = best

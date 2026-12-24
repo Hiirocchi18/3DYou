@@ -5,7 +5,7 @@ import { assetUrl, fetchBytes } from '@/core/load'
  * files are split so that ordinary static hosts accept them. Sources and licences: public/models/README.md.
  */
 export const MODELS = {
-  pose: { files: ['pose.task'], bytes: 9_398_198 },
+  pose: { files: ['pose.0', 'pose.1'], bytes: 30_664_242 },
   face: { files: ['face.task'], bytes: 3_758_596 },
   hand: { files: ['hand.task'], bytes: 7_819_105 },
   classes: { files: ['classes.tflite'], bytes: 16_371_837 },

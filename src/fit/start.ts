@@ -8,6 +8,59 @@ export const toCamera = (p: PosePoint): Vec3 => [p.world[0], -p.world[1], -p.wor
 
 const MIRRORED = { l: 0, r: 1 } as const
 
+/** Metres from the middle of an arm to that of a hand which lies on it. */
+export const ON_ARM = 0.08
+
+/**
+ * A hand that can be seen lies in front of an arm that it crosses. The pose network's sense of depth often has it the
+ * other way round, and no later step finds the way through an arm. So the hand is brought to the front here, with its
+ * elbow where both the lengths of the arm and the photo allow it.
+ */
+export function handsInFront(pose: PosePoint[], hands: { l: Float32Array | null; r: Float32Array | null }, pixelsPerMetre: number): PosePoint[] {
+  const out = pose.map((p) => ({ ...p }))
+  const long = (a: number, b: number) => len(sub(pose[a].world, pose[b].world))
+  for (const side of ['l', 'r'] as const) {
+    const hand = hands[side]
+    if (!hand) continue
+    const [mine, theirs] = side === 'l' ? [0, 1] : [1, 0]
+    const [s, e, w] = [11, 13, 15].map((i) => out[i + mine])
+    let front = w.world[2]
+    for (const [from, to] of [[11, 13], [13, 15]]) {
+      const [a, b] = [out[from + theirs], out[to + theirs]]
+      const line = [b.x - a.x, b.y - a.y]
+      // wrist and middle knuckle
+      for (const mark of [0, 9]) {
+        const at = [hand[mark * 3] - a.x, hand[mark * 3 + 1] - a.y]
+        const along = Math.min(1, Math.max(0, (at[0] * line[0] + at[1] * line[1]) / (line[0] ** 2 + line[1] ** 2 || 1)))
+        // hands that hold each other can lie either way
+        if (Math.hypot(at[0] - along * line[0], at[1] - along * line[1]) > 0.08 * pixelsPerMetre || (to === 15 && along > 0.8)) continue
+        front = Math.min(front, a.world[2] + along * (b.world[2] - a.world[2]) - ON_ARM)
+      }
+    }
+    if (front === w.world[2]) continue
+    const by = front - w.world[2]
+    for (const i of [15, 17, 19, 21]) out[i + mine].world = [out[i + mine].world[0], out[i + mine].world[1], out[i + mine].world[2] + by]
+    const [upper, fore] = [Math.max(long(11, 13), long(12, 14)), Math.max(long(13, 15), long(14, 16))]
+    const reach = sub(w.world, s.world)
+    const far = Math.max(0.05, len(reach))
+    const axis = mul(reach, 1 / far)
+    const share = Math.min(upper, Math.max(-upper, (far * far + upper * upper - fore * fore) / (2 * far)))
+    const radius = Math.sqrt(upper * upper - share * share)
+    const one = across([0, 1, 0], axis)
+    const two = cross(axis, one)
+    let least = Infinity
+    for (let k = 0; k < 72; k++) {
+      const turn = (k * Math.PI) / 36
+      const at = add(add(s.world, mul(axis, share)), add(mul(one, radius * Math.cos(turn)), mul(two, radius * Math.sin(turn))))
+      const miss = Math.hypot(at[0] - s.world[0] - (e.x - s.x) / pixelsPerMetre, at[1] - s.world[1] - (e.y - s.y) / pixelsPerMetre)
+      // of two places that look alike, the one further back is the usual one
+      const cost = miss + 0.05 * Math.max(0, front - at[2])
+      if (cost < least) [least, e.world] = [cost, at]
+    }
+  }
+  return out
+}
+
 export function startPose(rig: Rig, pose: PosePoint[], hip: Vec3): WorldPose {
   const at = (i: number) => toCamera(pose[i])
   const side = (s: 'l' | 'r', left: number) => at(left + MIRRORED[s])

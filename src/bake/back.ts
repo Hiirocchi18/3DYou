@@ -32,7 +32,7 @@ interface End {
 export const emptyBack = (): Back => ({ label: new Int8Array(1).fill(-2), tone: new Float32Array(3) })
 
 /** From the row of a skirt on there is nothing else. */
-export function backOf(look: Look, usual: number[][], skirt: { row: number; garment: number } | null = null): Back {
+export function backOf(look: Look, usual: number[][], skirt: { row: number; garment: number } | null = null, sleeved = -1): Back {
   const { roll, known, label: seen, own } = look
   const { columns: W, rows: H, triangle, arc, girth } = roll
   const cells = W * H
@@ -125,7 +125,7 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
       }
     }
   }
-  if (roll.part === TRUNK) neckline(look, label)
+  if (roll.part === TRUNK) neckline(look, label, sleeved >= 0 ? { garment: sleeved, colour: usual[sleeved], tone } : null)
   holes(look, label, tone)
   const before = label.slice()
   evenLabels(look, label)
@@ -201,6 +201,15 @@ function bridge({ roll, known }: Look, label: Int8Array, tone: Float32Array): vo
           if (triangle[j] < 0) continue
           const t = (q - last) / (r - last)
           const [a, b] = [last * W + c, i]
+          // between two garments skin may show, as it does beside the hand
+          if (label[a] !== label[b] && label[a] >= 0 && label[b] >= 0) {
+            const beside = besides(known, label, q * W, c, W)
+            if (beside >= 0 && label[beside] !== label[t < 0.5 ? a : b]) {
+              label[j] = label[beside]
+              for (let k = 0; k < 3; k++) tone[j * 3 + k] = tone[beside * 3 + k]
+              continue
+            }
+          }
           label[j] = label[t < 0.5 ? a : b]
           const same = label[a] === label[b]
           for (let k = 0; k < 3; k++) tone[j * 3 + k] = same ? tone[a * 3 + k] * (1 - t) + tone[b * 3 + k] * t : tone[(t < 0.5 ? a : b) * 3 + k]
@@ -208,6 +217,12 @@ function bridge({ roll, known }: Look, label: Int8Array, tone: Float32Array): vo
       last = r
     }
   }
+}
+
+/** The nearest cell of the same row that the photo shows, up to a hand's width away, or -1. */
+function besides(known: Uint8Array, label: Int8Array, row: number, c: number, W: number): number {
+  for (let d = 1; d < 60; d++) for (const i of [row + ((c + d) % W), row + ((c + W - d) % W)]) if (known[i] && label[i] > -2) return i
+  return -1
 }
 
 /** Middle colour of a garment over everything the photo shows of it, sleeves included, linear. */
@@ -380,10 +395,13 @@ function sectionAt(plan: Border[], r: number, t: number): number {
 /** Rows that a collar at the back rises above the shoulder joint. */
 const COLLAR = 28
 /** Rows from the top in which the neckline is looked for. */
-const NECK = 60
+const NECK = 90
 
-/** The neckline goes on around the back from where the photo shows it on both sides, instead of up to the ears. */
-export function neckline({ roll, known }: Pick<Look, 'roll' | 'known'>, label: Int8Array): void {
+/**
+ * The neckline goes on around the back from where the photo shows it on both sides, instead of up to the ears. What has
+ * sleeves also covers the shoulders, even if hair hides them.
+ */
+export function neckline({ roll, known }: Pick<Look, 'roll' | 'known'>, label: Int8Array, sleeves: { garment: number; colour: number[]; tone: Float32Array } | null = null): void {
   const { columns: W, rows: H, triangle } = roll
   if (H <= NECK) return
   const top = Array.from({ length: W }, (_, c) => {
@@ -400,7 +418,7 @@ export function neckline({ roll, known }: Pick<Look, 'roll' | 'known'>, label: I
   if (throat.every((l) => l >= 0)) return
   const borders = [-1, 1].map((side) => {
     const rows: number[] = []
-    for (let d = 0; d < 8; d++) {
+    for (let d = 0; d < (sleeves ? 60 : 8) && rows.length < 8; d++) {
       const c = side < 0 ? (gap.start - 1 - d + W) % W : (gap.start + gap.count + d) % W
       for (let r = 0; r < NECK; r++)
         if (known[r * W + c] && label[r * W + c] >= 0) {
@@ -410,6 +428,7 @@ export function neckline({ roll, known }: Pick<Look, 'roll' | 'known'>, label: I
     }
     return rows.sort((a, b) => a - b)[rows.length >> 1] ?? -1
   })
+  if (sleeves && borders.some((b) => b >= 0)) borders.forEach((b, n) => b < 0 && (borders[n] = borders[1 - n]))
   if (borders.some((b) => b < 0)) return
   // the armholes tell where the shoulders are
   let shoulder = 0
@@ -419,9 +438,16 @@ export function neckline({ roll, known }: Pick<Look, 'roll' | 'known'>, label: I
   for (let k = 0; k < gap.count; k++) {
     const t = (k + 1) / (gap.count + 1)
     const between = borders[0] + (borders[1] - borders[0]) * smoothstep(0, 1, t)
-    const line = between + (back - between) * smoothstep(0, 0.3, t) * smoothstep(1, 0.7, t)
+    const line = between + (back - between) * smoothstep(0, 0.16, t) * smoothstep(1, 0.84, t)
     const c = (gap.start + k) % W
     for (let r = 0; r < line; r++) if (!known[r * W + c] && label[r * W + c] >= 0) label[r * W + c] = -1
+    if (sleeves)
+      for (let r = Math.max(0, Math.ceil(line)); r < NECK; r++) {
+        const i = r * W + c
+        if (triangle[i] < 0 || known[i] || label[i] !== -1) continue
+        label[i] = sleeves.garment
+        sleeves.tone.set(sleeves.colour, i * 3)
+      }
   }
 }
 

@@ -12,6 +12,8 @@ AvatarSpec (plain JSON, undo, saved) ◄── ui/ ──► avatar/store ──
                                                           wardrobe/ ─┘  hair/ ─┘   └─ motion/
 ```
 
+[PHOTO.md](PHOTO.md) explains the way from the photo to the `Scan`; [DESIGN.md](DESIGN.md) the interface.
+
 ## Ground rules
 
 - **Stack**: Vite, React 19, TypeScript strict, zustand, three.js 0.187 through `three/webgpu` and

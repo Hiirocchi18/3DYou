@@ -3,11 +3,12 @@
  * (vision.worker.ts). Nothing here sends data anywhere: models and runtimes come from this site.
  */
 import type { InferenceSession, Tensor } from 'onnxruntime-web'
-import type { ImageSegmenter, NormalizedLandmark, PoseLandmarkerResult } from '@mediapipe/tasks-vision'
+import type { HandLandmarker, ImageSegmenter, NormalizedLandmark, PoseLandmarkerResult } from '@mediapipe/tasks-vision'
 import type { FaceUnit } from '@/body/sliders'
 import { FACE_UNITS } from '@/body/sliders'
 import { guidedFilter, resizePlane, type Plane, type Rgba } from '@/core/image'
 import { assetUrl } from '@/core/load'
+import { DOUBT, eachOnce, giveHands, ownHands, reachFor, withArmsOf, type FoundHand, type Hands } from './arms'
 import { loadModel } from './models'
 import { pixelsPerMetre } from './scale'
 import type { ClassMap, Crop, Detail, FaceResult, NormalMap, PersonBox, Portrait, PosePoint, Reading } from './types'
@@ -160,6 +161,24 @@ async function findPeople(canvas: OffscreenCanvas, count: number): Promise<PoseL
   } finally {
     task.close()
   }
+}
+
+/** The network that finds hands. To be closed after use. */
+async function openHands(count: number): Promise<HandLandmarker> {
+  const model = await loadModel('hand')
+  return mediapipeTask((api, files) => api.HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetBuffer: model.slice(), delegate: 'CPU' }, runningMode: 'IMAGE', numHands: count }))
+}
+
+function handsIn(task: HandLandmarker, photo: Source, crop: Crop, size: number): FoundHand[] {
+  const { landmarks, handedness } = task.detect(cut(photo, crop, size).canvas)
+  return landmarks.map((marks, i) => {
+    const points = new Float32Array(21 * 3)
+    marks.forEach((p, k) => {
+      const [x, y] = placeIn(crop, p.x, p.y)
+      points.set([x, y, p.z * 2 * crop.half], k * 3)
+    })
+    return { points, side: handedness[i][0].categoryName === 'Left' ? ('l' as const) : ('r' as const), score: handedness[i][0].score }
+  })
 }
 
 async function matteOf(image: Rgba): Promise<Plane> {
@@ -328,6 +347,60 @@ const posePoints = ({ landmarks, worldLandmarks }: PoseLandmarkerResult, place: 
     return { x, y, world: [w.x, w.y, w.z], visibility: p.visibility ?? 1 }
   })
 
+/** Photo pixels of a place in a square of the photo, given as shares of its width and height. */
+const placeIn = (crop: Crop, u: number, v: number): [number, number] => [crop.cx + (u * 2 - 1) * crop.half, crop.cy + (v * 2 - 1) * crop.half]
+
+/** Numbers of the points of a mirrored person. */
+const MIRRORED = [0, 4, 5, 6, 1, 2, 3, 8, 7, 10, 9, ...Array.from({ length: 22 }, (_, i) => (i % 2 ? i + 10 : i + 12))]
+
+/** The person's points as the network sees them in one square of the photo, perhaps in a mirror. */
+async function poseIn(photo: Source, crop: Crop, mirror = false): Promise<PosePoint[] | null> {
+  const { canvas } = cut(photo, crop, 1024)
+  if (!mirror) {
+    const found = await findPeople(canvas, 1)
+    return found.landmarks.length ? posePoints(found, (u, v) => placeIn(crop, u, v)) : null
+  }
+  const glass = new OffscreenCanvas(1024, 1024)
+  const g = glass.getContext('2d')!
+  g.setTransform(-1, 0, 0, 1, 1024, 0)
+  g.drawImage(canvas, 0, 0)
+  const found = await findPeople(glass, 1)
+  if (!found.landmarks.length) return null
+  const seen = posePoints(found, (u, v) => placeIn(crop, 1 - u, v))
+  return MIRRORED.map((i) => ({ ...seen[i], world: [-seen[i].world[0], seen[i].world[1], seen[i].world[2]] }))
+}
+
+/**
+ * Sets arms right that the network has mixed up, which happens when they cross. The hands in front of the trunk, found
+ * without the pose, are the witnesses: when they are not where the arms end, the network looks again in other ways, and
+ * the reading that agrees best with the hands is taken.
+ */
+async function armsOf(photo: Source, pose: PosePoint[], rough: Crop, check: () => void): Promise<{ pose: PosePoint[]; hands: Hands }> {
+  const ppm = pixelsPerMetre(pose)
+  const chest: Crop = { cx: (pose[11].x + pose[12].x) / 2, cy: (pose[11].y + pose[12].y) / 2 + 0.2 * ppm, half: 0.55 * ppm }
+  const task = await openHands(4)
+  const found = eachOnce([chest, { ...chest, half: 0.36 * ppm }].flatMap((crop) => handsIn(task, photo, crop, 1024)), ppm)
+  task.close()
+  check()
+  let best = { pose, ...giveHands(pose, found, ppm) }
+  const upper: Crop = { cx: chest.cx, cy: chest.cy, half: 0.8 * ppm }
+  const looks: [Crop, boolean][] = [[upper, false], [rough, true], [upper, true], [{ ...rough, half: rough.half * 1.25 }, false]]
+  for (const [crop, mirror] of looks) {
+    if (best.cost < DOUBT) break
+    const again = await poseIn(photo, crop, mirror)
+    check()
+    if (!again) continue
+    const arms = withArmsOf(pose, again)
+    const judged = giveHands(arms, found, ppm)
+    if (judged.cost < best.cost) best = { pose: arms, ...judged }
+  }
+  if (best.cost > DOUBT) {
+    const arms = reachFor(best.pose, found, ppm)
+    best = { pose: arms, ...giveHands(arms, found, ppm) }
+  }
+  return { pose: best.pose, hands: ownHands(best.pose, best.hands, ppm) }
+}
+
 /** A square around the head, from ears and nose. */
 function headOf(pose: PosePoint[]): Crop {
   const points = [pose[7], pose[8], pose[0]]
@@ -374,11 +447,10 @@ export async function readPhoto(photo: Source, { person, focal = null, onStep = 
   check()
   const rough: Crop = { cx: box.x + box.width / 2, cy: box.y + box.height * 0.45, half: Math.max(box.height * 0.68, box.width * 0.62) }
   onStep('person', 0.5)
-  const close = cut(photo, rough, 1024)
-  const found = await findPeople(close.canvas, 1)
-  if (!found.landmarks.length) throw new PhotoError('nobody', 'We could not read the pose in this photo.')
-  const toPhoto = (crop: Crop, u: number, v: number): [number, number] => [crop.cx + (u * 2 - 1) * crop.half, crop.cy + (v * 2 - 1) * crop.half]
-  const pose = posePoints(found, (u, v) => toPhoto(rough, u, v))
+  const seen = await poseIn(photo, rough)
+  if (!seen) throw new PhotoError('nobody', 'We could not read the pose in this photo.')
+  check()
+  const { pose, hands: rest } = await armsOf(photo, seen, rough, check)
   const ppm = pixelsPerMetre(pose)
   check()
 
@@ -399,8 +471,8 @@ export async function readPhoto(photo: Source, { person, focal = null, onStep = 
     if (rows[i] > 2) [y0, y1] = [Math.min(y0, i), Math.max(y1, i)]
   }
   if (x1 <= x0 || y1 <= y0) throw new PhotoError('nobody', 'We could not separate the person from the background.')
-  const [left, top] = toPhoto(rough, x0 / 512, y0 / 512)
-  const [right, bottom] = toPhoto(rough, (x1 + 1) / 512, (y1 + 1) / 512)
+  const [left, top] = placeIn(rough, x0 / 512, y0 / 512)
+  const [right, bottom] = placeIn(rough, (x1 + 1) / 512, (y1 + 1) / 512)
   const bodyCrop: Crop = { cx: (left + right) / 2, cy: (top + bottom) / 2, half: Math.max(bottom - top, right - left) * 0.54 }
   const headCrop = headOf(pose)
   const bodyImage = cut(photo, bodyCrop, BODY_SIZE).image
@@ -416,24 +488,18 @@ export async function readPhoto(photo: Source, { person, focal = null, onStep = 
   check()
 
   onStep('hands', 0)
-  const handModel = await loadModel('hand')
-  const handTask = await mediapipeTask((api, files) => api.HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetBuffer: handModel.slice(), delegate: 'CPU' }, runningMode: 'IMAGE', numHands: 1 }))
-  const hand = (wrist: PosePoint, elbow: PosePoint, tips: PosePoint[]) => {
-    if (wrist.visibility < 0.4) return null
-    const cx = (wrist.x + tips[0].x + tips[1].x) / 3
-    const cy = (wrist.y + tips[0].y + tips[1].y) / 3
-    const crop: Crop = { cx: cx + (wrist.x - elbow.x) * 0.1, cy: cy + (wrist.y - elbow.y) * 0.1, half: 0.15 * ppm }
-    const { landmarks } = handTask.detect(cut(photo, crop, 512).canvas)
-    if (!landmarks.length) return null
-    const points = new Float32Array(21 * 3)
-    landmarks[0].forEach((p, i) => {
-      const [x, y] = toPhoto(crop, p.x, p.y)
-      points.set([x, y, p.z * 2 * crop.half], i * 3)
-    })
-    return Math.hypot(points[0] - wrist.x, points[1] - wrist.y) < 0.09 * ppm ? points : null
+  const handTask = await openHands(1)
+  /** A closer look at a hand: where it was found already, or around the end of the arm. */
+  const hand = (known: FoundHand | null, wrist: PosePoint, elbow: PosePoint, tips: PosePoint[]) => {
+    if (!known && wrist.visibility < 0.4) return null
+    const mean = (c: number) => known!.points.reduce((sum, v, i) => (i % 3 === c ? sum + v / 21 : sum), 0)
+    const [cx, cy] = known ? [mean(0), mean(1)] : [(wrist.x + tips[0].x + tips[1].x) / 3 + (wrist.x - elbow.x) * 0.1, (wrist.y + tips[0].y + tips[1].y) / 3 + (wrist.y - elbow.y) * 0.1]
+    const seen = handsIn(handTask, photo, { cx, cy, half: 0.15 * ppm }, 512)[0]
+    const at = known ? { x: known.points[0], y: known.points[1] } : wrist
+    return seen && Math.hypot(seen.points[0] - at.x, seen.points[1] - at.y) < 0.09 * ppm ? seen.points : (known?.points ?? null)
   }
   // MediaPipe's odd points are on the person's left
-  const hands = { l: hand(pose[15], pose[13], [pose[17], pose[19]]), r: hand(pose[16], pose[14], [pose[18], pose[20]]) }
+  const hands = { l: hand(rest.l, pose[15], pose[13], [pose[17], pose[19]]), r: hand(rest.r, pose[16], pose[14], [pose[18], pose[20]]) }
   handTask.close()
   check()
 

@@ -25,7 +25,10 @@ export class PhotoHair {
   /** Pixels to the edge of the hair, positive inside. */
   readonly edge: Plane
   /** Pixels to bare skin inside the hair; the end of the hair against the background is no hairline. */
-  readonly skinEdge: Plane
+  get skinEdge(): Plane {
+    return (this.toSkin ??= signedDistance({ ...this.mask, data: this.mask.data.map((m, i) => Math.max(m, 1 - this.bare.data[i])) }))
+  }
+  private toSkin?: Plane
   /** Distance along the view axis to whatever is visible, 0 for background. */
   readonly front: Plane
   /** The same for hair only, continued smoothly beyond its edge. */
@@ -71,7 +74,6 @@ export class PhotoHair {
       }
     this.keepLargeParts()
     this.edge = signedDistance(this.mask)
-    this.skinEdge = signedDistance({ width: size, height: size, data: this.mask.data.map((m, i) => Math.max(m, 1 - this.bare.data[i])) })
     // Edge pixels mix hair with what is behind it, so their colour comes from further inside.
     const sure = plane(size, size)
     const known = plane(size, size)

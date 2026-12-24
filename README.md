@@ -14,7 +14,7 @@ These three are made-up examples from the app, not people.
 ## How it works
 
 1. **Reading the photo.** Six small networks find the body, the face, the hands, hair and clothes, the outline of the
-   person and the direction of the surface at every pixel. They are part of this site (125 MB) and are downloaded once,
+   person and the direction of the surface at every pixel. They are part of this site (146 MB) and are downloaded once,
    when the first photo is chosen.
 2. **Shaping a body.** The MakeHuman body, 13,380 skin vertices on one skeleton of 52 bones, is fitted to what was
    found: camera, pose, build, face, and finally the fine shape that sliders cannot express.

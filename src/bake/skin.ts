@@ -3,7 +3,7 @@
  * The rest comes from a CC0 skin whose tone is bent, smoothly over the body, to match the seen parts. The extra map
  * holds what belongs to the photo's own light: highlights (red, as a square root), how far the light on each place is
  * known (green), and this light against the smooth one, see shadows.ts: its share (blue), how warm it is (alpha), and
- * how rosy (alpha of the normal map).
+ * how rosy (alpha of the normal map). The alpha of the colour map tells where hair grows, see roots.ts.
  */
 import type { SurfaceMaps } from '@/avatar/types'
 import { averageShape, SKIN_VERTS, type BodyModel } from '@/body/BodyModel'

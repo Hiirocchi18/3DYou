@@ -8,7 +8,7 @@ import type { FoundGarment } from '@/fit/garments'
 import { isArm, isLeg, TRUNK, type Shell } from '@/fit/shell'
 import { ARM_L, ARM_R } from '@/fit/worn'
 import type { Crop } from '@/photo/types'
-import { withoutIslands } from './borders'
+import { rename, renameLegs, withoutIslands } from './borders'
 import { settleCloth } from './dye'
 import { shade } from './light'
 import { drawStripes } from './stripe'
@@ -76,6 +76,8 @@ export interface LookInput {
 export function readLook(input: LookInput): Look[] {
   const arms = aroundArms(input)
   const looks = input.unrolled.rolls.map((roll) => lookOf(roll, input, arms))
+  looks.forEach(rename)
+  renameLegs(looks)
   input.garments.forEach(({ slot }, g) => {
     brighten(looks, g)
     if (slot !== 'shoes') settleCloth(looks, g)
@@ -107,7 +109,8 @@ const SCRAP = 0.12
  * that are drawn there already stay.
  */
 function withoutScraps({ roll, known, firm, label, lab, paint }: Look): void {
-  if (!isArm(roll.part) && !isLeg(roll.part)) return
+  const limb = isArm(roll.part) || isLeg(roll.part)
+  if (!limb && roll.part !== TRUNK) return
   const { columns: W, rows: H } = roll
   for (const g of new Set(label)) {
     const mine: number[] = []
@@ -116,7 +119,11 @@ function withoutScraps({ roll, known, firm, label, lab, paint }: Look): void {
     const usual = [0, 1, 2].map((k) => mine.map((i) => lab[i * 3 + k]).sort((a, b) => a - b)[mine.length >> 1])
     const odd = new Uint8Array(known.length)
     // other light makes cloth brighter or darker, but hardly gives it another colour
-    for (const i of mine) if (Math.hypot(lab[i * 3 + 1] - usual[1], lab[i * 3 + 2] - usual[2]) > 14) odd[i] = 1
+    for (const i of mine) {
+      const colour = Math.hypot(lab[i * 3 + 1] - usual[1], lab[i * 3 + 2] - usual[2])
+      // dark cloth beside a bag: what lies in front of it is paler
+      if (colour > 14 || (usual[0] < 40 && lab[i * 3] > usual[0] + 10 && colour > 4)) odd[i] = 1
+    }
     const seen = new Uint8Array(known.length)
     for (const start of mine) {
       if (!odd[start] || seen[start]) continue
@@ -124,9 +131,14 @@ function withoutScraps({ roll, known, firm, label, lab, paint }: Look): void {
       seen[start] = 1
       let edge = false
       let drawn = false
+      let open = 0
+      let [top, end] = [H, 0]
       for (let q = 0; q < group.length; q++) {
         const c = group[q] % W
         const r = (group[q] / W) | 0
+        top = Math.min(top, r)
+        end = Math.max(end, r)
+        if (!known[r * W + ((c + 4) % W)] || !known[r * W + ((c + W - 4) % W)]) open++
         for (let dr = -2; dr <= 2; dr++)
           for (let dc = -2; dc <= 2; dc++) {
             const j = Math.min(H - 1, Math.max(0, r + dr)) * W + ((c + dc + W) % W)
@@ -138,7 +150,9 @@ function withoutScraps({ roll, known, firm, label, lab, paint }: Look): void {
             }
           }
       }
-      if (drawn || !edge || group.length > SCRAP * mine.length) continue
+      // on the trunk only a narrow strip along the outline cannot belong to the garment
+      const strip = end - top > 30 && group.length < 14 * (end - top) && open > 0.35 * group.length
+      if (drawn || !edge || group.length > SCRAP * mine.length || (!limb && !strip)) continue
       for (const i of group)
         for (let dr = -3; dr <= 3; dr++)
           for (let dc = -3; dc <= 3; dc++) {
@@ -244,7 +258,8 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
     const [u, v] = shot.toPhoto(at[0], at[1])
     const j = Math.min(size - 1, Math.max(0, Math.floor((v - crop.cy + crop.half) * toView))) * size + Math.min(size - 1, Math.max(0, Math.floor((u - crop.cx + crop.half) * toView)))
     if (arms[j] && roll.part === TRUNK) continue
-    let best = 0.5
+    // what surely is cloth goes to the likeliest garment
+    let best = share[CLOTH] > 0.85 ? 0.3 : 0.5
     let mine = -1
     garments.forEach((g, k) => {
       if (g.share.data[j] > best) [best, mine] = [g.share.data[j], k]
@@ -303,6 +318,10 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
     out.known[i] = first[i] && near[i] > 0.6 * all[i] ? 1 : 0
     out.firm[i] &= out.known[i]
   }
+  // far from every border an uncertain garment is a question of its name, not a mixture
+  const border = Float32Array.from(first, (f, i) => (f && out.label[i] === out.label[i - (i % columns) + ((i + 1) % columns)] && (i < columns || out.label[i] === out.label[i - columns]) ? 0 : 1))
+  const beside = blur(border, columns, rows, 3)
+  for (let i = 0; i < cells; i++) if (beside[i] < 1e-4) out.mixed[i] = 0
   return out
 }
 

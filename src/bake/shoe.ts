@@ -13,7 +13,7 @@ import type { FoundGarment } from '@/fit/garments'
 import { facesOf, shapeShoe, type FootForm, type Sheet } from '@/fit/shoe'
 import { intoShoe, lastOf, shoeSkin, toRest, type Last } from '@/fit/shoePose'
 import { readCollar, type Collar } from './shoeCollar'
-import { completePair, middleOf, shootPanels, type Panel, type ShoePhoto, type Surroundings } from './shoeSkin'
+import { completePair, middleOf, shootPanels, strapsOf, type Panel, type ShoePhoto, type Surroundings } from './shoeSkin'
 import { CLOTH, OTHER, SKIN } from './shot'
 import { EPS, toByte } from './texels'
 
@@ -25,6 +25,9 @@ export interface ShoesInput {
   rest: Float32Array
   model: Parameters<typeof formsOf>[0]
   skinVertices: number
+  /** The skin in the photo with its triangles. */
+  points: Float32Array
+  triangles: ArrayLike<number>
 }
 
 const FINE = { columns: 128, upper: 44 }
@@ -45,10 +48,13 @@ interface Slot {
 }
 
 /** Shoes, and how high they and any socks reach. */
-export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig, matrices, rest, model, skinVertices }: ShoesInput, photo: ShoePhoto): { shoes: ScanGarment; collar: Collar } | null {
+export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig, matrices, rest, model, skinVertices, points, triangles }: ShoesInput, seen: Omit<ShoePhoto, 'legs'>): { shoes: ScanGarment; collar: Collar } | null {
   const forms = formsOf(model, rest, rig, skinVertices)
+  const photo: ShoePhoto = { ...seen, legs: { points, triangles: legsOf(rest, triangles) } }
   const around = lookAround(photo, all.filter((g) => g !== garment).map((g) => g.share))
   const collar = readCollar(fit, rig, matrices, photo, around)
+  around.sock = collar.sock
+  if (collar.hidden && !collar.open && collar.top < collar.opening.front) around.top = collar.top - 0.006
   const plan = { ...fit.plan, opening: collar.opening }
   const made = SIDES.map((side) => {
     const form = fit.feet[side]?.form ?? forms[side]
@@ -63,10 +69,9 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
   const pick = (id: Id) => panels.map((list) => list.find((p) => p.id === id) ?? null)
   const known = middleOf(panels.flat()) ?? [0.1, 0.1, 0.1]
   const uppers = completePair(pick('upper'), known)
-  const walls = completePair(pick('wall'), known)
+  const walls = completePair(pick('wall'), (middleOf(uppers) ?? known).map((v) => 0.5 * v))
   const blocks = pick('block').some((p) => p) ? completePair(pick('block'), middleOf(walls) ?? known) : null
-  // straps have even edges
-  const covers = uppers.map(({ width, height, cover }) => gaussianBlur({ width, height, data: cover }, 3).data.map((v) => smoothstep(0.35, 0.65, v)))
+  const covers = collar.open ? straps(ankleStrap(strapsOf(pick('upper')), some.sheets[0], slots.upper), slots.upper.width, slots.upper.height) : null
   const leather = middleOf(uppers) ?? known
   const rubber = middleOf(walls) ?? leather
 
@@ -82,7 +87,7 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
   made.forEach((m, side) => {
     if (!m) return
     const x = side * WIDE
-    paste(color, x, slots.upper, (i, out) => copy(uppers[side].color, i, out, collar.open ? covers[side][i] : 1))
+    paste(color, x, slots.upper, (i, out) => copy(uppers[side].color, i, out, covers ? covers[i] : 1))
     paste(color, x, slots.wall, (i, out) => copy(walls[side].color, i, out, 1))
     if (blocks) paste(color, x, slots.block, (i, out) => copy(blocks[side].color, i, out, 1))
     // soles are dark, those of white shoes less so
@@ -104,6 +109,55 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
   const parts = made.flatMap((m, side) => (m ? [{ m, side: SIDES[side], x: side * WIDE }] : []))
   const shoes = joinParts(garment, parts, slots, { rest, model, skinVertices }, height, collar.open)
   return { shoes: { ...shoes, maps: { color, normal, extra } }, collar }
+}
+
+/** Triangles of the legs above the ankles. */
+function legsOf(rest: Float32Array, triangles: ArrayLike<number>): number[] {
+  const out: number[] = []
+  const high = (v: number) => rest[v * 3 + 1] > 0.12 && rest[v * 3 + 1] < 0.7
+  for (let t = 0; t < triangles.length; t += 3) if (high(triangles[t]) && high(triangles[t + 1]) && high(triangles[t + 2])) out.push(triangles[t], triangles[t + 1], triangles[t + 2])
+  return out
+}
+
+const STRAP = 0.017
+/** The strap around the ankle goes all the way around, also where trousers or the other leg hid it. */
+function ankleStrap(cover: Float32Array, { rest, columns, rows }: Built, { width, height }: Slot): Float32Array {
+  const near = new Float32Array(cover.length)
+  let [sum, total] = [0, 0]
+  for (let i = 0; i < cover.length; i++) {
+    const c = Math.min(columns, Math.round(((i % width) / width) * columns))
+    const at = (1 - Math.floor(i / width) / height) * rows
+    const row = Math.min(rows - 1, Math.floor(at))
+    const y = (r: number) => rest[(r * (columns + 1) + c) * 3 + 1]
+    near[i] = 1 - smoothstep(STRAP - 0.002, STRAP + 0.002, y(rows) - lerp(y(row), y(row + 1), at - row))
+    total += near[i]
+    sum += near[i] * cover[i]
+  }
+  return sum < 0.4 * total ? cover : cover.map((v, i) => Math.max(v, near[i]))
+}
+
+/** Straps have even edges, and are never small scraps. */
+function straps(cover: Float32Array, width: number, height: number): Float32Array {
+  const data = gaussianBlur({ width, height, data: cover }, 6).data.map((v) => smoothstep(0.42, 0.62, v))
+  const group = new Int32Array(data.length).fill(-1)
+  const sizes: number[] = []
+  for (let from = 0; from < data.length; from++) {
+    if (data[from] < 0.5 || group[from] >= 0) continue
+    const id = sizes.length
+    const list = [from]
+    group[from] = id
+    for (const i of list) {
+      const x = i % width
+      for (const j of [i - x + ((x + 1) % width), i - x + ((x + width - 1) % width), i - width, i + width]) {
+        if (j < 0 || j >= data.length || group[j] >= 0 || data[j] < 0.5) continue
+        group[j] = id
+        list.push(j)
+      }
+    }
+    sizes.push(list.length)
+  }
+  for (let i = 0; i < data.length; i++) if (group[i] >= 0 && sizes[group[i]] < 0.05 * data.length) data[i] = 0
+  return data
 }
 
 /** A sheet of one shoe at rest and in the photo. */
@@ -195,7 +249,22 @@ function panelOf(s: Built & { id: Panel['id'] }, slot: Slot): Panel {
   const places = new Float32Array((s.columns + 1) * (s.rows + 1) * 2)
   for (let r = 0; r <= s.rows; r++) for (let c = 0; c <= s.columns; c++) places.set(placeIn(s.id, s.columns, s.rows, c, r, slot), (r * (s.columns + 1) + c) * 2)
   const count = slot.width * slot.height
-  return { id: s.id, width: slot.width, height: slot.height, points: s.posed, normals: s.normals, places, triangles: s.faces, color: new Float32Array(count * 3), cover: new Float32Array(count), weight: new Float32Array(count) }
+  return { id: s.id, width: slot.width, height: slot.height, points: s.posed, normals: s.normals, rest: s.rest, places, triangles: s.faces, color: new Float32Array(count * 3), cover: new Float32Array(count), weight: new Float32Array(count), told: new Float32Array(count) }
+}
+
+/** Middle colour of all skin in the photo. */
+function skinOf(shot: ShoePhoto['shot']): number[] | null {
+  const kinds = new Float32Array(4)
+  const rgb = [0, 0, 0]
+  const lists: number[][] = [[], [], []]
+  const step = Math.max(2, shot.image.height / 400)
+  for (let y = step; y < shot.image.height - step; y += step)
+    for (let x = step; x < shot.image.width - step; x += step) {
+      if (shot.material(x, y, kinds) < 0.9 || kinds[SKIN] < 0.9) continue
+      shot.color(x, y, rgb)
+      rgb.forEach((v, k) => lists[k].push(v))
+    }
+  return lists[0].length < 20 ? null : lists.map((l) => l.sort((a, b) => a - b)[l.length >> 1])
 }
 
 /** Looks at the shoes and at what is around them. */
@@ -224,13 +293,26 @@ function lookAround(photo: ShoePhoto, others: Plane[]): Surroundings {
       if (x < 1 || y < 1 || x > shot.image.width - 2 || y > shot.image.height - 2) continue
       const inside = shot.material(x, y, kinds)
       const total = kinds[SKIN] + kinds[OTHER] + kinds[CLOTH]
-      const of = inside > 0.9 && share.data[v * width + u] > 0.9 && kinds[OTHER] > 0.6 ? 0 : inside > 0.9 && kinds[SKIN] > 0.85 ? 1 : total < 0.1 ? 2 : -1
+      const of = inside > 0.9 && share.data[v * width + u] > 0.9 && kinds[SKIN] < 0.1 && cloth.data[v * width + u] < 0.1 ? 0 : inside > 0.9 && kinds[SKIN] > 0.85 ? 1 : total < 0.1 ? 2 : -1
       if (of < 0) continue
       shot.color(x, y, rgb)
       rgb.forEach((c, n) => lists[of][n].push(c))
     }
+  const hues = (l: number[][]) => l[0].map((v, i) => [Math.log((v + EPS) / (l[1][i] + EPS)), Math.log((l[2][i] + EPS) / (l[1][i] + EPS))])
+  const [own, below] = [hues(lists[0]), hues(lists[2])]
   const [shoe, skin, ground] = lists.map((l) => (l[0].length < 20 ? null : l.map((values) => values.sort((a, b) => a - b)[values.length >> 1])))
-  return { shoe: shoe ?? [0.1, 0.1, 0.1], skin: shoe && skin, ground: shoe && ground, cloth, soft: gaussianBlur(share, Math.max(1, width / 256)) }
+  return { floor: own.length < 20 ? [] : floorOf(own, below), top: Infinity, shoe: shoe ?? [0.1, 0.1, 0.1], skin: shoe && (skin ?? skinOf(shot)), ground: shoe && ground, cloth, soft: gaussianBlur(share, Math.max(1, width / 256)) }
+}
+
+/** The usual hues of a colourful ground, without those that some of the shoe has too. */
+function floorOf(own: number[][], ground: number[][]): number[][] {
+  const count = new Map<string, number>()
+  const cell = ([a, b]: number[]) => `${Math.round(a * 4)} ${Math.round(b * 4)}`
+  for (const hue of ground) count.set(cell(hue), (count.get(cell(hue)) ?? 0) + 1)
+  return [...count]
+    .filter(([, n]) => n > 0.04 * ground.length)
+    .map(([key]) => key.split(' ').map((v) => +v / 4))
+    .filter(([a, b]) => own.filter((o) => Math.hypot(o[0] - a, o[1] - b) < 0.5).length < 0.03 * own.length)
 }
 
 function copy(color: ArrayLike<number>, i: number, out: number[], alpha: number): void {

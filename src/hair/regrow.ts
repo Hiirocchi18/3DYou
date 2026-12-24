@@ -10,7 +10,7 @@ import { BodyField } from './field'
 import { usualTexture, type HairKind, type Texture } from './kind'
 import { gatherLocks, type LockShape } from './locks'
 import { random, type Random } from './scalp'
-import { POINTS, shuffled, smoothStrands, strandLength } from './strands'
+import { POINTS, shorten, shuffled, smoothStrands, strandLength } from './strands'
 
 const ROW = POINTS * 3
 /** Most strands that braids may have. */
@@ -40,7 +40,8 @@ export function coil(positions: Float32Array, field: BodyField, size: number, ra
     const way = rand() < 0.5 ? -1 : 1
     // five points per turn are the fewest that still look round
     const turns = Math.min(length / size, (POINTS - 1) / 5)
-    const r = Math.min(size * 0.42, length * 0.14) * (0.7 + 0.6 * rand())
+    // longer hair can only show wider coils
+    const r = Math.min(Math.max(size * 0.42, (length / turns) * 0.17), length * 0.14) * (0.7 + 0.6 * rand())
     const o = s * ROW
     const d = [0, 1, 2].map((c) => positions[o + ROW - 3 + c] - positions[o + c])
     const l = Math.hypot(d[0], d[1], d[2]) || 1
@@ -102,6 +103,8 @@ export function regrow(model: BodyModel, strands: Strands, rest: Float32Array, k
     }
     return made
   }
+  // coils take up most of the length of the hair
+  if (kind === 'coily') for (let s = 0; s < count; s++) shorten(out.positions, POINTS, 1 - 0.6 * smoothstep(0.05, 0.3, strandLength(out.positions, POINTS, s)), s * ROW)
   gatherLocks(out.positions, field, lockOf(texture, long ? 0.02 : usual * 0.4, long))
   if (kind === 'coily') coil(out.positions, field, texture.size, rand)
   return out

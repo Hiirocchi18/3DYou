@@ -150,10 +150,12 @@ const BACK = 0.006
 /** The same foot, longer or shorter. */
 function sized(foot: FootForm, size: number): FootForm {
   if (size === 1) return foot
-  const scaled = ([x, y, z]: Vec3): Vec3 => [x, y, z * size]
-  // only the foot: the shin keeps its depth
-  const along = (list: Float32Array) => list.map((z, i) => (z - foot.ankle[2]) * lerp(size, 1, smoothstep(0.05, 0.12, i * STEP)) + foot.ankle[2] * size)
-  return { ...foot, ankle: scaled(foot.ankle), ball: scaled(foot.ball), length: foot.length * size, fore: along(foot.fore), aft: along(foot.aft) }
+  const scaled = ([x, y, z]: Vec3): Vec3 => [x, y * size, z * size]
+  // only the foot: the shin above it stays as thick as it was
+  const [height, depth] = [foot.ankle[1], foot.ankle[2]]
+  const across = (list: Float32Array) => list.map((_, i) => level(list, i * STEP < height * size ? (i * STEP) / size : i * STEP - height * (size - 1)))
+  const along = (list: Float32Array) => across(list).map((z, i) => (z - depth) * lerp(size, 1, smoothstep(0.05, 0.12, i * STEP)) + depth * size)
+  return { ...foot, ankle: scaled(foot.ankle), ball: scaled(foot.ball), length: foot.length * size, fore: along(foot.fore), aft: along(foot.aft), outer: across(foot.outer), inner: across(foot.inner) }
 }
 
 export function standOf(plan: ShoePlan, bare: FootForm): Stand {
@@ -166,7 +168,7 @@ export function standOf(plan: ShoePlan, bare: FootForm): Stand {
   const toes = ([x, y, z]: Vec3): Vec3 => [x, plan.front + y, shift + (z - zb)]
   const ankle = onFoot(foot.ankle)
   const shin = ([x, y, z]: Vec3): Vec3 => [x, ankle[1] + y - foot.ankle[1], ankle[2] + z - foot.ankle[2]]
-  return { raise, form: foot, ankle: foot.ankle, joint: onFoot([foot.ball[0], foot.ball[1], foot.ankle[2] + bare.ball[2] - bare.ankle[2]]), ball: shift, length: shift + foot.length - zb + plan.room, foot: onFoot, toes, shin }
+  return { raise, form: foot, ankle: foot.ankle, joint: onFoot([foot.ball[0], foot.ankle[1] + bare.ball[1] - bare.ankle[1], foot.ankle[2] + bare.ball[2] - bare.ankle[2]]), ball: shift, length: shift + foot.length - zb + plan.room, foot: onFoot, toes, shin }
 }
 
 /** Outline of a left sole as shares of its width and length: heel, outside, toe, inside. */
@@ -317,11 +319,15 @@ export function shapeShoe(plan: ShoePlan, bare: FootForm, { columns: N, upper: V
   const top = standing([0, opening.front, level(foot.fore, opening.front)])
   front.push([top[2] + AIR, Math.max(front[front.length - 1][1] + 0.004, top[1])])
   const back: P2[] = [[0, plan.heel], [-0.002, plan.heel + 0.018], [0, plan.heel + 0.04]]
+  // boots do not follow the hollows around the ankle
+  const boot = smoothstep(0.12, 0.16, opening.back)
+  const heelTop = standing([0, opening.back, level(foot.aft, opening.back)])
+  heelTop[2] -= 0.006 * boot
   for (let y = 0.055; y < opening.back - 0.004; y += 0.02) {
     const p = standing([0, y, level(foot.aft, y)])
-    back.push([p[2] - AIR, p[1]])
+    const straight = lerp(0, heelTop[2], (p[1] - plan.heel - 0.04) / Math.max(0.01, heelTop[1] - plan.heel - 0.04))
+    back.push([lerp(p[2], Math.min(p[2], straight), 0.75 * boot) - AIR, p[1]])
   }
-  const heelTop = standing([0, opening.back, level(foot.aft, opening.back)])
   back.push([heelTop[2] - AIR, heelTop[1]])
   const fronts = resample(front, V)
   const backs = resample(back, V)
@@ -337,7 +343,11 @@ export function shapeShoe(plan: ShoePlan, bare: FootForm, { columns: N, upper: V
     const mean = (yf + yb) / 2
     const dip = (mean - Math.min(mean, sides)) * smoothstep(0.35, 1, v)
     const ankle = smoothstep(0.045, 0.095, rest)
-    const [out, into] = [level(foot.outer, Math.max(0.07, rest)) + AIR, level(foot.inner, Math.max(0.07, rest)) - AIR]
+    const [out, into] = [foot.outer, foot.inner].map((side, k) => {
+      const [low, here] = [level(side, 0.07), level(side, Math.max(0.07, rest))]
+      const way = k ? -1 : 1
+      return here + way * (AIR + boot * Math.max(0.004, 0.85 * way * (low - here)))
+    })
     const shut = smoothstep(0, 0.12, v)
     for (let c = 0; c <= N; c++) {
       const { side, t } = way[c]

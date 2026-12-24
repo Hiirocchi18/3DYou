@@ -4,7 +4,7 @@ All files are served from this site and run on the visitor's device. Checksums a
 
 | File | What it does | Source | Licence |
 | --- | --- | --- | --- |
-| `pose.task` | 33 body landmarks | MediaPipe Pose Landmarker (full, float16, v1) | Apache-2.0 |
+| `pose.0`, `pose.1` | 33 body landmarks | MediaPipe Pose Landmarker (heavy, float16, v1) | Apache-2.0 |
 | `face.task` | 478 face landmarks and 52 face units | MediaPipe Face Landmarker (float16, v1) | Apache-2.0 |
 | `hand.task` | 21 landmarks per hand | MediaPipe Hand Landmarker (float16, v1) | Apache-2.0 |
 | `classes.tflite` | hair, skin, clothes, other | MediaPipe Selfie Multiclass 256x256 (float32, v1) | Apache-2.0 |
@@ -12,7 +12,8 @@ All files are served from this site and run on the visitor's device. Checksums a
 | `normals.0` to `normals.3` | surface direction at every pixel | Microsoft DAViD, surface normals ViT-B/16, weights stored as 4-bit and 8-bit | MIT |
 
 The four `normals` files are one ONNX file cut into parts of 20 MiB, because many static hosts refuse
-larger files. `tools/compress-models.py` rebuilds `matte.onnx` and the `normals` files from the originals.
+larger files; `pose.0` and `pose.1` are the parts of `pose_landmarker_heavy.task`. `tools/compress-models.py`
+rebuilds `matte.onnx` and the `normals` files from the originals.
 
 ```
 c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0  classes.tflite
@@ -23,5 +24,6 @@ c77890fb3bf5727b4e14ce85ead9511ab4eb5f60beb7cbe5c3c35f711e83b853  matte.onnx
 67ac98e6c7d82000beaf803687b5d73ba69cdf45abab043a8e683c0d374cc203  normals.1
 0cbd4b42344d7cdeef47f4805dc87b6e3742bfd48254357bd4c1843f85ef6a76  normals.2
 9b8eb75d73012704b04eeac0bedecf63348c121e68e869e7e4bea4398143e2d1  normals.3
-5134a3aad27a58b93da0088d431f366da362b44e3ccfbe3462b3827a839011b1  pose.task
+7afcf06199efef95b48c8d5aa607390813fa75a9c0bfb3d6c60ce6784d160885  pose.0
+251c69a9d50af4652b0c79fe666aa136159f452f463de20f1108c3a11dca3b5c  pose.1
 ```

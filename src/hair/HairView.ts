@@ -14,6 +14,7 @@ import type { HairHandlers, Layer } from './handlers'
 import { HairSim } from './sim'
 import { StrandMesh } from './StrandMesh'
 import { POINTS } from './strands'
+import type { HairKind } from './kind'
 import { styleInfo } from './styles'
 import { tintOf, tintStrands, type Tint } from './tint'
 
@@ -39,13 +40,18 @@ const client = () => {
 /** What a layer should show, and what the worker is doing about it. */
 interface LayerState {
   mesh: StrandMesh
-  wanted: { style: string | null; key: string; strands: Strands | null; shape: HairShape } | null
+  wanted: { style: string | null; key: string; strands: Strands | null; shape: HairShape; kind?: HairKind } | null
   sent: string
   shown: string
   /** The last job that was shown with fewer strands. */
   draft: string
   busy: Promise<void> | null
   hair: Groomed | null
+}
+
+/** Kind of the scan's own hair: 'photo' keeps what the photo showed. */
+export interface KindChoice {
+  kind?: HairKind | 'photo'
 }
 
 const LAYERS: Layer[] = ['hair', 'beard', 'brows']
@@ -91,7 +97,7 @@ export class HairView {
    * Shows a hair spec. Colours change with the next picture; the promise settles when the shape is on screen too.
    * It rejects when a style could not be loaded, and the hair before stays.
    */
-  setSpec(spec: HairSpec, scan: Scan | null): Promise<void> {
+  setSpec(spec: HairSpec & KindChoice, scan: Scan | null): Promise<void> {
     this.spec = structuredClone(spec)
     if (scan !== this.scan) {
       this.scan = scan
@@ -103,7 +109,7 @@ export class HairView {
     this.layers.beard.mesh.setTint(own, spec.thickness * 0.5, spec.shine - 0.3)
     this.layers.brows.mesh.setTint(own, 0, -0.4)
     const { length, volume, curl, frizz, style, beard, brows } = spec
-    this.want('hair', style, scan?.hair ?? null, { length, volume, curl, frizz })
+    this.want('hair', style, scan?.hair ?? null, { length, volume, curl, frizz }, spec.kind)
     this.want('beard', beard, scan?.beard ?? null, PLAIN)
     this.want('brows', brows, null, PLAIN)
     return this.refresh()
@@ -118,10 +124,10 @@ export class HairView {
     this.refresh().catch((error: unknown) => console.warn('Hair could not be fitted', error))
   }
 
-  private want(layer: Layer, id: string, strands: Strands | null, shape: HairShape): void {
+  private want(layer: Layer, id: string, strands: Strands | null, shape: HairShape, choice: KindChoice['kind'] = 'photo'): void {
     const state = this.layers[layer]
     if (id === 'none' || (id === 'photo' && !strands)) state.wanted = null
-    else if (id === 'photo') state.wanted = { style: null, key: `own ${numberOf(strands!)}`, strands, shape }
+    else if (id === 'photo') state.wanted = { style: null, key: `own ${numberOf(strands!)} ${choice}`, strands, shape, ...(choice === 'photo' ? {} : { kind: choice }) }
     else state.wanted = styleInfo(id) ? { style: id, key: id, strands: null, shape } : null
   }
 
@@ -154,7 +160,7 @@ export class HairView {
         return
       }
       if (!this.body) return
-      const { shape, key, style, strands } = wanted
+      const { shape, key, style, strands, kind } = wanted
       const job = `${key} ${this.bodyVersion} ${shape.length} ${shape.volume} ${shape.curl} ${shape.frizz}`
       if (job === state.shown) return
       const known = state.sent === key
@@ -162,7 +168,7 @@ export class HairView {
       const share = known && state.draft !== job && layer === 'hair' && !!state.hair ? DRAFT : 1
       let result
       try {
-        result = await this.call('dress', { layer, style, key, body: this.body, shape, share, ...(style || known ? {} : { strands: strands ?? undefined, from: this.scanBody ?? undefined }) })
+        result = await this.call('dress', { layer, style, key, kind, body: this.body, shape, share, ...(style || known ? {} : { strands: strands ?? undefined, from: this.scanBody ?? undefined }) })
       } catch (error) {
         state.sent = ''
         throw error

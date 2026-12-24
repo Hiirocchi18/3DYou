@@ -5,7 +5,7 @@
  */
 import { samplePlane } from '@/core/image'
 import type { PhotoHair } from './photoView'
-import { smoothstep } from '@/core/linalg'
+import { clamp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import type { Growth, Scene } from './fromPhoto'
 import type { Hairline } from './hairline'
@@ -18,6 +18,7 @@ const FAR = 0.009
 
 export function finish(scene: Scene, hairline: Hairline, roots: Roots, growth: Growth, rand: Random, most: number): void {
   const { positions, radii, root } = growth
+  const { head } = scene
   const row = POINTS * 3
   const p: Vec3 = [0, 0, 0]
   const kept: number[] = []
@@ -40,6 +41,52 @@ export function finish(scene: Scene, hairline: Hairline, roots: Roots, growth: G
   pick(growth, kept, [])
   overClothes(scene, growth)
   thicken(scene, growth, most, rand)
+  if (head.height > 0.012) flyaway(scene, growth, rand)
+}
+
+/** Share of single hairs and of whole wisps that leave the outline. */
+const LOOSE = 0.008
+const WISPS = 0.07
+
+/** A photo keeps single hairs that stand off the outline, which the measured outline has lost. Without them hair looks cut out. */
+function flyaway(scene: Scene, growth: Growth, rand: Random): void {
+  const { views } = scene
+  const { positions, radii, lock } = growth
+  const px = [0, 0]
+  for (let s = 0; s < radii.length; s++) {
+    const wisp = hash(lock[s] * 7 + 5) < WISPS
+    // a few hairs of a wisp stay behind
+    if (rand() > (wisp ? 0.6 : LOOSE)) continue
+    const own = (n: number) => (wisp ? hash(lock[s] * 13 + n) * 0.85 + 0.15 * rand() : rand())
+    const o = s * POINTS * 3
+    const at = Math.floor(POINTS * (0.45 + 0.5 * own(1)))
+    const a = o + at * 3
+    const d = views[0].project(positions[a], positions[a + 1], positions[a + 2], px)
+    const view = views[0].covers(px[0], px[1], 4) ? views[0] : views[1]
+    if (view !== views[0]) view.project(positions[a], positions[a + 1], positions[a + 2], px)
+    if (!view.covers(px[0], px[1], 4)) continue
+    const { edge } = view
+    const pixel = d / view.camera.focal
+    const inside = samplePlane(edge, px[0], px[1]) * pixel
+    if (inside > 0.007 || inside < -0.004) continue
+    const gx = samplePlane(edge, px[0] - 3, px[1]) - samplePlane(edge, px[0] + 3, px[1])
+    const gy = samplePlane(edge, px[0], px[1] + 3) - samplePlane(edge, px[0], px[1] - 3)
+    const l = Math.hypot(gx, gy)
+    // only against the background, never over the face or the clothes
+    if (l < 3 || view.nearest(view.front, px[0] + (gx / l) * 6, px[1] - (gy / l) * 6) > 0) continue
+    const length = strandLength(positions, POINTS, s)
+    const far = Math.min(0.022, length * 0.16) * (0.2 + own(2) ** 2)
+    const [phase, turns] = [own(3) * 6.28, 3 + 5 * own(4)]
+    const rise = length < 0.12 ? far * 0.4 * own(5) : 0
+    for (let i = 1; i < POINTS; i++) {
+      const t = i / (POINTS - 1)
+      const out = far * t * t + Math.sin(phase + t * turns) * far * 0.3 * smoothstep(0, 0.4, t)
+      positions[o + i * 3] += (gx / l) * out
+      positions[o + i * 3 + 1] += (gy / l) * out + rise * t
+      positions[o + i * 3 + 2] += Math.cos(phase + t * turns) * far * 0.4 * t
+    }
+    if (!wisp) radii[s] *= 0.7
+  }
 }
 
 /** Keeps some strands and adds others: copies of strands on ways of their own. */
@@ -142,6 +189,9 @@ function overClothes({ views, input }: Scene, { positions, lock }: Growth): void
   }
 }
 
+/** Layers of hair that let no light through. */
+const FULL = 4.5
+
 /** Closes places where the photo shows hair and light would still fall through: strands beside them get neighbours. */
 function thicken(scene: Scene, growth: Growth, most: number, rand: Random): void {
   const { views, field } = scene
@@ -150,6 +200,7 @@ function thicken(scene: Scene, growth: Growth, most: number, rand: Random): void
   const row = POINTS * 3
   const added: { of: number; way: Float32Array }[] = []
   const px = [0, 0]
+  const wider = new Float32Array(most).fill(1)
   for (const [k, view] of views.entries()) {
     const { size, mask, edge, camera } = view
     const cover = new Float32Array(size * size)
@@ -189,8 +240,24 @@ function thicken(scene: Scene, growth: Growth, most: number, rand: Random): void
         added.push({ of: s, way })
         draw(way, s)
       }
+    // what is still thin after that gets broader hairs
+    const broaden = (way: Float32Array, s: number) => {
+      let sum = 0
+      let seen = 0
+      for (let i = 2; i < POINTS - 1; i++) {
+        const d = view.project(way[i * 3], way[i * 3 + 1], way[i * 3 + 2], px)
+        const j = Math.floor(px[1]) * size + Math.floor(px[0])
+        if (!view.covers(px[0], px[1], 1) || mask.data[j] < 0.7 || edge.data[j] < 1.5 || d > view.depth.data[j] + 0.03) continue
+        sum += clamp(FULL / Math.max(0.1, cover[j]), 1, 2.4)
+        seen++
+      }
+      if (seen > 4) wider[s] = Math.max(wider[s], sum / seen)
+    }
+    for (let s = 0; s < count; s++) broaden(positions.subarray(s * row, (s + 1) * row), s)
+    added.forEach(({ way }, i) => broaden(way, count + i))
   }
   if (added.length) pick(growth, Array.from({ length: count }, (_, s) => s), added)
+  for (let s = 0; s < growth.radii.length; s++) growth.radii[s] *= wider[s]
 }
 
 function nearby({ size }: PhotoHair, who: Int32Array, x: number, y: number): number {
@@ -226,17 +293,26 @@ function neighbour(view: PhotoHair, way: Float32Array, x: number, y: number, ran
 }
 
 /** Share of a strand after which it lies in front of something that the photo shows without hair. `far` in metres. */
-function bareFrom({ views, grain }: Scene, positions: Float32Array, o: number, far: number): number {
+function bareFrom({ views, grain, head, field }: Scene, positions: Float32Array, o: number, far: number): number {
   const px = [0, 0]
+  const [q, n]: Vec3[] = [[0, 0, 0], [0, 0, 0]]
   for (let i = 1; i < POINTS; i++) {
     const [x, y, z] = [positions[o + i * 3], positions[o + i * 3 + 1], positions[o + i * 3 + 2]]
     for (const view of views) {
       const d = view.project(x, y, z, px)
       if (!view.covers(px[0], px[1])) continue
       const front = view.nearest(view.front, px[0], px[1])
-      if (front > 0 && front < d - 0.004) break
+      if (front > 0 && front < d - 0.004) {
+        // skin that turns to the camera is seen, even where the measured distance says otherwise by a little
+        if (front < d - 0.05 || field.at(x, y, z) > 0.02) break
+        field.away(x, y, z, n)
+        if (n[0] * x + n[1] * y + n[2] * z > -0.35 * Math.hypot(x, y, z)) break
+      }
       const pixel = view === views[0] ? grain : d / view.camera.focal
-      if (samplePlane(view.mask, px[0], px[1]) < 0.3 && samplePlane(view.edge, px[0], px[1]) * pixel < -far) return (i - 0.5) / (POINTS - 1)
+      if (samplePlane(view.mask, px[0], px[1]) < 0.3 && samplePlane(view.edge, px[0], px[1]) * pixel < -far) {
+        // where the head itself is a little wider than in the photo its hair stays
+        if (front > 0 || field.at(x, y, z) > 0.02 || head.place(x, y, z, q) > 1.6 || q[1] < 0) return (i - 0.5) / (POINTS - 1)
+      }
       break
     }
   }

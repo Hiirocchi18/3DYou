@@ -25,12 +25,12 @@ export interface RigMesh {
 /**
  * Texture maps on one set of UVs. Colour is sRGB without the light of the photo (albedo); alpha is
  * coverage. Normals are in tangent space with green up, for frames derived from UV gradients the way
- * three.js does it when a mesh has no tangents.
+ * three.js does it when a mesh has no tangents. The maps of the skin use every channel, see docs/PHOTO.md.
  */
 export interface SurfaceMaps {
   color: Rgba
   normal: Rgba | null
-  /** Green: roughness. Blue: occlusion. Red, on skin only: square root of the highlights in the photo, which were taken out of the colour. */
+  /** Green: roughness. Blue: occlusion. On skin all four say what the photo's own light does there. */
   extra: Rgba | null
 }
 

@@ -5,7 +5,9 @@ import { transfer, type CallContext } from '@/core/rpc'
 import { BodyField } from './field'
 import type { HairPiece } from './fromMesh'
 import { groom, type Groomed, type HairShape } from './groom'
+import type { HairKind } from './kind'
 import { loadStyle } from './library'
+import { regrow } from './regrow'
 import { Scalp } from './scalp'
 import { firstStrands, orderStrands, shuffled } from './strands'
 
@@ -19,6 +21,8 @@ export interface DressJob {
   key: string
   strands?: Strands
   from?: Float32Array
+  /** Kind of hair to grow the strands of a scan again as. Left out they stay as the photo showed them. Part of `key`. */
+  kind?: HairKind
   /** Base vertices at rest. */
   body: Float32Array
   shape: HairShape
@@ -66,6 +70,7 @@ export const hairHandlers = {
     if (source?.key !== job.key) {
       const made = job.style ? await loadStyle(job.style, scalp, fieldOf(model, scalp.average)) : { strands: job.strands, from: job.from ?? scalp.average }
       if (!made.strands) throw new Error('The strands of this hair are missing')
+      if (job.kind) made.strands = regrow(model, made.strands, made.from as Float32Array, job.kind)
       source = { key: job.key, strands: orderStrands(made.strands, shuffled(made.strands.count)), from: made.from }
       sources.set(job.layer, source)
     }

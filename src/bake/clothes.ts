@@ -51,7 +51,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   const fills: Fill[] = []
   looks.forEach((look, part) => {
     if (part === FOOT_L || part === FOOT_R || part === SEAT) return
-    backs[part] = look.known.length > 1 ? backOf(look, usual, part === TRUNK ? unrolled.skirt : null) : emptyBack()
+    backs[part] = look.known.length > 1 ? backOf(look, usual, part === TRUNK ? unrolled.skirt : null, part === TRUNK ? sleevesOf(looks) : -1) : emptyBack()
     // boots have no gaps, and tights go on into the shoes
     if (isLeg(part)) for (const g of [tights, shoe]) if (g >= 0) closeBoots(look, backs[part], g)
   })
@@ -87,6 +87,20 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
     const more = rest && !(rest.slot === 'socks' && tights >= 0) ? sew(input, g, rest.cuts, backs, folded) : null
     return more && rest ? [{ ...more, id: rest.id, slot: rest.slot, layer: rest.layer, label: rest.label }, made.shoes] : [made.shoes]
   })
+}
+
+/** The garment that covers both upper arms as far as the photo shows them, or -1. */
+function sleevesOf(looks: Look[]): number {
+  const worn = [ARM_L, ARM_R].map((part) => {
+    const { label, known } = looks[part]
+    const counts = new Map<number, number>()
+    for (let i = 0; i < known.length * 0.45; i++) if (known[i]) counts.set(label[i], (counts.get(label[i]) ?? 0) + 1)
+    const [g, n] = [...counts].reduce((a, b) => (b[1] > a[1] ? b : a), [-1, 0])
+    return n > 100 ? g : -2
+  })
+  // one of them may be out of sight
+  const [a, b] = worn
+  return Math.max(-1, a === b || b === -2 ? a : a === -2 ? b : -1)
 }
 
 /** Height at rest of every cell. */

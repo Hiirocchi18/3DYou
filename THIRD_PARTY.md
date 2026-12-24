@@ -40,7 +40,7 @@ many libraries. Their packages come without a list of these. The projects publis
 
 | Files | Source | Licence |
 | --- | --- | --- |
-| `pose.task`, `face.task`, `hand.task`, `classes.tflite` | MediaPipe, Google | Apache-2.0 |
+| `pose.0`, `pose.1`, `face.task`, `hand.task`, `classes.tflite` | MediaPipe, Google | Apache-2.0 |
 | `matte.onnx` | MODNet, Zhanghan Ke and others. Changed: weights stored as 8 bits | Apache-2.0 |
 | `normals.0` to `normals.3` | DAViD surface normals, Microsoft. Changed: weights stored as 4 and 8 bits, cut into parts | MIT |
 

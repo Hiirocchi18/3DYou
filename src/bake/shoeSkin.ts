@@ -19,12 +19,15 @@ export interface Panel {
   /** Points and normals in camera space, texture places in texels. */
   points: Float32Array
   normals: Float32Array
+  /** Points at rest. */
+  rest: Float32Array
   places: Float32Array
   triangles: ArrayLike<number>
-  /** Linear colour, how much of it is leather, and how well it is known. */
+  /** Linear colour, how much of it is leather, and how well both are known. */
   color: Float32Array
   cover: Float32Array
   weight: Float32Array
+  told: Float32Array
 }
 
 export interface ShoePhoto {
@@ -33,16 +36,24 @@ export interface ShoePhoto {
   /** Share of shoe in the view of the body. */
   share: Plane
   crop: Crop
+  /** Legs in camera space, which hide the shoe behind them. */
+  legs: { points: Float32Array; triangles: ArrayLike<number> }
 }
 
 /** Middle colours around the shoes, and shares of what lies over or beside them. */
 export interface Surroundings {
+  /** Set when a sock of another hue is in the shoe. */
+  sock?: { hue: number[]; limit: number }
+  /** Hues of the ground that the shoe has not. */
+  floor: number[][]
   shoe: number[]
   skin: number[] | null
   ground: number[] | null
   /** Share of trousers and other clothes, and of shoe within a centimetre or so. */
   cloth: Plane
   soft: Plane
+  /** Height at rest above which the photo shows trousers and not the shoe. */
+  top: number
 }
 
 export const shareAt = ({ shot, share, crop }: Pick<ShoePhoto, 'shot' | 'share' | 'crop'>, x: number, y: number): number => {
@@ -75,13 +86,33 @@ export function shootPanels(panels: Panel[], photo: ShoePhoto, around: Surroundi
     for (let i = 0; i < flat[k].length; i += 3) all.push(flat[k][i] - x0, flat[k][i + 1] - y0, flat[k][i + 2])
     for (let i = 0; i < p.triangles.length; i++) faces.push(first + p.triangles[i])
   })
+  const legs = projectPoints(camera, photo.legs.points)
+  const first = all.length / 3
+  for (let i = 0; i < legs.length; i += 3) all.push(legs[i] - x0, legs[i + 1] - y0, legs[i + 2])
+  for (let i = 0; i < photo.legs.triangles.length; i++) faces.push(first + photo.legs.triangles[i])
   const { inverse } = renderDepth(Float32Array.from(all), faces, w, h)
   const at = new Float64Array(3)
   const lit = [0, 0, 0]
+  const soft = { ...photo, share: around.soft }
+  const cell = (2 * photo.crop.half) / photo.share.width / (shot.toPhoto(1, 0)[0] - shot.toPhoto(0, 0)[0])
+  const beyond = [0, 0, 0]
+  /** How far inside the shoe a pixel lies, 1 well inside, and 0 where it looks like what is beyond the border. */
+  const rimOf = (x: number, y: number, rgb: number[]): number => {
+    const share = shareAt(soft, x, y)
+    if (share > 0.985) return share
+    const d = 2 * cell
+    const gx = shareAt(soft, x + d, y) - shareAt(soft, x - d, y)
+    const gy = shareAt(soft, x, y + d) - shareAt(soft, x, y - d)
+    const l = Math.hypot(gx, gy)
+    if (l < 1e-3) return share
+    shot.color(x - (gx / l) * 6 * cell, y - (gy / l) * 6 * cell, beyond)
+    return Math.hypot(...beyond.map((v, k) => Math.log(v + EPS) - Math.log(rgb[k] + EPS))) < 0.4 ? 0 : share
+  }
   const rgb = [0, 0, 0]
   const kinds = new Float32Array(4)
   for (const panel of panels) {
-    const { points: P, normals: N, triangles: T, color, cover, weight } = panel
+    const { points: P, normals: N, triangles: T, color, cover, weight, told } = panel
+    const rim = new Float32Array(weight.length)
     rasterTriangles(panel.places, 2, T, panel.width, panel.height, (i, t, b0, b1, b2) => {
       const [a, b, c] = [T[t * 3] * 3, T[t * 3 + 1] * 3, T[t * 3 + 2] * 3]
       const mix = (s: Float32Array, k: number) => b0 * s[a + k] + b1 * s[b + k] + b2 * s[c + k]
@@ -102,46 +133,79 @@ export function shootPanels(panels: Panel[], photo: ShoePhoto, around: Surroundi
       const upper = panel.id === 'upper'
       const cloth = shareAt({ ...photo, share: around.cloth }, at[0], at[1])
       // skin differs from most leather in colour, and the network is unsure at the edges
-      const bare = around.skin ? kinds[SKIN] > 0.1 && likeness(rgb, around.shoe, around.skin) < 0.45 ? 1 : 0 : smoothstep(0.3, 0.6, kinds[SKIN])
-      if (upper && open) cover[i] = Math.min(kinds[SKIN] < 0.08 || !around.skin ? 1 : smoothstep(0.3, 0.6, likeness(rgb, around.shoe, around.skin)), 1 - smoothstep(0.3, 0.6, cloth))
-      const mine = open && upper ? 1 : (upper ? smoothstep(0.45, 0.85, shoe) : smoothstep(0.4, 0.8, shoe + 0.8 * (kinds[OTHER] + kinds[CLOTH]) * (1 - cloth))) * (1 - bare)
-      // ground that was taken for the edge of the shoe
-      const stray = around.ground && shareAt({ ...photo, share: around.soft }, at[0], at[1]) < 0.94 && likeness(rgb, around.shoe, around.ground) < 0.4
-      const edge = upper ? smoothstep(0.05, 0.09, 1 - places(panel, a, b, c, b0, b1, b2) / panel.height) : 1
-      const sure = stray ? 0 : mine * inside * edge * smoothstep(0.15, 0.55, facing)
+      const row = places(panel, a, b, c, b0, b1, b2) / panel.height
+      const bare = around.skin ? (kinds[SKIN] > 0.1 || (upper && row < 0.4) ? 1 - smoothstep(0.7, 1, likeness(rgb, around.shoe, around.skin)) : 0) : smoothstep(0.3, 0.6, kinds[SKIN])
+      if (upper && open) cover[i] = !around.skin ? 1 : smoothstep(0.3, 0.6, likeness(rgb, around.shoe, around.skin, 0.05))
+      told[i] = cloth > 0.12 ? 0 : inside * smoothstep(0.15, 0.55, facing)
+      const mine = open && upper ? (around.skin ? smoothstep(0.55, 0.95, likeness(rgb, around.shoe, around.skin, 0.05)) : 1) : (upper ? smoothstep(0.45, 0.85, shoe) : smoothstep(0.4, 0.8, shoe + 0.8 * (kinds[OTHER] + kinds[CLOTH]) * (1 - cloth))) * (1 - bare) * (upper ? 1 - smoothstep(0.1, 0.4, cloth) : 1)
+      const edge = upper ? smoothstep(0.05, 0.09, 1 - row) : 1
+      if (around.sock && upper && mix(panel.rest, 1) > 0.045 && Math.hypot(Math.log((rgb[0] + EPS) / (rgb[1] + EPS)) - around.sock.hue[0], Math.log((rgb[2] + EPS) / (rgb[1] + EPS)) - around.sock.hue[1]) > around.sock.limit) return
+      if (upper && row > 0.5 && around.floor.some((f) => Math.hypot(Math.log((rgb[0] + EPS) / (rgb[1] + EPS)) - f[0], Math.log((rgb[2] + EPS) / (rgb[1] + EPS)) - f[1]) < 0.45)) return
+      const sure = mix(panel.rest, 1) > around.top ? 0 : mine * inside * edge * smoothstep(0.15, 0.55, facing)
       if (sure <= 0.01) return
       shade(light, nx, ny, nz, lit)
       const least = 0.3 * luminance(light[0], light[1], light[2])
       for (let k = 0; k < 3; k++) color[i * 3 + k] = rgb[k] / Math.max(lit[k], least, 0.02)
       weight[i] = sure
+      rim[i] = rimOf(at[0], at[1], rgb)
     })
+    dropStrange(panel, rim, around)
+    // what is seen ends in a soft edge
+    for (const known of [weight, told]) {
+      const near = gaussianBlur({ width: panel.width, height: panel.height, data: known }, 5).data
+      for (let i = 0; i < known.length; i++) known[i] *= smoothstep(0.45, 0.95, near[i])
+    }
   }
 }
+
+/** Forgets ground that was taken for the edge of a shoe, and skin for its collar: both have the wrong colour, and lie at the border. */
+function dropStrange({ id, width, height, color, weight }: Panel, rim: Float32Array, { ground, skin }: Surroundings): void {
+  const usual = middleOf([{ color, weight: weight.map((w, i) => (rim[i] > 0.98 ? w : 0)) }])
+  if (!usual) return
+  const level = Math.log(luminance(usual[0], usual[1], usual[2]) + EPS)
+  const collar = id === 'upper' && skin ? 0.42 * height * width : 0
+  const gone = new Float32Array(weight.length)
+  for (let i = 0; i < weight.length; i++) {
+    if (!weight[i]) continue
+    const rgb = [color[i * 3], color[i * 3 + 1], color[i * 3 + 2]]
+    const off = Math.abs(Math.log(luminance(rgb[0], rgb[1], rgb[2]) + EPS) - level)
+    if (i < collar && skin && likeness(rgb, usual, skin) < 0.93 && hueOf(rgb) > hueOf(usual) + 0.15) gone[i] = 1
+    else if (rim[i] === 0) gone[i] = 1
+    else if (rim[i] < 0.97 && ground && likeness(rgb, usual, ground) < 0.4) gone[i] = 1
+    else if (id === 'wall' && rim[i] < 0.999 && off > (rim[i] < 0.97 ? 1.1 : 1.8)) gone[i] = 1
+  }
+  const near = gaussianBlur({ width, height, data: gone }, 3).data
+  for (let i = 0; i < weight.length; i++) weight[i] *= 1 - smoothstep(0.1, 0.3, near[i])
+}
+
+/** How much redder than blue a colour is. Skin always is. */
+const hueOf = ([r, , b]: ArrayLike<number> & Iterable<number>) => Math.log((r + EPS) / (b + EPS))
 
 const places = ({ places: p }: Panel, a: number, b: number, c: number, b0: number, b1: number, b2: number) => b0 * p[(a / 3) * 2 + 1] + b1 * p[(b / 3) * 2 + 1] + b2 * p[(c / 3) * 2 + 1]
 
 /** Where a colour lies on the way from another one (0) to that of the shoe (1). Always 1 when these two are alike. */
-export function likeness(rgb: ArrayLike<number>, shoe: number[], other: number[]): number {
+export function likeness(rgb: ArrayLike<number>, shoe: number[], other: number[], least = 0.3): number {
   let [along, far] = [0, 0]
   for (let k = 0; k < 3; k++) {
     const way = Math.log(shoe[k] + EPS) - Math.log(other[k] + EPS)
     along += way * (Math.log(rgb[k] + EPS) - Math.log(other[k] + EPS))
     far += way * way
   }
-  return far < 0.3 ? 1 : along / far
+  return far < least ? 1 : along / far
 }
 
-type Picture = Pick<Panel, 'width' | 'height' | 'color' | 'cover' | 'weight'>
+type Picture = Pick<Panel, 'width' | 'height' | 'color' | 'cover' | 'weight' | 'told'>
 
 /** The same sheet seen from the other side of the foot. */
-function mirrored({ width: w, height: h, color, cover, weight }: Picture): Picture {
-  const out: Picture = { width: w, height: h, color: new Float32Array(color.length), cover: new Float32Array(cover.length), weight: new Float32Array(weight.length) }
+function mirrored({ width: w, height: h, color, cover, weight, told }: Picture): Picture {
+  const out: Picture = { width: w, height: h, color: new Float32Array(color.length), cover: new Float32Array(cover.length), weight: new Float32Array(weight.length), told: new Float32Array(weight.length) }
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const [i, j] = [y * w + x, y * w + w - 1 - x]
       for (let k = 0; k < 3; k++) out.color[i * 3 + k] = color[j * 3 + k]
       out.cover[i] = cover[j]
       out.weight[i] = weight[j] * 0.8
+      out.told[i] = told[j] * 0.8
     }
   return out
 }
@@ -168,11 +232,14 @@ function fill(top: Picture, below: Picture): Picture {
   for (let j = 0; j < both.data.length; j++) {
     if (!both.data[j]) continue
     any = true
-    for (let k = 0; k < 3; k++) step.data[j * 3 + k] = clamp(step.data[j * 3 + k] / both.data[j], -0.8, 0.8)
+    // light differs from place to place, and its colour hardly
+    const all = [0, 1, 2].map((k) => step.data[j * 3 + k] / both.data[j])
+    const mean = (all[0] + all[1] + all[2]) / 3
+    for (let k = 0; k < 3; k++) step.data[j * 3 + k] = clamp(mean, -0.8, 0.8) + clamp(all[k] - mean, -0.07, 0.07)
     both.data[j] = 1
   }
   if (any) pullPush(step, both)
-  const out: Picture = { width: w, height: h, color: new Float32Array(w * h * 3), cover: new Float32Array(w * h), weight: new Float32Array(w * h) }
+  const out: Picture = { width: w, height: h, color: new Float32Array(w * h * 3), cover: new Float32Array(w * h), weight: new Float32Array(w * h), told: new Float32Array(w * h) }
   const steps = [0, 1, 2].map((k) => gaussianBlur({ width: cw, height: ch, data: Float32Array.from({ length: cw * ch }, (_, j) => step.data[j * 3 + k]) }, 2))
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
@@ -182,7 +249,9 @@ function fill(top: Picture, below: Picture): Picture {
         const gain = t < 1 && any ? Math.exp(samplePlane(steps[k], (x + 0.5) / COARSE, (y + 0.5) / COARSE)) : 1
         out.color[i * 3 + k] = t * top.color[i * 3 + k] + (1 - t) * below.color[i * 3 + k] * gain
       }
-      out.cover[i] = t * top.cover[i] + (1 - t) * below.cover[i]
+      const s = below.told[i] < 0.01 ? (top.told[i] > 0 ? 1 : 0) : smoothstep(0.08, 0.6, top.told[i])
+      out.cover[i] = s * top.cover[i] + (1 - s) * below.cover[i]
+      out.told[i] = Math.max(top.told[i], below.told[i])
       out.weight[i] = Math.max(top.weight[i], below.weight[i])
     }
   return out
@@ -190,7 +259,7 @@ function fill(top: Picture, below: Picture): Picture {
 
 /** Completes the same sheet of both shoes. `usual` is the colour of a sheet that the photo shows nowhere. */
 export function completePair(pair: (Panel | null)[], usual: number[]): Picture[] {
-  const blank = (like: Panel): Picture => ({ ...like, color: new Float32Array(like.color.length), cover: new Float32Array(like.cover.length).fill(1), weight: new Float32Array(like.weight.length) })
+  const blank = (like: Panel): Picture => ({ ...like, color: new Float32Array(like.color.length), cover: new Float32Array(like.cover.length).fill(1), weight: new Float32Array(like.weight.length), told: new Float32Array(like.weight.length) })
   const some = pair.find((p) => p !== null) as Panel
   const own = pair.map((p): Picture => p ?? blank(some))
   return own.map((mine, side) => {
@@ -198,11 +267,64 @@ export function completePair(pair: (Panel | null)[], usual: number[]): Picture[]
     let picture = fill(mine, other)
     picture = fill(picture, mirrored(mine))
     picture = fill(picture, mirrored(other))
-    const { width, height, color, weight } = picture
-    if (!weight.some((w) => w > 0.3)) for (let i = 0; i < weight.length; i++) for (let k = 0; k < 3; k++) color[i * 3 + k] = usual[k]
-    else pullPush({ width, height, channels: 3, data: color }, { width, height, data: weight.map((w) => smoothstep(0.05, 0.3, w)) })
+    settle(picture, usual)
     return picture
   })
+}
+
+/** Gives the places that no view shows the usual colour of the sheet, with the grain of what is seen in the same row. */
+function settle({ width: w, height: h, color, cover, weight, told }: Picture, usual: number[]): void {
+  const known = weight.map((v) => smoothstep(0.05, 0.3, v))
+  pullPush({ width: w, height: h, channels: 1, data: cover }, { width: w, height: h, data: told.map((v) => smoothstep(0.05, 0.3, v)) })
+  const share = known.reduce((sum, v) => sum + v, 0) / known.length
+  const main = share > 0.06 ? mainOf(color, weight) : null
+  const mean = main?.color ?? usual
+  // between white laces and dark leather there is no grey
+  const [from, to] = main?.mixed ? [0.25, 0.6] : [0, 0.3]
+  if (share > 0) pullPush({ width: w, height: h, channels: 3, data: color }, { width: w, height: h, data: known })
+  const near = gaussianBlur({ width: w, height: h, data: known }, 22).data
+  const light = plane(w, h)
+  for (let i = 0; i < light.data.length; i++) light.data[i] = Math.log(luminance(color[i * 3], color[i * 3 + 1], color[i * 3 + 2]) + EPS)
+  const calm = gaussianBlur(light, 5).data
+  const seen: number[] = []
+  for (let y = 0; y < h; y++) {
+    seen.length = 0
+    for (let x = 0; x < w; x++) if (known[y * w + x] > 0.99) seen.push(y * w + x)
+    const n = seen.length
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x
+      if (known[i] > 0.99) continue
+      const t = smoothstep(from, to, near[i])
+      let grain = 0
+      if (n > 40) {
+        // back and forth over the seen part of the row
+        const at = seen[Math.abs(((x + n) % (2 * n)) - n) % n]
+        grain = clamp(light.data[at] - calm[at], -0.14, 0.14)
+      }
+      const gain = Math.exp((1 - known[i]) * grain)
+      for (let k = 0; k < 3; k++) color[i * 3 + k] = (mean[k] + (color[i * 3 + k] - mean[k]) * t) * gain
+    }
+  }
+}
+
+/** The colour that most of a sheet has. A median lies between the two of a shoe in black and white, and is neither. */
+function mainOf(color: Float32Array, weight: Float32Array): { color: number[]; mixed: boolean } | null {
+  const list: { i: number; tone: number }[] = []
+  for (let i = 0; i < weight.length; i += 7) if (weight[i] > 0.5) list.push({ i, tone: Math.log(luminance(color[i * 3], color[i * 3 + 1], color[i * 3 + 2]) + EPS) })
+  if (list.length < 20) return null
+  list.sort((a, b) => a.tone - b.tone)
+  let [dark, bright] = [list[Math.floor(list.length * 0.1)].tone, list[Math.floor(list.length * 0.9)].tone]
+  let cut = 0
+  for (let n = 0; n < 8; n++) {
+    const middle = (dark + bright) / 2
+    cut = list.findIndex((v) => v.tone > middle)
+    if (cut <= 0) break
+    dark = list.slice(0, cut).reduce((sum, v) => sum + v.tone, 0) / cut
+    bright = list.slice(cut).reduce((sum, v) => sum + v.tone, 0) / (list.length - cut)
+  }
+  const mixed = cut > 0 && bright - dark > 1.3
+  const part = !mixed ? list : cut > 0.35 * list.length ? list.slice(0, cut) : list.slice(cut)
+  return { mixed, color: [0, 1, 2].map((k) => part.map((v) => color[v.i * 3 + k]).sort((a, b) => a - b)[part.length >> 1]) }
 }
 
 /** Middle colour of what is known of some pictures. */
@@ -211,4 +333,26 @@ export function middleOf(pictures: Pick<Picture, 'color' | 'weight'>[], part = 0
   for (const { color, weight } of pictures) for (let i = 0; i < weight.length; i += 7) if (weight[i] > 0.5) for (let k = 0; k < 3; k++) lists[k].push(color[i * 3 + k])
   if (lists[0].length < 20) return null
   return lists.map((list) => list.sort((a, b) => a - b)[Math.floor(list.length * part)])
+}
+
+/**
+ * How much of an open shoe is leather, the same for both shoes and both sides of the foot. Straps are seen from one side
+ * only, and pieces from different views never fit together exactly.
+ */
+export function strapsOf(pair: (Panel | null)[]): Float32Array {
+  const some = pair.find((p) => p !== null) as Panel
+  const sum = new Float32Array(some.cover.length)
+  const total = new Float32Array(some.cover.length)
+  for (const panel of pair) {
+    if (!panel) continue
+    for (const { cover, told } of [panel, mirrored(panel)])
+      for (let i = 0; i < sum.length; i++) {
+        sum[i] += told[i] * cover[i]
+        total[i] += told[i]
+      }
+  }
+  const { width, height } = some
+  const data = sum.map((v, i) => v / Math.max(1e-3, total[i]))
+  pullPush({ width, height, channels: 1, data }, { width, height, data: total.map((w) => smoothstep(0.05, 0.3, w)) })
+  return data
 }

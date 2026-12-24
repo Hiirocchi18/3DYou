@@ -4,14 +4,14 @@
  */
 import { SKIN_VERTS, type BodyModel, type BodyShape } from '@/body/BodyModel'
 import { components, gaussianBlur, resizePlane, samplePlane, type Plane } from '@/core/image'
-import { levenbergMarquardt } from '@/core/linalg'
+import { levenbergMarquardt, smoothstep } from '@/core/linalg'
 import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
-import { cross, dot, sub, unit, type Vec3 } from '@/core/vec'
+import { add, cross, dot, mul, sub, unit, type Vec3 } from '@/core/vec'
 import type { PosePoint, Reading, View } from '@/photo/types'
 import { pixelsPerMetre } from '@/photo/scale'
 import { signedDistance } from './evidence'
 import { Human, placeOf, project, skinPoints, type HumanState } from './human'
-import { startPose, toCamera } from './start'
+import { handsInFront, ON_ARM, startPose, toCamera } from './start'
 
 export interface BodyFit {
   human: Human
@@ -54,7 +54,18 @@ const KNUCKLES: [landmark: number, place: string][] = [[0, 'hand'], [5, 'index_0
 /** Face landmarks on bone or firm skin: eye corners, nose, cheekbones, temples, chin, mouth corners. */
 const FACE_POINTS = [33, 133, 362, 263, 168, 6, 1, 98, 327, 234, 454, 127, 356, 152, 10, 61, 291, 50, 280, 172, 397]
 /** Points of the hands that rest on the body, with the landmark that tells whether they are visible. */
-const HANDS: [place: string, landmark: number][] = [['hand_l', 15], ['middle_01_l', 19], ['hand_r', 16], ['middle_01_r', 20]]
+const HANDS: [place: string, landmark: number, hand: 'l' | 'r'][] = [['hand_l', 15, 'l'], ['middle_01_l', 19, 'l'], ['hand_r', 16, 'r'], ['middle_01_r', 20, 'r']]
+/** Places along the arms, which are never inside the trunk: share of the way between two joints, and metres of room they need. */
+const ARMS: [from: string, to: string, share: number, room: number][] = (['l', 'r'] as const).flatMap((s): [string, string, number, number][] => [
+  [`upperarm_${s}`, `lowerarm_${s}`, 0.65, 0.04],
+  [`upperarm_${s}`, `lowerarm_${s}`, 1, 0.036],
+  [`lowerarm_${s}`, `hand_${s}`, 0.5, 0.032],
+])
+/** A hand and the parts of the other arm that it can lie on. */
+const CROSSED: [side: 'l' | 'r', place: string, from: string, to: string][] = (['l', 'r'] as const).flatMap((s) => {
+  const o = s === 'l' ? 'r' : 'l'
+  return [`hand_${s}`, `middle_01_${s}`].flatMap((place): ['l' | 'r', string, string, string][] => [[s, place, `upperarm_${o}`, `lowerarm_${o}`], [s, place, `lowerarm_${o}`, `hand_${o}`]])
+})
 /** Limbs whose depth direction the landmarks also estimate, with its uncertainty. */
 const LIMBS: [from: number, to: number, places: [string, string], sigma: number][] = [
   [24, 23, ['thigh_r', 'thigh_l'], 0.16], [12, 11, ['upperarm_r', 'upperarm_l'], 0.16],
@@ -201,9 +212,10 @@ function spreadTriangles(model: BodyModel, positions: Float32Array, spacing: num
 }
 
 export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread = 0.12, height, onRound = () => {} }: BodyOptions): BodyFit {
-  const { pose, body, width, height: tall } = reading
+  const { body, width, height: tall } = reading
   const { crop, size } = body
-  const ppm0 = pixelsPerMetre(pose)
+  const ppm0 = pixelsPerMetre(reading.pose)
+  const pose = handsInFront(reading.pose, reading.hands, ppm0)
   const focal = (reading.focal ?? 1.25) * Math.max(width, tall)
   const camera: PhotoCamera = { width, height: tall, focal, cx: width / 2, cy: tall / 2 }
   const toView = (px: number, py: number): [number, number] => [((px - crop.cx) / crop.half + 1) * 0.5 * size, ((py - crop.cy) / crop.half + 1) * 0.5 * size]
@@ -331,7 +343,7 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
     const trunk = trunkOf(model.shape(now.shape), now)
 
     const priors = human.knobs.map((k, i) => [i, k] as const).filter(([, k]) => k.sigma < 50)
-    const total = priors.length + POINTS.length * 2 + handPoints.length * 2 + (face ? FACE_POINTS.length * 2 : 0) + LIMBS.length + 1 + 2 + HANDS.length + surfaceCount * 3 + links.length + spreadCount
+    const total = priors.length + POINTS.length * 2 + handPoints.length * 2 + (face ? FACE_POINTS.length * 2 : 0) + LIMBS.length + 1 + 2 + HANDS.length + ARMS.length + CROSSED.length + surfaceCount * 3 + links.length + spreadCount
     const surfaceWeight = round.surface * Math.sqrt(90 / Math.max(1, surfaceCount)) / 0.22
     const outlineWeight = round.outline * Math.sqrt(160 / Math.max(1, links.length))
     const spreadWeight = round.outline * Math.sqrt(120 / Math.max(1, spreadCount))
@@ -370,12 +382,29 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
       const lean = uprightOf(state)
       out[n++] = Math.atan2(lean[2], lean[1]) / 0.12
       out[n++] = Math.atan2(lean[0], lean[1]) / 0.12
-      // a visible hand in front of the trunk usually rests on it, and is never inside it
+      // a hand that can be seen lies in front of an arm that it crosses, not in it or behind it
+      const onArm = { l: 0, r: 0 }
+      for (const [hand, place, from, to] of CROSSED) {
+        let r = 0
+        if (hands[hand]) {
+          const [h, a, b] = [placeOf(state, place), placeOf(state, from), placeOf(state, to)]
+          const [hx, hy, ax, ay, bx, by] = [h, a, b].flatMap((v) => [v[0] / -v[2], v[1] / -v[2]])
+          const along = Math.min(1, Math.max(0, ((hx - ax) * (bx - ax) + (hy - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)))
+          const off = Math.hypot(hx - ax - along * (bx - ax), hy - ay - along * (by - ay)) * -h[2]
+          // hands that hold each other can lie either way
+          const over = (1 - smoothstep(0.075, 0.11, off)) * (to.startsWith('hand') ? 1 - smoothstep(0.7, 0.9, along) : 1)
+          const room = Math.sqrt(Math.max(0, ON_ARM ** 2 - off * off))
+          r = over * robust(Math.min(0, h[2] - (a[2] + along * (b[2] - a[2])) - room) / 0.02, 2)
+          onArm[hand] = Math.max(onArm[hand], over)
+        }
+        out[n++] = r
+      }
+      // a visible hand in front of the trunk usually rests on it, or on the other arm, and is never inside it
       const base = placeOf(state, 'pelvis')
       const spine = sub(placeOf(state, 'neck_01'), base)
       const side = unit(sub(placeOf(state, 'upperarm_l'), placeOf(state, 'upperarm_r')))
       const ahead = unit(cross(side, spine))
-      for (const [place, wrist] of HANDS) {
+      for (const [place, wrist, hand] of HANDS) {
         const arm = sub(placeOf(state, place), base)
         const t = dot(arm, spine) / dot(spine, spine)
         const row = trunk[Math.min(11, Math.max(0, Math.floor(t * 12)))]
@@ -384,9 +413,21 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
         if (t > -0.25 && t < 1.05 && Math.abs(across) < 1) {
           const fade = 1 - across ** 4
           const gap = dot(arm, ahead) - row.b * Math.sqrt(1 - across * across) - 0.035
-          if (gap > -0.3) r = fade * Math.sqrt(visibility(wrist)) * (gap > 0 ? robust(gap / 0.04, 2) : robust(gap / 0.03, 2))
+          if (gap > -0.3) r = fade * Math.sqrt(visibility(wrist)) * (gap > 0 ? (1 - onArm[hand]) * robust(gap / 0.04, 2) : robust(gap / 0.03, 2))
         }
         out[n++] = r
+      }
+      // the shortest way out of the trunk is to the front or to the side
+      for (const [from, to, share, room] of ARMS) {
+        const [a, b] = [placeOf(state, from), placeOf(state, to)]
+        const arm = sub(add(a, mul(sub(b, a), share)), base)
+        const t = dot(arm, spine) / dot(spine, spine)
+        const row = trunk[Math.min(11, Math.max(0, Math.floor(t * 12)))]
+        const [wide, deep] = [row.a + room, row.b + room]
+        const across = Math.abs(dot(arm, side) - t * dot(spine, side)) / wide
+        const forth = dot(arm, ahead) / deep
+        const within = t > -0.1 && t < 1 && across < 1 && Math.abs(forth) < 1
+        out[n++] = within ? robust(Math.max(0, Math.min(deep * (Math.sqrt(1 - across * across) - forth), wide * (Math.sqrt(1 - forth * forth) - across))) / 0.02) : 0
       }
       const p = human.points
       const f = (focal * small) / (2 * crop.half)
