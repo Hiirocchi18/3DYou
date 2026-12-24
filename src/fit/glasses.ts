@@ -4,7 +4,7 @@
  * well tells what the other one is like, and what lies further out than the hinges are the arms on their way to the ears.
  */
 import { floatImage, gaussianBlur, plane, pullPush, samplePlane, distanceTo, type FloatImage, type Plane } from '@/core/image'
-import { clamp, lerp, smoothstep } from '@/core/linalg'
+import { clamp, lerp, smoothstep, solveSPD } from '@/core/linalg'
 import { rasterTriangles } from '@/core/raster'
 import type { Vec3 } from '@/core/vec'
 
@@ -325,6 +325,8 @@ interface Half {
   /** Brightness as a log. */
   level: Plane
   like: Likeness
+  /** How well a colour goes with those of certain cells: more than nothing if it could be one of them. */
+  plastic: (cells: (k: number) => boolean) => Likeness | null
 }
 
 /** Takes the logs of a colour. */
@@ -375,6 +377,17 @@ function cloud(color: FloatImage, picked: number[]): Likeness | null {
     const [x, y, z] = [r - mean[0], g - mean[1], b - mean[2]]
     return base - 0.5 * (ixx * x * x + iyy * y * y + izz * z * z + 2 * (ixy * x * y + ixz * x * z + iyz * y * z))
   }
+}
+
+/** Tells colours that could be those of certain cells from others. */
+function familiar({ trust, color }: Side, cells: (k: number) => boolean): Likeness | null {
+  const picked: number[] = []
+  for (let k = 0; k < trust.data.length; k++) if (trust.data[k] > 0.05 && cells(k)) picked.push(k)
+  const { data } = color
+  const own = cloud(color, picked)
+  if (!own) return null
+  const usual = picked.map((k) => own(data[k * 3], data[k * 3 + 1], data[k * 3 + 2])).sort((a, b) => a - b)[picked.length >> 1]
+  return (r, g, b) => own(r, g, b) - usual + 3.5
 }
 
 /** Colours of the glasses against those around them, from places where the network is sure. */
@@ -429,7 +442,7 @@ function halfOf(input: GlassesInput, front: Front): Half | null {
   if (sum < trust.data.length * 0.2) return null
   pullPush(both, trust)
   const part = (c: number): Plane => ({ width: COLUMNS, height: ROWS, data: Float32Array.from(trust.data, (_, k) => both.data[k * 2 + c]) })
-  return { shown: gaussianBlur(part(0), 1.5), far: { ...trust, data: b }, farTrust: other.trust, level: part(1), like }
+  return { shown: gaussianBlur(part(0), 1.5), far: { ...trust, data: b }, farTrust: other.trust, level: part(1), like, plastic: (cells) => familiar(seen, cells) }
 }
 
 /** Cells that cannot be reached from the outside without crossing the frame. */
@@ -747,42 +760,142 @@ function shapeOf(input: GlassesInput, front: Front, half: Half, ears: GlassesInp
 
   const middle = middleOf(cut, lensEnd)
   const wire = input.dark ? wireOf(outer, half.level, lensEnd) : null
-  const line = lensLine(outer, body, input.dark ? gaussianBlur(half.level, 1.2) : shown, middle, wire ? [wire, wire, wire] : RIMS)
-  const lens = plane(COLUMNS, ROWS)
-  for (let j = 0, k = 0; j < ROWS; j++)
-    for (let i = 0; i < COLUMNS; i++, k++) {
-      const [u, v] = [uOf(i) - middle[0], vOf(j) - middle[1]]
-      const n = ((Math.atan2(v, u) / (2 * Math.PI) + 1) % 1) * RAYS
-      const at = Math.floor(n)
-      lens.data[k] = clamp(0.5 + (lerp(line[at % RAYS], line[(at + 1) % RAYS], n - at) - Math.hypot(u, v)) / (3 * CELL), 0, 1)
-    }
+  const line = waves(lensLine(outer, body, input.dark ? gaussianBlur(half.level, 1.2) : shown, middle, wire ? [wire, wire, wire] : RIMS), Array.from({ length: RAYS }, () => 1), 9)
+  const lens = drawn((u, v) => at(line, u - middle[0], v - middle[1]) - Math.hypot(u - middle[0], v - middle[1]))
   const hole = signed(lens)
-  const widths: number[] = []
-  for (let n = 0; n < RAYS; n++) {
-    const [du, dv] = [Math.cos((n / RAYS) * 2 * Math.PI), Math.sin((n / RAYS) * 2 * Math.PI)]
-    // the bridge and the piece at the hinge are no rim
-    if (Math.abs(du) < 0.8) widths.push(outer(middle[0] + du * line[n], middle[1] + dv * line[n]))
-  }
-  const rim = wire ?? widths.sort((a, b) => a - b)[widths.length >> 1]
-  const [high, low] = extent(cut)
+  const ways = Array.from({ length: RAYS }, (_, n) => [Math.cos((n / RAYS) * 2 * Math.PI), Math.sin((n / RAYS) * 2 * Math.PI)])
+  const widths = ways.map(([du, dv], n) => outer(middle[0] + du * line[n], middle[1] + dv * line[n]))
+  // the bridge and the piece at the hinge are no rim
+  const plainly = widths.filter((_, n) => Math.abs(ways[n][0]) < 0.8).sort((a, b) => a - b)
+  const rim = wire ?? plainly[plainly.length >> 1]
+  const across = ways.map(([du], n) => middle[0] + du * line[n])
+  const [nasal, outmost] = [Math.min(...across), Math.max(...across)]
+  // a rim is cut evenly, however the photo frays it
+  const width = waves(widths, ways.map(([du], n) => (Math.abs(du) < 0.8 || widths[n] < 1.4 * rim ? 1 : 0)), 3)
   const [top, bottom] = extent(lens)
-  const across = [Math.min(...line.map((r, n) => middle[0] + r * Math.cos((n / RAYS) * 2 * Math.PI))), Math.max(...line.map((r, n) => middle[0] + r * Math.cos((n / RAYS) * 2 * Math.PI)))]
+  const [bridge, high0, low0] = [bridgeOf(cut, nasal, rim), top - 0.55 * (top - bottom), middle[0] + 0.3 * (outmost - nasal)]
+  const shape = drawn((u, v) => {
+    const around = hole(u, v) + at(width, u - middle[0], v - middle[1])
+    // wings and the pieces that hold the hinges stand out at the upper corners, more and more towards them
+    const corner = outer(u, v) - 2.5 * MM * Math.max(1 - smoothstep(0, 12 * MM, u - low0), 1 - smoothstep(0, 7 * MM, v - high0))
+    return joint(joint(around, bridge(u, v)), corner)
+  })
+  const edgeOf = signed(shape)
+  const [high, low] = extent(shape)
   const thin = input.dark ? wire !== null : rim < WIRE
-  const alike = (rgb: ArrayLike<number>) => like(Math.log(Math.max(0, rgb[0]) + DIM), Math.log(Math.max(0, rgb[1]) + DIM), Math.log(Math.max(0, rgb[2]) + DIM))
+  const logs = (of: Likeness) => (rgb: ArrayLike<number>) => of(Math.log(Math.max(0, rgb[0]) + DIM), Math.log(Math.max(0, rgb[1]) + DIM), Math.log(Math.max(0, rgb[2]) + DIM))
+  const alike = logs(like)
+  // arms are of the same material as the rims
+  const material = logs(half.plastic((k) => Math.min(edgeOf(uOf(k % COLUMNS), vOf((k / COLUMNS) | 0)), -hole(uOf(k % COLUMNS), vOf((k / COLUMNS) | 0))) > 0.8 * MM) ?? like)
   return {
     front,
     half: hinge,
-    frame: (u, v) => Math.min(outer(u, v), -hole(u, v)),
+    frame: (u, v) => Math.min(edgeOf(u, v), -hole(u, v)),
     lens: hole,
     low,
     high,
-    middle: [(across[0] + across[1]) / 2, (top + bottom) / 2],
-    size: [across[1] - across[0], top - bottom],
+    middle: [(nasal + outmost) / 2, (top + bottom) / 2],
+    size: [outmost - nasal, top - bottom],
     rim,
     thin,
-    arms: { l: armOf(input, front, cut, hinge, ears.l, 1, thin, alike), r: armOf(input, front, cut, hinge, ears.r, -1, thin, alike) },
+    arms: { l: armOf(input, front, shape, hinge, ears.l, 1, thin, material), r: armOf(input, front, shape, hinge, ears.r, -1, thin, material) },
     like: alike,
   }
+}
+
+/** Values of rays in the direction of a place. */
+function at(rays: ArrayLike<number>, u: number, v: number): number {
+  const n = ((Math.atan2(v, u) / (2 * Math.PI) + 1) % 1) * RAYS
+  const i = Math.floor(n)
+  return lerp(rays[i % RAYS], rays[(i + 1) % RAYS], n - i)
+}
+
+/** A picture of whatever is more than nothing. */
+function drawn(field: Signed): Plane {
+  const out = plane(COLUMNS, ROWS)
+  for (let j = 0, k = 0; j < ROWS; j++) for (let i = 0; i < COLUMNS; i++, k++) out.data[k] = clamp(0.5 + field(uOf(i), vOf(j)) / (3 * CELL), 0, 1)
+  return out
+}
+
+/** Joins two shapes with a fillet. */
+function joint(a: number, b: number): number {
+  const size = 1.6 * MM
+  const h = Math.max(0, size - Math.abs(a - b)) / size
+  return Math.max(a, b) + (h * h * size) / 4
+}
+
+/** The smooth closed curve of so many waves through values on rays. It does not follow places that are out of line. */
+function waves(values: ArrayLike<number>, weights: ArrayLike<number>, count: number): Float64Array {
+  const size = 2 * count + 1
+  const basis = Array.from({ length: RAYS }, (_, n) => Array.from({ length: size }, (_, k) => (k <= count ? Math.cos((k * n * 2 * Math.PI) / RAYS) : Math.sin(((k - count) * n * 2 * Math.PI) / RAYS))))
+  const out = new Float64Array(RAYS)
+  const trust = Float64Array.from(weights)
+  for (let round = 0; round < 6; round++) {
+    const a = new Float64Array(size * size)
+    const b = new Float64Array(size)
+    for (let n = 0; n < RAYS; n++)
+      for (let p = 0; p < size; p++) {
+        b[p] += (trust[n] * basis[n][p] * values[n]) / MM
+        for (let q = 0; q < size; q++) a[p * size + q] += trust[n] * basis[n][p] * basis[n][q]
+      }
+    for (let p = 0; p < size; p++) a[p * size + p] += 1e-3 + 2e-4 * (p <= count ? p : p - count) ** 4
+    const x = solveSPD(a, b)
+    if (!x) return Float64Array.from(values)
+    const off = out.map((_, n) => {
+      out[n] = basis[n].reduce((sum, v, p) => sum + v * x[p], 0) * MM
+      return Math.abs(values[n] - out[n])
+    })
+    const usual = off.filter((_, n) => weights[n] > 0).sort()
+    const scale = 2.5 * usual[usual.length >> 1] + 0.1 * MM
+    for (let n = 0; n < RAYS; n++) trust[n] = weights[n] / (1 + (off[n] / scale) ** 2)
+  }
+  return out
+}
+
+/** The bridge: a band between two shallow arcs, or two bars as they are. `nasal` is where the lenses begin. */
+function bridgeOf(cut: Plane, nasal: number, rim: number): Signed {
+  const count = Math.max(6, Math.round((nasal - rim - 0.5 * MM) / CELL))
+  const edges: { u: number; top: number; low: number }[] = []
+  let bars = 0
+  for (let i = 0; i < count; i++) {
+    const runs: { top: number; low: number }[] = []
+    for (let j = 1; j < ROWS; j++) {
+      const [a, b] = [cut.data[(j - 1) * COLUMNS + i] - 0.5, cut.data[j * COLUMNS + i] - 0.5]
+      if (a > 0 === b > 0) continue
+      const v = vOf(j - 1) - (a / (a - b)) * CELL
+      if (b > 0) runs.push({ top: v, low: LOW })
+      else if (runs.length) runs[runs.length - 1].low = v
+    }
+    if (runs.length > 1) bars++
+    if (runs.length) edges.push({ u: uOf(i), ...runs.reduce((a, b) => (b.top - b.low > a.top - a.low ? b : a)) })
+  }
+  const field = signed(cut)
+  if (bars > count * 0.4 || edges.length < count * 0.5) return (u, v) => Math.min(field(u, v), nasal - Math.abs(u))
+  /** An arc through one of both edges, as its height in the middle and its bend. */
+  const arc = (of: (e: (typeof edges)[number]) => number): [number, number] => {
+    const trust = edges.map(() => 1)
+    let found: [number, number] = [0, 0]
+    for (let round = 0; round < 6; round++) {
+      let [w, x, xx, y, xy] = [0, 0, 0, 0, 0]
+      edges.forEach((e, i) => {
+        const [q, t] = [(e.u / nasal) ** 2, trust[i]]
+        ;[w, x, xx, y, xy] = [w + t, x + t * q, xx + t * q * q, y + t * of(e), xy + t * q * of(e)]
+      })
+      const bend = (w * xy - x * y) / (w * xx - x * x + 0.02 * w * w)
+      found = [(y - bend * x) / w, bend]
+      const off = edges.map((e) => Math.abs(of(e) - found[0] - bend * (e.u / nasal) ** 2))
+      const scale = 2.5 * [...off].sort((a, b) => a - b)[off.length >> 1] + 0.1 * MM
+      off.forEach((d, i) => (trust[i] = 1 / (1 + (d / scale) ** 2)))
+    }
+    return found
+  }
+  const [above, below] = [arc((e) => e.top), arc((e) => e.low)]
+  // behind the edge of the lenses it goes on straight, until it has disappeared in the rims
+  const side = ([height, bend]: [number, number], u: number, v: number) => {
+    const t = Math.min(1, Math.abs(u) / nasal)
+    return (height + bend * t * t - v) / Math.hypot(1, (2 * bend * t) / nasal)
+  }
+  return (u, v) => Math.min(side(above, u, v), -side(below, u, v), 2 * nasal + rim - Math.abs(u))
 }
 
 /**
@@ -851,6 +964,8 @@ function farEnd({ far, farTrust }: Half, edge: number): number | null {
 
 /** Points along an arm: straight from the hinge to the ear, then down behind it. */
 const STEPS = 28
+/** Distance between the places where the height of an arm is looked at. */
+const STEP = 0.4 * MM
 export const TIP = 10
 /** From the skin to the middle of an arm. */
 const BESIDE = 2 * MM
@@ -871,7 +986,7 @@ function armOf(input: GlassesInput, front: Front, cut: Plane, hinge: number, ear
   const out = { x: 0, y: 0 }
   const rgb = [0, 0, 0]
   // the photo shows how high the arm is and where it runs, if the camera sees that side
-  const rows: { t: number; middle: number; tall: number }[] = []
+  const rows: { t: number; low: number; high: number; colours: Vec3[] }[] = []
   if (side * input.towards[0] > 0.33)
     for (let n = 1; n < STEPS; n++) {
       const t = n / STEPS
@@ -879,34 +994,40 @@ function armOf(input: GlassesInput, front: Front, cut: Plane, hinge: number, ear
       // the longest piece without a gap. Often a shadow runs along below the arm, and only its colour tells it apart
       let [from, to, trust] = [0, 0, 0]
       let [first, gap] = [NaN, 0]
-      for (let q = -12 * MM; q <= 12 * MM; q += 0.4 * MM) {
+      const colours: Vec3[] = []
+      for (let k = 0; k <= 60; k++) {
+        const q = (k - 30) * STEP
+        colours.push([NaN, NaN, NaN])
         if (input.sight([p[0], p[1] + q, p[2]], out) <= 0) continue
         input.shown(out.x, out.y, there)
         if (there.hair > 0.4) continue
         trust++
         input.color(out.x, out.y, rgb)
+        colours[k] = rgb.map((v) => Math.log(Math.max(0, v) + DIM)) as Vec3
         const sure = clamp(there.glasses, 0.1, 0.9)
         if (Math.log(sure / (1 - sure)) + clamp(like(rgb), -3, 1.5) > 0) {
           if (Number.isNaN(first)) first = q
           gap = 0
           if (q - first > to - from) [from, to] = [first, q]
-        } else if ((gap += 0.4 * MM) > 0.9 * MM) first = NaN
+        } else if ((gap += STEP) > 0.9 * MM) first = NaN
       }
-      if (trust > 40 && to - from > 0.8 * MM && to - from < 22 * MM) rows.push({ t, middle: (from + to) / 2, tall: to - from + 0.4 * MM })
+      if (trust > 40 && to - from > 0.8 * MM && to - from < 22 * MM) rows.push({ t, low: from - STEP / 2, high: to + STEP / 2, colours })
     }
+  const lit = shadeBelow(rows)
+  for (const row of rows) row.low = Math.max(row.low, row.high - lit)
   const seen = rows.length >= 6
   const height = (t: number) => {
     if (!seen) return lerp(usual, usual * 0.6, smoothstep(0, 1, t))
     const near = rows.filter((r) => Math.abs(r.t - t) < 0.16)
-    const list = (near.length > 2 ? near : t < rows[0].t ? rows.slice(0, 4) : rows.slice(-4)).map((r) => r.tall).sort((a, b) => a - b)
+    const list = (near.length > 2 ? near : t < rows[0].t ? rows.slice(0, 4) : rows.slice(-4)).map((r) => r.high - r.low).sort((a, b) => a - b)
     return clamp(list[list.length >> 1], thin ? 1.2 * MM : 2.5 * MM, 18 * MM)
   }
   // a straight line through the middles of what was seen, which still has to end above the ear
   let [rise, slope] = [0, 0]
   if (seen) {
-    const [mt, mm] = [rows.reduce((s, r) => s + r.t, 0) / rows.length, rows.reduce((s, r) => s + r.middle, 0) / rows.length]
+    const [mt, mm] = [rows.reduce((s, r) => s + r.t, 0) / rows.length, rows.reduce((s, r) => s + (r.low + r.high) / 2, 0) / rows.length]
     const spread = rows.reduce((s, r) => s + (r.t - mt) ** 2, 0)
-    slope = clamp(rows.reduce((s, r) => s + (r.t - mt) * (r.middle - mm), 0) / (spread + 0.05), -8 * MM, 8 * MM)
+    slope = clamp(rows.reduce((s, r) => s + (r.t - mt) * ((r.low + r.high) / 2 - mm), 0) / (spread + 0.05), -8 * MM, 8 * MM)
     rise = clamp(mm - slope * mt, -4 * MM, 4 * MM)
   }
   const path: Vec3[] = []
@@ -931,6 +1052,32 @@ function armOf(input: GlassesInput, front: Front, cut: Plane, hinge: number, ear
     tall.push(lerp(tall[STEPS], clamp(tall[STEPS] * 0.85, thin ? 3 * MM : 4 * MM, 7 * MM), n / TIP))
   }
   return { path: outsideOf(input, path, side, tall, ear[2]), tall, seen }
+}
+
+/**
+ * How far below its upper edge an arm ends and only its shadow on the skin goes on, which can be as dark. Skin in the shade is
+ * much redder than the arm, and all along it together this shows better than in any of its colours.
+ */
+function shadeBelow(rows: { high: number; low: number; colours: Vec3[] }[]): number {
+  const hues: [number, number][] = []
+  for (let d = 0; ; d++) {
+    const there = rows.filter((r) => r.high - (d + 0.5) * STEP > r.low).map((r) => r.colours[Math.round((r.high - (d + 0.5) * STEP) / STEP) + 30]).filter((c) => c && !Number.isNaN(c[0]))
+    if (there.length < 6 || there.length < rows.length / 2) break
+    const [r, g, b] = [0, 1, 2].map((c) => there.map((v) => v[c]).sort((x, y) => x - y)[there.length >> 1])
+    hues.push([r - g, r - b])
+  }
+  let [best, at] = [0, Infinity]
+  const mean = (list: [number, number][], c: 0 | 1) => list.reduce((sum, h) => sum + h[c], 0) / list.length
+  // arms of plastic are at least 4 mm tall. In less than that, the sky on their upper edge makes them look like two things
+  for (let n = Math.round((4 * MM) / STEP); n <= hues.length - Math.round((1.6 * MM) / STEP); n++) {
+    const [above, below] = [hues.slice(0, n), hues.slice(n)]
+    const [green, blue] = [mean(below, 0), mean(below, 1)]
+    const [a, b] = [green - mean(above, 0), blue - mean(above, 1)]
+    if (a < 0.3 || b < 0.3 || green < 0.4 || blue < 0.4) continue
+    const much = ((a * a + b * b) * n * (hues.length - n)) / hues.length
+    if (much > best) [best, at] = [much, n * STEP]
+  }
+  return at
 }
 
 /** Arms run beside the head, never through it. */

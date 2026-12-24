@@ -6,7 +6,7 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 **Still gives the avatar away (Dec 24):**
 
 1. *(in work)* Glasses are a 3D object traced from the photo now (`src/fit/glasses.ts`, `src/bake/glasses.ts`). Still to do: arms go under
-   hair that hangs over them, catalogue glasses with the new lenses, a fallback when tracing fails, tests, wire frames.
+   hair that hangs over them, catalogue glasses with the new lenses, a fallback when tracing fails, wire frames.
 2. Hands in pockets (017, 000) lie outside; 145's lower hand belongs under the other arm (`hands.md`).
 3. Dark brown eyes look light olive in studio light (125, 058, 145, 183).
 4. 303 (half-turned head): the far half of the face is poor.
@@ -68,3 +68,6 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   head carry them, `EARS` in `src/scan/build.ts`). Tests with glasses of a known shape on the average head, from the front and from the
   side: outline, lens, rim and hinges are found within a millimetre (`tests/fit/glasses.test.ts`); mesh, orientation, colours, other heads
   and storage are checked in `tests/bake/glasses.test.ts` (it found that the arms were turned inside out).
+- Dec 24, 10:00 UTC — Frames look made, not cut out: the lens edge and the width of the rim are smooth closed curves (`waves` in
+  `src/fit/glasses.ts`), the bridge is a band between two arcs (`bridgeOf`), and the piece at the hinge grows out of the rim softly. An arm
+  ends where its shadow on the skin begins (`shadeBelow`): 405's was 14 mm tall and is 8.4 mm now. All five outlines lie on the photo.
