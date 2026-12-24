@@ -2,13 +2,14 @@
 import { Activity, Lamp, Scissors, Shirt, Smile, Sparkles, Ruler } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useAvatar } from '@/avatar/store'
-import { losesWork, Saver, useSaving } from '@/studio/autosave'
+import { keepBefore, losesWork, Saver, useSaving } from '@/studio/autosave'
 import { openProject } from '@/studio/documents'
 import { services } from '@/studio/services'
 import { StudioSession } from '@/studio/session'
+import { useSettings } from '@/studio/settings'
 import { freshStudio, TABS, useStudio, type Tab } from '@/studio/state'
 import type { Shot } from '@/render'
-import { Button } from '@/ui/kit'
+import { Button, Notice } from '@/ui/kit'
 import { Credits } from '@/ui/dialogs/Credits'
 import { Projects } from '@/ui/dialogs/Projects'
 import { useLeaveWarning } from '@/ui/leave'
@@ -161,7 +162,9 @@ export default function Studio({ onLeave }: { onLeave: () => void }) {
         open={dialog === 'projects'}
         onClose={close}
         current={useAvatar.getState().id}
+        before={<Unsaved saver={saver} />}
         onOpen={async (project) => {
+          await keepBefore(saver, fromPhoto)
           await openProject(project)
           setDialog(null)
           session?.show('full', false)
@@ -171,6 +174,26 @@ export default function Studio({ onLeave }: { onLeave: () => void }) {
       <Credits open={dialog === 'credits'} onClose={close} />
       <LeaveDialog open={dialog === 'leave'} onClose={close} saver={saver} onLeave={onLeave} />
     </SessionContext>
+  )
+}
+
+/** Without saving by itself, opening another project would lose what is on the stage. */
+function Unsaved({ saver }: { saver: Saver | null }) {
+  const save = useSaving((s) => s.save)
+  const autosave = useSettings((s) => s.autosave)
+  const fromPhoto = useAvatar((s) => s.scan !== null)
+  if ((autosave && save.state !== 'failed') || !losesWork(save, fromPhoto)) return null
+  return (
+    <Notice
+      tone="warn"
+      action={
+        <Button disabled={!saver || save.state === 'saving'} onClick={() => void saver?.save(true)}>
+          Save it
+        </Button>
+      }
+    >
+      The avatar on the stage is not saved. Opening another project loses its changes.
+    </Notice>
   )
 }
 

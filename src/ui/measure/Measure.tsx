@@ -62,12 +62,11 @@ function Bitmap({ image }: { image: ImageBitmap }) {
   return <canvas ref={draw} className={css.photo} />
 }
 
-export function Measure({ file, onScan, onBack, onPhoto }: { file: File; onScan: (scan: Scan) => void; onBack: () => void; onPhoto: (file: File) => void }) {
+export function Measure({ file, height, onHeight, onScan, onBack, onPhoto }: { file: File; height: string; onHeight: (text: string) => void; onScan: (scan: Scan) => void; onBack: () => void; onPhoto: (file: File) => void }) {
   const units = useSettings((s) => s.units)
   const url = useObjectUrl(file)
   const [broken, setBroken] = useState(false)
   const [aspect, setAspect] = useState(3 / 4)
-  const [height, setHeight] = useState('')
   const [frame, setFrame] = useState<FrameChoice>('auto')
   const [face, setFace] = useState<File | null>(null)
   const [stage, setStage] = useState<Stage>({ is: 'check' })
@@ -149,7 +148,7 @@ export function Measure({ file, onScan, onBack, onPhoto }: { file: File; onScan:
             placeholder={units === 'metric' ? 'For example 172' : 'For example 5 ft 8 in'}
             error={wrong ? (units === 'metric' ? 'Enter a height between 120 and 230 cm.' : 'Enter a height between 3 ft 11 in and 7 ft 6 in.') : null}
             hint={metres && !wrong ? `${heightText(metres, units)}, without shoes` : 'Without shoes. Leave it empty if you do not know.'}
-            onChange={setHeight}
+            onChange={onHeight}
           />
           <Segmented label="Units" quietLabel value={units} options={[{ value: 'metric', label: 'cm' }, { value: 'imperial', label: 'ft, in' }]} onChange={(v) => changeSettings({ units: v })} />
         </div>

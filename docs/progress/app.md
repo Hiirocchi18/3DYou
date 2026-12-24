@@ -23,6 +23,9 @@ Start page, measuring, studio, dialogs, saving, export, and the build.
 - A face close to the camera that the reader finds twice is asked about once.
 - A picture that was slow to make is not made again for every saving.
 
+- The height that was typed goes along when another photo is chosen because the first one did not work.
+- Opening another project from the studio saves the open avatar first, or says that it is not saved.
+
 ## In the middle of
 
 - Walking through the built app: every control, every width, keyboard, bad photos, export files.

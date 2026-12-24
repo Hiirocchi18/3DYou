@@ -1,6 +1,6 @@
 /** Projects kept in this browser, and opening one from a file. */
 import { FolderOpen, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Project, ProjectInfo } from '@/project'
 import { deletedFromBrowser, openedFromBrowser } from '@/studio/autosave'
 import { services } from '@/studio/services'
@@ -27,7 +27,7 @@ export function Projects(props: Parameters<typeof ProjectList>[0]) {
   return props.open ? <ProjectList {...props} /> : null
 }
 
-function ProjectList({ open, onClose, onOpen, current }: { open: boolean; onClose: () => void; onOpen: (project: Project) => Promise<void>; current?: string }) {
+function ProjectList({ open, onClose, onOpen, current, before }: { open: boolean; onClose: () => void; onOpen: (project: Project) => Promise<void>; current?: string; before?: ReactNode }) {
   const [list, setList] = useState<ProjectInfo[] | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -96,6 +96,7 @@ function ProjectList({ open, onClose, onOpen, current }: { open: boolean; onClos
         </>
       }
     >
+      {before}
       {problem && <Notice tone="warn">{problem}</Notice>}
       {list === null ? (
         <Spinner label="Looking for saved projects" />

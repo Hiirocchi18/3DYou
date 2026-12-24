@@ -32,6 +32,13 @@ const initial = (id: string): SaveState => (opened?.id === id ? { state: 'saved'
 /** Whether closing the page now would lose something a person made or waited for. An untouched example is neither. */
 export const losesWork = (save: SaveState, fromPhoto: boolean): boolean => (save.state === 'never' ? fromPhoto : save.state !== 'saved')
 
+/** Before another project takes the place of the open one. The second attempt goes on when the first could not save. */
+export async function keepBefore(saver: Pick<Saver, 'save'> | null, fromPhoto: boolean): Promise<void> {
+  const { save } = useSaving.getState()
+  if (!saver || !useSettings.getState().autosave || save.state === 'failed' || !losesWork(save, fromPhoto)) return
+  if (!(await saver.save())) throw Object.assign(new Error('The avatar on the stage could not be saved. Open the project once more to go on without it.'), { code: 'unsaved' })
+}
+
 /** Rest after the last change before anything is written, in milliseconds. */
 const QUIET = 1800
 /** Pictures for the list of projects are made at most this often. */

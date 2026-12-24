@@ -3,7 +3,7 @@ import { newAvatar } from '@/avatar/spec'
 import { createAvatarStore } from '@/avatar/store'
 import type { Scan } from '@/avatar/types'
 import type { Project } from '@/project'
-import { losesWork, Saver, useSaving } from '@/studio/autosave'
+import { keepBefore, losesWork, Saver, useSaving } from '@/studio/autosave'
 import { services } from '@/studio/services'
 import type { StudioSession } from '@/studio/session'
 import { useStudio } from '@/studio/state'
@@ -103,5 +103,28 @@ describe('leaving', () => {
     expect(losesWork({ state: 'dirty' }, false)).toBe(true)
     expect(losesWork({ state: 'failed', message: '' }, false)).toBe(true)
     expect(losesWork({ state: 'saved', at: 1 }, true)).toBe(false)
+  })
+})
+
+describe('before another project is opened', () => {
+  const change = async (fails = false) => {
+    const { store, saver } = open('open-now')
+    if (fails) services.project = async () => Promise.reject(new Error('full'))
+    rename(store, 'Robin in red')
+    return saver
+  }
+
+  it('keeps the newest changes of the one on the stage', async () => {
+    const saver = await change()
+    await keepBefore(saver, false)
+    expect(kept.get('open-now')?.name).toBe('Robin in red')
+    saver.dispose()
+  })
+
+  it('stops once when that fails, and goes on when asked again', async () => {
+    const saver = await change(true)
+    await expect(keepBefore(saver, false)).rejects.toThrow(/could not be saved/)
+    await expect(keepBefore(saver, false)).resolves.toBeUndefined()
+    saver.dispose()
   })
 })

@@ -31,7 +31,7 @@
   font-weight: 860;
   font-stretch: 118%;
   letter-spacing: -0.015em;
-  line-height: 0.93;
+  line-height: 1.02;
 }
 
 .curtain {
@@ -201,7 +201,7 @@
 
 @media (max-width: 860px) {
   .print {
-    top: 84px;
+    top: 80px;
     width: calc(100vw - 40px);
     font-size: clamp(36px, 11.6vw, 84px);
   }
