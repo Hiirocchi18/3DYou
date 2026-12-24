@@ -14,6 +14,7 @@ import { ownFactor, PLAIN, type Groomed, type HairShape } from './groom'
 import type { HairHandlers, Layer } from './handlers'
 import { HairSim } from './sim'
 import { StrandMesh } from './StrandMesh'
+import { sightOf } from './skin'
 import { POINTS } from './strands'
 import type { HairKind } from './kind'
 import { styleInfo } from './styles'
@@ -184,9 +185,11 @@ export class HairView {
       const again = known && state.made === make
       // a slider or a new body: show a thinner answer first, it is ready several times sooner
       const share = known && !again && state.draft !== make && top && !!state.hair ? DRAFT : 1
+      // hair of the photo knows the pose of the photo, any other hair does not
+      const photoSkin = top && !style && !kind && this.rig && this.scan ? skinMatrices(this.rig, solvePose(this.rig, this.scan.pose)) : null
       let result
       try {
-        result = await this.call('dress', { layer, style, key, kind, body: this.body, shape, share, again, ...(top ? { cloth: this.clothes(this.body) } : {}), ...(style || known ? {} : { strands: strands ?? undefined, from: this.scanBody ?? undefined }) })
+        result = await this.call('dress', { layer, style, key, kind, body: this.body, shape, share, again, ...(top ? { cloth: this.clothes(this.body), sight: photoSkin && sightOf(photoSkin, this.scan!.camera.position) } : {}), ...(style || known ? {} : { strands: strands ?? undefined, from: this.scanBody ?? undefined }) })
       } catch (error) {
         state.sent = ''
         throw error
@@ -203,8 +206,7 @@ export class HairView {
       if (layer === 'hair') {
         if (result.field) this.field = BodyField.from(result.field)
         this.sim = this.field && new HairSim(result.hair.guides, result.hair.levels, this.field, result.cloth && ClothLayer.from(result.cloth))
-        // hair of the photo knows the pose of the photo, any other hair does not
-        if (this.sim && this.rig && this.scan && !style && !kind) this.sim.know(skinMatrices(this.rig, solvePose(this.rig, this.scan.pose)))
+        if (photoSkin) this.sim?.know(photoSkin)
       }
       this.tellScalp(layer)
     }

@@ -246,6 +246,8 @@ export interface GroomJob {
   photo?: boolean
   /** Clothes that long hair lies on. */
   cloth?: ClothLayer | null
+  /** Direction from the upper back at rest to the camera of the photo, for hair from a photo. */
+  sight?: Vec3 | null
 }
 
 /** Metres along the strands whose colours are compared with each other. */
@@ -534,7 +536,7 @@ export function groom(model: BodyModel, job: GroomJob): Groomed {
   const bare = job.cloth ? fitted.slice() : fitted
   if (job.cloth) {
     const pieces = pieceStarts(given.roots, fitted, given.count, job.to)
-    layOnCloth(fitted, given.count, job.cloth, field, heights.neck, pieces.some((v) => v > 0) ? { roots: given.roots, starts: pieces } : null, heights.ridge)
+    layOnCloth(fitted, given.count, job.cloth, field, heights.neck, pieces.some((v) => v > 0) ? { roots: given.roots, starts: pieces } : null, heights.ridge, job.sight)
   }
   const { strands, every } = job.coat ? undercoat({ ...given, positions: fitted }, job.to, field) : { strands: { ...given, positions: fitted }, every: 0 }
   const { count } = strands

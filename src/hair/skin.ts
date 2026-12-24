@@ -54,6 +54,16 @@ export function hairWeights(levels: HairLevels, y: number, along: number, out: n
  */
 export const HANG = 0.9
 
+/** Direction at rest from the upper back to a camera that saw it in a pose. */
+export function sightOf(matrices: ArrayLike<number>, camera: ArrayLike<number>): Vec3 {
+  const m = BONE.spine_03 * 16
+  // about where the base of the neck comes to be
+  const to = [0, 1, 2].map((c) => camera[c] - (matrices[m + 4 + c] * 1.4 + matrices[m + 12 + c]))
+  const at = [0, 4, 8].map((k) => matrices[m + k] * to[0] + matrices[m + k + 1] * to[1] + matrices[m + k + 2] * to[2])
+  const l = Math.hypot(...at) || 1
+  return at.map((v) => v / l) as Vec3
+}
+
 /** Turns a direction at rest as the bones of the hair carry it. */
 export function carry(matrices: ArrayLike<number>, w: number[], [x, y, z]: Vec3): Vec3 {
   const out: Vec3 = [0, 0, 0]

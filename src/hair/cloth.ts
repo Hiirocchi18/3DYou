@@ -140,21 +140,24 @@ export interface Braids {
   starts: Float32Array
 }
 
-/** Lifts strands that would run through the clothes. */
-export function layOnCloth(positions: Float32Array, count: number, cloth: ClothLayer, field: BodyField, neck: number, braids: Braids | null = null, ridge = Infinity): void {
-  if (braids) return liftBraids(positions, count, braids, field, neck, cloth)
+/**
+ * Lifts strands that would run through the clothes. `sight` is the direction from which the photo saw the upper back, at rest: lifted
+ * towards there hair keeps the outline that it has in the photo, while a thick scarf would push it aside.
+ */
+export function layOnCloth(positions: Float32Array, count: number, cloth: ClothLayer, field: BodyField, neck: number, braids: Braids | null = null, ridge = Infinity, sight: Vec3 | null = null): void {
+  if (braids) return liftBraids(positions, count, braids, field, neck, cloth, sight)
   const move = new Float32Array(POINTS * 3)
   const p = new Float32Array(3)
   for (let s = 0; s < count; s++) {
     const o = s * POINTS * 3
     if (positions[o + (POINTS - 1) * 3 + 1] > neck + 0.06 && positions[o + 1] > neck + 0.06) continue
     // where a strand comes to lie after the first time the clothes may be thicker
-    if (lift(positions, o, s, move, p, cloth, field, neck, ridge)) lift(positions, o, s, move, p, cloth, field, neck, ridge)
+    if (lift(positions, o, s, move, p, cloth, field, neck, ridge, sight)) lift(positions, o, s, move, p, cloth, field, neck, ridge, sight)
   }
 }
 
 /** Lifts one strand onto the clothes. Returns false when it did not touch them. */
-function lift(positions: Float32Array, o: number, s: number, move: Float32Array, p: Float32Array, cloth: ClothLayer, field: BodyField, neck: number, ridge: number): boolean {
+function lift(positions: Float32Array, o: number, s: number, move: Float32Array, p: Float32Array, cloth: ClothLayer, field: BodyField, neck: number, ridge: number, sight: Vec3 | null): boolean {
   let along = 0
   let any = false
   move.fill(0)
@@ -168,7 +171,9 @@ function lift(positions: Float32Array, o: number, s: number, move: Float32Array,
     const goal = thick + SUNK + 0.003 * hash(s * 3 + 1) + clamp(d, 0, 0.03) * 0.25
     if (d >= goal) continue
     for (let c = 0; c < 3; c++) p[c] = positions[a + c]
-    if (p[1] < neck) field.pushBack(p, 0, goal, ridge)
+    if (sight && p[1] < neck + 0.08 && field.pushTowards(p, 0, goal, sight)) {
+      // it lies on the clothes now
+    } else if (p[1] < neck) field.pushBack(p, 0, goal, ridge)
     else field.push(p, 0, goal)
     for (let c = 0; c < 3; c++) move[i * 3 + c] = p[c] - positions[a + c]
     any = true
@@ -195,7 +200,7 @@ const STIFF = 0.035
 const BRAID = 0.006
 
 /** A braid moves as one, otherwise its pieces would come apart. */
-function liftBraids(positions: Float32Array, count: number, { roots, starts }: Braids, field: BodyField, neck: number, cloth: ClothLayer): void {
+function liftBraids(positions: Float32Array, count: number, { roots, starts }: Braids, field: BodyField, neck: number, cloth: ClothLayer, sight: Vec3 | null): void {
   const ropes = new Map<string, number[]>()
   for (let s = 0; s < count; s++) {
     const key = `${roots[s * 3]} ${roots[s * 3 + 1]} ${roots[s * 3 + 2]}`
@@ -217,6 +222,7 @@ function liftBraids(positions: Float32Array, count: number, { roots, starts }: B
       field.away(x, y, z, n)
       // on the back it goes straight backwards, so that it does not come out beside the shoulder
       if (y < neck && n[2] < 0.1) n[0] = n[1] = 0
+      else if (sight && n[0] * sight[0] + n[1] * sight[1] + n[2] * sight[2] > 0.2) for (let c = 0; c < 3; c++) n[c] = sight[c]
       const at = Math.round(starts[s] / STIFF) * 4
       for (let c = 0; c < 3; c++) sums[at + c] += n[c] * far
       sums[at + 3]++

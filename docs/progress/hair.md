@@ -81,6 +81,9 @@ shoulders that stand differently there, and came out beside the photo's hair whe
 - `closeGaps` in `fromPhoto.ts` fills what cutting and laying on the body has opened, also behind a shoulder that is lower than in the photo
   (`hairNeeded` in `outline.ts`). `dropThreads` in `photoView.ts` ignores hair thinner than 5 mm that the matte draws along arms.
 
+- Clothes lift hair towards the camera of the photo (`sightOf`, `pushTowards`), so a thick scarf no longer pushes a lock out of its outline.
+- Behind a shoulder that the avatar lacks hair shows only within 3 cm of the photo's hair, 1 cm above clothes.
+
 **Left:** 303 has a thin patch on the far side of the head, where the avatar's skull is wider than the hair in the photo and strands
 are cut short (`trim` in `tracer.ts`, `bareFrom` in `finish.ts`). 302 has lost its long loose lock. 401 to 405 were not looked at.
 

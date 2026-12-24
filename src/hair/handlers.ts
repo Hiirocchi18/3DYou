@@ -1,6 +1,7 @@
 /** Heavy hair work, away from the page: grooming, catalogue styles, meshes and photos. */
 import { BodyModel } from '@/body/BodyModel'
 import type { Strands } from '@/avatar/types'
+import type { Vec3 } from '@/core/vec'
 import { transfer, type CallContext } from '@/core/rpc'
 import { ClothLayer, sameFor } from './cloth'
 import { BodyField } from './field'
@@ -29,6 +30,8 @@ export interface DressJob {
   shape: HairShape
   /** Clothes that long hair lies on, see `clothPoints`. */
   cloth?: Float32Array
+  /** From where the photo was taken, see `GroomJob`. */
+  sight?: Vec3 | null
   /** Nothing but the clothes has changed since the last whole answer. */
   again?: boolean
   /** Share of the strands to work on: fewer give a quick answer while a slider moves. */
@@ -97,7 +100,7 @@ export const hairHandlers = {
     const cloth = job.cloth ? ClothLayer.build(job.cloth, field) : null
     const top = job.layer === 'hair'
     if (top && job.again && laid && sameFor(laid.points, laid.cloth, cloth)) return { hair: null, field: null, cloth: null }
-    const hair = groom(model, { strands, from: source.from, to: job.body, shape: job.shape, field, moves: top, coat: top, photo: !job.style, cloth })
+    const hair = groom(model, { strands, from: source.from, to: job.body, shape: job.shape, field, moves: top, coat: top, photo: !job.style, cloth, sight: job.sight })
     if (top) laid = job.share < 1 ? null : { cloth, points: somePoints(hair) }
     const { points, colors, before, behind, info, links, guides } = hair
     return transfer({ hair, field: top ? field : null, cloth }, [points, colors, before, behind, info, links, guides].map((a) => a.buffer))

@@ -135,6 +135,22 @@ export class BodyField {
     this.push(p, i, margin)
   }
 
+  /** Moves a point on the side that is seen from a direction out towards there. False when it lies on another side, or too deep. */
+  pushTowards(p: Float32Array, i: number, margin: number, way: Vec3): boolean {
+    let d = this.at(p[i], p[i + 1], p[i + 2])
+    if (d >= margin) return true
+    const n = this.away(p[i], p[i + 1], p[i + 2], SCRATCH)
+    if (n[0] * way[0] + n[1] * way[1] + n[2] * way[2] < 0.05) return false
+    let far = 0
+    for (let k = 0; k < 24 && d < margin; k++) {
+      far += Math.max(0.002, margin - d)
+      if (far > 0.1) return false
+      d = this.at(p[i] + way[0] * far, p[i + 1] + way[1] * far, p[i + 2] + way[2] * far)
+    }
+    for (let c = 0; c < 3; c++) p[i + c] += way[c] * far
+    return d >= margin
+  }
+
   /** Moves a point out until it is at least `margin` away from the skin. Returns how far it moved. */
   push(p: Float32Array, i: number, margin: number): number {
     let moved = 0

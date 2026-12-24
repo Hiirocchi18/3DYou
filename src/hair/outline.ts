@@ -83,8 +83,10 @@ class Lookout {
       const skin = view.nearest(body, px[0], px[1])
       if (skin > 0 && d - near > 1 / skin + 0.002) return 0
       const front = view.nearest(view.front, px[0], px[1])
-      // where the avatar's shoulder is lower than that of the photo hair fills the space behind it
-      return front > 0 && (skin <= 0 || view.nearest(view.bare, px[0], px[1]) < 0.5) && d - near > front + 0.002 ? 0 : out
+      // where the avatar's shoulder is lower than that of the photo hair fills the space behind it, but only next to hair that the photo
+      // shows: further away nobody can see that there is any, and all of it may hang on the other side
+      const dressed = view.nearest(view.bare, px[0], px[1]) < 0.5
+      return front > 0 && (skin <= 0 ? out < (dressed ? BESIDE / 3 : BESIDE) : dressed) && d - near > front + 0.002 ? 0 : out
     }
     return 0
   }
