@@ -82,9 +82,9 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
       weight += w
       if (c.x * p[0] >= 0) own += w
     }
-    // the skin of the far side was not photographed, so a thick beard would stand on bare skin there
+    // the skin of the far side was not photographed, so stubble would stand on bare skin there; a full beard covers it
     // a full beard goes on where the light makes it bright, such as below the lip
-    return smoothstep(lerp(0.3, 0.15, full), lerp(0.75, 0.55, full), sum / weight) * lerp(0.6, 1, full) * lerp(0.3, 1, smoothstep(0.1, 0.8, own / weight))
+    return smoothstep(lerp(0.3, 0.15, full), lerp(0.75, 0.55, full), sum / weight) * lerp(0.6, 1, full) * lerp(lerp(0.3, 1, full), 1, smoothstep(0.1, 0.8, own / weight))
   }
   const rest = BodyField.build(input.model, input.rest, { below: 0.4, step: 0.006 })
   // the skin already shows the beard, the hairs only give it depth and an outline

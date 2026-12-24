@@ -146,7 +146,10 @@ export class Hairline {
     // bare skin in the photo stays bare; hair in the photo grows there when it is too short to have fallen there
     if (this.close) return Math.max(shown * smoothstep(-DOWN - 0.1, -DOWN, height), usual * shown)
     // the line was only measured in broad strokes, so the photo decides close to it
-    return Math.min(shown, ramp(line + wobble + off + 0.008))
+    const seen = Math.min(shown, ramp(line + wobble + off + 0.008))
+    // on top of the head a small light place is a parting, a glint or the sky beside the outline; a bald head shows much more
+    const top = smoothstep(0.35, 0.5, y) * (1 - smoothstep(0.2, 0.45, z)) * smoothstep(-0.03, -0.015, inside)
+    return seen + (usual - seen) * top
   }
 
   /** Density of roots, for Scalp.sample. */

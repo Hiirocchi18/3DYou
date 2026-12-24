@@ -23,7 +23,7 @@ import { PhotoHead } from './photoHead'
 import { withHairBehind } from './photoReach'
 import { PhotoHair } from './photoView'
 import { coil, lockOf, ropeOf } from './regrow'
-import { random, Scalp, type Random, type Roots } from './scalp'
+import { hash, random, Scalp, type Random, type Roots } from './scalp'
 import { hairLevels, restStrands } from './skin'
 import { despike, multiply, orderStrands, POINTS, resample, shuffled, smoothStrands, strandLength } from './strands'
 import { fillGaps, lowerPeaks, MAX_STEPS, strays, Tracer, trim } from './tracer'
@@ -146,10 +146,12 @@ function styled(scene: Scene, roots: Roots, rand: Random, wanted: number, extra:
     cut.ragged = 0.03
     const few: Roots = { ...roots, count: Math.min(roots.count, ROPES) }
     for (let i = 0; i < few.count; i++) keep(trim(scene, line, tracer.down(few, i, rand, line), cut.long), i)
+    closeHoles(few, guides, rootOf, field, 0.016)
     fillGaps(scene, tracer, few, guides, line, keep, rand, ROPES * 0.6, [1], texture.size * 0.8)
     return roped(scene, Float32Array.from(guides), rootOf, texture, options.seed ?? 1)
   }
   for (let i = 0; i < roots.count; i++) keep(trim(scene, line, tracer.down(roots, i, rand, line), cut.long), i)
+  closeHoles(roots, guides, rootOf, field, 0.004)
   // curls close their gaps themselves, loose hairs between them would only blur them
   const curls = texture.kind === 'curly' || texture.kind === 'coily'
   fillGaps(scene, tracer, roots, guides, line, keep, rand, Math.round(extra * (curls ? 1.1 : 0.4)), cut.long ? [1, 2, 4] : [1, 2, 4, 7])
@@ -173,21 +175,58 @@ function styled(scene: Scene, roots: Roots, rand: Random, wanted: number, extra:
   if (cut.long) besideFace(scene, guided)
   const total = guided.length / (POINTS * 3)
   // guides that led nowhere leave strands for the others
-  const each = clamp(Math.floor(wanted / total), 4, 7)
+  const each = clamp(Math.ceil(wanted / total), 4, 7)
   const lockOfGuide = Int32Array.from({ length: total }, (_, g) => (g < before ? locks.of[g] : 100000 + g))
   const thick = clamp(head.height / 0.03, 0.15, 1)
-  const positions = multiply(guided, POINTS, { each, root: 0.0024, tip: cut.long ? 0.005 : curls ? 0.0014 : 0.0024 * thick, ragged: cut.long ? 0.14 : 0.5, point: cut.long ? 0.7 : 0, frizz: (curls ? 0.0008 : 0.0014) * thick, loose: 0.035 }, rand)
+  let positions = multiply(guided, POINTS, { each, root: 0.0024, tip: cut.long ? 0.005 : curls ? 0.0014 : 0.0024 * thick, ragged: cut.long ? 0.14 : 0.5, point: cut.long ? 0.7 : 0, frizz: (curls ? 0.0008 : 0.0014) * thick, loose: 0.035 }, rand)
+  // tufts have a whole number of hairs, so some are left out evenly to get the number that was asked for
+  const chosen = Array.from({ length: total * each }, (_, s) => s).filter((s) => hash(s * 3 + 11) * total * each < wanted)
+  const every = positions
+  positions = new Float32Array(chosen.length * POINTS * 3)
+  chosen.forEach((s, k) => positions.set(every.subarray(s * POINTS * 3, (s + 1) * POINTS * 3), k * POINTS * 3))
   if (texture.kind === 'coily') coil(positions, field, texture.size, rand)
   for (let i = 0; i < positions.length; i += 3) if ((i / 3) % POINTS) field.push(positions, i, 0.0015)
   const count = positions.length / (POINTS * 3)
-  const of = (list: ArrayLike<number>) => Int32Array.from({ length: count }, (_, s) => list[Math.floor(s / each)])
+  const of = (list: ArrayLike<number>) => Int32Array.from(chosen, (s) => list[Math.floor(s / each)])
   return {
     positions,
     radii: Float32Array.from({ length: count }, () => (cut.long ? 0.000102 : 0.0001) * (0.8 + 0.4 * rand())),
     root: of(rootOf),
     lock: of(lockOfGuide),
-    edge: Float32Array.from({ length: count }, (_, s) => clamp((locks.edge[Math.floor(s / each)] ?? 0.8) + (rand() - 0.5) * 0.3, 0, 1)),
+    edge: Float32Array.from(chosen, (s) => clamp((locks.edge[Math.floor(s / each)] ?? 0.8) + (rand() - 0.5) * 0.3, 0, 1)),
   }
+}
+
+/** Metres to the next strand that may stand in for one that found no way. */
+const STAND_IN = 0.045
+
+/** Roots whose strands all went astray would leave a bare spot. There strands go the way of the nearest that arrived. */
+function closeHoles({ count, positions }: Roots, guides: number[], rootOf: number[], field: BodyField, gap: number): void {
+  const row = POINTS * 3
+  const arrived = rootOf.length
+  const taken = new Set(rootOf)
+  const p = new Float32Array(3)
+  const own: number[] = []
+  const away = (i: number, j: number) => Math.hypot(positions[i * 3] - positions[j * 3], positions[i * 3 + 1] - positions[j * 3 + 1], positions[i * 3 + 2] - positions[j * 3 + 2])
+  for (let i = 0; i < count; i++) {
+    if (taken.has(i)) continue
+    let [best, least] = [-1, STAND_IN]
+    for (let g = 0; g < arrived; g++) {
+      const d = away(i, rootOf[g])
+      if (d < least) [best, least] = [g, d]
+    }
+    if (best < 0 || least < gap) continue
+    const from = best * row
+    const off = [0, 1, 2].map((c) => positions[i * 3 + c] - guides[from + c])
+    for (let k = 0; k < POINTS; k++) {
+      const near = 1 - 0.8 * smoothstep(0, 0.6, k / (POINTS - 1))
+      for (let c = 0; c < 3; c++) p[c] = guides[from + k * 3 + c] + off[c] * near
+      if (k) field.push(p, 0, Math.min(0.003, k * 0.001))
+      own.push(p[0], p[1], p[2])
+    }
+    rootOf.push(i)
+  }
+  for (const v of own) guides.push(v)
 }
 
 /** Braids of a usual thickness on one head. */

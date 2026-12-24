@@ -149,6 +149,8 @@ export function layOnCloth(positions: Float32Array, count: number, cloth: ClothL
 
 /** Metres along a braid that move together. */
 const STIFF = 0.035
+/** Half the width of a braid. */
+const BRAID = 0.006
 
 /** A braid moves as one, otherwise its pieces would come apart. */
 function liftBraids(positions: Float32Array, count: number, { roots, starts }: Braids, field: BodyField, neck: number, cloth: ClothLayer): void {
@@ -168,7 +170,8 @@ function liftBraids(positions: Float32Array, count: number, { roots, starts }: B
       const m = (s * POINTS + (POINTS >> 1)) * 3
       const [x, y, z] = [positions[m], positions[m + 1], positions[m + 2]]
       const thick = cloth.at(x, y, z)
-      const far = thick * (1 - smoothstep(thick * 0.6, thick * 1.8 + 0.01, field.at(x, y, z)))
+      // the whole width of the braid lies on the cloth
+      const far = thick < 0.002 ? 0 : (thick + BRAID) * (1 - smoothstep(thick * 0.6, thick * 1.8 + 2 * BRAID, field.at(x, y, z)))
       field.away(x, y, z, n)
       // on the back it goes straight backwards, so that it does not come out beside the shoulder
       if (y < neck && n[2] < 0.1) n[0] = n[1] = 0
