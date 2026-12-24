@@ -1,7 +1,10 @@
 /** Puts a person who was measured in front of a camera onto the floor of the avatar's world. */
+import type { ScanGarment } from '@/avatar/types'
 import { BONE, type Rig, type WorldPose } from '@/body/skeleton'
-import { clamp } from '@/core/linalg'
-import { across, add, cross, mul, qBasis, qInv, qMul, rotate, unit, type Quat, type Vec3 } from '@/core/vec'
+import { skinPositions } from '@/core/mesh'
+import { across, add, cross, dot, mul, qBasis, qInv, qMul, rotate, type Quat, type Vec3 } from '@/core/vec'
+import { lowest } from '@/fit/ground'
+import { stanceOf } from '@/fit/shoeStance'
 
 /** World point = turn x camera-space point + shift. The camera itself therefore stands at `shift`. */
 export interface Placement {
@@ -10,24 +13,27 @@ export interface Placement {
 }
 
 /**
- * World frame in which the person stands upright and faces +Z.
- *
- * `lean` points from the feet to the centre of mass in camera space. Someone who stands has it straight above the
- * feet. Phones are held level more often than tilted sideways, so only half of a sideways lean is taken for a
- * tilted camera, while most of a lean towards or away from it is. `sure` is 1 when the legs were seen, less when not.
+ * World frame in which the person stands upright on the floor and faces +Z. `up` points upwards in camera space, and `points` are
+ * the skin and the shoes there. The floor lies `lift` metres below the origin: an avatar in shoes is raised by that much.
  */
-export function placeInWorld(rig: Rig, world: WorldPose, lean: Vec3, sure: number, points: Float32Array): Placement {
-  const l = unit(lean)
-  // someone lying down is stood up
-  const lying = l[1] < 0.7
-  const up = lying ? l : unit([clamp(l[0] / l[1], -0.25, 0.25) * 0.5 * sure, 1, clamp(l[2] / l[1], -0.6, 0.6) * (0.35 + 0.5 * sure)])
+export function placeInWorld(rig: Rig, world: WorldPose, up: Vec3, points: ArrayLike<number>, lift = 0): Placement {
   const facing = (bone: string) => rotate(qMul(world.q[BONE[bone]], qInv(rig.rest[BONE[bone]])), [0, 0, 1])
   const forward = across(add(facing('pelvis'), facing('spine_03')), up)
   const turn = qInv(qBasis(cross(up, forward), up, forward))
   const hips = rotate(turn, mul(add(world.p[BONE.thigh_l], world.p[BONE.thigh_r]), 0.5))
-  let low = Infinity
-  for (let i = 0; i < points.length; i += 3) low = Math.min(low, rotate(turn, [points[i], points[i + 1], points[i + 2]])[1])
-  return { turn, shift: [-hips[0], -low, -hips[2]] }
+  return { turn, shift: [-hips[0], -dot(up, lowest(points, up)) - lift, -hips[2]] }
+}
+
+/** Shoes in the pose of the photo, and how far an avatar in them is raised above the floor. `rest` is the body they are bound to. */
+export function shoesOn(garments: readonly ScanGarment[], rest: ArrayLike<number>, rig: Rig, matrices: Float32Array): { points: Float32Array[]; lift: number } {
+  const shoes = garments.filter(({ slot }) => slot === 'shoes').map(({ bindIds, bindWeights, offsets, bones, weights }) => {
+    const positions = offsets.slice()
+    for (let i = 0; i < positions.length; i += 3) for (let k = i; k < i + 3; k++) for (let c = 0; c < 3; c++) positions[i + c] += bindWeights[k] * rest[bindIds[k] * 3 + c]
+    return { positions, bones, weights }
+  })
+  const { raise, depth } = stanceOf(shoes, rig)
+  const flat = Math.max(0, ...shoes.map(({ positions }) => -lowest(positions, [0, 1, 0])[1]))
+  return { points: shoes.map(({ positions, bones, weights }) => skinPositions(positions, bones, weights, matrices)), lift: raise.l || raise.r ? depth : flat }
 }
 
 export const movedWorld = (world: WorldPose, { turn, shift }: Placement): WorldPose => ({

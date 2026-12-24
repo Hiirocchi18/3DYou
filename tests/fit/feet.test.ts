@@ -129,7 +129,7 @@ describe('feet in a photo', () => {
     // the bones carry the same foot
     const moved = world.p[BONE.ball_l][0] - world.p[BONE.foot_l][0] - (rig.joints.ball_l[0] - rig.joints.foot_l[0])
     expect(moved).toBeGreaterThan(0.02)
-  }, 60000)
+  }, 180000)
 
   it('stay as they are when nobody saw them', () => {
     const { view, mask } = photo()

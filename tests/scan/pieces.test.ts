@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { shade, turnLight } from '@/bake/light'
 import { BONE, restPose, solvePose, toPose } from '@/body/skeleton'
 import { qAxis, qInv, qMul, rotate, unit, type Vec3 } from '@/core/vec'
+import { groundOf } from '@/fit/ground'
 import { focalOf } from '@/photo/exif'
 import { movedWorld, placeInWorld, turnOf } from '@/scan/frame'
 import { contourOf } from '@/scan/marks'
@@ -105,7 +106,7 @@ describe('placeInWorld', () => {
     for (let i = 0; i < 1000; i++) points.set(toCamera([rest[i * 39], rest[i * 39 + 1], rest[i * 39 + 2]]), i * 3)
     points.set(toCamera([0, 0, 0]), 0)
     const lean = rotate(qInv(turn), [0, 1, 0])
-    const placement = placeInWorld(rig, seen, lean, 1, points)
+    const placement = placeInWorld(rig, seen, groundOf(lean), points)
     const pose = toPose(rig, movedWorld(seen, placement))
     // most of the tilt is known, a little of it is put down to the person
     const up = rotate(placement.turn, lean)

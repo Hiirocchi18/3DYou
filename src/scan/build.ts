@@ -25,9 +25,10 @@ import { rotate, type Quat, type Vec3 } from '@/core/vec'
 import { fitBody, uprightOf } from '@/fit/body'
 import { fitCloth, type ClothFit } from '@/fit/cloth'
 import { fitFace, fitGaze, sightOf } from '@/fit/face'
-import { groundOf, placeFeet, type FeetFit } from '@/fit/feet'
+import { placeFeet, type FeetFit } from '@/fit/feet'
 import { findGarments } from '@/fit/garments'
 import { traceGlasses } from '@/fit/glasses'
+import { groundOf } from '@/fit/ground'
 import { distinctHands, fitHands } from '@/fit/hands'
 import type { HumanState } from '@/fit/human'
 import { unpose } from '@/fit/patch'
@@ -53,7 +54,7 @@ import { MouthOpening } from '@/render/mouthLight'
 import { faceColours, type MouthShot } from './colours'
 import { lookOnEye } from './eyeLook'
 import { glintOf, usualGlint } from './glint'
-import { movedWorld, placeInWorld, turnOf } from './frame'
+import { movedWorld, placeInWorld, shoesOn, turnOf } from './frame'
 import { measuredTapes, type Tape } from './marks'
 import { remarksOn } from './remarks'
 
@@ -280,7 +281,9 @@ export class ScanBuilder {
 
     const { rig, world } = b.state
     const seen = (id: number) => reading.pose[id].visibility
-    const placement = placeInWorld(rig, world, uprightOf(b.state), Math.min(1, Math.max(seen(27), seen(28)) * 1.3), b.points)
+    const up = b.feet?.up ?? groundOf(uprightOf(b.state), Math.min(1, Math.max(seen(27), seen(28)) * 1.3))
+    const shoes = shoesOn(this.garments, b.own.rest, rig, b.state.matrices)
+    const placement = placeInWorld(rig, world, up, shoes.points.reduce(joined, b.points), shoes.lift)
     const glasses = this.glasses(shot)
     const { gaze, eyes, shade, lips, brows } = this.features(shot, tone, cast.brows, near, placement.turn)
     const hair = strands.hair ? meanColour(strands.hair) : null

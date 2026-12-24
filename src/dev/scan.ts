@@ -15,7 +15,7 @@ import { poseFor } from '@/motion'
 import { packScan, unpackScan } from '@/project'
 import { AvatarView, Stage, type Shot } from '@/render'
 import { scanPhoto, specFromScan, type ScanAnswers } from '@/scan'
-import { fitOutfit } from '@/wardrobe'
+import { fitOutfit, soleDepth } from '@/wardrobe'
 import { BAREFOOT, stanceOf, standIn } from '@/fit/shoeStance'
 
 interface Look {
@@ -47,6 +47,7 @@ const hair = new HairView(stage, model)
 hair.onScalp = (...scalp) => view.setScalp(...scalp)
 let scan: Scan | null = null
 let stance = BAREFOOT
+let lift = 0
 let spec: AvatarSpec = newAvatar()
 
 async function dress(next: Scan) {
@@ -62,7 +63,7 @@ async function dress(next: Scan) {
   view.setGarments(garments)
   await hair.setGarments(garments)
   stance = stanceOf(garments.filter((g) => g.slot === 'shoes').flatMap((g) => g.parts.map((p) => p.mesh)), view.rig)
-  view.root.position.y = stance.depth
+  lift = stance.raise.l || stance.raise.r ? stance.depth : soleDepth(garments)
   await view.ready
   return { frame: next.shape.macros.frame, garments: next.garments.map((g) => `${g.id} ${g.offsets.length / 3}`), hair: next.hair?.count ?? 0, beard: next.beard?.count ?? 0, notes: next.notes, eyes: next.eyes, tones: next.tones }
 }
@@ -131,7 +132,7 @@ Object.assign(window, {
     return { seconds: Math.round((performance.now() - started) / 1000), times, ...(await dress(result)) }
   },
   load: async (url: string) => dress(await unpackScan(new Uint8Array(await (await fetch(url)).arrayBuffer()))),
-  see: async ({ shot = 'full', orbit = 0, lift = 0, zoom = 1, light = 'photo', backdrop = 'wall', pose = 'photo', width = 900, height = 1200, without = [], exposures = 1, crop = null }: Look) => {
+  see: async ({ shot = 'full', orbit = 0, lift: above = 0, zoom = 1, light = 'photo', backdrop = 'wall', pose = 'photo', width = 900, height = 1200, without = [], exposures = 1, crop = null }: Look) => {
     if (!scan) throw new Error('Load a scan first')
     const flat = light === 'flat'
     Object.assign(spec.scene, { light: flat ? 'photo' : light, backdrop, depth: 0, grain: 0, vignette: 0 })
@@ -146,16 +147,18 @@ Object.assign(window, {
     }
     held.pose = { hip: [...held.pose.hip], q: held.pose.q.slice() }
     standIn(stance, view.rig, held.pose, held.planted)
+    // the camera of the photo saw the person where the scan puts them
+    view.root.position.y = shot === 'photo' ? 0 : lift
     view.apply(held)
     stage.show(shot, view, false)
-    if (orbit || lift || zoom !== 1) {
+    if (orbit || above || zoom !== 1) {
       const { camera } = stage
       const { controls } = (stage as unknown as { rig: { controls: { target: typeof camera.position; update(): void } } }).rig
       const d = camera.position.clone().sub(controls.target)
       const around = Math.atan2(d.x, d.z) + (orbit * Math.PI) / 180
-      const above = Math.asin(d.y / d.length()) + (lift * Math.PI) / 180
+      const height = Math.asin(d.y / d.length()) + (above * Math.PI) / 180
       const r = d.length() / zoom
-      camera.position.set(Math.sin(around) * Math.cos(above) * r, Math.sin(above) * r, Math.cos(around) * Math.cos(above) * r).add(controls.target)
+      camera.position.set(Math.sin(around) * Math.cos(height) * r, Math.sin(height) * r, Math.cos(around) * Math.cos(height) * r).add(controls.target)
       controls.update()
     }
     hair.update(1 / 30, view.skin)

@@ -9,8 +9,9 @@ import { samplePlane, type Plane } from '@/core/image'
 import { clamp, levenbergMarquardt, smoothstep } from '@/core/linalg'
 import { skinPositions, vertexNormals } from '@/core/mesh'
 import { projectPoints, rasterTriangles, type PhotoCamera } from '@/core/raster'
-import { add, cross, dot, qAxis, qBasis, qFromVector, qInv, qMul, qToVector, qUnit, rotate, sub, unit, type Quat, type Vec3 } from '@/core/vec'
+import { add, cross, dot, mul, qAxis, qBasis, qFromVector, qInv, qMul, qToVector, qUnit, rotate, sub, unit, type Quat, type Vec3 } from '@/core/vec'
 import type { View } from '@/photo/types'
+import { levelFloor, lowest } from './ground'
 import { dropOf, facesOf, footForm, shapeShoe, usualShoe, type FootForm, type Shape, type ShoePlan, type Stand } from './shoe'
 import { viewCamera } from './surface'
 
@@ -44,6 +45,8 @@ export interface Standing {
 export interface FeetFit {
   plan: ShoePlan
   feet: Record<Side, (Standing & { form: FootForm }) | null>
+  /** The upward direction in camera space, now that both feet stand on one floor. */
+  up: Vec3
   /** No shoes at all. */
   bare: boolean
   /** Share of wrong pixels before and after. */
@@ -127,6 +130,10 @@ interface Knob {
 }
 const SHARED = 9
 const EACH = 7
+/** How far the first guess of the floor may be off once both feet tell where it is, and how exactly they stand on it, in metres. */
+const TILT = 0.06
+const ROLL_OF_FLOOR = 0.04
+const LEVEL = 0.002
 
 export function fitFeet(input: FeetInput): FeetFit | null {
   const { model, rest, rig, world, camera, view, up, seen } = input
@@ -156,7 +163,8 @@ export function fitFeet(input: FeetInput): FeetFit | null {
   const right = unit([up[1], -up[0], 0])
   const ahead = cross(right, up)
 
-  const attempt = (first: Partial<ShoePlan>, blurs: number[], from?: Float64Array) => {
+  /** `apart` tells how much higher the left foot is than the right one, when that is known. */
+  const attempt = (first: Partial<ShoePlan>, blurs: number[], from?: Float64Array, apart: number | null = null) => {
     const base: ShoePlan = { ...usual, ...first }
     const knobs: Knob[] = [
       { prior: usual.room, sigma: 0.007, low: 0.004, high: 0.036, step: 0.003 },
@@ -183,6 +191,12 @@ export function fitFeet(input: FeetInput): FeetFit | null {
         { prior: 0, sigma: 0.025, low: -0.06, high: 0.06, step: 0.003 },
         { prior: 0, sigma: 0.02, low: -0.05, high: 0.05, step: 0.006 },
       )
+    if (apart !== null) {
+      Object.assign(knobs[6], { sigma: TILT })
+      Object.assign(knobs[7], { sigma: ROLL_OF_FLOOR })
+      for (let i = 0; i < sides.length; i++) Object.assign(knobs[SHARED + i * EACH + 6], { sigma: 0.03, low: -0.12, high: 0.12 })
+    }
+    const floorOf = (x: ArrayLike<number>): Vec3 => unit(add(up, add(mul(ahead, x[6]), mul(right, x[7]))))
     const planOf = (x: ArrayLike<number>): ShoePlan => ({ ...base, room: x[0], width: x[1], toe: x[2], box: x[3], size: x[8], front: Math.min(x[4], x[5] + 0.004), heel: x[5] })
     const standing = (x: ArrayLike<number>, i: number, stand: Stand): Standing => {
       const side = sides[i]
@@ -219,7 +233,7 @@ export function fitFeet(input: FeetInput): FeetFit | null {
       const radius = Math.max(1, Math.round(blur / pixel))
       const fields = windows.map((w) => ({ w, now: new Float32Array(w.target.length), spare: new Float32Array(w.target.length), depth: new Float32Array(w.target.length), normal: new Float32Array(w.target.length * 3), away: new Float32Array(w.target.length) }))
       const step = Math.max(1, radius >> 1)
-      const count = fields.reduce((n, { w }) => n + 4 * Math.ceil(w.width / step) * Math.ceil(w.height / step), 0) + knobs.length + 1 + sides.length * 3
+      const count = fields.reduce((n, { w }) => n + 4 * Math.ceil(w.width / step) * Math.ceil(w.height / step), 0) + knobs.length + 2 + sides.length * 3
       const measure = (at: ArrayLike<number>, out: Float64Array) => {
           const all = pieces(at)
           let n = 0
@@ -239,12 +253,15 @@ export function fitFeet(input: FeetInput): FeetFit | null {
           knobs.forEach((k, i) => (out[n++] = (at[i] - k.prior) / k.sigma))
           // wedges are rare: without a block the heel is hardly higher than the ball
           out[n++] = base.block || bare ? 0 : Math.max(0, at[5] - at[4] - 0.01) / 0.003
+          const floor = floorOf(at)
+          const heights = apart === null ? null : all.map(({ drawn }) => Math.min(...drawn.map(({ points }) => dot(floor, lowest(points, floor)))))
+          out[n++] = heights ? (heights[0] - heights[1] - apart!) / LEVEL : 0
           for (const { place } of all) {
             // the toes stand flat, unless the photo says otherwise clearly
             const normal = rotate(qMul(place.turn, qAxis(X, -place.bend)), [0, 1, 0])
             const lean = [dot(normal, right) - at[7], dot(normal, ahead) - at[6]]
             const l = Math.hypot(...lean)
-            const soft = l > 1e-6 ? (3 * Math.tanh(l / 0.05 / 3)) / l : 0
+            const soft = l > 1e-6 ? (3 * Math.tanh(l / (apart === null ? 0.05 : 0.03) / 3)) / l : 0
             out[n++] = lean[0] * soft
             out[n++] = lean[1] * soft
             // from above nobody sees the sole of a shoe that stands on the ground
@@ -294,7 +311,7 @@ export function fitFeet(input: FeetInput): FeetFit | null {
       }
       return all * pixel * pixel > 1e-4 ? free / all : 0
     }
-    return { x, cost, arch, plan: planOf(x), pieces: () => pieces(x), miss: [miss(Float64Array.from(knobs, (k) => k.prior)), miss(x)] as [number, number] }
+    return { first, x, cost, arch, floor: floorOf(x), plan: planOf(x), pieces: () => pieces(x), miss: [miss(Float64Array.from(knobs, (k) => k.prior)), miss(x)] as [number, number] }
   }
 
   let best = attempt({}, [0.014, 0.0055])
@@ -308,10 +325,20 @@ export function fitFeet(input: FeetInput): FeetFit | null {
       if (cut.cost < 0.965 * best.cost && cut.miss[1] < best.miss[1] && cut.arch() > FREE) best = cut
     }
   }
-  const { plan, miss } = best
+  if (sides.length === 2) {
+    const [l, r] = best.pieces().map(({ drawn }) => drawn.flatMap(({ points }) => Array.from(points)))
+    const { up: floor, move, apart } = levelFloor(best.floor, { l, r })
+    const x = best.x.slice()
+    x[6] = dot(floor, ahead) / dot(floor, up)
+    x[7] = dot(floor, right) / dot(floor, up)
+    sides.forEach((side, i) => move[side].forEach((v, k) => (x[SHARED + i * EACH + 4 + k] += v)))
+    const level = attempt(best.first, [0.0055], x, apart)
+    if (level.miss[1] < best.miss[1] + 0.04) best = level
+  }
+  const { plan, miss, floor } = best
   const feet: FeetFit['feet'] = { l: null, r: null }
   best.pieces().forEach(({ place }, i) => (feet[sides[i]] = { ...place, form: forms[sides[i]]! }))
-  return { plan, feet, bare, miss }
+  return { plan, feet, up: floor, bare, miss }
 }
 
 /** Share of the place below the arch that has to be seen empty before a heel stands on its own. */
@@ -356,9 +383,6 @@ export function placeFeet(input: Omit<FeetInput, 'points'>): FeetFit | null {
   return fit
 }
 
-/** Upward direction in camera space for a body that leans like this: photos are taken upright, and mostly from a little above. */
-export const groundOf = ([x, y, z]: Vec3): Vec3 => unit([0.5 * clamp(x / y, -0.25, 0.25), 1, 0.85 * clamp(z / y, -0.6, 0.6)])
-
 /** Moves the bones of the legs so that the feet stand as they were found. */
 export function standFeet(rig: Rig, world: WorldPose, { plan, feet }: FeetFit): void {
   for (const side of SIDES) {
@@ -379,6 +403,8 @@ export function standFeet(rig: Rig, world: WorldPose, { plan, feet }: FeetFit): 
 }
 
 interface Drawn {
+  /** In camera space. */
+  points: Float32Array
   xy: Float32Array
   normals: Float32Array
   triangles: number[]
@@ -390,7 +416,7 @@ function drawnShoe(shape: Shape, side: Side, place: Standing, cam: PhotoCamera):
     const points = placeShoe(sheet.points, side, shape.stand, place)
     // the upper is built upwards, all other sheets downwards
     const triangles = gridOf(sheet.columns, sheet.rows, (sheet.id === 'upper') !== (side === 'r'))
-    return { xy: projectPoints(cam, points), normals: vertexNormals(points, triangles), triangles }
+    return { points, xy: projectPoints(cam, points), normals: vertexNormals(points, triangles), triangles }
   })
 }
 
