@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { averageShape, SKIN_VERTS, VERTS, type BodyModel, type Expression } from '@/body/BodyModel'
-import { lipGaps, lipsOf } from '@/body/lips'
-import { settleMouth, teethAt } from '@/fit/mouth'
+import { lipGaps, lipsOf, teethAt, toothSize } from '@/body/mouth'
+import { settleMouth } from '@/fit/mouth'
 import type { MouthLook } from '@/photo/teeth'
 import { loadBody } from '../render/setup'
 
@@ -66,7 +66,7 @@ describe('a mouth from a photo', () => {
     const { columns } = lipsOf(model)
     const { upper, lower } = columns[7]
     const [top, bottom] = [Math.min(...upper.map((v) => photo[v * 3 + 1])), Math.max(...lower.map((v) => photo[v * 3 + 1]))]
-    const teeth = teethAt(photo)
+    const teeth = teethAt(photo, toothSize(rest))
     expect((top - teeth.upper) / (top - bottom)).toBeGreaterThan(0.35)
     expect((top - teeth.upper) / (top - bottom)).toBeLessThan(0.65)
     expect((teeth.lower - bottom) / (top - bottom)).toBeGreaterThan(0.15)

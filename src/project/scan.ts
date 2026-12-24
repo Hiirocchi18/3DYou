@@ -198,7 +198,7 @@ export async function unpackScan(bytes: Uint8Array): Promise<Scan> {
     light: finite(take(arrays.light, Float32Array, 27, 'The light of the photo'), 27, 1000, 'The light of the photo'),
     body,
     eyes: { iris: tone(eyes.iris, [0.09, 0.05, 0.03]), rim: tone(eyes.rim, [0.03, 0.02, 0.012]), white: tone(eyes.white, [0.6, 0.56, 0.52]), lashes: number(eyes.lashes, 0, 1, 0.5), pupil: number(eyes.pupil, 0.1, 0.7, PUPIL) },
-    shade: { eyes: [0, 1].map((k) => tone(pair(shade.eyes)[k], [0.52, 0.46, 0.42])) as [Vec3, Vec3], mouth: tone(shade.mouth, [0.5, 0.5, 0.5]), glints: [0, 1].map((k) => getGlint(pair(shade.glints)[k])) as [Glint | null, Glint | null] },
+    shade: { eyes: [0, 1].map((k) => tone(pair(shade.eyes)[k], [0.52, 0.46, 0.42])) as [Vec3, Vec3], mouth: tone(shade.mouth, [0.95, 0.92, 0.88]), ...(shade.deep ? { deep: tone(shade.deep, [1, 1, 1]) } : null), glints: [0, 1].map((k) => getGlint(pair(shade.glints)[k])) as [Glint | null, Glint | null] },
     tones: { skin: tone(tones.skin, [0.5, 0.3, 0.2]), lips: tone(tones.lips, [0.4, 0.15, 0.13]), hair: tone(tones.hair, [0.03, 0.02, 0.01]), brows: tone(tones.brows, [0.03, 0.02, 0.01]) },
     garments,
     hair: getStrands(from.hair, 'hair', arrays),

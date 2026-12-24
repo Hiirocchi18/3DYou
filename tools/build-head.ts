@@ -12,16 +12,17 @@ import type { BodyPackData } from '@/body/pack'
 import { BONE, makeRig, SIDES } from '@/body/skeleton'
 import { RenderSurface } from '@/body/surface'
 import { buildAdjacency, smoothValues, vertexNormals } from '@/core/mesh'
-import { smoothstep } from '@/core/linalg'
 import { readPack, writePack, type PackArray } from '@/core/pack'
 import { rasterUv } from '@/core/raster'
 import { len, rotate, sub, type Vec3 } from '@/core/vec'
 import { MASK_PLANES, MASK_SIZE, type HeadPackData, type MaskPlane } from '@/render/headPack'
 import { ImageCoder, type Pixels } from './lib/browser'
 import { SOURCES } from './lib/makehuman'
-import { fitClo, readClo, readCloMesh } from './lib/mhclo'
+import { fitClo, readClo, readCloMesh, type Clo } from './lib/mhclo'
+import { naturalTeeth } from './lib/teeth'
 
-const OUT = 'public/assets/head'
+/** OUT=... writes to another folder, to look at first. */
+const OUT = process.env.OUT ?? 'public/assets/head'
 const ASSETS = `${SOURCES}/makehuman-assets`
 mkdirSync(OUT, { recursive: true })
 const model = new BodyModel(await readPack<BodyPackData>(new Uint8Array(readFileSync('public/assets/body.pack'))))
@@ -42,20 +43,56 @@ model.uvQuads.forEach((t, i) => {
 
 // --- accessories ---
 const parts: HeadPackData['parts'] = {}
-function addPart(id: string, path: string, reshape?: (points: Float64Array, faces: number[][]) => void) {
+const licensed = (path: string) => {
   const clo = readClo(path)
   if (!clo.notes.some((n) => /CC0/i.test(n))) throw new Error(`${path} does not state its licence`)
+  return clo
+}
+const scaleOf = ({ scale }: Clo) => scale.map((s) => s && { a: s.a, b: s.b, size: s.size / 10 }) as HeadPackData['parts'][string]['scale']
+
+/** Teeth and gums. Only the gums have a texture; crowns carry their colour, and everything the light that neighbours leave. */
+function addTeeth(path: string) {
+  const clo = licensed(path)
   const mesh = readCloMesh(clo)
-  if (reshape) {
-    const before = fitClo(clo, base, base, 10)
-    const after = before.slice()
-    reshape(after, [...mesh.groups.values()].flatMap((g) => g.faces))
-    // offsets count in decimetres of the body the part was made for
-    clo.scale.forEach((axis, c) => {
-      const k = axis ? Math.abs(base[axis.a * 3 + c] - base[axis.b * 3 + c]) / axis.size : 0.1
-      for (let i = c; i < after.length; i += 3) clo.offsets[i] += (after[i] - before[i]) / k
-    })
-  }
+  const groups = [...mesh.groups.values()]
+  const before = fitClo(clo, base, base, 10)
+  const { points, quads, parent, tint, open } = naturalTeeth(before, groups.flatMap((g) => g.faces))
+  const isGum = (v: number) => tint[v * 4 + 3] === 0
+  // the quads of the gums come first, in the order of the source
+  const gums = new Set(parent.slice(0, points.length / 3).filter((_, v) => isGum(v)))
+  const textures = groups.flatMap((g) => g.faces.flatMap((face, f) => (gums.has(face[0]) ? g.uvs[f] : [])))
+  const wedge = new Map<string, number>()
+  const vertex: number[] = []
+  const uvs: number[] = []
+  const corners = quads.map((v, i) => {
+    const key = isGum(v) ? `${v}/${textures[i]}` : `${v}`
+    let id = wedge.get(key)
+    if (id === undefined) {
+      wedge.set(key, (id = vertex.length))
+      vertex.push(v)
+      uvs.push(...(isGum(v) ? [mesh.uvs[textures[i] * 2], mesh.uvs[textures[i] * 2 + 1]] : [0, 0]))
+    }
+    return id
+  })
+  const tris: number[] = []
+  for (let q = 0; q < corners.length; q += 4) tris.push(corners[q], corners[q + 1], corners[q + 2], corners[q], corners[q + 2], corners[q + 3])
+  // offsets count in decimetres of the body the part was made for
+  const k = clo.scale.map((axis, c) => (axis ? Math.abs(base[axis.a * 3 + c] - base[axis.b * 3 + c]) / axis.size : 0.1))
+  const xyz = [0, 1, 2]
+  parts.teeth = { scale: scaleOf(clo) }
+  arrays['teeth.ids'] = Uint16Array.from(vertex.flatMap((v) => xyz.map((c) => clo.ids[parent[v] * 3 + c])))
+  arrays['teeth.weights'] = Float32Array.from(vertex.flatMap((v) => xyz.map((c) => clo.weights[parent[v] * 3 + c])))
+  arrays['teeth.offsets'] = Float32Array.from(vertex.flatMap((v) => xyz.map((c) => (clo.offsets[parent[v] * 3 + c] + (points[v * 3 + c] - before[parent[v] * 3 + c]) / k[c]) / 10)))
+  arrays['teeth.uvs'] = Float32Array.from(uvs)
+  arrays['teeth.tint'] = Uint8Array.from(vertex.flatMap((v) => Array.from(tint.slice(v * 4, v * 4 + 4))))
+  arrays['teeth.open'] = Uint8Array.from(vertex.map((v) => open[v]))
+  arrays['teeth.tris'] = Uint16Array.from(tris)
+  console.log('teeth', vertex.length, 'vertices', tris.length / 3, 'triangles')
+}
+
+function addPart(id: string, path: string) {
+  const clo = licensed(path)
+  const mesh = readCloMesh(clo)
   const wedge = new Map<string, number>()
   const vertex: number[] = []
   const uvs: number[] = []
@@ -76,7 +113,7 @@ function addPart(id: string, path: string, reshape?: (points: Float64Array, face
       for (let k = 2; k < corner.length; k++) tris.push(corner[0], corner[k - 1], corner[k])
     })
   const pick = (list: number[]) => vertex.flatMap((v) => [list[v * 3], list[v * 3 + 1], list[v * 3 + 2]])
-  parts[id] = { scale: clo.scale.map((s) => s && { a: s.a, b: s.b, size: s.size / 10 }) as HeadPackData['parts'][string]['scale'] }
+  parts[id] = { scale: scaleOf(clo) }
   arrays[`${id}.ids`] = Uint16Array.from(pick(clo.ids))
   arrays[`${id}.weights`] = Float32Array.from(pick(clo.weights))
   arrays[`${id}.offsets`] = Float32Array.from(pick(clo.offsets), (x) => x / 10)
@@ -85,50 +122,7 @@ function addPart(id: string, path: string, reshape?: (points: Float64Array, face
   console.log(id, vertex.length, 'vertices', tris.length / 3, 'triangles')
 }
 
-/**
- * The library's front teeth show 6 mm of crown, real ones about 10. Teeth grow from their roots, further at the
- * front, and the edge of the gum steps back a little. Both rows move down until the upper one ends below the lip.
- */
-function naturalTeeth(points: Float64Array, faces: number[][]): void {
-  const piece = Array.from({ length: points.length / 3 }, (_, i) => i)
-  const root = (i: number): number => (piece[i] === i ? i : (piece[i] = root(piece[i])))
-  for (const face of faces) for (const v of face) piece[root(v)] = root(face[0])
-  const pieces = new Map<number, number[]>()
-  piece.forEach((_, v) => pieces.set(root(v), [...(pieces.get(root(v)) ?? []), v]))
-  const ordered = [...pieces.values()].sort((a, b) => b.length - a.length)
-  const y = (v: number) => points[v * 3 + 1]
-  const z = (v: number) => points[v * 3 + 2]
-  const teeth = ordered.slice(1).map((list) => {
-    const high = Math.max(...list.map(y))
-    const low = Math.min(...list.map(y))
-    return { list, high, low, front: Math.max(...list.map(z)), x: list.reduce((s, v) => s + points[v * 3], 0) / list.length, upper: false }
-  })
-  // teeth of both jaws stand in pairs one above the other
-  for (const t of teeth) {
-    const partner = teeth.filter((o) => Math.abs(o.x - t.x) < 0.006 && Math.abs(o.front - t.front) < 0.006 && o !== t).sort((a, b) => Math.abs(b.high - t.high) - Math.abs(a.high - t.high))[0]
-    t.upper = !partner || t.high > partner.high
-  }
-  if (teeth.length !== 32 || teeth.filter((t) => t.upper).length !== 16) throw new Error('The teeth are not what they were')
-  const foremost = Math.max(...teeth.map((t) => t.front))
-  const share = (front: number) => 1 - smoothstep(0.004, 0.028, foremost - front)
-  for (const v of ordered[0]) {
-    let near = teeth[0]
-    let least = Infinity
-    for (const t of teeth) for (const o of t.list) {
-      const d = Math.hypot(points[v * 3] - points[o * 3], y(v) - y(o), z(v) - z(o))
-      if (d < least) [least, near] = [d, t]
-    }
-    // only the edge that lies on a crown
-    points[v * 3 + 1] += (near.upper ? 0.0016 : -0.0013) * share(near.front) * (1 - smoothstep(0.0015, 0.006, least))
-  }
-  for (const t of teeth) {
-    const longer = 1 + (t.upper ? 0.25 : 0.06) * share(t.front)
-    const from = t.upper ? t.high : t.low
-    for (const v of t.list) points[v * 3 + 1] = from + (y(v) - from) * longer
-  }
-  for (let v = 0; v < points.length / 3; v++) points[v * 3 + 1] -= 0.0028
-}
-addPart('teeth', `${ASSETS}/teeth/teeth_base/teeth_base.mhclo`, naturalTeeth)
+addTeeth(`${ASSETS}/teeth/teeth_base/teeth_base.mhclo`)
 addPart('tongue', `${ASSETS}/tongue/tongue01/tongue01.mhclo`)
 const BROWS: [string, string][] = [
   ['001', 'Soft arch'],

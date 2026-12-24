@@ -11,11 +11,13 @@ export class BoundMesh {
   private readonly offsets: Float32Array
   private readonly scaled: Float32Array
   private readonly scale: (AxisScaleData | null)[]
-  private readonly positions: Float32Array
+  readonly positions: Float32Array
   private readonly normals: Float32Array
   private readonly tris: Uint16Array
+  /** Share of the light that gets to each vertex, for parts inside the mouth. */
+  readonly light: Float32Array
 
-  constructor({ data, arrays }: Pack<HeadPackData>, id: string) {
+  constructor({ data, arrays }: Pack<HeadPackData>, id: string, lit = false) {
     this.ids = arrays[`${id}.ids`] as Uint16Array
     this.weights = arrays[`${id}.weights`] as Float32Array
     this.offsets = arrays[`${id}.offsets`] as Float32Array
@@ -28,6 +30,12 @@ export class BoundMesh {
     this.geometry.setAttribute('normal', new BufferAttribute(this.normals, 3).setUsage(DynamicDrawUsage))
     this.geometry.setAttribute('uv', new BufferAttribute(arrays[`${id}.uvs`] as Float32Array, 2))
     this.geometry.setIndex(new BufferAttribute(this.tris, 1))
+    for (const name of ['tint', 'open']) {
+      const own = arrays[`${id}.${name}`] as Uint8Array | undefined
+      if (own) this.geometry.setAttribute(name, new BufferAttribute(own, own.length / (this.positions.length / 3), true))
+    }
+    this.light = new Float32Array(lit ? this.positions.length / 3 : 0)
+    if (lit) this.geometry.setAttribute('light', new BufferAttribute(this.light, 1).setUsage(DynamicDrawUsage))
   }
 
   /** The size follows the resting body alone: an open jaw must not inflate the teeth. */
@@ -47,5 +55,6 @@ export class BoundMesh {
     vertexNormals(positions, this.tris, this.normals)
     this.geometry.attributes.position.needsUpdate = true
     this.geometry.attributes.normal.needsUpdate = true
+    if (this.light.length) this.geometry.attributes.light.needsUpdate = true
   }
 }

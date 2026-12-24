@@ -85,10 +85,11 @@ export class AvatarView {
     geometry.setAttribute('skinWeight', new BufferAttribute(topology.weights, 4))
     geometry.setIndex(new BufferAttribute(topology.indices, 1))
     this.shade = new Shade(body, this.surface, geometry, () => this.skeleton.matrices)
-    this.material = new SkinMaterial(assets.skin, light, this.shade.node)
+    this.head = new HeadParts(body, this.surface, assets.head, light)
+    geometry.setAttribute('inside', this.head.inside)
+    this.material = new SkinMaterial(assets.skin, light, this.shade.node, this.head.deep)
     this.mesh = rigged(geometry, this.material, this.skeleton, 'Skin')
     this.base = new BaseLayer(body, this.skeleton)
-    this.head = new HeadParts(body, this.surface, assets.head, light)
     this.root.name = 'Avatar'
     this.root.add(this.mesh, this.base.mesh, this.head.group)
     this.setShape(newAvatar().body)

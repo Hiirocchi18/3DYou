@@ -2,10 +2,14 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { deserialize } from 'node:v8'
 import { averageShape } from '@/body/BodyModel'
-import { lipGaps, settleMouth, teethAt } from '@/fit/mouth'
+import { settleMouth } from '@/fit/mouth'
+import { lipGaps, teethAt } from '@/body/mouth'
 import { settleLips } from '@/fit/lips'
 import { readMouth } from '@/photo/teeth'
 import { packScan } from '@/project/scan'
+import { shade, least } from '@/bake/light'
+import { MouthOpening } from '@/render/mouthLight'
+import { inMouth } from '@/scan/colours'
 import { loadBody, loadReading, S } from './lib'
 import { raw } from './stage'
 const [name, ...keys] = process.argv.slice(2), model = await loadBody()
@@ -21,5 +25,7 @@ for (const key of keys) {
   const t = Date.now(), next = settleMouth({ model, rest, residual, expression: scan.expression, look, nose: rim(2) }), took = Date.now() - t
   const photo = sum(next), teeth = teethAt(photo), g = lipGaps(model, photo), nt = teethAt(sum(null))
   console.log('  after:  neutral', mm(lipGaps(model, sum(null))), '\n    level ', flat(photo), '\n          photo  ', mm(g), ' ', units(next), `\n  teeth moved ${((residual[15069 * 3 + 1] - scan.residual[15069 * 3 + 1]) * 1000).toFixed(1)} / ${((residual[15010 * 3 + 1] - scan.residual[15010 * 3 + 1]) * 1000).toFixed(1)} mm up, ${((residual[15069 * 3 + 2] - scan.residual[15069 * 3 + 2]) * 1000).toFixed(1)} mm forward`, took, 'ms')
-  if (process.env.SAVE) writeFileSync(`${S}/lab/${process.env.SAVE}_${key}.pack`, await packScan({ ...scan, residual, expression: next }))
+  const rest2 = Float32Array.from(rest, (v, i) => v + residual[i]), lamp = [1, 1, 1]; shade(scan.light, 0, 0, 1, lamp); const opening = new MouthOpening(model); opening.setBody(rest2); opening.read(model.express(rest2.slice(), next)); const usual = look ? opening.colours(look) : null
+  const inside: any = inMouth(look && usual ? { look, usual } : null, lamp.map((v) => Math.max(least(scan.light), v))); console.log('  usual', usual && JSON.stringify(usual, (_, v) => typeof v === 'number' ? +v.toFixed(3) : v), 'inside', JSON.stringify(inside, (_, v) => typeof v === 'number' ? +v.toFixed(2) : v))
+  if (process.env.SAVE) writeFileSync(`${S}/lab/${process.env.SAVE}_${key}.pack`, await packScan({ ...scan, residual, expression: next, shade: { ...scan.shade, ...inside } }))
 }

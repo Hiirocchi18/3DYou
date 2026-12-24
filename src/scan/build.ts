@@ -45,7 +45,8 @@ import { readMouth, type MouthLook } from '@/photo/teeth'
 import type { Reading } from '@/photo/types'
 import { measureBody } from '@/body/measure'
 import type { ScanAnswers } from '.'
-import { faceColours } from './colours'
+import { MouthOpening } from '@/render/mouthLight'
+import { faceColours, type MouthShot } from './colours'
 import { glintOf, usualGlint } from './glint'
 import { movedWorld, placeInWorld, turnOf } from './frame'
 import { measuredTapes, type Tape } from './marks'
@@ -262,8 +263,8 @@ export class ScanBuilder {
     const { rig, world } = b.state
     const seen = (id: number) => reading.pose[id].visibility
     const placement = placeInWorld(rig, world, uprightOf(b.state), Math.min(1, Math.max(seen(27), seen(28)) * 1.3), b.points)
-    const colours = face && faceColours(face, detail, shot, light.light, cast.brows)
-    const closer = near && faceColours(near.face!, near.detail, near.shot, near.light, near.cast.brows)
+    const colours = face && faceColours(face, detail, shot, light.light, cast.brows, this.betweenLips())
+    const closer = near && faceColours(near.face!, near.detail, near.shot, near.light, near.cast.brows, null)
     const best = closer && closer.sharpness > (colours?.sharpness ?? 0) ? closer : colours
     const hair = strands.hair ? meanColour(strands.hair) : null
     const [left, right] = (['l', 'r'] as const).map((side) => eyeOf(model, b.own.posed, side))
@@ -295,6 +296,16 @@ export class ScanBuilder {
       beard: strands.beard,
       notes: remarksOn(reading, turnOf(rig, world, 'spine_03'), !!b.closeUp),
     }
+  }
+
+  /** What the photo shows between the lips, and what the avatar would show there in white light. */
+  private betweenLips(): MouthShot | null {
+    if (!this.mouth) return null
+    const { own, expression } = this.body
+    const opening = new MouthOpening(this.assets.model)
+    opening.setBody(own.rest)
+    opening.read(this.assets.model.express(own.rest.slice(), expression))
+    return { look: this.mouth, usual: opening.colours(this.mouth) }
   }
 
   /** The closer photo as a source of skin, with the light measured in it. */

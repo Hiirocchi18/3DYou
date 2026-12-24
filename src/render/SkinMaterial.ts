@@ -1,11 +1,12 @@
 import { Color, FrontSide, MeshPhysicalNodeMaterial, type Node, type Texture, type TextureNode } from 'three/webgpu'
-import { clamp, dot, exp, float, floor, Fn, fract, length, max, min, mix, normalize, normalMap, normalViewGeometry, pow, sin, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl'
+import { attribute, clamp, dot, exp, float, floor, Fn, fract, length, max, min, mix, normalize, normalMap, normalViewGeometry, pow, sin, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl'
 import { buildSkinNodeMaterial } from '@vendor/charbaby/web/charbaby-materials-webgpu.js'
 import type { AvatarSpec } from '@/avatar/spec'
 import { luminance } from '@/core/image'
 import type { Vec3 } from '@/core/vec'
 import type { HeadPackData } from './headPack'
 import type { LightUniforms } from './lightUniforms'
+import { MOUTH_MAP } from './mouthLight'
 import { ScatterModel, warmShadow } from './ScatterModel'
 import { plainTexture } from './textures'
 
@@ -89,8 +90,11 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
   private readonly extraNodes: TextureNode[] = []
   private readonly scatterWidth: Node<'vec3'>
 
-  /** `reach` is the share of the light around the avatar that gets to a vertex. */
-  constructor(base: SkinBase, light: LightUniforms, reach: Node<'float'>) {
+  /**
+   * `reach` is the share of the light around the avatar that gets to a vertex, and `deep` tells what the inside of the mouth
+   * looks like in the photo. The geometry also needs the attribute 'inside' of HeadParts.
+   */
+  constructor(base: SkinBase, light: LightUniforms, reach: Node<'float'>, deep: Node<'color'>) {
     super()
     this.name = 'Skin'
     this.side = FrontSide
@@ -201,17 +205,17 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     const extra = texture(blank.extra, at)
     this.extraNodes.push(extra)
     // hollows are lit by light that has bounced off skin, so they turn red rather than grey
-    // the inside of the mouth has a place of its own in the map, and some light always gets there
-    const inMouth = at.x.greaterThan(0.7).and(at.y.lessThan(0.146)).select(float(1), float(0))
-    const sheltering = min(zone.g, reach)
+    // light gets into the mouth between the lips alone, however dark its walls are when it is closed
+    const inMouth = at.x.greaterThan(MOUTH_MAP.left).and(at.y.lessThan(MOUTH_MAP.top)).select(float(1), float(0))
+    const sheltering = mix(min(zone.g, reach), attribute<'float'>('inside', 'float'), inMouth)
     const bounced = (open: Node<'float'>) => pow(vec3(open), vec3(0.82, 1.02, 1.08))
     // in its own light, the photo shows where its shadows lie. They stay out of the colours, so that they vanish in other light.
     const held = extra.g.mul(u.normalStrength.greaterThan(0).select(float(1), float(0)))
     const share = extra.b.mul(255 / 128)
     const [warmer, rosier] = [extra.a, measured.a].map((byte) => byte.mul(255).sub(191).div(100))
     const cast = share.mul(share).mul(exp(vec3(rosier.add(warmer), rosier.negate(), rosier.sub(warmer))))
-    const inPhoto = cast.mul(mix(bounced(max(sheltering, inMouth.mul(0.15))), vec3(1), held))
-    this.occlusion = mix(bounced(max(sheltering, inMouth.mul(0.3))), inPhoto, light.photo)
+    const inPhoto = cast.mul(mix(bounced(sheltering), vec3(1), held)).mul(mix(vec3(1), deep, inMouth))
+    this.occlusion = mix(bounced(sheltering), inPhoto, light.photo)
     this.scatterWidth = vec3(0.52, 0.2, 0.1).mul(zone.a.mul(0.95).add(0.2)).mul(u.scatter)
     // only ears are thin enough to glow; around eyes and mouth the thickness ends in a cavity
     const lift = clamp(color.div(max(seen, vec3(0.02))), 0, 3)

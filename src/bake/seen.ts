@@ -144,6 +144,28 @@ function lipsOf(parts: Uint8Array, { shot, detail, light, cast, tone: skin }: Sk
   return { tone, share }
 }
 
+/**
+ * How much a pixel beside the opening of the mouth is mixed with the dark between the lips, 0 to 1. Such a pixel belongs
+ * to the light of the photo, but its colour is not that of the lip.
+ */
+function seamOf(face: FaceResult | null, { x: left, y: top, scale }: Detail): (x: number, y: number) => number {
+  if (!face) return () => 0
+  const at = (id: number) => [(face.points[id * 3] - left) * scale, (face.points[id * 3 + 1] - top) * scale]
+  const ring = OPENINGS[2].map(at)
+  const apart = (a: number, b: number) => Math.hypot(at(a)[0] - at(b)[0], at(a)[1] - at(b)[1])
+  const wide = Math.min(1.8, 0.16 * (apart(0, 13) + apart(14, 17)))
+  return (x, y) => {
+    let least = Infinity
+    ring.forEach(([ax, ay], i) => {
+      const [bx, by] = ring[(i + 1) % ring.length]
+      const l = (bx - ax) ** 2 + (by - ay) ** 2
+      const t = l ? clamp(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / l, 0, 1) : 0
+      least = Math.min(least, Math.hypot(x - ax - (bx - ax) * t, y - ay - (by - ay) * t))
+    })
+    return 1 - smoothstep(0.35 * wide, wide, least)
+  }
+}
+
 /** Where lashes are in the photo, 0 to 1. `unit` is a millimetre in its pixels. */
 function lashesOf(face: FaceResult | null, { x, y, scale }: Detail, unit: number): (x: number, y: number) => number {
   if (!face) return () => 0
@@ -174,6 +196,8 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
   let depth = 0
   for (let i = 2; i < base3.length; i += 3) depth -= (base3[i] * 3) / base3.length
   const lashes = lashesOf(face, detail, (0.001 * shot.camera.focal) / depth)
+  const seam = seamOf(face, detail)
+  const mixed = new Uint8Array(size * size)
   const bearded = beard && applyStencil(surface.stencil, beard, 1)
   const weakest = least(light)
   const usual: Vec3 = [...tone]
@@ -270,6 +294,7 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
     let left = channelsOf(kept)
     const lip = part && lips ? lips.share(at[0], at[1]) : 0
     lipped[pixel] = Math.round(255 * lip)
+    if (part === LIP) mixed[pixel] = Math.round(255 * seam(at[0], at[1]))
     brows[pixel] = Math.round(255 * clamp(Math.max(lashes(at[0], at[1]), cast.brows(at[0], at[1])), 0, 1))
     drawn[pixel] = Math.round(255 * clamp(Math.max(hairy, brows[pixel] / 255, bearded ? b0 * bearded[a] + b1 * bearded[b] + b2 * bearded[c] : 0), 0, 1))
     let off = 0
@@ -311,7 +336,7 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
 
   // keep away from strands, collars and highlights: their colour bleeds into the pixels beside them. Brows below a shining forehead stay
   const margin = gaussianBlur(morph(doubt, size / 340), size / 700).data
-  for (let i = 0; i < size * size; i++) color.data[i * 4 + 3] *= 1 - smoothstep(0.1, 0.7, margin[i] * (1 - brows[i] / 255))
+  for (let i = 0; i < size * size; i++) color.data[i * 4 + 3] *= (1 - smoothstep(0.1, 0.7, margin[i] * (1 - brows[i] / 255))) * (1 - mixed[i] / 255)
   return { color, relief, shadow, shown, lamp, matte, sheen, plain, drawn, brows, lipped, lips: lips && lips.tone, coarseness, cover }
 }
 

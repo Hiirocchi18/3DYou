@@ -1,6 +1,6 @@
 /**
- * The lips of the base mesh: lines of vertices over the edge of either lip, from one corner of the mouth to the other.
- * They tell how far the lips are apart, and what moves when they close.
+ * The mouth of the base mesh. Lines of vertices over the edge of either lip, from one corner to the other, tell how far
+ * the lips are apart, and what moves when they close. Two rows of helper vertices tell where the teeth are.
  */
 import { smoothstep } from '@/core/linalg'
 import { averageShape, SKIN_VERTS, type BodyModel } from './BodyModel'
@@ -8,6 +8,12 @@ import { averageShape, SKIN_VERTS, type BodyModel } from './BodyModel'
 /** Lines of vertices over the edge of either lip in the middle of the face, from the red of the lip to its back. */
 const OVER_UPPER = [468, 474, 520, 537, 554]
 const OVER_LOWER = [494, 493, 523, 540, 557]
+/** First and last vertex (exclusive) of the tongue and of both rows of teeth, and the middle of their edges. */
+export const TONGUE = { from: 13380, to: 13606 }
+export const LOWER_ROW = { from: 14998, to: 15060, edge: 15010, above: 0.0002 }
+export const UPPER_ROW = { from: 15060, to: 15128, edge: 15069, above: -0.005 }
+/** Two vertices whose distance in height, 31.32 mm, tells the size of the teeth. */
+const TALL = { a: 14993, b: 15061, size: 0.03132 }
 /** From which heights closed lips have to look closed: tangents of the angle to the horizon. */
 const TILTS = [-0.45, -0.2, 0, 0.2, 0.45]
 /** Metres along the skin over which the lips give way when they are closed, and around the corners that hold them. */
@@ -135,4 +141,12 @@ export function lipGaps(model: BodyModel, positions: ArrayLike<number>, tilts = 
     }
     return most
   })
+}
+
+/** Size of the teeth against those of the average body. */
+export const toothSize = (positions: ArrayLike<number>) => Math.abs(height(positions, TALL.a) - height(positions, TALL.b)) / TALL.size
+
+/** Heights of the edges of upper and lower teeth in the middle. */
+export function teethAt(positions: ArrayLike<number>, size = toothSize(positions)): { upper: number; lower: number } {
+  return { upper: height(positions, UPPER_ROW.edge) + UPPER_ROW.above * size, lower: height(positions, LOWER_ROW.edge) + LOWER_ROW.above * size }
 }

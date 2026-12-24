@@ -3,20 +3,13 @@
  * closed, a face at rest whose lips are closed even if the person laughs, and teeth that stand where they were seen.
  */
 import { SKIN_VERTS, type BodyModel, type Expression } from '@/body/BodyModel'
-import { lipGaps, lipsOf } from '@/body/lips'
+import { lipGaps, lipsOf, LOWER_ROW, teethAt, toothSize, TONGUE, UPPER_ROW } from '@/body/mouth'
 import type { FaceUnit } from '@/body/sliders'
 import { clamp, solveBoxed } from '@/core/linalg'
 import type { MouthLook } from '@/photo/teeth'
 
 /** The back of the upper lip in the middle: teeth stand behind it. */
 const BACK = 554
-/** First and last vertex (exclusive) of the tongue and of both rows of teeth in the base mesh, and the middle of their edges. */
-const TONGUE = [13380, 13606] as const
-const LOWER_ROW = { from: 14998, to: 15060, edge: 15010, above: 0.0002 }
-const UPPER_ROW = { from: 15060, to: 15128, edge: 15069, above: -0.005 }
-/** Two vertices whose distance in height, 31.32 mm, tells the size of the teeth. */
-const TALL = { a: 14993, b: 15061, size: 0.03132 }
-
 /** Metres by which closed lips press on each other. */
 const PRESSED = 0.00015
 /** Metres by which the upper lip may hang in front of the lower one. */
@@ -46,12 +39,6 @@ function middleOf(model: BodyModel, positions: ArrayLike<number>): [number, numb
   const middle = columns.length >> 1
   const part = columns.slice(middle - 1, middle + 2)
   return [part.reduce((sum, c) => sum + lowest(positions, c.upper), 0) / part.length, part.reduce((sum, c) => sum + highest(positions, c.lower), 0) / part.length]
-}
-
-/** Heights of the edges of upper and lower teeth in the middle. */
-export function teethAt(positions: ArrayLike<number>): { upper: number; lower: number } {
-  const size = Math.abs(height(positions, TALL.a) - height(positions, TALL.b)) / TALL.size
-  return { upper: height(positions, UPPER_ROW.edge) + UPPER_ROW.above * size, lower: height(positions, LOWER_ROW.edge) + LOWER_ROW.above * size }
 }
 
 /** An expression whose lips are closed, for a face that has them closed at rest. */
@@ -119,7 +106,7 @@ export function settleMouth({ model, rest, residual, expression, look, nose }: M
   const gap = Math.max(0, upperLip - lowerLip)
 
   // --- teeth ---
-  const size = Math.abs(height(rest, TALL.a) - height(rest, TALL.b)) / TALL.size
+  const size = toothSize(rest)
   const usual = teethAt(rest)
   const wanted = look ? upperLip - (look.upper ? look.upper * gap : Math.min(HIDDEN, 0.25 * gap)) : (upperLip + lowerLip) / 2 - SHOWN * size
   const held = residual[nose * 3 + 1]
@@ -179,6 +166,6 @@ export function settleMouth({ model, rest, residual, expression, look, nose }: M
   }
   const depth = residual[BACK * 3 + 2] + FORWARD
   const aside = residual[nose * 3]
-  for (const [{ from, to }, shift] of [[{ from: TONGUE[0], to: TONGUE[1] }, Math.min(lowerShift, held)], [LOWER_ROW, lowerShift], [UPPER_ROW, upperShift]] as const) for (let v = from; v < to; v++) residual.set([aside, shift, depth], v * 3)
+  for (const [{ from, to }, shift] of [[TONGUE, Math.min(lowerShift, held)], [LOWER_ROW, lowerShift], [UPPER_ROW, upperShift]] as const) for (let v = from; v < to; v++) residual.set([aside, shift, depth], v * 3)
   return next
 }
