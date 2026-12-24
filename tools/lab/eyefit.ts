@@ -24,6 +24,6 @@ for (const key of keys) {
   console.log(key, ((Date.now() - t0) / 1000).toFixed(1), 's | iris', f(eyes.iris), 'was', f(scan.eyes.iris), '| lashes', eyes.lashes.toFixed(2), 'pupil', eyes.pupil.toFixed(2), '| on eyes', f(shade?.eyes), 'was', f(scan.shade?.eyes), '| looks', shade?.looks?.map((l: any) => (l ? `${l.width}x${l.height}` : 'none')).join(' '))
   const list = (shade?.looks ?? []).filter(Boolean)
   if (list.length) { const w = 384, rows = list.map((l: any) => { const h = Math.round((w * l.height) / l.width), out = new Uint8Array(w * h * 3); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (let c = 0; c < 3; c++) out[(y * w + x) * 3 + c] = l.data[((l.height - 1 - Math.floor((y * l.height) / h)) * l.width + Math.floor((x * l.width) / w)) * 4 + c]; return { h, out } }), H = rows.reduce((s: number, r: any) => s + r.h, 0), all = new Uint8Array(w * H * 3); let o = 0; for (const r of rows) { all.set(r.out, o); o += r.out.length } await png(`${S}/lab/${to}_${key}.look.png`, w, H, all, 3) }
-  writeFileSync(`${S}/lab/${to}_${key}.pack`, await packScan({ ...scan, gaze, eyes, shade, tones: { ...scan.tones, ...(lips && { lips }) } }))
+  writeFileSync(`${S}/lab/${to}_${key}.pack`, await packScan({ ...scan, residual: b.body.residual, expression: b.body.expression, gaze, eyes, shade, tones: { ...scan.tones, ...(lips && { lips }) } }))
 }
 void qInv

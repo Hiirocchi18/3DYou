@@ -32,7 +32,10 @@ export class BoundMesh {
     this.geometry.setIndex(new BufferAttribute(this.tris, 1))
     for (const name of ['tint', 'open']) {
       const own = arrays[`${id}.${name}`] as Uint8Array | undefined
-      if (own) this.geometry.setAttribute(name, new BufferAttribute(own, own.length / (this.positions.length / 3), true))
+      if (!own) continue
+      const size = own.length / (this.positions.length / 3)
+      // WebGPU reads bytes only in fours
+      this.geometry.setAttribute(name, size === 4 ? new BufferAttribute(own, 4, true) : new BufferAttribute(Float32Array.from(own, (v) => v / 255), size))
     }
     this.light = new Float32Array(lit ? this.positions.length / 3 : 0)
     if (lit) this.geometry.setAttribute('light', new BufferAttribute(this.light, 1).setUsage(DynamicDrawUsage))

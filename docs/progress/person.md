@@ -5,7 +5,7 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 
 **Still gives the avatar away (Dec 24):**
 
-1. *(in work)* Eyes: 174 opens them wider than in the photo; 207's closed lids.
+1. *(in work)* First pictures through WebGPU (Chromium has a software adapter: `--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader`).
 2. Hands in pockets (017, 000) lie outside; 145's lower hand belongs under the other arm.
 3. 014: a mask over the face is taken for skin; a clear message is missing.
 4. 303 (half-turned head): the far half of the face is poor.
@@ -46,3 +46,5 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 - Dec 24, 08:12 UTC — No skin is folded over itself any more (`src/fit/unfold.ts`): where the photo pushed a lid or the wing of the nose
   further than the skin beside it, the shift is spread over the skin around. Ears move as a whole. That removed the white spot and the
   dark arc at 017's eyes. Before: 6 to 90 folded pieces per head, now none on all eight people tried. `tools/lab/allfold.ts` counts them.
+- Dec 24, 08:20 UTC — Eyes of 174 (squint in the shade) and 207 (closed) checked in both lights: good. The teeth had a vertex attribute of
+  single bytes that WebGPU does not accept; it is stored as floats now, and `tests/render/formats.test.ts` checks every mesh of the avatar.
