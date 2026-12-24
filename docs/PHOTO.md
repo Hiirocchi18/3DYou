@@ -32,6 +32,11 @@ The networks are listed in `public/models/README.md`. A pose network easily mixe
 first looks for hands without knowing about arms; when they are not where the arms end, the pose is read again in other
 crops and in a mirror until both agree (`photo/arms.ts`).
 
+Someone whose face fills the photo is too large for the person finder, so it looks a second time from further away.
+
+Head and body are read as two square views. The head view is the finer one and blends into the whole view over the outer
+12 % of its size (`Shot.read` in `bake/shot.ts`), so that no border of a square shows on arms or chest.
+
 A closer photo of the face can be given as well (`Reading.portrait`). It decides the shape of the head
 (`fit/portrait.ts`), and its picture lies over that of the first photo in the tone of the first (`bake/layers.ts`).
 
@@ -40,7 +45,49 @@ A closer photo of the face can be given as well (`Reading.portrait`). It decides
 `PhotoCamera` is a pinhole at the origin that looks down -Z. The focal length comes from the EXIF data; without them it is
 1.25 times the longer side of the photo. The size of a person cannot be seen in one photo: it is 1.70 m, or what the
 person says. `scan/frame.ts` moves everything from the camera's space to the avatar's world, where the soles stand on
-y = 0, and stores the way back in `Scan.camera`.
+y = 0, and stores the way back in `Scan.camera`. Both soles stand on one floor: `fit/feet.ts` turns legs and feet until they
+do, `fit/shoeStance.ts` lifts the avatar into its shoes, and in the compare view it stands exactly where the photo has it.
+
+### Body, face and hands
+
+`fit/start.ts` finds a first pose from the marks, `fit/body.ts` the build and the pose by least squares with outline,
+marks and what is usual. `fit/face.ts` moves the controls of the face, and `fit/skin.ts` then every point of the skin onto the
+relief that the photo shows (`fit/depth.ts` integrates the surface directions). `fit/unfold.ts` smooths skin that folded over.
+`fit/tuck.ts` moves seen hands onto their marks and puts hidden ones into pockets or below the other arm.
+
+## What the photo hides
+
+An avatar turns around, a photo does not. Everything out of sight is completed from what is known of the same person.
+
+- **The other half** (`fit/complete.ts`). A head that looks aside shows one half of the face. The far half is the mirror
+  image of the near one, but first `leanOf` takes out what both halves have in common: that is how the head is held, and
+  mirroring it would tear the face apart. The copy begins gradually at the edge of what is seen.
+- **Skin that was covered.** Its own colour goes on from the skin around it (`bake/skin.ts`), and so does the light
+  (`bake/beyond.ts`). Things held in a hand are not painted onto the fingers (`bake/held.ts`).
+- **Glasses and masks** (`photo/covers.ts`). Both are found by their shape and colour over the marks of the face. Neither is
+  measured as relief, or a lens would press the nose flat. Glasses are traced and worn as a garment of their own
+  (`fit/glasses.ts`, `bake/glasses.ts`), with lenses that bend and reflect. The face below a mask is at rest.
+- **Hats** (`photo/hat.ts`, `fit/hat.ts`, `bake/hat.ts`). No network knows hats: what sits on the head above the brows, belongs to
+  the person and is neither skin nor hair is one. A drafted beanie, cap or hat is bent until its outline is that in the
+  photo. The hair below it is grown short, and appears when the hat is taken off.
+- **Clothes from behind** (`bake/back.ts`), **legs and feet outside the picture** and shoes from the sides that nobody saw: they go on
+  with the colours, stripes and knit of the front.
+
+## Clothes
+
+`fit/garments.ts` reads from classes, colours and edges which part of the body wears what. `fit/shell.ts`, `drape.ts` and
+`skirt.ts` give each piece its shape around the body, `fit/register.ts` moves it onto the outline in the photo. `bake/unroll.ts` lays every
+sleeve, leg and trunk out flat; there `bake/look.ts` parts cloth from light, `bake/dye.ts` finds the one colour of each cloth, and
+`bake/stripe.ts` and `marks.ts` keep stripes, prints, buttons and seams. `bake/sew.ts` puts the pieces together again, with hems that
+follow the photo (`bake/borders.ts`, `edge.ts`, `rim.ts`). Shoes have their own way: `fit/shoe.ts` shapes a last around the foot,
+`bake/shoes.ts` and its neighbours give it upper, sole, laces, straps, socks and cuffs.
+
+## Hair and beard
+
+`hair/fromPhoto.ts` follows the lines of the hair in the photo from the scalp to the tips, in locks that lie on the head, the
+shoulders and the back, and goes on behind the head with the same length and curl. Strands take the colour of the photo, cleaned of
+its light (`hair/photoColor.ts`). Hair combed flat is told from clipped hair by whether it hangs down. A kind that was read
+wrongly can be chosen in the app and is grown again (`hair/regrow.ts`).
 
 ## Light
 
@@ -89,7 +136,10 @@ blur of the photo and solves for the colours of its parts, the width of the pupi
 turns the reflection into the direction of a light, so that it moves over the cornea when the avatar turns. In the light
 of the photo eyes and teeth get only the share of light that gets past lids and lips there (`Scan.shade`).
 
-`fit/lips.ts` checks the marks of the lips against the pixels: the wet line of full lips is often taken for an open mouth.
+`fit/lips.ts` checks the marks of the lips against the pixels: the wet line of full lips is often taken for an open mouth,
+and in a smile the marks run over the teeth. There the lips end where their red gives way to white. `photo/teeth.ts` measures
+which share of the opening is upper teeth, lower teeth and dark, and `fit/mouth.ts` sets the rows of teeth, solid pieces of natural
+size, to show just that.
 
 ## Hairline
 

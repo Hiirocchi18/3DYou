@@ -52,95 +52,135 @@ AvatarSpec (plain JSON, undo, saved) ◄── ui/ ──► avatar/store ──
 | Folder | Owns | Main exports |
 | --- | --- | --- |
 | `core/` | maths, images, meshes, rasteriser, packs, workers | see files |
-| `body/` | parametric body, skeleton, sliders, surfaces | `BodyModel`, `RenderSurface`, `makeRig`, `solvePose`, `skinMatrices` |
-| `photo/` | ingest and networks | `readPhoto` → `Reading` |
-| `fit/` | camera, pose, shape, depth, surface registration | `reconstruct(reading, answers)` |
-| `bake/` | textures, light, photo clothes | `Scan` |
-| `avatar/` | the document and shared types | `AvatarSpec`, `newAvatar`, `Scan`, `RigMesh`, `FittedGarment`, `Strands`, `Performance` |
-| `render/` | renderer, materials, lights, camera, `AvatarView` | `Stage`, `AvatarView` |
-| `hair/` | styles, strands from meshes and photos, hair view and physics | `HairView`, `HAIR_STYLES` |
-| `wardrobe/` | catalogue, fitting, fabrics, cloth | `WARDROBE`, `fitGarment`, `FABRICS` |
-| `motion/` | clips, hands, idle life, posing | `Performer`, `CLIPS`, `HAND_CLIPS` |
-| `export/`, `project/` | GLB, images, video, hair formats; saving | |
-| `ui/` | everything React | |
+| `body/` | parametric body, skeleton, sliders, surfaces, eyes, mouth | `BodyModel`, `RenderSurface`, `makeRig`, `solvePose`, `skinMatrices` |
+| `photo/` | opening the picture, the networks (in a worker), what covers the head | `readPhoto` → `Reading`, `coversOf`, `findHat`, `readMouth` |
+| `fit/` | camera, pose, build, face, surface of the skin, cut and shape of clothes, shoes, hats and glasses | `fitBody`, `fitFace`, `fitSkin`, `findGarments` |
+| `bake/` | light of the photo, textures of skin, clothes, shoes, hats and glasses | `lightOn`, `castShadows`, `bakeSkin`, `bakeClothes`, `Shot` |
+| `scan/` | the whole way from a photo to a person | `scanPhoto(file, answers, options)` → `Scan`, `ScanBuilder`, `specFromScan` |
+| `avatar/` | the document and shared types | `AvatarSpec`, `newAvatar`, `Scan`, `FittedGarment`, `Strands`, `Performance` |
+| `render/` | renderer, materials, lights, live shade, camera, film | `Stage`, `AvatarView` |
+| `hair/` | strands from photos, styles and meshes; kinds of hair; hair view and physics | `strandsFromPhoto`, `strandsFromMeshFile`, `HairView`, `HAIR_STYLES` |
+| `wardrobe/` | catalogue, fitting (in a worker), fabrics, cloth movement | `WARDROBE`, `fitOutfit`, `FABRICS`, `ClothSim` |
+| `motion/` | clips, 64 hand animations, idle life, posing by hand | `Performer`, `CLIPS`, `HAND_CLIPS`, `POSES` |
+| `export/` | GLB, USDZ, OBJ, STL, textures, hair formats, pictures, film | `FORMATS`, `CREDITS` |
+| `project/` | project files, saving in the browser, security policy of the page | `packProject`, `readProject`, `packScan`, `saveLocal` |
+| `studio/` | the session between document and engine: undo, autosave, compare, posing | `StudioSession`, `engine`, `services` |
+| `ui/` | everything React | `App` |
 | `dev/` | developer pages, not part of the build | `src/dev/<module>.html` |
 
 Shared types are in `src/avatar/types.ts` and `src/avatar/spec.ts`. A module may add optional fields there
 when it needs them; it does not rename or remove any.
 
+### scan
+
+`ScanBuilder` runs in a worker, step by step: the constructor finds hats, glasses and masks and settles the lips;
+`shape()` fits body, pose, face, hands, feet and the surface of the skin; `clothes()` cuts and bakes what is worn;
+`hair()` grows hair and beard; `paint()` bakes the skin and puts the `Scan` together. `scanPhoto` runs reading and
+building, tells progress, asks which person is meant, and ends with a `ScanError` that says in plain words what to do.
+Two rules hold everywhere:
+
+- **Own colour and light are kept apart.** A texture holds only what this skin, cloth or hair can plausibly be.
+  Whatever else the photo shows at that place belongs to its light. Seen in the light of the photo by its camera, the
+  avatar has to look like the photo; in any other light nothing of the photo's shadows, spots of sun or tints may be left.
+- **What the photo hides is completed**, never left open: the other half of a face that looks aside, skin below a mask,
+  the back of clothes and hair, feet and legs outside the picture.
+
+`Scan.light` holds nine spherical harmonics per colour channel: colour (linear) = own colour × Σ light · basis · band, bands
+1, 2/3 and 1/4 in the order 1, y, z, x, xy, yz, 3zz−1, xz, xx−yy (`src/bake/light.ts`).
+
+**Skin maps** (2048²). `extra`: red = root of the highlight, green = how far the light of the photo is known, blue = share of
+that light (128 = as computed), alpha = its warmth (191 = neutral). Alpha of the normal map = the second hue of the
+light, alpha of the colour map = how much skin shows between hairs. **Clothes** have the light of the photo in
+`SurfaceMaps.light` (roots, 255 = eight times), and glasses in `SurfaceMaps.seen` what the photo shows through them.
+
 ### render
 
 ```ts
 class Stage {
-  static create(canvas: HTMLCanvasElement, options?: { quality?: Quality; forceWebGL?: boolean }): Promise<Stage>
-  readonly scene: Scene
-  readonly camera: PerspectiveCamera
+  static create(canvas: HTMLCanvasElement, options?: StageOptions): Promise<Stage>   // quality, forceWebGL, manual, onBytes
   readonly backend: 'webgpu' | 'webgl2'
   setQuality(q: Quality): void                // 'low' | 'medium' | 'high'; also adapts by itself
-  setScene(spec: SceneSpec, photoLight?: Float32Array): void
+  setScene(spec: SceneSpec, photoLight?: Float32Array): void      // light set 'photo' shows the avatar in the photo's own light
   show(shot: 'full' | 'bust' | 'face' | 'hands' | 'feet' | 'back' | 'photo', view: AvatarView, animate?: boolean): void
+  touch(): void                               // something changed: draw again. Nothing is drawn while nothing moves
   onFrame(callback: (dt: number, time: number) => void): () => void
-  still(options: { width: number; height: number; transparent?: boolean }): Promise<Blob>
-  record(options: { seconds: number; fps?: number }, onProgress?): Promise<Blob>
+  onLost(callback: (reason: string) => void): () => void
+  still(options: { width: number; height: number; transparent?: boolean; exposures?: number }): Promise<Blob>
+  record(options: RecordOptions, onProgress?): Promise<Blob>
   dispose(): void
 }
 
 class AvatarView {
   constructor(body: BodyModel, stage: Stage)
-  readonly root: Group
-  readonly rig: Rig                                          // of the current shape
+  readonly root: Group; readonly rig: Rig
   setShape(shape: BodyShape, residual?: Float32Array | null): void
   setScan(scan: Scan | null): void                          // maps, eyes, tones
   setLook(spec: Pick<AvatarSpec, 'skin' | 'eyes' | 'makeup'>): void
   setGarments(garments: FittedGarment[]): void               // rest meshes, already fitted
-  setHair(hair: Object3D | null): void
+  setHair(hair: Object3D | null, strands?: () => Strands | null): void
   apply(performance: Performance): void                      // every frame
+  shaded(): Promise<void>                                    // when the live shade of this pose is ready
   readonly basePositions: Float32Array                       // VERTS x 3 at rest, for fitting clothes and hair
   readonly skin: Float32Array                                // 56 skin matrices of the last frame
   dispose(): void
 }
 ```
 
+- Hair and soft edges are drawn dithered. While nothing moves, and in still pictures, 24 exposures are averaged.
+- **Live shade** (`Shade.ts`, `shade.worker.ts`, `reach.ts`): for every pose a worker finds how much of the light around
+  reaches each point of skin, clothes and hair. Where the photo's own light is known, it takes the place of this shade.
+- WebGPU allows eight vertex buffers with strides in multiples of four bytes (`tests/render/formats.test.ts`).
+- The plain layer (`BaseLayer.ts`) is part of the body. Clothes may cover it, nothing removes it. Below skirts it is dark.
+
 ### motion
 
 ```ts
 class Performer {
-  constructor(rig: Rig)
-  setRig(rig: Rig): void                                     // body changed, feet stay planted
+  constructor(rig: Rig, body?: { model: BodyModel; positions: Float32Array })
+  setRig(rig: Rig, body?): void                              // body changed, feet stay planted
   play(id: string, options?: { fade?: number; speed?: number }): Promise<void>
   hold(pose: Pose, fade?: number): void                      // the pose in the photo or a custom pose
   hand(side: Side, id: string | null, fade?: number): Promise<void>
+  setAdjust(offsets): void                                   // corrections by hand on top of any movement
   setLife(life: { breathing: number; blink: boolean }): void
   lookAt(target: Vec3 | null): void                          // viewer position in avatar space
   seek(seconds: number): void
-  readonly time: number; readonly duration: number; playing: boolean
   update(dt: number): Performance
 }
 ```
+
+Clips are made for flat feet. `src/fit/shoeStance.ts` lets the avatar stand in its shoes (`standIn`), on one floor for both feet.
 
 ### wardrobe
 
 ```ts
 const WARDROBE: GarmentInfo[]          // id, label, slot, thumbnail, colours, adjustments, credit
-fitGarment(item: OutfitItem, body: { model: BodyModel; positions: Float32Array }, inner: FittedGarment[]): Promise<FittedGarment>
-fitScanGarment(item: OutfitItem, source: ScanGarment, body): FittedGarment
-class ClothSim { ... }                  // optional movement for skirts, coats and loose hems
+fitOutfit(items: OutfitItem[], body: { model: BodyModel; positions: Float32Array }, options?: { scans?: Record<string, ScanGarment>; signal? }): Promise<FittedGarment[]>
+followBody(garments, positions): void  // quick preview while a slider moves
+soleDepth(garments): number
+class ClothSim { ... }                  // movement of skirts, coats and loose hems
 ```
+
+Clothes of the photo are `ScanGarment`s with ids such as `photo:top`: offsets from the body, so they follow every slider and
+pose, and they can be mixed with everything from the catalogue.
 
 ### hair
 
 ```ts
-const HAIR_STYLES: HairStyleInfo[]
 class HairView {
   constructor(stage: Stage, model: BodyModel)
   readonly object: Object3D
   setSpec(spec: HairSpec, scan: Scan | null): Promise<void>
   setBody(basePositions: Float32Array, rig: Rig): void
+  setGarments(garments: FittedGarment[]): Promise<void>      // hair lies on what is worn, and hides under hats
   update(dt: number, skin: Float32Array): void
+  strands(layer?: 'hair' | 'beard'): Strands | null
 }
-strandsFromPhoto(input: PhotoHairInput): Strands
-strandsFromMesh(...)                    // Mesh2Hair
+strandsFromPhoto(input: PhotoHairInput, options?): { hair: Strands | null; beard: Strands | null }
+strandsFromMeshFile(...)                // sculpted hair to strands, with Mesh2Hair
 ```
+
+Hair of the photo can keep its style or be regrown as another kind (`HairSpec.kind`: straight, wavy, curly, coily, braids, locs).
 
 ## Testing
 
@@ -149,5 +189,7 @@ strandsFromMesh(...)                    // Mesh2Hair
   and photographed with the preinstalled Playwright (`require('playwright')`, `chromium.launch()`; never
   install browsers). Without a GPU, WebGL 2 runs in software: keep canvases small (about 700 x 900) and
   render single frames. WebGPU in software needs `--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader
-  --enable-features=Vulkan`.
+  --enable-features=Vulkan --use-vulkan=swiftshader --use-angle=swiftshader`.
+- `tools/lab/` holds the scripts with which real photos were compared with their avatars. Judge pictures beside the photo, in
+  its light and in studio light, from its camera and from all sides, on many different people: what helps one can harm another.
 - The full app has an end-to-end test that also asserts that no request leaves the origin.

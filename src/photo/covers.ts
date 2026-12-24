@@ -115,6 +115,9 @@ export function visibleFace(face: FaceResult, { mask, dark }: Covers): FaceResul
   return { ...face, expression: Object.fromEntries(Object.entries(face.expression).filter(([unit]) => !hidden(unit))) as Expression }
 }
 
+/** The light hem of a mask shines on the skin beside it, so many millimetres further than glasses do. */
+const HEMMED = 3
+
 /**
  * How much something covers each pixel of the detail image, so many millimetres beyond the edge of the thing: its outline
  * is not exact, and its blur is no skin either. The shadow that it throws is, and belongs to the light of the photo.
@@ -122,12 +125,16 @@ export function visibleFace(face: FaceResult, { mask, dark }: Covers): FaceResul
 export function coverOn({ glasses, mask, unit }: Covers, { head: { crop, size }, detail }: { head: Pick<View, 'crop' | 'size'>; detail: Omit<Detail, 'image'> }, beyond = 2.2): Cover | null {
   if (!glasses && !mask) return null
   const both = plane(size, size)
-  for (let i = 0; i < both.data.length; i++) both.data[i] = smoothstep(0.15, 0.5, Math.max(glasses?.data[i] ?? 0, mask?.data[i] ?? 0))
-  const soft = beyond > 0 ? gaussianBlur(morph(both, Math.max(1, unit * beyond)), Math.max(0.7, unit * beyond * 0.4)) : both
+  for (const [thing, reach] of [[glasses, beyond], [mask, beyond && beyond + HEMMED]] as const) {
+    if (!thing) continue
+    const sure = { ...thing, data: thing.data.map((v) => smoothstep(0.15, 0.5, v)) }
+    const soft = reach > 0 ? gaussianBlur(morph(sure, Math.max(1, unit * reach)), Math.max(0.7, unit * reach * 0.4)) : sure
+    for (let i = 0; i < both.data.length; i++) both.data[i] = Math.max(both.data[i], soft.data[i])
+  }
   const k = size / (2 * crop.half)
   return (x, y) => {
     const [u, v] = [(x / detail.scale + detail.x - crop.cx + crop.half) * k, (y / detail.scale + detail.y - crop.cy + crop.half) * k]
-    return u < 0 || v < 0 || u > size || v > size ? 0 : samplePlane(soft, u, v)
+    return u < 0 || v < 0 || u > size || v > size ? 0 : samplePlane(both, u, v)
   }
 }
 

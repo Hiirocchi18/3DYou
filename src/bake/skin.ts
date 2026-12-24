@@ -17,13 +17,13 @@ import { edgesOf } from '@/fit/edges'
 import { spreadValues } from '@/fit/register'
 import { Face } from '@/hair/face'
 import { aboveHairline, Scalp, skullOf } from '@/hair/scalp'
+import { lightBeyond } from './beyond'
 import { evenOut, headShare } from './even'
 import { layOver } from './layers'
 import { neutralFace } from './neutral'
 import { coverOf, covers, grows } from './roots'
 import { seeSkin, type SeenSkin, type SkinMap, type SkinPhoto } from './seen'
 import { settleLight } from './settle'
-import { hueByte, ofBytes, shareByte } from './shadows'
 import { EPS, linear, lookup, toByte } from './texels'
 
 export interface SkinBake {
@@ -152,13 +152,9 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
       fill[k] = (linear[base.data[q + k]] + EPS) * Math.exp(usual + (lip && (redder![k] - usual) * lip) + (beyond ? at(beyond[k]) : 0)) - EPS
     }
   }
-  const lightAt = (pixel: number) => ofBytes(shadow[pixel * 3], shadow[pixel * 3 + 1], shadow[pixel * 3 + 2])
   // lips, beards, shaded folds: at the edge of the photo the fill starts with the colours that end there
   const step3 = new Float64Array(surface.pointCount * 3)
   const seen = new Float64Array(surface.pointCount)
-  // shadows come from the first photo alone, because its light is the one that is kept
-  const first = new Float64Array(surface.pointCount)
-  const shaded = [0, 1, 2].map(() => new Float64Array(surface.pointCount))
   rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
     const o = pixel * 4
     if (!color.data[o + 3]) return
@@ -171,39 +167,25 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
     }
     // a highlight that ends here must not run on, and neither must a brow
     const w = (color.data[o + 3] / 255) * (1 - smoothstep(0.08, 0.35, off)) * (1 - brows[pixel] / 255)
-    const { share, warm, rosy } = lightAt(pixel)
-    const here = [Math.log(Math.max(0.01, share)), warm, rosy]
     for (const [v, part] of [[a, b0], [b, b1], [c, b2]]) {
       for (let k = 0; k < 3; k++) step3[v * 3 + k] += part * w * Math.log((rgb[k] + EPS) / (fill[k] + EPS))
       seen[v] += part * w
-      first[v] += part * sure[pixel]
-      for (let k = 0; k < 3; k++) shaded[k][v] += part * sure[pixel] * here[k]
     }
   })
   /** Values where a photo ends, fading out over the skin behind that edge. */
   const fading = (weight: Float64Array, sum: (v: number) => number) => spreadValues(net, Float64Array.from(weight, (w, v) => (w > 0 ? sum(v) / w : 0)), weight.map((w) => w * texel * 25), FADE, 0, 1)
   const edge = [0, 1, 2].map((k) => fading(seen, (v) => step3[v * 3 + k]))
-  // shadows run on as well, and as far as they do they stand for everything that keeps light away
-  const near = fading(first, (v) => first[v])
-  const [dim, warm, rosy] = shaded.map((sum) => fading(first, (v) => sum[v]))
 
   const covered = new Uint8Array(size * size)
   rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
-    const o = pixel * 4
+    // a texel on the edge between two triangles is drawn by both
+    if (covered[pixel]) return
     covered[pixel] = 1
+    const o = pixel * 4
     const w = color.data[o + 3] / 255
-    const [a, b, c] = [pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2]]
-    const at = (of: ArrayLike<number>) => b0 * of[a] + b1 * of[b] + b2 * of[c]
     const own = sure[pixel]
-    extra.data[o + 1] = Math.round(255 * (own + (1 - own) * Math.min(1, Math.max(0, at(near)))))
-    if (own < 1) {
-      const here = lightAt(pixel)
-      extra.data[o + 2] = shareByte(here.share * own + Math.exp(Math.min(0, at(dim))) * (1 - own))
-      extra.data[o + 3] = hueByte(here.warm * own + at(warm) * (1 - own))
-      relief.data[o + 3] = hueByte(here.rosy * own + at(rosy) * (1 - own))
-    }
     if (w < 1) {
-      filled(from(pixel), a, b, c, b0, b1, b2, edge)
+      filled(from(pixel), pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2], b0, b1, b2, edge)
       for (let k = 0; k < 3; k++) color.data[o + k] = toByte(w > 0 ? linear[color.data[o + k]] * w + fill[k] * (1 - w) : fill[k])
     }
     // what the light of the photo does not explain
@@ -215,6 +197,7 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
   const { data: gloss } = gaussianBlur(sheen, size / 2048)
   for (let i = 0; i < size * size; i++) extra.data[i * 4] = Math.round(255 * Math.sqrt(Math.min(1, gloss[i])))
   settleLight(color, extra, relief, shown, photo.light)
+  lightBeyond({ xy, tris, corners: pointTris, net, size, texel }, { extra, relief, before: shadow, trust: shown.trust })
   // under the hair, and where no photo shows how it begins, the roots tell where the scalp is
   const { behind: at } = growth
   if (at)

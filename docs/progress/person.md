@@ -117,3 +117,7 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   single one by the dark line between them (`seamIn` in `src/photo/teeth.ts`): 066 has two rows, 404 one. Tests in `tests/photo/teeth.test.ts`.
 - Dec 24, 18:12 UTC — The plain layer below a skirt or dress is dark like the inside of the skirt (`LINING` in `src/render/BaseLayer.ts`, also in the export).
   Skirts of a photo no longer count as covering the legs: `betweenLegs` in `src/wardrobe/scan.ts` looks for cloth between the thighs. Test: `tests/wardrobe/skirt.test.ts`.
+- Dec 24, 18:28 UTC — Skin that a mask, a bracelet or a sleeve hides stands in the light of the skin around it (`src/bake/beyond.ts`): no pale patch with a
+  sharp border any more (014). The hem of a mask shines on the skin beside it, so masks cover three millimetres more than glasses do (`HEMMED` in `src/photo/covers.ts`).
+  Texels on the edge of two triangles were painted twice, which drew faint lines in the highlights. `tools/lab/skinonly.ts` paints the skin of a finished scan
+  again in a minute, `tools/lab/skinview.ts` shows it in seconds without a browser. `docs/ARCHITECTURE.md` and `docs/PHOTO.md` describe the code as it is now.
