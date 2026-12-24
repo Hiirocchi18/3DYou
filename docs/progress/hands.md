@@ -4,9 +4,13 @@
 classes of the photo at the places of the fingers, `tuckHand` bends the arm until every part of the hand lies in front of the body where
 the photo shows skin and below its surface where it shows cloth. Crossed arms rest on each other (`CROSSED` in `src/fit/body.ts`).
 
+Hands that are seen lie where the photo shows them: `settleHand` moves the whole arm until all 21 marks fit (before, only the wrist of the
+body fit counted, which was 2 to 10 cm off), with fingers drawn beside the hand moved onto its skin (`onSkin`). Looked at on all twelve from
+close by, as bare meshes.
+
 **In the middle of:** looking at 017, 000 and 145 in finished avatars, then fingers of all twelve.
 
-**Left:** fingers in the pose of the photo, hands that hold something, the step in the upper arm of 174.
+**Left:** the same in finished avatars, the step in the upper arm of 174.
 
 **Good to know**
 

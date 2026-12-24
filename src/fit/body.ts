@@ -13,7 +13,7 @@ import { pixelsPerMetre } from '@/photo/scale'
 import { signedDistance } from './evidence'
 import { Human, placeOf, project, skinPoints, type HumanState } from './human'
 import { handsInFront, ON_ARM, startPose, toCamera } from './start'
-import { isTucked, tuckHand } from './tuck'
+import { isTucked, settleHand, tuckHand } from './tuck'
 
 export interface BodyFit {
   human: Human
@@ -486,11 +486,12 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
     x = levenbergMarquardt(residuals, x, total, { steps, lower, upper, maxIterations: round.iterations, damping: 1e-2, tolerance: 1e-4 }).x
   })
   const state = human.evaluate(x)
-  if (tucked.l || tucked.r) {
+  if (tucked.l || tucked.r || hands.l || hands.r) {
     const { rig, shape, world } = state
     const posed = new Float32Array(SKIN_VERTS * 3)
     skinPoints(model.shape(shape), model.skinBones, model.skinWeights, state.matrices, posed)
-    for (const side of ['l', 'r'] as const) if (tucked[side]) tuckHand({ model, reading, camera, mask, rig, posed, triangles: quadTriangles(model.quads), ppm: ppm() }, world, side)
+    const input = { model, reading, camera, mask, rig, posed, triangles: quadTriangles(model.quads), ppm: ppm() }
+    for (const side of ['l', 'r'] as const) (tucked[side] ? tuckHand : settleHand)(input, world, side)
     state.matrices.set(skinMatrices(rig, world))
   }
   return { human, x, state, camera, ppm: ppm(), mask }
