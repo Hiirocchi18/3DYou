@@ -92,3 +92,6 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   `skinTrust` in `src/fit/skin.ts`): its border was a straight line across arms, chest and coats. Pictures follow with the next rebuild.
 - Dec 24, 14:03 UTC — Legs and feet outside the photo get plain jeans and sneakers from the wardrobe instead of staying bare
   (`firstOutfit` in `src/scan/outfit.ts`, test beside it).
+- Dec 24, 14:13 UTC — The spike at the right elbow of 174 came from the left one: unseen skin is copied from the other side, and a joint that is
+  bent far asks for skin that the bones have lost. Such places no longer tell anything about the straight joint (`firmness`, `BENT` in
+  `src/fit/skin.ts`). Measured with `tools/lab/elbow.ts`: largest shift 39 to 20 mm, and the outline of the arm is smooth.

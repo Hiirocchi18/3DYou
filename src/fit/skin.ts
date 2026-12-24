@@ -150,7 +150,7 @@ export function fitSkin({ model, rest, posed, expression, matrices, triangles, c
   for (let i = 0; i < SKIN_VERTS * 3; i++) residual[i] = relaxed[i] - units[i] - rest[i]
   if (kept) for (let i = 0; i < SKIN_VERTS * 3; i++) residual[i] *= 1 - kept[(i / 3) | 0]
   const rims = OPENINGS.map((ring) => ring.map((id) => rimOf(model, id)))
-  completeResidual(model, residual, seen, rest, face ? rims.flat() : [])
+  completeResidual(model, residual, seen, rest, face ? rims.flat() : [], firmness(model, matrices))
   if (kept) return { seen, residual, expression: face && !mouth ? shut(expression) : expression }
   const corners = { l: [rimOf(model, 362), rimOf(model, 263)], r: [rimOf(model, 133), rimOf(model, 33)] } satisfies SeatInput['corners']
   const nose = rimOf(model, 2)
@@ -181,15 +181,39 @@ function rimOf({ faceIds, faceWeights }: BodyModel, id: number): number {
   return faceIds[id * 3 + best]
 }
 
-/** Fills unseen skin from its mirror side and calms the rest. Around the `rims` of eyes and mouth the landmarks have the last word. */
-function completeResidual(model: BodyModel, residual: Float32Array, seen: Float32Array, rest: Float32Array, rims: number[]): void {
+/**
+ * How much of its width the skin keeps in this pose: less than 1 where a joint is bent, because its two bones carry the skin
+ * to different sides and meet half way.
+ */
+function firmness({ skinBones, skinWeights }: BodyModel, matrices: ArrayLike<number>): Float32Array {
+  const m = new Float64Array(9)
+  return Float32Array.from({ length: SKIN_VERTS }, (_, v) => {
+    m.fill(0)
+    for (let j = v * 4; j < v * 4 + 4; j++) for (let k = 0; k < 9; k++) m[k] += skinWeights[j] * matrices[skinBones[j] * 16 + k + ((k / 3) | 0)]
+    return Math.sqrt(Math.max(0, m[0] * (m[4] * m[8] - m[5] * m[7]) - m[3] * (m[1] * m[8] - m[2] * m[7]) + m[6] * (m[1] * m[5] - m[2] * m[4])))
+  })
+}
+
+/** Rows of vertices around a bent joint whose shape says nothing about the other side: about ten centimetres. */
+const BENT = 8
+
+/**
+ * Fills unseen skin from its mirror side and calms the rest. Around the `rims` of eyes and mouth the landmarks have the last word.
+ * At a joint that is bent far the photo asks for skin that the bones have lost: this tells nothing about the straight joint
+ * on the other side, and not all of it is kept for other poses.
+ */
+function completeResidual(model: BodyModel, residual: Float32Array, seen: Float32Array, rest: Float32Array, rims: number[], firm: Float32Array): void {
+  for (let i = 0; i < SKIN_VERTS * 3; i++) residual[i] *= Math.min(1, firm[(i / 3) | 0])
   const edges = edgesOf(model.quads, rest, SKIN_VERTS)
+  // the photo pulls at the skin around such a joint as well
+  let straight = firm.map((f) => smoothstep(0.8, 0.96, f))
+  for (let ring = 0; ring < BENT; ring++) straight = straight.map((f, v) => { for (let j = edges.start[v]; j < edges.start[v + 1]; j++) f = Math.min(f, straight[edges.list[j]] + 1 / BENT); return f })
   const planes = new Planes()
   const flat = new Float32Array(SKIN_VERTS * 3)
   for (let i = 0; i < SKIN_VERTS; i++) {
     const m = model.mirror[i]
     const own = seen[i]
-    const other = m < SKIN_VERTS ? seen[m] : 0
+    const other = m < SKIN_VERTS ? seen[m] * Math.min(1, straight[m]) : 0
     const target = [0, 1, 2].map((c) => residual[i * 3 + c])
     let trust = own
     if (other > own) {
