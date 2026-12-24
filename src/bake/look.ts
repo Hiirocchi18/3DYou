@@ -125,6 +125,19 @@ function withoutScraps({ roll, known, firm, label, own, lab: fine, paint }: Look
     const lab = fine.slice()
     for (const i of mine) lab.set(linearToLab(calm[0][i] / amount[i], calm[1][i] / amount[i], calm[2][i] / amount[i]), i * 3)
     const usual = [0, 1, 2].map((k) => mine.map((i) => lab[i * 3 + k]).sort((a, b) => a - b)[mine.length >> 1])
+    // white cloth in the blue shade of hair or of a strap is still white
+    if (usual[0] > 78 && Math.hypot(usual[1], usual[2]) < 14) {
+      const blue = mine.filter((i) => lab[i * 3] < usual[0] - 14 && usual[2] - lab[i * 3 + 2] > 5)
+      if (blue.length < SCRAP * mine.length) {
+        const white = [0, 1, 2].map((k) => mine.map((i) => own[i * 3 + k]).sort((a, b) => a - b)[mine.length >> 1])
+        for (const i of blue) {
+          for (let k = 0; k < 3; k++) own[i * 3 + k] *= white[k] / Math.max(0.02, calm[k][i] / amount[i])
+          const now = linearToLab(own[i * 3], own[i * 3 + 1], own[i * 3 + 2])
+          fine.set(now, i * 3)
+          lab.set(now, i * 3)
+        }
+      }
+    }
     const odd = new Uint8Array(known.length)
     // worn denim turns white, and that is no stain
     const denim = usual[2] < -8 && usual[2] < 1.3 * usual[1]

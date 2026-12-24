@@ -2,6 +2,9 @@
 import type { FittedGarment, ScanGarment } from '@/avatar/types'
 import type { OutfitItem } from '@/avatar/spec'
 import { TORN } from '@/bake/lit'
+import { BONE } from '@/body/skeleton'
+import { smoothstep } from '@/core/linalg'
+import { triangulate } from '@/core/mesh'
 import { bind, line } from './build'
 import { metresPerUv, type ClothMesh, type Sheet } from './cloth-mesh'
 import { cutAlong } from './draft'
@@ -10,6 +13,7 @@ import { foldHems } from './hems'
 import { hiddenSkin } from './layers'
 import { clothOf } from './prints'
 import { clothNormals, pushOut, touch } from './tailor'
+import { contactTree } from './tree'
 
 /** Everything of a photo garment that fitting needs. The pictures stay with the caller. */
 export interface ScanShape extends Omit<ScanGarment, 'maps'> {
@@ -93,6 +97,40 @@ function hemmed(mesh: ClothMesh, cover: Float32Array, torn: Uint8Array, form: Fo
   return { mesh: { positions: cloth.positions, normals: clothNormals(cloth.positions, cloth.indices), uvs: cloth.uvs, indices: cloth.indices, bones, weights, shade: cloth.occlusion, bindIds: ids, bindWeights }, torn: open }
 }
 
+/** Bones of the shoulders, and how far straps lie above the skin there, in metres. */
+const SHOULDER = new Set(['clavicle_l', 'clavicle_r', 'neck_01', 'neck_02', 'upperarm_l', 'upperarm_r'].map((name) => BONE[name]))
+const STRAP = 0.0025
+
+/**
+ * The form smooths the hollows between neck and arm, and straps would float a centimetre above the skin there. Tops
+ * without sleeves lie on the shoulders themselves.
+ */
+function lowerStraps(positions: Float32Array, { bones, weights }: ScanShape, form: Form): void {
+  let sleeve = 0
+  for (let v = 0; v < bones.length; v += 4) if (bones[v] === BONE.upperarm_l || bones[v] === BONE.upperarm_r) sleeve++
+  if (sleeve > 0.05 * (bones.length / 4)) return
+  const skin = contactTree(form.base, triangulate(form.plan.quads))
+  const { restTree } = form
+  for (let v = 0; v < positions.length / 3; v++) {
+    let share = 0
+    for (let k = 0; k < 4; k++) if (SHOULDER.has(bones[v * 4 + k])) share += weights[v * 4 + k]
+    const [x, y, z] = [positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]]
+    if (share < 0.05 || !restTree.closest(x, y, z, 0.02)) continue
+    // only what lies on the form already
+    const near = 1 - smoothstep(0.004, 0.015, Math.hypot(restTree.dx, restTree.dy, restTree.dz))
+    if (!near || !skin.closest(x, y, z, 0.03)) continue
+    const height = skin.dx * skin.nx + skin.dy * skin.ny + skin.dz * skin.nz
+    if (height <= STRAP) continue
+    const k = near * smoothstep(0.05, 0.5, share) * (1 - STRAP / height)
+    positions[v * 3] -= skin.dx * k
+    positions[v * 3 + 1] -= skin.dy * k
+    positions[v * 3 + 2] -= skin.dz * k
+  }
+}
+
+/** Skin this far outside of the cloth still belongs under it, in metres: the body was measured without its clothes. */
+const POKE = 0.012
+
 export function buildScan(source: ScanShape, form: Form, ease = 0): FittedGarment {
   const { bindIds, bindWeights, offsets, indices } = source
   const positions = new Float32Array(offsets.length)
@@ -105,6 +143,7 @@ export function buildScan(source: ScanShape, form: Form, ease = 0): FittedGarmen
       positions[i + c] = x
     }
   pushOut(positions, form.restTree, 0.002)
+  if (source.slot === 'top' || source.slot === 'dress') lowerStraps(positions, source, form)
   const whole: ClothMesh = { positions, normals: clothNormals(positions, indices), uvs: source.uvs, indices, bones: source.bones, weights: source.weights, shade: new Float32Array(positions.length / 3), bindIds, bindWeights }
   const { mesh, torn } = hemmed(whole, source.cover, source.torn, form)
   const cloth = clothOf(source.slot === 'shoes' ? 'leather' : source.slot === 'bottom' ? 'twill' : 'jersey')
@@ -114,7 +153,7 @@ export function buildScan(source: ScanShape, form: Form, ease = 0): FittedGarmen
   return {
     id: source.id, slot: source.slot, layer: source.layer,
     parts: [{ id: 'main', label: source.label, mesh, fabric, color: '#ffffff', twoSided: true, exposed: source.exposed }],
-    hides: hiddenSkin(form, [torn.includes(1) ? { positions: mesh.positions, indices: mesh.indices.filter((_, i) => !torn[mesh.indices[i - (i % 3)]] && !torn[mesh.indices[i - (i % 3) + 1]] && !torn[mesh.indices[i - (i % 3) + 2]]) } : mesh]),
+    hides: hiddenSkin(form, [torn.includes(1) ? { positions: mesh.positions, indices: mesh.indices.filter((_, i) => !torn[mesh.indices[i - (i % 3)]] && !torn[mesh.indices[i - (i % 3) + 1]] && !torn[mesh.indices[i - (i % 3) + 2]]) } : mesh], 0.045, 2, POKE),
     covers: { top: source.slot === 'top' || dress, bottom: source.slot === 'bottom' },
   }
 }

@@ -148,12 +148,25 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
 /** Cells between a bare arm and the edge of a sleeveless top. */
 const ARMHOLE = 12
 
-/** A top without sleeves ends a little before the arm, on the hidden side as well. */
-export function openArms({ roll: { columns: W, rows: H, triangle }, known }: Look, { label }: Back, arms: [Back, Back]): void {
-  const bare = arms.map(({ label: l }) => {
+/** Whether each arm is bare from the shoulder on. */
+export function bareArms(arms: Pick<Back, 'label'>[]): boolean[] {
+  return arms.map(({ label: l }) => {
     const top = l.subarray(0, l.length / 5).filter((v) => v > -2)
     return top.length > 50 && top.filter((v) => v < 0).length > 0.8 * top.length
   })
+}
+
+/** An arm in front of the chest catches a little of the top beside it, which would become a cuff on the bare arm. */
+export function withoutCuffs({ known, firm }: Pick<Look, 'known' | 'firm'>, { label }: Pick<Back, 'label'>, garments: Set<number>): void {
+  for (let i = 0; i < label.length; i++) {
+    if (!garments.has(label[i])) continue
+    label[i] = -1
+    known[i] = firm[i] = 0
+  }
+}
+
+/** Sleeveless clothes end a little before the armhole. */
+export function openArms({ roll: { columns: W, rows: H, triangle }, known }: Look, { label }: Back, bare: boolean[]): void {
   if (!bare[0] && !bare[1]) return
   const hole = new Float32Array(W * H)
   for (let c = 0; c < W; c++) {
@@ -167,6 +180,91 @@ export function openArms({ roll: { columns: W, rows: H, triangle }, known }: Loo
   }
   const near = blur(hole, W, H, ARMHOLE >> 1)
   for (let i = 0; i < label.length; i++) if (near[i] > 0.02 && label[i] >= 0 && !known[i]) label[i] = -1
+}
+
+/** Largest patch of skin that a garment may enclose, in cells. */
+const PEEP = 4000
+
+/**
+ * A forearm in front of the belly leaves its skin on the cloth when the measured arm lies a little beside the one
+ * in the photo. Skin in the midst of one garment is such a trace, and the cloth goes on there.
+ */
+export function withoutPeeps({ roll: { columns: W, rows: H, triangle }, known, firm }: Pick<Look, 'roll' | 'known' | 'firm'>, { label, tone }: Pick<Back, 'label' | 'tone'>, usual: number[][]): void {
+  const seen = new Uint8Array(W * H)
+  for (let s = 0; s < W * H; s++) {
+    if (seen[s] || triangle[s] < 0 || label[s] !== -1) continue
+    seen[s] = 1
+    const group = [s]
+    let around = -2
+    let open = false
+    for (let k = 0; k < group.length; k++) {
+      const i = group[k]
+      const c = i % W
+      if (i < W || i >= W * (H - 1)) open = true
+      for (const j of [i - c + ((c + 1) % W), i - c + ((c + W - 1) % W), i - W, i + W]) {
+        if (j < 0 || j >= W * H || seen[j]) continue
+        if (triangle[j] < 0) open = true
+        else if (label[j] === -1) {
+          seen[j] = 1
+          group.push(j)
+        } else if (around === -2 || around === label[j]) around = label[j]
+        else open = true
+      }
+    }
+    if (open || around < 0 || group.length > PEEP) continue
+    for (const i of group) {
+      label[i] = around
+      known[i] = firm[i] = 0
+      tone.set(usual[around], i * 3)
+    }
+  }
+}
+
+/** Least and greatest width of a strap on the shoulder in metres, and the cells over which a back without sleeves narrows towards it. */
+const STRAP = [0.026, 0.045]
+const NARROW = 45
+
+/**
+ * A photo from the front shows a strap up to the ridge of the shoulder, where it would end in a spike. It goes on over
+ * the ridge as far from the neck as it came, and the back narrows towards it. `aside` is the distance of every cell
+ * from the middle of the body, in metres.
+ */
+export function straps({ roll: { columns: W, rows: H, triangle }, known, firm }: Pick<Look, 'roll' | 'known' | 'firm'>, { label, tone }: Pick<Back, 'label' | 'tone'>, usual: number[][], aside: Float32Array, bare: boolean[]): void {
+  for (const side of [0, 1]) {
+    // the left arm of the person is on the right half
+    if (!bare[1 - side]) continue
+    const [from, to] = [side * (W >> 1), (side + 1) * (W >> 1)]
+    let [armhole, row, garment] = [0, H, -1]
+    for (let r = 0; r < H >> 1; r++)
+      for (let c = from; c < to; c++) {
+        const i = r * W + c
+        if (!armhole && r > 0 && triangle[i] < 0 && triangle[i - W] >= 0) armhole = r
+        if (row === H && known[i] && label[i] >= 0) [row, garment] = [r, label[i]]
+      }
+    // a top without straps ends below
+    if (!armhole || row > armhole + 16) continue
+    const across: number[] = []
+    for (let r = row; r < Math.min(H, row + 24); r++) for (let c = from; c < to; c++) if (known[r * W + c] && label[r * W + c] === garment) across.push(aside[r * W + c])
+    across.sort((a, b) => a - b)
+    const outside = across[Math.floor(across.length * 0.9)]
+    const half = Math.min(STRAP[1], Math.max(STRAP[0], outside - across[Math.floor(across.length * 0.1)])) / 2
+    const middle = outside - half
+    // where the back begins
+    let nape = H
+    for (let r = 0; r < row + NARROW && nape === H; r++) for (let c = from; c < to; c++) if (!known[r * W + c] && label[r * W + c] === garment && Math.abs(aside[r * W + c] - middle) < half) nape = r
+    for (let r = 0; r < Math.min(H, row + NARROW); r++)
+      for (let c = from; c < to; c++) {
+        const i = r * W + c
+        const off = aside[i] - middle
+        // where the shoulder of the photo is lower than the measured one, skin shows above the end of the strap
+        if (triangle[i] < 0 || (known[i] && (label[i] >= 0 || r > row || Math.abs(off) >= half))) continue
+        known[i] = firm[i] = 0
+        if (Math.abs(off) < half && label[i] < 0 && r <= Math.max(row, nape) + 4) {
+          label[i] = garment
+          tone.set(usual[garment], i * 3)
+        } else if (label[i] === garment && off > half + 0.05 * (Math.max(0, r - row) / NARROW) ** 2) label[i] = -1
+      }
+  }
 }
 
 /** A boot has no gap below its upper edge. */

@@ -1,6 +1,6 @@
 /** The resting shape of the clothes: folds that run on around the back, sleeves that stay slim. */
 import { smoothstep } from '@/core/linalg'
-import { ARM_L, ARM_R, edgesOfShell, isArm, isLeg, normalsOf } from '@/fit/shell'
+import { ARM_L, ARM_R, edgesOfShell, isArm, isLeg, normalsOf, TRUNK } from '@/fit/shell'
 import type { Back } from './back'
 import type { ClothesBake } from './clothes'
 import { blur, type Look } from './look'
@@ -71,7 +71,7 @@ const LOOSE = 0.003
  * Cloth that hangs from a bent elbow in the photo must not turn into a sack when the arm is straight, a bag beside the
  * forearm must not blow up its sleeve, and tights lie on the leg.
  */
-export function slim({ shell, body, outer, looks, unrolled }: Pick<ClothesBake, 'shell' | 'body' | 'outer' | 'looks' | 'unrolled'>, backs: Back[], tights: number): Float32Array {
+export function slim({ shell, body, outer, looks, unrolled }: Pick<ClothesBake, 'shell' | 'body' | 'outer' | 'looks' | 'unrolled'>, backs: Back[], tights: number, bare: boolean[] = [false, false]): Float32Array {
   const off = (v: number) => Math.hypot(outer[v * 3] - body[v * 3], outer[v * 3 + 1] - body[v * 3 + 1], outer[v * 3 + 2] - body[v * 3 + 2])
   const most = new Float32Array(shell.count).fill(Infinity)
   // both sleeves of a garment are cut alike, so the slimmer one tells how wide the other one may be
@@ -102,6 +102,7 @@ export function slim({ shell, body, outer, looks, unrolled }: Pick<ClothesBake, 
       most[v] = SLEEVE
     }
   }
+  if (bare[0] || bare[1]) hugEdges({ shell, looks, unrolled }, backs[TRUNK].label, bare, most)
   const out = outer.slice()
   for (let v = 0; v < shell.count; v++) {
     const l = off(v)
@@ -110,6 +111,30 @@ export function slim({ shell, body, outer, looks, unrolled }: Pick<ClothesBake, 
     for (let c = 0; c < 3; c++) out[v * 3 + c] = body[v * 3 + c] + (outer[v * 3 + c] - body[v * 3 + c]) * k
   }
   return out
+}
+
+/** How far the edges of a sleeveless top stand off, in metres, and how wide such an edge is, in cells. */
+const EDGE = 0.003
+const HUG = 14
+
+/** Neckline and armholes of a sleeveless top lie on the skin: hair on the shoulders blows up what the photo measures there. */
+function hugEdges({ shell, looks, unrolled }: Pick<ClothesBake, 'shell' | 'looks' | 'unrolled'>, label: Int8Array, bare: boolean[], most: Float32Array): void {
+  const { roll } = looks[TRUNK]
+  const { columns: W, rows: H, triangle } = roll
+  const skin = blur(Float32Array.from(label, (l, i) => (triangle[i] < 0 || l < 0 ? 1 : 0)), W, H, HUG >> 1)
+  // straps lie on the shoulder with their whole width
+  let shoulder = 0
+  while (shoulder < H >> 1 && !triangle.subarray(shoulder * W, (shoulder + 1) * W).some((t, c) => t < 0 && shoulder > 20 && triangle[(shoulder - 20) * W + c] >= 0)) shoulder++
+  for (let t = 0; t < shell.partOf.length; t++) {
+    if (shell.partOf[t] !== TRUNK) continue
+    for (let k = 0; k < 3; k++) {
+      const [c, r] = [unrolled.corners[(t * 3 + k) * 2], unrolled.corners[(t * 3 + k) * 2 + 1]]
+      // the left arm of the person is on the right half
+      if (r > H * 0.45 || !bare[((c % W) + W) % W >= W / 2 ? 0 : 1]) continue
+      const near = Math.max(smoothstep(0.02, 0.45, skin[cellAt(roll, c, r)]), 1 - smoothstep(shoulder, shoulder + HUG, r))
+      if (near > 0) most[shell.triangles[t * 3 + k]] = EDGE / near ** 2
+    }
+  }
 }
 
 /** How far a sleeve stands off per ring of rows, everywhere and only as far as the photo shows it, with gaps filled. */

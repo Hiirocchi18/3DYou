@@ -7,7 +7,7 @@ import type { ScanGarment } from '@/avatar/types'
 import type { FoundGarment } from '@/fit/garments'
 import { ARM_L, ARM_R, FOOT_L, FOOT_R, isLeg, LEG_L, LEG_R, SEAT, TRUNK, type Shell } from '@/fit/shell'
 import type { Crop } from '@/photo/types'
-import { backOf, closeBoots, emptyBack, openArms, usualTones, type Back } from './back'
+import { backOf, bareArms, closeBoots, emptyBack, openArms, straps, usualTones, withoutCuffs, withoutPeeps, type Back } from './back'
 import { levelHem, seamOf } from './borders'
 import { cutsOf, seatOf } from './cuts'
 import type { Look } from './look'
@@ -59,7 +59,12 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
     const [trunk, left, right] = [TRUNK, LEG_L, LEG_R].map((part) => ({ look: looks[part], back: backs[part] }))
     levelHem(trunk, [left, right], seamOf(input.shell, unrolled), (a, b) => garments[a].layer > garments[b].layer)
   }
-  openArms(looks[TRUNK], backs[TRUNK], [backs[ARM_L], backs[ARM_R]])
+  const bare = bareArms([backs[ARM_L], backs[ARM_R]])
+  const tops = new Set(garments.flatMap((g, index) => (g.slot === 'top' || g.slot === 'dress' ? [index] : [])))
+  bare.forEach((yes, n) => yes && withoutCuffs(looks[ARM_L + n], backs[ARM_L + n], tops))
+  openArms(looks[TRUNK], backs[TRUNK], bare)
+  if (bare[0] || bare[1]) straps(looks[TRUNK], backs[TRUNK], usual, placesOf(looks[TRUNK].roll, input, input.body, 0).map(Math.abs), bare)
+  withoutPeeps(looks[TRUNK], backs[TRUNK], usual)
   backs.forEach((back, part) => {
     const look = looks[part]
     fills[part] = look.known.length > 1 ? compose(look, back) : emptyFill(1)
@@ -76,7 +81,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   const seat = seatOf(looks[SEAT].roll, [LEG_L, LEG_R].map((part) => ({ part, roll: looks[part].roll, back: backs[part], fill: fills[part] })))
   backs[SEAT] = seat.back
   fills[SEAT] = seat.fill
-  const folded = closed({ ...input, outer: slim(input, backs, tights) }, backs, fills)
+  const folded = closed({ ...input, outer: slim(input, backs, tights, bare) }, backs, fills)
   const points = shoe < 0 ? folded : shoesOn(input, folded)
   const cuts = garments.map((g, index) => cutsOf(index, g, garments, backs, fills, unrolled, looks, input.shell.crotch))
   const { shoes, light } = input
@@ -106,9 +111,10 @@ function sleevesOf(looks: Look[]): number {
   return Math.max(-1, a === b || b === -2 ? a : a === -2 ? b : -1)
 }
 
-/** Height at rest of every cell. */
-function heightsOf({ triangle, b1, b2 }: Roll, { shell, outer }: ClothesBake): Float32Array {
-  const y = (t: number, k: number) => outer[shell.triangles[t * 3 + k] * 3 + 1]
-  return Float32Array.from(triangle, (t, i) => (t < 0 ? 0 : (1 - b1[i] - b2[i]) * y(t, 0) + b1[i] * y(t, 1) + b2[i] * y(t, 2)))
+/** One coordinate of every cell at rest. */
+function placesOf({ triangle, b1, b2 }: Roll, { shell }: ClothesBake, points: Float32Array, axis: 0 | 1 | 2): Float32Array {
+  const at = (t: number, k: number) => points[shell.triangles[t * 3 + k] * 3 + axis]
+  return Float32Array.from(triangle, (t, i) => (t < 0 ? 0 : (1 - b1[i] - b2[i]) * at(t, 0) + b1[i] * at(t, 1) + b2[i] * at(t, 2)))
 }
 
+const heightsOf = (roll: Roll, input: ClothesBake) => placesOf(roll, input, input.outer, 1)
