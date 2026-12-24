@@ -1,6 +1,6 @@
 /** Turns the cells of a garment into a mesh with its own texture. */
 import type { ScanGarment, SurfaceMaps } from '@/avatar/types'
-import { linearToSrgb, rgba } from '@/core/image'
+import { linearToLab, linearToSrgb, rgba } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
 import { vertexNormals } from '@/core/mesh'
 import { rasterTriangles } from '@/core/raster'
@@ -9,11 +9,13 @@ import { normalsOf, type Shell } from '@/fit/shell'
 import type { Back } from './back'
 import type { ClothesBake } from './clothes'
 import type { Cut } from './cuts'
+import { threadAt } from './fray'
 import { lightMap } from './glow'
 import type { Look } from './look'
 import { reliefMap } from './relief'
 import { between, pick, type Sample } from './sample'
 import { grow } from './skin'
+import { TORN } from './lit'
 import { CELL, cellAt } from './unroll'
 
 /** How much deeper cloth lies below other garments, in metres. */
@@ -34,9 +36,12 @@ export function sew(input: ClothesBake, garment: FoundGarment, cuts: Cut[], back
   const mine: number[] = []
   for (let t = 0; t < partOf.length; t++) {
     const { roll } = looks[partOf[t]]
-    const { mask } = cuts[partOf[t]]
+    const { mask, fray } = cuts[partOf[t]]
     let some = 0
-    for (let k = 0; k < 3; k++) some = Math.max(some, mask[cellAt(roll, corners[(t * 3 + k) * 2], corners[(t * 3 + k) * 2 + 1])])
+    for (let k = 0; k < 3; k++) {
+      const i = cellAt(roll, corners[(t * 3 + k) * 2], corners[(t * 3 + k) * 2 + 1])
+      some = Math.max(some, mask[i], fray?.zone[i] ?? 0)
+    }
     if (some > 0.05) mine.push(t)
   }
   if (mine.length < 40) return null
@@ -139,7 +144,11 @@ export function sew(input: ClothesBake, garment: FoundGarment, cuts: Cut[], back
     color.data[o] = toByte(sum0 / weight)
     color.data[o + 1] = toByte(sum1 / weight)
     color.data[o + 2] = toByte(sum2 / weight)
-    const byte = Math.round(255 * Math.min(1, Math.max(0, between(cut.mask, roll.columns, roll.rows, c, r))))
+    let byte = Math.round(255 * Math.min(1, Math.max(0, between(cut.mask, roll.columns, roll.rows, c, r))))
+    if (cut.fray?.zone[i]) {
+      const [l, a, b] = linearToLab(sum0 / weight, sum1 / weight, sum2 / weight)
+      byte = Math.max(TORN, Math.round(255 * threadAt(cut.fray, l, a, b)))
+    }
     color.data[o + 3] = byte
     if (byte > most[n]) most[n] = byte
   })

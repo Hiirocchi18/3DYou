@@ -301,7 +301,7 @@ export function tidy(best: Uint8Array, pixels: number[], at: Int32Array, size: n
         }
       }
     const most = beside.indexOf(Math.max(...beside))
-    const cutOff = own === TOP && island.length > 30 && island.every((j) => high[pixels[j]] > hem - 0.02)
+    const cutOff = own === TOP && island.length > 30 && island.filter((j) => high[pixels[j]] > 0 && high[pixels[j]] < hem - 0.02).length < 0.1 * island.length
     if (beside[most] > 0 && !cutOff && island.length < 0.12 * total[own]) for (const j of island) best[j] = most
   }
 }

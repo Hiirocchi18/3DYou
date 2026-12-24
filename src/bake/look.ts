@@ -37,6 +37,8 @@ export interface Look {
   /** Colour (linear) that the cloth has here whatever the cells around say, and how much of it: stripes. And the garment they belong to. */
   paint?: Float32Array
   painted?: number
+  /** Number of the garment plus one at the frayed rims and in the holes of torn cloth. */
+  torn?: Uint8Array
   /** Light that falls on the place in the photo. */
   lit: Float32Array
   /** The light in which the avatar is drawn there: what the photo's light gives a surface that faces the same way. */
@@ -118,11 +120,14 @@ function withoutScraps({ roll, known, firm, label, lab, paint }: Look): void {
     if (g < 0 || mine.length < 500) continue
     const usual = [0, 1, 2].map((k) => mine.map((i) => lab[i * 3 + k]).sort((a, b) => a - b)[mine.length >> 1])
     const odd = new Uint8Array(known.length)
+    // worn denim turns white, and that is no stain
+    const denim = usual[2] < -8 && usual[2] < 1.3 * usual[1]
     // other light makes cloth brighter or darker, but hardly gives it another colour
     for (const i of mine) {
-      const colour = Math.hypot(lab[i * 3 + 1] - usual[1], lab[i * 3 + 2] - usual[2])
+      const worn = denim ? Math.min(1, Math.max(0, (lab[i * 3 + 1] * usual[1] + lab[i * 3 + 2] * usual[2]) / (usual[1] ** 2 + usual[2] ** 2))) : 1
+      const colour = Math.hypot(lab[i * 3 + 1] - worn * usual[1], lab[i * 3 + 2] - worn * usual[2])
       // dark cloth beside a bag: what lies in front of it is paler
-      if (colour > 14 || (usual[0] < 40 && lab[i * 3] > usual[0] + 10 && colour > 4)) odd[i] = 1
+      if (colour > 14 || (!denim && usual[0] < 40 && lab[i * 3] > usual[0] + 10 && colour > 4)) odd[i] = 1
     }
     const seen = new Uint8Array(known.length)
     for (const start of mine) {

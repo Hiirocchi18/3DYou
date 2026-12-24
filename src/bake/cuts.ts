@@ -2,6 +2,7 @@
 import type { FoundGarment } from '@/fit/garments'
 import { isFoot, LEG_L, LEG_R, TRUNK } from '@/fit/shell'
 import { emptyBack, type Back } from './back'
+import { frayOf, type Fray } from './fray'
 import { blur, type Look } from './look'
 import { emptyFill, type Fill } from './quilt'
 import { CELL, rowAt, type Roll, type Unrolled } from './unroll'
@@ -22,6 +23,8 @@ export interface Cut {
   as: Int32Array
   /** How much of the cloth around each cell is there, 0 to 1. The garment ends at a half. */
   mask: Float32Array
+  /** Torn places, where each pixel decides what is cloth. */
+  fray?: Fray | null
 }
 
 function copyFill(f: Fill): Fill {
@@ -63,8 +66,29 @@ export function cutsOf(index: number, garment: FoundGarment, all: FoundGarment[]
   // below a dress or a long top it reaches the waist on the seat
   if (garment.slot === 'bottom' && (unrolled.skirt?.garment ?? index) === index) raise(index, above, cuts, backs, fills, looks, crotch)
   for (const [part, i, from] of tones) cuts[part].as[i] = from
-  cuts.forEach((cut, part) => finish(cut, looks[part], fills[part]))
+  cuts.forEach((cut, part) => {
+    finish(cut, looks[part], fills[part])
+    if (garment.slot !== 'shoes') tear(cut, looks[part], backs[part].label, index)
+  })
   return cuts
+}
+
+/** Torn places show their own picture, frayed rims included. */
+function tear(cut: Cut, look: Look, label: Int8Array, index: number): void {
+  cut.fray = cut.cover.includes(1) ? frayOf(look, label, index) : null
+  if (!cut.fray) return
+  const { columns: W } = look.roll
+  look.torn ??= new Uint8Array(look.known.length)
+  const { fill, as } = cut
+  for (let i = 0; i < label.length; i++) {
+    if (!cut.fray.zone[i]) continue
+    look.torn[i] = index + 1
+    fill.c1[i] = i % W
+    fill.r1[i] = (i / W) | 0
+    fill.flips[i] = fill.other[i] = 0
+    fill.share[i] = 1
+    as[i] = i
+  }
 }
 
 /** Cells around which the edge of a garment is evened out. Hems are lines, not staircases. */

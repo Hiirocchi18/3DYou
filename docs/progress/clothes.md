@@ -1,14 +1,15 @@
 # Clothes
 
 **Works:** shells of the clothes in the photo, textures with the cloth's own colour, the light of the photo in a map of its own
-(`SurfaceMaps.light`, saved with the scan), stripes that run on around the limbs, closed skirts, calm backs. Hands in front of a
+(`SurfaceMaps.light`, saved with the scan), stripes that run on around the limbs, closed skirts, calm backs. Torn jeans keep their holes, white
+threads and frayed rims (`fray.ts`: every pixel decides there; alpha 64 = hole over which the mesh goes on). Hands in front of a
 thigh no longer turn jeans into a skirt (141 has legs again), a bit of a top that an arm cuts off stays the top.
 
-**In the middle of:** torn jeans (holes, white threads).
+**In the middle of:** the light at grazing places (`glow.ts`).
 
 **Still gives the avatar away (Dec 24):**
 
-1. 141: holes at the knees have no threads, the hidden side of the leg is torn as well. A last check that every dressed limb is
+1. 141: the thigh on the left is darker than in the photo. A last check that every dressed limb is
    dressed is still missing.
 2. 058: torn skirt front; red bits of the sleeve stripes on the chest; the right sleeve is cut short; the collar ends too early.
 3. 145: the jacket flap at the side is bleached with a ragged edge, a black slab fills the flank.

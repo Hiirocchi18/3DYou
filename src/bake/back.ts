@@ -7,7 +7,7 @@ import { linearToLab } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
 import { evenLabels } from './borders'
 import { blur, type Look } from './look'
-import { TRUNK } from '@/fit/shell'
+import { isArm, isLeg, TRUNK } from '@/fit/shell'
 import { CELL } from './unroll'
 
 export interface Back {
@@ -70,7 +70,8 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
     }),
   )
   const profiles = ends.map((side) => calmLabels(side.map((e) => (e ? e.label : null))))
-  const plan = matched(profiles.map(sections), H)
+  const limb = isArm(roll.part) || isLeg(roll.part)
+  const plan = matched(profiles.map((p) => sections(p, limb)), H)
   const toneAt = (e: number, r: number, g: number): End | null => {
     // a slanted hem: take the tone of this garment from the nearest row that shows it
     for (let d = 0; d < H; d++)
@@ -329,7 +330,7 @@ interface Section {
 }
 
 /** Pieces from top to bottom. Strips of less than two and a half centimetres are edges and creases, not garments. */
-function sections(profile: (number | null)[]): Section[] {
+function sections(profile: (number | null)[], limb: boolean): Section[] {
   const list: { label: number; from: number; to: number }[] = []
   profile.forEach((v, r) => {
     if (v === null) return
@@ -348,9 +349,10 @@ function sections(profile: (number | null)[]): Section[] {
     } else if (above) above.to = s.to
     else below.from = s.from
   }
-  // skin between two pieces of the same garment is the opening for an arm, not a gap that runs around
+  // skin between two pieces of the same garment is the opening for an arm or a tear, not a gap that runs around
   for (let k = 1; k + 1 < list.length; k++) {
-    if (list[k].label >= 0 || list[k - 1].label !== list[k + 1].label || list[k].to - list[k].from > 75 || list[k].from > ARMPIT) continue
+    if (list[k].label >= 0 || list[k - 1].label !== list[k + 1].label) continue
+    if (!limb && (list[k].to - list[k].from > 75 || list[k].from > ARMPIT)) continue
     list[k - 1].to = list[k + 1].to
     list.splice(k--, 2)
   }

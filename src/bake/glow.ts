@@ -26,9 +26,9 @@ export function usualGlow(looks: Look[], garment: number): [number, number, numb
 }
 
 /** The factor per cell and channel, in logs. On the hidden side it becomes the usual one. */
-export function glowOf({ roll: { columns: W, rows: H }, known, label, lit, drawn, lab }: Look, garment: number, usual: ArrayLike<number> = [0, 0, 0]): [Float32Array, Float32Array, Float32Array] | null {
+export function glowOf({ roll: { columns: W, rows: H }, known, label, lit, drawn, lab, torn }: Look, garment: number, usual: ArrayLike<number> = [0, 0, 0]): [Float32Array, Float32Array, Float32Array] | null {
   if (!drawn) return null
-  const mask = Float32Array.from(known, (k, i) => (k && label[i] === garment ? 1 : 0))
+  const mask = Float32Array.from(known, (k, i) => (k && (label[i] === garment || torn?.[i] === garment + 1) ? 1 : 0))
   if (!mask.includes(1)) return null
   // a scarf on a jumper has light of its own, which says nothing about the jumper beside it
   const tone = [0, 1, 2].map((k) => Float64Array.from(lab.filter((_, o) => o % 3 === k && mask[(o - k) / 3] > 0)).sort())
