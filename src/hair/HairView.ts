@@ -49,11 +49,6 @@ interface LayerState {
   hair: Groomed | null
 }
 
-/** Kind of the scan's own hair: 'photo' keeps what the photo showed. */
-export interface KindChoice {
-  kind?: HairKind | 'photo'
-}
-
 const LAYERS: Layer[] = ['hair', 'beard', 'brows']
 
 export class HairView {
@@ -97,7 +92,7 @@ export class HairView {
    * Shows a hair spec. Colours change with the next picture; the promise settles when the shape is on screen too.
    * It rejects when a style could not be loaded, and the hair before stays.
    */
-  setSpec(spec: HairSpec & KindChoice, scan: Scan | null): Promise<void> {
+  setSpec(spec: HairSpec, scan: Scan | null): Promise<void> {
     this.spec = structuredClone(spec)
     if (scan !== this.scan) {
       this.scan = scan
@@ -124,7 +119,7 @@ export class HairView {
     this.refresh().catch((error: unknown) => console.warn('Hair could not be fitted', error))
   }
 
-  private want(layer: Layer, id: string, strands: Strands | null, shape: HairShape, choice: KindChoice['kind'] = 'photo'): void {
+  private want(layer: Layer, id: string, strands: Strands | null, shape: HairShape, choice: HairSpec['kind'] = 'photo'): void {
     const state = this.layers[layer]
     if (id === 'none' || (id === 'photo' && !strands)) state.wanted = null
     else if (id === 'photo') state.wanted = { style: null, key: `own ${numberOf(strands!)} ${choice}`, strands, shape, ...(choice === 'photo' ? {} : { kind: choice }) }
@@ -197,16 +192,20 @@ export class HairView {
   /** Once per picture, after the skeleton has moved. `skin` holds the 56 skin matrices of the avatar. */
   update(dt: number, skin: Float32Array): void {
     const { quality } = this.stage
-    const { hair } = this.layers
     const { sim } = this
     if (sim && this.spec?.physics) {
-      if (sim.update(dt, skin)) hair.mesh.setOffsets(sim.offsets)
-    } else if (sim?.hold(skin)) hair.mesh.setOffsets(sim.offsets)
+      if (sim.update(dt, skin)) this.move(sim.offsets)
+    } else if (sim?.hold(skin)) this.move(sim.offsets)
     for (const layer of LAYERS) {
       const { mesh } = this.layers[layer]
       mesh.setKeep(KEEP[quality])
       mesh.update(skin)
     }
+  }
+
+  private move(offsets: Float32Array): void {
+    this.layers.hair.mesh.setOffsets(offsets)
+    this.stage.touch()
   }
 
   /** The hair as it looks now, at rest on the current body, for exporters. */

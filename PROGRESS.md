@@ -28,15 +28,12 @@ Handcraft). Nothing leaves the visitor's device.
 
 ## Next
 
-1. "Kind of hair" chooser (straight, wavy, curly, coily, braids, locs) in the Hair tab. The code that regrows hair is in
-   `src/hair/regrow.ts` and `src/hair/kind.ts`; the field `hair.kind` in `src/avatar/spec.ts`, its check in
-   `src/project/check.ts` and the control in `src/ui/studio/panels/HairPanel.tsx` are missing.
-2. Teeth between slightly parted lips are too bright in studio light (`src/render/HeadParts.ts`).
-3. Clear message when a mask covers the face.
-4. Closer photo of the face: run the whole way once in a browser.
-5. Interface: small screens, dark mode, keyboard and screen reader.
-6. Whole-app check with large photos, build, end-to-end test, `tools/README.md`, `docs/ARCHITECTURE.md`.
-7. Pull request. The repository has only one branch, so a pull request needs a second one as its base.
+1. Teeth between slightly parted lips are too bright in studio light (`src/render/HeadParts.ts`).
+2. Clear message when a mask covers the face.
+3. Closer photo of the face: run the whole way once in a browser.
+4. Interface: small screens, dark mode, keyboard and screen reader.
+5. Whole-app check with large photos, build, end-to-end test, `tools/README.md`, `docs/ARCHITECTURE.md`.
+6. Pull request. The repository has only one branch, so a pull request needs a second one as its base.
 
 ## Known faults
 
@@ -60,6 +57,8 @@ npm run build && node tests/e2e/studio.mjs
 
 ## Log
 
+- **Dec 24, 02:44 UTC** Hair tab: "Kind of hair" for hair from the photo (as in the photo, straight, wavy, curly, coily, braids,
+  locs), saved in projects. All test people are being rebuilt with the newest code; photo 183 now has the right pose.
 - **Dec 24, 02:40 UTC** The three builders for hair, clothes and shoes had stopped at the usage limit. Their code compiles,
   every test passes (194 without hair, 64 for hair), and all of it is committed (24ca121).
 - **Dec 23, 15:20 UTC** Larger pose network, hands as witnesses for crossed arms, camera of the photo view, `docs/PHOTO.md`.

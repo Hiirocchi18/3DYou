@@ -64,7 +64,7 @@ async function setup(): Promise<ExportSource & { acting: Performance }> {
   if (q.get('offscreen') === '1') stage.renderer.setRenderTarget(new RenderTarget(64, 64))
   const hair = new HairView(stage, model)
   hair.onScalp = (...scalp) => view.setScalp(...scalp)
-  view.setHair(hair.object)
+  view.setHair(hair.object, () => hair.strands())
   const saved = q.has('project') ? await readProject(await (await fetch(q.get('project')!)).blob()) : null
   const spec = saved?.spec ?? newAvatar()
   for (const macro of ['weight', 'height', 'frame'] as const) if (q.has(macro)) spec.body.macros[macro] = num(macro)

@@ -65,7 +65,7 @@ export function changedSpec(): AvatarSpec {
     skin: { source: 'photo', lightness: 0.1, warmth: -0.2, saturation: 0.3, smooth: 0.4, shine: 0.6, relief: 1.5, blush: 0.1, freckles: 0.2 },
     eyes: { color: '#335577', brightness: 0.6, pupil: 0.4, catchlight: 0.8 },
     makeup: { lips: { color: '#aa0000', amount: 0.5, gloss: 0.6 }, shadow: { color: '#112233', amount: 0.2 }, liner: { color: '#000001', amount: 0.3 }, lashes: 0.9, brows: { color: '#221100', amount: 0.4 } },
-    hair: { style: 'mesh:1', color: null, tips: '#ff8800', highlights: 0.3, grey: 0.2, length: -0.3, volume: 0.2, curl: 0.4, frizz: 0.1, thickness: -0.4, shine: 0.1, physics: false, beard: 'photo', brows: 'natural' },
+    hair: { style: 'mesh:1', kind: 'curly', color: null, tips: '#ff8800', highlights: 0.3, grey: 0.2, length: -0.3, volume: 0.2, curl: 0.4, frizz: 0.1, thickness: -0.4, shine: 0.1, physics: false, beard: 'photo', brows: 'natural' },
     outfit: [wear('photo:top', { ease: 0.2 }), wear('slim-jeans', { fabric: 'twill+tartan', colors: { main: '#1f3d6b' }, adjust: { hem: -0.5 } })],
     motion: { clip: 'walk-relaxed', playing: false, speed: 1.5, hands: { l: 'wave', r: null }, adjust: { head: [0.1, 0, -0.2] }, breathing: 0.2, physics: false },
     face: { expression: { jawOpen: 0.3 }, photo: 0.5, blink: false, gaze: 'ahead' },

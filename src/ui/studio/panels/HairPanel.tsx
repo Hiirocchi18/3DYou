@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import { patch, useAvatar } from '@/avatar/store'
 import type { Hex } from '@/avatar/spec'
 import { assetUrl } from '@/core/load'
-import { HAIR_STYLES, type HairStyleInfo } from '@/hair'
+import { HAIR_KINDS, HAIR_STYLES, type HairKind, type HairStyleInfo } from '@/hair'
 import { convertHairMesh } from '@/studio/hairMesh'
 import { useStudio } from '@/studio/state'
 import { HAIR_COLOURS } from '@/ui/colours'
@@ -12,6 +12,8 @@ import { useSession } from '../session'
 import { PanelHead, Tape } from './common'
 import { PhotoPiece } from './PhotoPiece'
 import css from './panels.module.css'
+
+const KINDS: Record<HairKind, string> = { straight: 'Straight', wavy: 'Wavy', curly: 'Curly', coily: 'Coily', braids: 'Braids', locs: 'Locs' }
 
 type Filter = 'all' | 'short' | 'medium' | 'long'
 let lastFilter: Filter = 'all'
@@ -79,6 +81,14 @@ export function HairPanel() {
       </Section>
       {!bald && (
         <Section title="Cut and texture">
+          {hair.style === 'photo' && (
+            <Chips
+              label="Kind of hair"
+              value={hair.kind}
+              options={[{ value: 'photo', label: 'As in the photo' }, ...HAIR_KINDS.map((kind) => ({ value: kind, label: KINDS[kind] }))]}
+              onChange={(kind) => patch('hair', { kind }, true, `kind of hair ${kind}`)}
+            />
+          )}
           <Tape section="hair" name="length" label="Length" min={-1} ends={['shorter', 'longer']} />
           <Tape section="hair" name="volume" label="Volume" min={-1} ends={['flatter', 'fuller']} />
           <Tape section="hair" name="curl" label="Curl" min={-1} ends={['straighter', 'curlier']} />

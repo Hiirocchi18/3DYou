@@ -5,6 +5,7 @@
  */
 import { averageShape, type BodyShape, type Expression } from '@/body/BodyModel'
 import type { Side } from '@/body/skeleton'
+import type { HairKind } from '@/hair/kind'
 
 /** sRGB hex colour, for example "#8a4b2f". */
 export type Hex = `#${string}`
@@ -46,6 +47,8 @@ export interface MakeupSpec {
 export interface HairSpec {
   /** 'photo', 'none' or the id of a style in the hair catalogue. */
   style: string
+  /** For the hair of the photo: 'photo' keeps it as it was read, a kind grows it again when it was read wrongly. */
+  kind: HairKind | 'photo'
   /** Null keeps the colour measured in the photo or the style's own colour. */
   color: Hex | null
   tips: Hex | null
@@ -155,7 +158,7 @@ export const newAvatar = (): AvatarSpec => ({
     lashes: 0.5,
     brows: { color: null, amount: 0 },
   },
-  hair: { style: 'short-crop', color: '#3a271b', tips: null, highlights: 0.15, grey: 0, length: 0, volume: 0, curl: 0, frizz: 0.2, thickness: 0, shine: 0.5, physics: true, beard: 'none', brows: 'photo' },
+  hair: { style: 'short-crop', kind: 'photo', color: '#3a271b', tips: null, highlights: 0.15, grey: 0, length: 0, volume: 0, curl: 0, frizz: 0.2, thickness: 0, shine: 0.5, physics: true, beard: 'none', brows: 'photo' },
   outfit: [],
   motion: { clip: 'idle', playing: true, speed: 1, hands: { l: null, r: null }, adjust: {}, breathing: 0.6, physics: true },
   face: { expression: {}, photo: 1, blink: true, gaze: 'camera' },

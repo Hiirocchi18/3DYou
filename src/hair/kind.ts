@@ -6,7 +6,8 @@ import { gaussianBlur, plane, type Plane } from '@/core/image'
 import { clamp } from '@/core/linalg'
 import type { PhotoHair } from './photoView'
 
-export type HairKind = 'straight' | 'wavy' | 'curly' | 'coily' | 'braids' | 'locs'
+export const HAIR_KINDS = ['straight', 'wavy', 'curly', 'coily', 'braids', 'locs'] as const
+export type HairKind = (typeof HAIR_KINDS)[number]
 
 export interface Texture {
   kind: HairKind

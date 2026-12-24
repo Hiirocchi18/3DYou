@@ -7,6 +7,7 @@ import type { BodyShape, Expression } from '@/body/BodyModel'
 import { BONE, BONE_COUNT, type Pose } from '@/body/skeleton'
 import { FACE_UNITS, SLIDERS } from '@/body/sliders'
 import type { Quat, Vec3 } from '@/core/vec'
+import { HAIR_KINDS } from '@/hair/kind'
 import { damaged } from './errors'
 
 type Fields = Record<string, unknown>
@@ -149,6 +150,7 @@ export function readSpec(v: unknown): AvatarSpec {
     },
     hair: {
       style: name(hair.style, start.hair.style),
+      kind: HAIR_KINDS.find((kind) => kind === hair.kind) ?? 'photo',
       color: hexOrNull(hair.color, start.hair.color),
       tips: hexOrNull(hair.tips, null),
       highlights: one(start.hair, 'highlights'),

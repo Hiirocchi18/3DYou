@@ -1,6 +1,7 @@
 /**
  * Photographs hair. Parameters:
  * style= beard= brows=  photo=key (a pack with strands from a photo at scratch/hair_<key>.pack, only when present)
+ * kind= straight|wavy|curly|coily|braids|locs grows the hair of a photo again
  * color= tips= (hex without #)  highlights= grey= length= volume= curl= frizz= thickness= shine=
  * bare=1 shows only the shade on the scalp
  * light= turn= backdrop= skin= frame= weight= height=  shot=head|face|full  orbit= lift= (degrees)  zoom=  nod= tilt= shake= (degrees)
@@ -12,7 +13,7 @@ import { newAvatar, type Hex } from '@/avatar/spec'
 import type { Performance, Scan, Strands } from '@/avatar/types'
 import { parsePack } from '@/core/pack'
 import { qAxis, qMul } from '@/core/vec'
-import { HairView } from '@/hair'
+import { HAIR_KINDS, HairView } from '@/hair'
 import { AvatarView, Stage, type Shot } from '@/render'
 import type { Quality } from '@/render/quality'
 
@@ -30,7 +31,7 @@ async function setup(q: URLSearchParams) {
   const view = new AvatarView(model, stage)
   const hair = new HairView(stage, model)
   hair.onScalp = (...scalp) => view.setScalp(...scalp)
-  view.setHair(hair.object)
+  view.setHair(hair.object, () => hair.strands())
   Object.assign(window, { stage, view, hair })
   return { stage, view, model, hair }
 }
@@ -67,7 +68,7 @@ async function draw(query: string): Promise<Record<string, number>> {
   spec.skin.source = q.get('skin') ?? 'skin-1'
   view.setLook(spec)
   const hex = (name: string) => (q.has(name) ? (`#${q.get(name)}` as Hex) : null)
-  Object.assign(spec.hair, { style: scan ? 'photo' : (q.get('style') ?? 'none'), beard: scan ? 'photo' : (q.get('beard') ?? 'none'), brows: q.get('brows') ?? 'photo', color: hex('color'), tips: hex('tips') })
+  Object.assign(spec.hair, { kind: HAIR_KINDS.find((kind) => kind === q.get('kind')) ?? 'photo', style: scan ? 'photo' : (q.get('style') ?? 'none'), beard: scan ? 'photo' : (q.get('beard') ?? 'none'), brows: q.get('brows') ?? 'photo', color: hex('color'), tips: hex('tips') })
   for (const name of ['highlights', 'grey', 'length', 'volume', 'curl', 'frizz', 'thickness', 'shine'] as const) spec.hair[name] = num(name)
   spec.hair.physics = q.get('physics') !== '0'
   const started = performance.now()
