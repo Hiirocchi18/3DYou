@@ -16,7 +16,7 @@ import { completeResidual, firmness, leanOf, type Lean } from './complete'
 import { edgesOf } from './edges'
 import { innerSkin } from './inner'
 import { linkOutline, matchSurface, outlineOf, pullInside, signedDistance, targetOf, type Target } from './evidence'
-import { settleMouth, shut } from './mouth'
+import { partLips, settleMouth, shut } from './mouth'
 import { unpose } from './patch'
 import { displace, Planes } from './register'
 import { seat, type SeatInput } from './seat'
@@ -159,6 +159,7 @@ export function fitSkin({ model, rest, posed, expression, matrices, triangles, c
   if (kept) return { seen, residual, lean, expression: face && !mouth ? shut(expression) : expression }
   const corners = { l: [rimOf(model, 362), rimOf(model, 263)], r: [rimOf(model, 133), rimOf(model, 33)] } satisfies SeatInput['corners']
   const nose = rimOf(model, 2)
+  if (face && mouth) partLips({ model, rest, residual, expression, face, camera, matrices, head: BONES.indexOf('head'), look: mouth })
   seat({ model, rest, residual, expression, iris: face && irisOf(face, camera, model, posed), corners, nose, lip: rimOf(model, 13) })
   return { seen, residual, lean, expression: face ? settleMouth({ model, rest, residual, expression, look: mouth, nose, tilt: tiltAt(posed, rimOf(model, 14), matrices) }) : expression }
 }

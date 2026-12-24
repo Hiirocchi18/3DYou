@@ -1,8 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { averageShape, SKIN_VERTS, VERTS, type BodyModel, type Expression } from '@/body/BodyModel'
 import { lipGaps, lipsOf, LOWER_ROW, teethOf, UPPER_ROW } from '@/body/mouth'
-import { settleMouth } from '@/fit/mouth'
+import { partLips, settleMouth } from '@/fit/mouth'
+import { skinPositions } from '@/core/mesh'
+import { projectPoints } from '@/core/raster'
 import type { MouthLook } from '@/photo/teeth'
+import type { FaceResult } from '@/photo/types'
 import { BODIES, loadBody } from '../render/setup'
 
 let model: BodyModel
@@ -110,5 +113,56 @@ describe('a mouth from a photo', () => {
     const at = [-0.2, 0, 0.2].map((tilt) => teethOf(settle(parted(0.002), { jawOpen: 0.04 }, null, tilt).neutral).upper.edge)
     expect(at[1]).toBeCloseTo(at[0], 6)
     expect(at[1]).toBeCloseTo(at[2], 6)
+  })
+})
+
+describe('the edges of parted lips', () => {
+  const camera = { width: 1200, height: 1600, focal: 3000, cx: 600, cy: 800 }
+  /** Everybody stands three metres before the camera, whose space begins at its lens. */
+  const matrices = () => {
+    const out = new Float32Array(60 * 16)
+    for (let b = 0; b < 60; b++) for (let c = 0; c < 4; c++) out[b * 16 + c * 5] = 1
+    for (let b = 0; b < 60; b++) out.set([0, -1.6, -3], b * 16 + 12)
+    return out
+  }
+  const RINGS = { upper: [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308], lower: [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308] }
+  /** Heights in the picture of the lower edge of the upper lip and of the upper edge of the lower one, column by column. */
+  const edges = (residual: Float32Array, expression: Expression) => {
+    const view = projectPoints(camera, skinPositions(model.express(plus(rest, residual), expression), model.skinBones, model.skinWeights, matrices()))
+    const at = (list: number[], pick: (...y: number[]) => number) => pick(...list.map((v) => view[v * 3 + 1]))
+    return lipsOf(model).columns.map(({ upper, lower }) => ({ x: view[upper[2] * 3], top: at(upper, Math.max), bottom: at(lower, Math.min) }))
+  }
+
+  it('go where the photo shows them, and stay there when the lips are closed at rest', () => {
+    const smile: Expression = { mouthSmileLeft: 0.6, mouthSmileRight: 0.6, mouthUpperUpLeft: 0.6, mouthUpperUpRight: 0.6, mouthLowerDownLeft: 0.2, mouthLowerDownRight: 0.2 }
+    const residual = new Float32Array(VERTS * 3)
+    const before = edges(residual, smile)
+    // the photo shows the mouth two pixels further open on both sides, except in its corners
+    const points = new Float32Array(478 * 3)
+    for (const [ids, sign, of] of [[RINGS.upper, -1, 'top'], [RINGS.lower, 1, 'bottom']] as const)
+      ids.forEach((id, i) => {
+        const t = (i / (ids.length - 1)) * (before.length - 1)
+        const [a, b] = [before[Math.floor(t)], before[Math.min(before.length - 1, Math.floor(t) + 1)]]
+        const mixed = (k: 'x' | 'top' | 'bottom') => a[k] + (b[k] - a[k]) * (t - Math.floor(t))
+        points.set([mixed('x'), mixed(of) + sign * 2 * Math.min(1, i, ids.length - 1 - i), 0], id * 3)
+      })
+    const face = { points } as FaceResult
+    const look: MouthLook = { ...seen(1, 0), gap: 9 }
+    partLips({ model, rest, residual, expression: smile, face, camera, matrices: matrices(), head: 0, look })
+    const middle = (list: ReturnType<typeof edges>) => list[list.length >> 1]
+    const [was, now] = [middle(before), middle(edges(residual, smile))]
+    expect(was.top - now.top).toBeCloseTo(2, 0)
+    expect(now.bottom - was.bottom).toBeCloseTo(2, 0)
+    const { next, neutral } = settle(residual, smile, look)
+    for (const gap of lipGaps(model, neutral)) expect(gap).toBeLessThan(0.0003)
+    const kept = middle(edges(residual, next))
+    expect(kept.bottom - kept.top).toBeGreaterThan(now.bottom - now.top - 1.2)
+  })
+
+  it('stay as they are in a photo that is too small to tell', () => {
+    const residual = parted(0.004)
+    const before = residual.slice()
+    partLips({ model, rest, residual, expression: {}, face: { points: new Float32Array(478 * 3) } as FaceResult, camera, matrices: matrices(), head: 0, look: { ...seen(1, 0), gap: 2.5 } })
+    expect(residual).toEqual(before)
   })
 })

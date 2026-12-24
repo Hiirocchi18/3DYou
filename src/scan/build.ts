@@ -12,7 +12,7 @@ import type { SkinPhoto } from '@/bake/seen'
 import { heldIn } from '@/bake/held'
 import { castShadows } from '@/bake/shadows'
 import { bakeGlasses } from '@/bake/glasses'
-import { garmentOfHat, hairUnderHat, pressHair, shapeOfHat, type HatPlace } from '@/bake/hatOn'
+import { garmentOfHat, hairUnderHat, pressHair, shapeOfHat, spareHat, type HatPlace } from '@/bake/hatOn'
 import { behindHairline } from '@/bake/roots'
 import { bakeSkin, beardShare } from '@/bake/skin'
 import { unroll } from '@/bake/unroll'
@@ -38,6 +38,7 @@ import { normalsOf, shellOf, type SuitLayout } from '@/fit/shell'
 import { joinHead } from '@/fit/neck'
 import { settleLips } from '@/fit/lips'
 import type { HatShape } from '@/fit/hat'
+import { armsBehindHat } from '@/fit/hatArms'
 import { fitPortrait, type CloseUp } from '@/fit/portrait'
 import { shodFeet } from '@/fit/shoeFoot'
 import { fitSkin, OPENINGS } from '@/fit/skin'
@@ -61,6 +62,7 @@ import { lookOnEye } from './eyeLook'
 import { glintOf, usualGlint } from './glint'
 import { movedWorld, placeInWorld, shoesOn, turnOf } from './frame'
 import { measuredTapes, type Tape } from './marks'
+import type { Spares } from './outfit'
 import { remarksOn } from './remarks'
 
 const STRANDS = 48000
@@ -177,6 +179,7 @@ export class ScanBuilder {
     if (reading.face) ({ shape, expression, world, size } = fitFace({ model, face: reading.face, camera, shape, rig, world, known: closeUp && offsetsOf(closeUp) }))
     const joined = joinHead(model, shape, { rig, world }, size)
     ;({ rig, world } = joined)
+    if (this.hat) armsBehindHat(world, camera, this.hat, reading.hands)
     // a hand that was not found cannot be in front of the face, and hardly beside the person
     const { crop, size: side, classes } = reading.body
     const k = side / (2 * crop.half)
@@ -300,7 +303,7 @@ export class ScanBuilder {
   }
 
   /** Skin, eyes and everything that is left. */
-  async paint(photo: Rgba, id: string): Promise<Scan> {
+  async paint(photo: Rgba, id: string): Promise<Scan & Spares> {
     const { assets, body: b, light, reading, report, strands } = this
     const { model } = assets
     const { face, detail } = reading
@@ -328,6 +331,8 @@ export class ScanBuilder {
     const placement = placeInWorld(rig, world, up, shoes.points.reduce(joined, b.points), shoes.lift)
     const glasses = this.glasses(shot)
     const hat = this.hat && this.hatShape && garmentOfHat(this.hatPlace(this.hat), this.hatShape, { shot, detail, light: light.light, model })
+    // what sits on the head but cannot be copied comes from the wardrobe
+    const spare = this.hat && !hat && spareHat(this.hatPlace(this.hat), this.hatShape?.kind ?? null, !!reading.face, { shot, detail, light: light.light })
     const { gaze, eyes, shade, lips, brows } = this.features(shot, tone, cast.brows, near, placement.turn)
     const scale = photo.width / reading.width
     return {
@@ -348,6 +353,7 @@ export class ScanBuilder {
       hair: strands.hair,
       beard: strands.beard,
       notes: remarksOn(reading, turnOf(rig, world, 'spine_03'), !!b.closeUp, this.covers),
+      ...(spare && { spare: [spare] }),
     }
   }
 
@@ -389,7 +395,8 @@ export class ScanBuilder {
     const { body: b, light: { light }, reading: { face, detail } } = this
     const { model } = this.assets
     const { covers } = this
-    const colours = face && faceColours(face, detail, shot, light, tone, browAt, this.betweenLips(), covers)
+    const headTurn = turnOf(b.state.rig, b.state.world, 'head')
+    const colours = face && faceColours(face, detail, shot, light, tone, browAt, this.betweenLips(headTurn), covers)
     const closer = near && faceColours(near.face!, near.detail, near.shot, near.light, tone, near.cast.brows, null, near.covers)
     const best = closer && closer.sharpness > (colours?.sharpness ?? 0) ? closer : colours
     const eyes = best?.eyes ?? DEFAULT_EYES
@@ -397,7 +404,6 @@ export class ScanBuilder {
     if (!face || !colours) return { gaze: { yaw: 0, pitch: 0 }, ...known }
 
     const [left, right] = (['l', 'r'] as const).map((side) => eyeOf(model, b.own.posed, side))
-    const headTurn = turnOf(b.state.rig, b.state.world, 'head')
     // the colours tell where the irises are a little better than the network
     const irises = Float32Array.from(face.points)
     for (const [k, id] of [[0, 473], [1, 468]]) {
@@ -423,14 +429,17 @@ export class ScanBuilder {
     return { gaze, ...known, shade: { ...colours.shade, glints, looks } }
   }
 
-  /** What the photo shows between the lips, and what the avatar would show there in white light. */
-  private betweenLips(): MouthShot | null {
+  /** What the photo shows between the lips, what the avatar would show there in white light, and the light that falls on the teeth of this head. */
+  private betweenLips(headTurn: Quat): MouthShot | null {
     if (!this.mouth) return null
     const { own, expression } = this.body
+    const { light } = this.light
+    const lamp = [1, 1, 1]
+    shade(light, ...rotate(headTurn, [0, 0, 1]), lamp)
     const opening = new MouthOpening(this.assets.model)
     opening.setBody(own.rest)
     opening.read(this.assets.model.express(own.rest.slice(), expression))
-    return { look: this.mouth, usual: opening.colours(this.mouth) }
+    return { look: this.mouth, usual: opening.colours(this.mouth), lamp: lamp.map((v) => Math.max(least(light), v)) }
   }
 
   /** The closer photo as a source of skin, with the light measured in it. */

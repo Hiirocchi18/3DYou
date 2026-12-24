@@ -95,7 +95,8 @@ export class HeadParts {
       const all = vec3(got).div(vec3(1).sub(vec3(...INNER).mul(float(1).sub(got))))
       material.map = null
       const seen = kind === 'teeth' ? mix(this.deep, this.mouthShade, crown.a) : this.deep
-      material.colorNode = vec4(base.mul(all).mul(mix(vec3(1), seen, light.photo)), 1)
+      const own = kind === 'teeth' ? mix(vec3(1), this.enamel, crown.a) : vec3(1)
+      material.colorNode = vec4(base.mul(all).mul(mix(own, seen, light.photo)), 1)
       material.aoNode = null
       // and it comes from the front, however the sky above looks
       material.normalNode = normalize(transformNormalToView(mix(normalLocal, vec3(0, 0, 1), float(1).sub(got).mul(0.7))))
@@ -146,6 +147,7 @@ export class HeadParts {
 
   /** How teeth, and the flesh behind them, look in the photo against usual ones in the light that gets between the lips. */
   private readonly mouthShade = uniform(new Color(...TEETH))
+  private readonly enamel = uniform(new Color(1, 1, 1))
   readonly deep = uniform(new Color(1, 1, 1))
   /** Share of the light that gets to each corner of the skin inside the mouth. */
   readonly inside: BufferAttribute
@@ -304,6 +306,7 @@ export class HeadParts {
   setScan(scan: Pick<Scan, 'eyes' | 'shade'> | null): void {
     this.mouthShade.value.setRGB(...(scan?.shade?.mouth ?? TEETH))
     this.deep.value.setRGB(...(scan?.shade?.deep ?? DEEP))
+    this.enamel.value.setRGB(...(scan?.shade?.enamel ?? [1, 1, 1]))
     this.lashes.fullness = scan?.eyes.lashes ?? 0.5
     // in a photo, light lashes are hardly there
     this.fair = Math.max(0, 1 - 2.4 * this.lashes.fullness)

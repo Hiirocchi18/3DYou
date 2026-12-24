@@ -5,13 +5,20 @@
 import { SKIN_VERTS, type BodyModel, type Expression } from '@/body/BodyModel'
 import { lipGaps, lipsOf, LOWER_ROW, teethOf, TONGUE, UPPER_ROW } from '@/body/mouth'
 import type { FaceUnit } from '@/body/sliders'
-import { clamp, solveBoxed } from '@/core/linalg'
+import { clamp, smoothstep, solveBoxed } from '@/core/linalg'
+import { skinPositions } from '@/core/mesh'
+import { projectPoints, type PhotoCamera } from '@/core/raster'
 import type { MouthLook } from '@/photo/teeth'
+import type { FaceResult } from '@/photo/types'
 
 /** The back of the upper lip in the middle. */
 const BACK = 554
+/** From which heights lips at rest have to look closed when the units close them, as tangents. */
+const SIDES = [-0.45, -0.2, 0, 0.2, 0.45]
 /** Metres by which closed lips press on each other. */
 const PRESSED = 0.00015
+/** How much a place where they press too hard counts against one where they are open. */
+const PRESSING = 0.35
 /** Metres by which the upper lip may hang in front of the lower one. */
 const OVERHANG = 0.0025
 /** Upper teeth end this far below the line between closed lips, and overlap the lower ones by as much. */
@@ -78,6 +85,76 @@ function close(model: BodyModel, offsets: Float32Array, place: (offsets: Float32
   }
 }
 
+/** Landmarks of the inner edges of both lips, from the right corner to the left one. */
+const EDGES = { upper: [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308], lower: [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308] }
+/** Openings between these heights in pixels are measured more and more exactly. */
+const MEASURED = [3, 7]
+/** The surface step leaves the edges of the lips at most this far from where they are, in metres. */
+const ASTRAY = 0.004
+
+export interface PartedInput {
+  model: BodyModel
+  /** Base vertices at rest without expression, as the controls make them. */
+  rest: Float32Array
+  /** Offsets on all base vertices at rest. Will be changed. */
+  residual: Float32Array
+  expression: Expression
+  face: FaceResult
+  camera: PhotoCamera
+  matrices: Float32Array
+  /** The head bone's place among the matrices. */
+  head: number
+  look: MouthLook
+}
+
+/**
+ * Brings the edges of parted lips to where the photo shows them. What a face is made of never opens a mouth all the way,
+ * and the millimetre or two that are missing are a quarter of a smile.
+ */
+export function partLips({ model, rest, residual, expression, face: { points }, camera, matrices, head, look }: PartedInput): void {
+  const { columns, side, column, share } = lipsOf(model)
+  const trust = smoothstep(MEASURED[0], MEASURED[1], look.gap)
+  if (!trust) return
+  const lines = { upper: EDGES.upper.map((id) => [points[id * 3], points[id * 3 + 1]]), lower: EDGES.lower.map((id) => [points[id * 3], points[id * 3 + 1]]) }
+  const step = 0.001
+  const up = [0, 1, 2].map((c) => matrices[head * 16 + 4 + c] * step)
+  for (let round = 0; round < 4; round++) {
+    const posed = skinPositions(model.express(rest.map((v, i) => v + residual[i]), expression), model.skinBones, model.skinWeights, matrices)
+    /** How far the edge has to go up along the face to meet the line, in metres. */
+    const missing = (list: number[], line: number[][], sign: number): number | null => {
+      const seen = projectPoints(camera, Float32Array.from(list.flatMap((v) => [0, 1, 2, 3, 4, 5].map((c) => posed[v * 3 + (c % 3)] + (c > 2 ? up[c - 3] : 0)))))
+      let best: { x: number; y: number; dx: number; dy: number; height: number } | null = null
+      for (let i = 0; i < list.length; i++) {
+        const [x, y] = [seen[i * 6], seen[i * 6 + 1]]
+        const [dx, dy] = [seen[i * 6 + 3] - x, seen[i * 6 + 4] - y]
+        const height = (sign * (x * dx + y * dy)) / Math.hypot(dx, dy)
+        if (!best || height < best.height) best = { x, y, dx, dy, height }
+      }
+      const { x, y, dx, dy } = best!
+      let found: number | null = null
+      for (let i = 1; i < line.length; i++) {
+        const [ax, ay, bx, by] = [...line[i - 1], ...line[i]]
+        const across = dx * (by - ay) - dy * (bx - ax)
+        if (Math.abs(across) < 1e-9) continue
+        const along = (dx * (y - ay) - dy * (x - ax)) / across
+        if (along < 0 || along > 1) continue
+        const far = ((ax - x) * (by - ay) - (ay - y) * (bx - ax)) / across
+        if (found === null || Math.abs(far) < Math.abs(found)) found = far
+      }
+      return found === null ? null : found * step
+    }
+    const shifts = (['upper', 'lower'] as const).map((lip) => {
+      const all = columns.map((c) => missing(c[lip], lines[lip], lip === 'upper' ? 1 : -1))
+      return all.map((v, i) => {
+        const beside = [all[i - 1], v, v, all[i + 1]].filter((d) => d !== null && d !== undefined)
+        return beside.length ? clamp(beside.reduce((sum, d) => sum + d, 0) / beside.length, -ASTRAY, ASTRAY) * trust : 0
+      })
+    })
+    for (let v = 0; v < SKIN_VERTS; v++) if (side[v]) residual[v * 3 + 1] += shifts[side[v] > 0 ? 0 : 1][column[v]] * share[v]
+    if (Math.max(...shifts.flat().map(Math.abs)) < 0.0002) break
+  }
+}
+
 export interface MouthInput {
   model: BodyModel
   /** Base vertices at rest without expression, as the controls make them. */
@@ -141,16 +218,18 @@ export function settleMouth({ model, rest, residual, expression, look, nose, ...
   }
   const inner = columns.map((_, i) => i).slice(1, -1)
   for (let round = 0; round < 6; round++) {
-    const at = lipGaps(model, relaxed(now), [0])
+    const at = lipGaps(model, relaxed(now), SIDES)
     const a = new Float64Array(inner.length * UNITS.length)
     const b = new Float64Array(inner.length)
+    // lips may press on each other in one place to be closed in another
+    const weights = inner.map((c) => (at[c] > -PRESSED ? 1 : PRESSING) / 0.0005)
     UNITS.forEach((_, k) => {
       const step = now[k] > 0.5 ? -0.08 : 0.08
-      const moved = lipGaps(model, relaxed(now.map((v, i) => (i === k ? v + step : v))), [0])
-      inner.forEach((c, r) => (a[r * UNITS.length + k] = (moved[c] - at[c]) / step / 0.0005))
+      const moved = lipGaps(model, relaxed(now.map((v, i) => (i === k ? v + step : v))), SIDES)
+      inner.forEach((c, r) => (a[r * UNITS.length + k] = ((moved[c] - at[c]) / step) * weights[r]))
     })
     inner.forEach((c, r) => {
-      b[r] = -(at[c] + PRESSED) / 0.0005
+      b[r] = -(at[c] + PRESSED) * weights[r]
       for (let k = 0; k < UNITS.length; k++) b[r] += a[r * UNITS.length + k] * now[k]
     })
     now.set(solveBoxed({ a, b, rows: inner.length, cols: UNITS.length, ridge: Float64Array.from(UNITS, ([, soft]) => 1 / soft ** 2), prior: amounts, lower, upper, sweeps: 60 }))

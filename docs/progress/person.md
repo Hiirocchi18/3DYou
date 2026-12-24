@@ -126,3 +126,6 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   front, 141 a beard on one cheek only. Lips below a moustache are not dark purple any more: bare lips are at most so much darker than the skin, and lipstick that
   is darker is also redder (`lipTone` in `src/bake/seen.ts`). An arm of which neither elbow nor hand is seen hangs down (`hangUnseen` in `src/fit/start.ts`), 405
   had a hand on the chest that is not in the photo. `tools/README.md` explains how the assets are made. The site builds (213 MB, no file above 24 MB).
+- Dec 24, 18:50 UTC — Smiles. The edges of parted lips go exactly where the photo shows them (`partLips` in `src/fit/mouth.ts`); the opening of 404's smile was a third
+  too low. The lips are closed at rest by the face units and no longer by the shape alone, so that the smile keeps its height. Teeth are compared with the light
+  that falls on this head and not with the light towards the camera, and white teeth stay white in other light (`enamel` in `src/scan/colours.ts`).

@@ -30,6 +30,10 @@ const BLURRED = 1.6
 const SHARP = 3.6
 /** How teeth look in the photo that are not seen, against usual ones in the same light. */
 const TEETH: Vec3 = [0.95, 0.92, 0.88]
+/** White teeth right behind the lips are at most this much brighter than usual ones further back. */
+const BRIGHTEST = 3
+/** How much of the difference to usual teeth stays in another light, as exponents, and its limits. */
+const KEPT = { level: 0.6, hue: 0.5, least: 0.9, most: 1.45 }
 /** The dark between both rows of teeth has a colour of its own from so many pixels of the photo on. */
 const GAPES = 1.4
 /** Light on eyes apart from the shade of the lids, when the photo does not show enough of them. */
@@ -104,22 +108,31 @@ const mix = (a: Vec3, b: Vec3, t: number) => a.map((v, c) => v + (b[c] - v) * t)
 /** The same in steps that look even, so that little of something light does not make a dark colour light. */
 const blend = (a: Vec3, b: Vec3, t: number) => a.map((v, c) => v * (b[c] / v) ** t) as Vec3
 
-/** What the photo shows between the lips, and the colours that teeth and tongue would have there in white light. */
+/** What the photo shows between the lips, the colours that teeth and tongue would have there in white light, and the light that falls on them. */
 export interface MouthShot {
   look: MouthLook
   usual: { teeth: Vec3; flesh: Vec3 }
+  lamp: ArrayLike<number>
 }
 
-/** Teeth and tongue against usual ones in the same light. What the photo leaves dark is dark, whether it is teeth or not. */
-export function inMouth(shot: MouthShot | null, lamp: ArrayLike<number>): { mouth: Vec3; deep?: Vec3 } {
+/**
+ * Teeth and tongue against usual ones in the same light. What the photo leaves dark is dark, whether it is teeth or not.
+ * `enamel` is the part of it that teeth keep in any other light: between the same lips much the same share of it gets to
+ * them, and some of their hue is their own.
+ */
+export function inMouth(shot: MouthShot | null): { mouth: Vec3; deep?: Vec3; enamel?: Vec3 } {
   if (!shot) return { mouth: TEETH }
-  const { look, usual } = shot
+  const { look, usual, lamp } = shot
   const dark = (1 - look.upper - look.lower) * look.gap > GAPES ? look.dark : null
-  const teeth = look.teeth ?? dark
-  const against = (seen: Vec3, own: Vec3) => seen.map((v, c) => clamp(v / (own[c] * lamp[c]), 0.03, 1.6)) as Vec3
+  const against = (seen: Vec3, own: Vec3, most: number) => seen.map((v, c) => clamp(v / (own[c] * lamp[c]), 0.03, most)) as Vec3
   // the hue of almost nothing is noise
-  const level = dark && luminance(...against(dark, usual.flesh))
-  return { mouth: teeth ? against(teeth, usual.teeth) : TEETH, ...(level && { deep: against(dark, usual.flesh).map((v) => clamp(v, 0.65 * level, 1.35 * level)) as Vec3 }) }
+  const level = dark && luminance(...against(dark, usual.flesh, 1.6))
+  const deep = level && { deep: against(dark, usual.flesh, 1.6).map((v) => clamp(v, 0.65 * level, 1.35 * level)) as Vec3 }
+  if (!look.teeth) return { mouth: dark ? against(dark, usual.teeth, 1.6) : TEETH, ...deep }
+  const mouth = against(look.teeth, usual.teeth, BRIGHTEST)
+  const bright = luminance(...mouth)
+  const enamel = mouth.map((v) => clamp(bright ** KEPT.level, KEPT.least, KEPT.most) * clamp(v / bright, 0.75, 1.3) ** KEPT.hue) as Vec3
+  return { mouth, enamel, ...deep }
 }
 
 /** `tone` is the own colour of the skin. Nothing is read from eyes behind dark glasses, nor from lips under a mask. */
@@ -211,5 +224,5 @@ export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light:
     if (!inside(opened, x, y)) lips.push(own(rgb, x, y))
   })
 
-  return { eyes: { iris, rim, white: [...WHITE], lashes, pupil }, shade: { eyes: onEyes, ...inMouth(mouth, lamp) }, glints, parts: [looked[1], looked[0]], lips: between(lips, 0.2, 0.8), brows: between(brows, 0.02, 0.3), sharpness: radius }
+  return { eyes: { iris, rim, white: [...WHITE], lashes, pupil }, shade: { eyes: onEyes, ...inMouth(mouth) }, glints, parts: [looked[1], looked[0]], lips: between(lips, 0.2, 0.8), brows: between(brows, 0.02, 0.3), sharpness: radius }
 }
