@@ -37,6 +37,7 @@ import { shodFeet } from '@/fit/shoeFoot'
 import { fitSkin, OPENINGS } from '@/fit/skin'
 import { fitSkirt } from '@/fit/skirt'
 import { materialMap, measureSurface, viewCamera, type MeasuredSurface } from '@/fit/surface'
+import { loose, steadyEars, unfold } from '@/fit/unfold'
 import { readWorn, type Worn } from '@/fit/worn'
 import { strandsFromPhoto } from '@/hair/fromPhoto'
 import { strandLength } from '@/hair/strands'
@@ -186,8 +187,10 @@ export class ScanBuilder {
     const posed = pose(start, fit.expression)
     const head = measureSurface(reading.head, reading.head.matte, camera, posed, triangles, 0.1)
     const body = measureSurface(reading.body, mask, camera, posed, triangles, 0.16)
-    const { residual, expression } = fitSkin({ model, rest: start, posed, expression: fit.expression, matrices, triangles, camera, head, body: { surface: body, mask }, face: reading.face, mouth: this.mouth, kept: closeUp?.share })
+    const { residual, expression, seen } = fitSkin({ model, rest: start, posed, expression: fit.expression, matrices, triangles, camera, head, body: { surface: body, mask }, face: reading.face, mouth: this.mouth, kept: closeUp?.share })
     if (known) for (let i = 0; i < residual.length; i++) residual[i] += known[i]
+    steadyEars(model, rest, residual, seen)
+    unfold({ model, rest, residual, expression, free: loose(model, rest) })
     if (fit.feet && !fit.feet.bare) shodFeet(model, state.rig, rest, residual, fit.feet, SKIN_VERTS)
     const ownRest = rest.map((v, i) => v + residual[i])
     for (let i = 0; i < residual.length; i++) residual[i] += offsets[i]
@@ -229,7 +232,7 @@ export class ScanBuilder {
     const shot = new Shot(reading.detail, b.camera, reading, joined(b.points, posed), joinedTriangles(triangles, shell.triangles, b.points.length / 3))
     const looks = readLook({ shell, unrolled, points: posed, normals: normalsOf(shell, posed), shot, light: light.light.map((v) => v / light.exposure), garments, crop, hands: this.aroundHands(shot), limbs: worn.limbs })
     report(0.6)
-    this.garments = bakeClothes({ shell, unrolled, looks, shot, garments, crop, rest: b.own.rest, body, outer: cloth, light: light.light.map((v) => v / light.exposure), shoes: b.feet && !b.feet.bare ? { fit: b.feet, rig: b.state.rig, matrices: b.state.matrices, rest: b.own.rest, model, skinVertices: SKIN_VERTS, points: b.points, triangles } : null }).map((g) => underLight(g, light.exposure))
+    this.garments = bakeClothes({ shell, unrolled, looks, shot, garments, crop, rest: b.own.rest, body, outer: cloth, pose: (at) => skinPositions(at, shell.bones, shell.weights, b.state.matrices), light: light.light.map((v) => v / light.exposure), shoes: b.feet && !b.feet.bare ? { fit: b.feet, rig: b.state.rig, matrices: b.state.matrices, rest: b.own.rest, model, skinVertices: SKIN_VERTS, points: b.points, triangles } : null }).map((g) => underLight(g, light.exposure))
     report(1)
   }
 
