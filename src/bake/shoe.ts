@@ -10,10 +10,13 @@ import { normalizeAll, skinPositions, vertexNormals } from '@/core/mesh'
 import { cross, dot, sub, type Vec3 } from '@/core/vec'
 import { formsOf, type FeetFit } from '@/fit/feet'
 import type { FoundGarment } from '@/fit/garments'
-import { facesOf, shapeShoe, type FootForm, type Sheet } from '@/fit/shoe'
+import { closing, facesOf, shapeShoe, type FootForm, type Sheet } from '@/fit/shoe'
 import { intoShoe, lastOf, shoeSkin, toRest, type Last } from '@/fit/shoePose'
 import { readCollar, type Collar } from './shoeCollar'
+import { drawLight, evenLight, takeLight } from './shoeLight'
 import { completePair, middleOf, shootPanels, strapsOf, type Panel, type ShoePhoto, type Surroundings } from './shoeSkin'
+import { cutStraps, sideOf } from './shoeStraps'
+import { wrap } from './shoeWrap'
 import { CLOTH, OTHER, SKIN } from './shot'
 import { EPS, toByte } from './texels'
 
@@ -58,7 +61,7 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
   const plan = { ...fit.plan, opening: collar.opening }
   const made = SIDES.map((side) => {
     const form = fit.feet[side]?.form ?? forms[side]
-    return form && shoeOf(side, form, lastOf(rig, plan, form), plan, matrices)
+    return form && shoeOf(side, form, lastOf(rig, plan, form), plan, matrices, collar.open ? { rest, triangles } : null)
   })
   const some = made.find((m) => m)
   if (!some) return null
@@ -67,17 +70,20 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
   shootPanels(panels.flat(), photo, around, collar.open)
 
   const pick = (id: Id) => panels.map((list) => list.find((p) => p.id === id) ?? null)
+  const covers = collar.open ? strapped(strapsOf(pick('upper')), some.sheets[0], slots.upper) : null
+  if (covers) for (const p of pick('upper')) p?.weight.forEach((w, i) => (p.weight[i] = Math.max(w, covers[i] > 0.9 ? p.told[i] * smoothstep(0.2, 0.6, p.cover[i]) : 0)))
+  const glows = { upper: takeLight(pick('upper')), wall: takeLight(pick('wall')), block: takeLight(pick('block')) }
   const known = middleOf(panels.flat()) ?? [0.1, 0.1, 0.1]
   const uppers = completePair(pick('upper'), known)
   const walls = completePair(pick('wall'), (middleOf(uppers) ?? known).map((v) => 0.5 * v))
   const blocks = pick('block').some((p) => p) ? completePair(pick('block'), middleOf(walls) ?? known) : null
-  const covers = collar.open ? straps(ankleStrap(strapsOf(pick('upper')), some.sheets[0], slots.upper), slots.upper.width, slots.upper.height) : null
   const leather = middleOf(uppers) ?? known
   const rubber = middleOf(walls) ?? leather
 
   const height = Math.max(...Object.values(slots).map((s) => s.y + s.height)) + GAP
   const color = rgba(WIDE * 2, height)
   const normal = rgba(WIDE, height >> 1)
+  const light = evenLight(WIDE * 2, height)
   const extra = rgba(WIDE, height >> 1)
   for (let i = 0; i < normal.data.length; i += 4) {
     normal.data.set([128, 128, 255, 255], i)
@@ -90,25 +96,25 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
     paste(color, x, slots.upper, (i, out) => copy(uppers[side].color, i, out, covers ? covers[i] : 1))
     paste(color, x, slots.wall, (i, out) => copy(walls[side].color, i, out, 1))
     if (blocks) paste(color, x, slots.block, (i, out) => copy(blocks[side].color, i, out, 1))
+    for (const id of ['upper', 'wall', 'block'] as const) {
+      const glow = glows[id][side]
+      if (glow) drawLight(light, glow, slots[id], x + slots[id].x, slots[id].y)
+    }
     // soles are dark, those of white shoes less so
     paste(color, x, slots.ground, (_, out) => copy(rubber.map((v, k) => 0.35 * v + [0.02, 0.018, 0.016][k]), 0, out, 1))
-    const edge = uppers[side]
-    paste(color, x, slots.lining, (i, out) => {
-      const r = Math.floor(i / slots.lining.width) / slots.lining.height
-      const from = Math.min(3, edge.height - 1) * edge.width + (i % slots.lining.width)
-      const inside = smoothstep(0.1, 0.4, r)
-      const mean = luminance(leather[0], leather[1], leather[2])
-      copy([0, 1, 2].map((k) => lerp(edge.color[from * 3 + k], 0.6 * lerp(leather[k], mean, 0.4) + 0.01, inside)), 0, out, collar.open ? 0 : 1)
-    })
+    // one calm colour, that of the leather in the shade
+    const mean = luminance(leather[0], leather[1], leather[2])
+    const calm = leather.map((v) => (collar.open ? 0.9 * v : 0.6 * lerp(v, mean, 0.4) + 0.01))
+    paste(color, x, slots.lining, (i, out) => copy(leather.map((v, k) => lerp(v, calm[k], collar.open ? 1 : smoothstep(0.1, 0.4, Math.floor(i / slots.lining.width) / slots.lining.height))), 0, out, 1))
     relief(normal, x, slots.upper, uppers[side].color, uppers[side].width)
-    shade(extra, x, slots.lining, (r) => 1 - 0.75 * smoothstep(0.1, 0.9, r))
+    shade(extra, x, slots.lining, (r) => (collar.open ? 0.8 : 1 - 0.75 * smoothstep(0.1, 0.9, r)))
     shade(extra, x, slots.ground, () => 0.7)
   })
   bleed(color, slots)
 
   const parts = made.flatMap((m, side) => (m ? [{ m, side: SIDES[side], x: side * WIDE }] : []))
-  const shoes = joinParts(garment, parts, slots, { rest, model, skinVertices }, height, collar.open)
-  return { shoes: { ...shoes, maps: { color, normal, extra } }, collar }
+  const shoes = joinParts(garment, parts, slots, { rest, model, skinVertices }, height)
+  return { shoes: { ...shoes, maps: { color, normal, extra, light } }, collar }
 }
 
 /** Triangles of the legs above the ankles. */
@@ -125,15 +131,22 @@ function ankleStrap(cover: Float32Array, { rest, columns, rows }: Built, { width
   const near = new Float32Array(cover.length)
   let [sum, total] = [0, 0]
   for (let i = 0; i < cover.length; i++) {
-    const c = Math.min(columns, Math.round(((i % width) / width) * columns))
+    const u = ((i % width) / (width - 1)) * columns
+    const c = Math.min(columns - 1, Math.floor(u))
     const at = (1 - Math.floor(i / width) / height) * rows
     const row = Math.min(rows - 1, Math.floor(at))
-    const y = (r: number) => rest[(r * (columns + 1) + c) * 3 + 1]
+    const y = (r: number) => lerp(rest[(r * (columns + 1) + c) * 3 + 1], rest[(r * (columns + 1) + c + 1) * 3 + 1], u - c)
     near[i] = 1 - smoothstep(STRAP - 0.002, STRAP + 0.002, y(rows) - lerp(y(row), y(row + 1), at - row))
     total += near[i]
     sum += near[i] * cover[i]
   }
   return sum < 0.4 * total ? cover : cover.map((v, i) => Math.max(v, near[i]))
+}
+
+function strapped({ cover, told }: ReturnType<typeof strapsOf>, upper: Built, slot: Slot): Float32Array {
+  const { width, height } = slot
+  const cut = cutStraps({ width, height, cover, told, side: sideOf(upper.points, upper.columns, upper.rows, width, height) })
+  return cut ?? straps(ankleStrap(cover, upper, slot), width, height)
 }
 
 /** Straps have even edges, and are never small scraps. */
@@ -165,6 +178,8 @@ interface Built {
   id: Id
   columns: number
   rows: number
+  /** In the frame of the shoe, at rest, and in the photo. */
+  points: Float32Array
   rest: Float32Array
   posed: Float32Array
   normals: Float32Array
@@ -177,19 +192,20 @@ interface Made {
   sheets: Built[]
 }
 
-function shoeOf(side: Side, form: FootForm, last: Last, plan: FeetFit['plan'], matrices: ArrayLike<number>): Made {
+function shoeOf(side: Side, form: FootForm, last: Last, plan: FeetFit['plan'], matrices: ArrayLike<number>, open: Pick<ShoesInput, 'rest' | 'triangles'> | null): Made {
   const { sheets } = shapeShoe(plan, form, FINE)
-  sheets.push(liningOf(sheets[0]))
+  sheets.push(open ? insoleOf(sheets[0]) : liningOf(sheets[0]))
   return {
     last,
     sheets: sheets.map(({ id, columns, rows, points }) => {
       const faces = facesOf({ columns, rows }, 0, (id === 'upper' || id === 'lining') === (side === 'l'))
       const { bones, weights } = shoeSkin(last, points)
       const rest = toRest(last, points, { bones, weights })
+      if (open && id === 'upper') wrap(rest, columns, rows, open.rest, open.triangles)
       const posed = skinPositions(rest, bones, weights, matrices)
       const normals = vertexNormals(posed, faces)
       if (id !== 'block') closeSeam(normals, columns, rows)
-      return { id, columns, rows, rest, posed, normals, faces, bones, weights }
+      return { id, columns, rows, points: intoShoe(last, skinPositions(rest, bones, weights, last.matrices)), rest, posed, normals, faces, bones, weights }
     }),
   }
 }
@@ -202,6 +218,23 @@ function closeSeam(normals: Float32Array, columns: number, rows: number): void {
       normals[a] = normals[b] = normals[a] + normals[b]
     }
   normalizeAll(normals)
+}
+
+/** What the foot stands on. Between straps one looks at it. */
+function insoleOf({ columns, points }: Sheet): Sheet {
+  const half = columns >> 1
+  const middle = (t: number): Vec3 => {
+    const a = Math.round(t * half)
+    const b = columns - a
+    return [0, 1, 2].map((k) => (points[a * 3 + k] + points[b * 3 + k]) / 2) as Vec3
+  }
+  const height = (z: number) => {
+    let a = 0
+    while (a < half - 1 && points[(a + 1) * 3 + 2] < z) a++
+    const [from, to] = [points[a * 3 + 2], points[(a + 1) * 3 + 2]]
+    return lerp(points[a * 3 + 1], points[(a + 1) * 3 + 1], Math.min(1, Math.max(0, (z - from) / Math.max(1e-6, to - from))))
+  }
+  return { id: 'lining', columns, rows: 3, points: closing(points, columns, 3, middle, height) }
 }
 
 /** The inside of the collar, turned over the edge of the upper. */
@@ -396,7 +429,7 @@ function anchorsOf(last: Last, side: Side, rest: Float32Array, model: ShoesInput
   ]
 }
 
-function joinParts(garment: FoundGarment, parts: { m: Made; side: Side; x: number }[], slots: Record<Id, Slot>, { rest, model, skinVertices }: Pick<ShoesInput, 'rest' | 'model' | 'skinVertices'>, height: number, open: boolean): Omit<ScanGarment, 'maps'> {
+function joinParts(garment: FoundGarment, parts: { m: Made; side: Side; x: number }[], slots: Record<Id, Slot>, { rest, model, skinVertices }: Pick<ShoesInput, 'rest' | 'model' | 'skinVertices'>, height: number): Omit<ScanGarment, 'maps'> {
   const lists = { bindIds: [] as number[], bindWeights: [] as number[], offsets: [] as number[], uvs: [] as number[], indices: [] as number[], bones: [] as number[], weights: [] as number[] }
   const point = (v: number): Vec3 => [rest[v * 3], rest[v * 3 + 1], rest[v * 3 + 2]]
   for (const { m, side, x: left } of parts) {
@@ -408,7 +441,6 @@ function joinParts(garment: FoundGarment, parts: { m: Made; side: Side; x: numbe
       return { ids, a, e, f, n, area: dot(n, n) }
     })
     for (const s of m.sheets) {
-      if (open && s.id === 'lining') continue
       const first = lists.uvs.length / 2
       const slot = slots[s.id]
       for (let r = 0; r <= s.rows; r++)

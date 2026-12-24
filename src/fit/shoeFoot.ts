@@ -6,6 +6,7 @@ import type { BodyModel } from '@/body/BodyModel'
 import { BONES, SIDES, type Rig } from '@/body/skeleton'
 import { closestOnTriangle, skinPositions, vertexNormals } from '@/core/mesh'
 import { smoothstep } from '@/core/linalg'
+import { cross, dot, sub, unit, type Vec3 } from '@/core/vec'
 import type { FeetFit } from './feet'
 import { unpose } from './patch'
 import { facesOf, shapeShoe, toShoe, type FootForm } from './shoe'
@@ -40,7 +41,17 @@ export function shodFeet(model: Pick<BodyModel, 'skinBones' | 'skinWeights' | 't
     const start = Float32Array.from({ length: mine.length * 3 }, (_, i) => rest[mine[(i / 3) | 0] * 3 + (i % 3)] + residual[mine[(i / 3) | 0] * 3 + (i % 3)])
     resize(start, found.form, plan.size)
     const points = intoShoe(last, skinPositions(start, bones, weights, last.matrices))
-    squeeze(points, mine.map((v) => (v < skinVertices ? LEATHER + 0.001 : LEATHER)), shape.sheets.filter((s) => s.id === 'upper' || s.id === 'ground'))
+    const walls = shape.sheets.filter((s) => s.id === 'upper' || s.id === 'ground')
+    const thick = mine.map((v) => (v < skinVertices ? LEATHER + 0.001 : LEATHER))
+    const free = points.slice()
+    const near = neighbours(free)
+    // neighbours move together, or toes that are pressed from all sides turn inside out
+    for (let round = 0; round < 4; round++) {
+      squeeze(points, thick, walls)
+      share(points, free, near)
+    }
+    squeeze(points, thick, walls)
+    unfold(points, free, facesAmong(model.tights, mine))
     for (let i = 0; i < points.length; i += 3) points.set(fromShoe(last.form, [points[i], points[i + 1], points[i + 2]]), i)
     unpose(points, bones, weights, last.matrices).forEach((x, i) => {
       const at = mine[(i / 3) | 0] * 3 + (i % 3)
@@ -57,6 +68,68 @@ function resize(points: Float32Array, form: FootForm, size: number): void {
     const k = 1 + (size - 1) * (1 - smoothstep(0.05, 0.12, y))
     points.set(fromShoe(form, [x, y < height ? height + (y - height) * size : y, depth + (z - depth) * k]), i)
   }
+}
+
+/** Triangles of a list of quads whose corners all lie among the given vertices, as places in that list. */
+function facesAmong(quads: ArrayLike<number>, mine: number[]): number[] {
+  const place = new Map(mine.map((v, i) => [v, i]))
+  const out: number[] = []
+  for (let q = 0; q < quads.length; q += 4) {
+    const [a, b, c, d] = [0, 1, 2, 3].map((k) => place.get(quads[q + k]))
+    if (a === undefined || b === undefined || c === undefined || d === undefined) continue
+    out.push(a, b, c, a, c, d)
+  }
+  return out
+}
+
+/** Evens out the places where the surface was turned over. Clothes are laid outside of it, so it has to know where that is. */
+function unfold(points: Float32Array, free: Float32Array, faces: number[]): void {
+  const around = new Map<number, Set<number>>()
+  for (let t = 0; t < faces.length; t += 3)
+    for (let k = 0; k < 3; k++) {
+      const [a, b] = [faces[t + k], faces[t + ((k + 1) % 3)]]
+      for (const [p, q] of [[a, b], [b, a]]) (around.get(p) ?? around.set(p, new Set()).get(p)!).add(q)
+    }
+  const normal = (p: Float32Array, t: number): Vec3 => {
+    const [a, b, c] = [0, 1, 2].map((k): Vec3 => [p[faces[t + k] * 3], p[faces[t + k] * 3 + 1], p[faces[t + k] * 3 + 2]])
+    return unit(cross(sub(b, a), sub(c, a)))
+  }
+  const before = Array.from({ length: faces.length / 3 }, (_, t) => normal(free, t * 3))
+  for (let round = 0; round < 40; round++) {
+    const turned = new Set<number>()
+    before.forEach((n, t) => {
+      if (dot(n, normal(points, t * 3)) < 0.3) for (let k = 0; k < 3; k++) for (const v of [faces[t * 3 + k], ...around.get(faces[t * 3 + k])!]) turned.add(v)
+    })
+    if (!turned.size) return
+    const old = points.slice()
+    for (const v of turned) {
+      const list = [...around.get(v)!]
+      for (let k = 0; k < 3; k++) points[v * 3 + k] = 0.4 * old[v * 3 + k] + (0.6 * list.reduce((sum, q) => sum + old[q * 3 + k], 0)) / list.length
+    }
+  }
+}
+
+/** Points within a few millimetres of each point. */
+function neighbours(points: Float32Array): number[][] {
+  const cell = 0.008
+  const cells = new Map<string, number[]>()
+  const key = (i: number, dx = 0, dy = 0, dz = 0) => `${Math.floor(points[i] / cell) + dx} ${Math.floor(points[i + 1] / cell) + dy} ${Math.floor(points[i + 2] / cell) + dz}`
+  for (let i = 0; i < points.length; i += 3) cells.set(key(i), [...(cells.get(key(i)) ?? []), i])
+  return Array.from({ length: points.length / 3 }, (_, n) => {
+    const list: number[] = []
+    for (let d = 0; d < 27; d++)
+      for (const j of cells.get(key(n * 3, (d % 3) - 1, (((d / 3) | 0) % 3) - 1, ((d / 9) | 0) - 1)) ?? [])
+        if ((points[j] - points[n * 3]) ** 2 + (points[j + 1] - points[n * 3 + 1]) ** 2 + (points[j + 2] - points[n * 3 + 2]) ** 2 < cell ** 2) list.push(j)
+    return list
+  })
+}
+
+/** Gives every point the mean way that the points around it went. */
+function share(points: Float32Array, from: Float32Array, near: number[][]): void {
+  const way = points.map((v, i) => v - from[i])
+  near.forEach((list, n) => {
+    for (let k = 0; k < 3; k++) points[n * 3 + k] = from[n * 3 + k] + list.reduce((sum, j) => sum + way[j + k], 0) / list.length
+  })
 }
 
 /** Moves points inside, away from the sheets by the given distances. */

@@ -8,6 +8,7 @@ import { clamp, smoothstep } from '@/core/linalg'
 import { projectPoints, rasterTriangles, renderDepth } from '@/core/raster'
 import type { Crop } from '@/photo/types'
 import { shade } from './light'
+import { grainOf, mainOf } from './shoeLight'
 import { CLOTH, OTHER, SKIN, type Shot } from './shot'
 import { EPS } from './texels'
 
@@ -142,7 +143,8 @@ export function shootPanels(panels: Panel[], photo: ShoePhoto, around: Surroundi
       if (around.sock && upper && mix(panel.rest, 1) > 0.045 && Math.hypot(Math.log((rgb[0] + EPS) / (rgb[1] + EPS)) - around.sock.hue[0], Math.log((rgb[2] + EPS) / (rgb[1] + EPS)) - around.sock.hue[1]) > around.sock.limit) return
       if (upper && row > 0.5 && around.floor.some((f) => Math.hypot(Math.log((rgb[0] + EPS) / (rgb[1] + EPS)) - f[0], Math.log((rgb[2] + EPS) / (rgb[1] + EPS)) - f[1]) < 0.45)) return
       const sure = mix(panel.rest, 1) > around.top ? 0 : mine * inside * edge * smoothstep(0.15, 0.55, facing)
-      if (sure <= 0.01) return
+      // the straps of open shoes are found later, and then more of what was seen turns out to be leather
+      if (sure <= 0.01 && !(open && upper && told[i] > 0.01)) return
       shade(light, nx, ny, nz, lit)
       const least = 0.3 * luminance(light[0], light[1], light[2])
       for (let k = 0; k < 3; k++) color[i * 3 + k] = rgb[k] / Math.max(lit[k], least, 0.02)
@@ -272,59 +274,24 @@ export function completePair(pair: (Panel | null)[], usual: number[]): Picture[]
   })
 }
 
-/** Gives the places that no view shows the usual colour of the sheet, with the grain of what is seen in the same row. */
+/** Gives the places that no view shows the usual colour of the sheet, with the grain of what is seen elsewhere. */
 function settle({ width: w, height: h, color, cover, weight, told }: Picture, usual: number[]): void {
   const known = weight.map((v) => smoothstep(0.05, 0.3, v))
   pullPush({ width: w, height: h, channels: 1, data: cover }, { width: w, height: h, data: told.map((v) => smoothstep(0.05, 0.3, v)) })
   const share = known.reduce((sum, v) => sum + v, 0) / known.length
-  const main = share > 0.06 ? mainOf(color, weight) : null
+  const main = share > 0.06 ? mainOf([{ color, weight }]) : null
   const mean = main?.color ?? usual
   // between white laces and dark leather there is no grey
   const [from, to] = main?.mixed ? [0.25, 0.6] : [0, 0.3]
   if (share > 0) pullPush({ width: w, height: h, channels: 3, data: color }, { width: w, height: h, data: known })
   const near = gaussianBlur({ width: w, height: h, data: known }, 22).data
-  const light = plane(w, h)
-  for (let i = 0; i < light.data.length; i++) light.data[i] = Math.log(luminance(color[i * 3], color[i * 3 + 1], color[i * 3 + 2]) + EPS)
-  const calm = gaussianBlur(light, 5).data
-  const seen: number[] = []
-  for (let y = 0; y < h; y++) {
-    seen.length = 0
-    for (let x = 0; x < w; x++) if (known[y * w + x] > 0.99) seen.push(y * w + x)
-    const n = seen.length
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x
-      if (known[i] > 0.99) continue
-      const t = smoothstep(from, to, near[i])
-      let grain = 0
-      if (n > 40) {
-        // back and forth over the seen part of the row
-        const at = seen[Math.abs(((x + n) % (2 * n)) - n) % n]
-        grain = clamp(light.data[at] - calm[at], -0.14, 0.14)
-      }
-      const gain = Math.exp((1 - known[i]) * grain)
-      for (let k = 0; k < 3; k++) color[i * 3 + k] = (mean[k] + (color[i * 3 + k] - mean[k]) * t) * gain
-    }
+  const grain = share > 0.02 ? grainOf({ width: w, height: h, color, weight }) : null
+  for (let i = 0; i < known.length; i++) {
+    if (known[i] > 0.99) continue
+    const t = smoothstep(from, to, near[i])
+    const gain = grain ? Math.exp((1 - known[i]) * clamp(grain(i % w, (i / w) | 0), -0.2, 0.2)) : 1
+    for (let k = 0; k < 3; k++) color[i * 3 + k] = (mean[k] + (color[i * 3 + k] - mean[k]) * t) * gain
   }
-}
-
-/** The colour that most of a sheet has. A median lies between the two of a shoe in black and white, and is neither. */
-function mainOf(color: Float32Array, weight: Float32Array): { color: number[]; mixed: boolean } | null {
-  const list: { i: number; tone: number }[] = []
-  for (let i = 0; i < weight.length; i += 7) if (weight[i] > 0.5) list.push({ i, tone: Math.log(luminance(color[i * 3], color[i * 3 + 1], color[i * 3 + 2]) + EPS) })
-  if (list.length < 20) return null
-  list.sort((a, b) => a.tone - b.tone)
-  let [dark, bright] = [list[Math.floor(list.length * 0.1)].tone, list[Math.floor(list.length * 0.9)].tone]
-  let cut = 0
-  for (let n = 0; n < 8; n++) {
-    const middle = (dark + bright) / 2
-    cut = list.findIndex((v) => v.tone > middle)
-    if (cut <= 0) break
-    dark = list.slice(0, cut).reduce((sum, v) => sum + v.tone, 0) / cut
-    bright = list.slice(cut).reduce((sum, v) => sum + v.tone, 0) / (list.length - cut)
-  }
-  const mixed = cut > 0 && bright - dark > 1.3
-  const part = !mixed ? list : cut > 0.35 * list.length ? list.slice(0, cut) : list.slice(cut)
-  return { mixed, color: [0, 1, 2].map((k) => part.map((v) => color[v.i * 3 + k]).sort((a, b) => a - b)[part.length >> 1]) }
 }
 
 /** Middle colour of what is known of some pictures. */
@@ -339,7 +306,7 @@ export function middleOf(pictures: Pick<Picture, 'color' | 'weight'>[], part = 0
  * How much of an open shoe is leather, the same for both shoes and both sides of the foot. Straps are seen from one side
  * only, and pieces from different views never fit together exactly.
  */
-export function strapsOf(pair: (Panel | null)[]): Float32Array {
+export function strapsOf(pair: (Panel | null)[]): { cover: Float32Array; told: Float32Array } {
   const some = pair.find((p) => p !== null) as Panel
   const sum = new Float32Array(some.cover.length)
   const total = new Float32Array(some.cover.length)
@@ -354,5 +321,5 @@ export function strapsOf(pair: (Panel | null)[]): Float32Array {
   const { width, height } = some
   const data = sum.map((v, i) => v / Math.max(1e-3, total[i]))
   pullPush({ width, height, channels: 1, data }, { width, height, data: total.map((w) => smoothstep(0.05, 0.3, w)) })
-  return data
+  return { cover: data, told: total }
 }
