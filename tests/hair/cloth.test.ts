@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Strands } from '@/avatar/types'
-import { layOnCloth } from '@/hair/cloth'
+import { ClothLayer, layOnCloth } from '@/hair/cloth'
 import { groom, ownFactor, PLAIN } from '@/hair/groom'
 import { POINTS } from '@/hair/strands'
 import { bed, model } from './setup'
@@ -39,7 +39,7 @@ describe('hair on clothes', () => {
   it('lies on a sweater instead of running through it', () => {
     const hair = curtain(40)
     const before = hair.slice()
-    layOnCloth(hair, 40, sweater(), field, neck)
+    layOnCloth(hair, 40, ClothLayer.build(sweater(), field)!, field, neck)
     for (let i = 0; i < hair.length; i += 3) {
       if (hair[i + 1] > neck - 0.06 || hair[i + 1] < neck - 0.28) continue
       expect(field.at(hair[i], hair[i + 1], hair[i + 2])).toBeGreaterThan(0.018)
@@ -48,11 +48,9 @@ describe('hair on clothes', () => {
     for (let s = 0; s < 40; s++) for (let c = 0; c < 3; c++) expect(hair[s * POINTS * 3 + c]).toBe(before[s * POINTS * 3 + c])
   })
 
-  it('stays where it is without clothes', () => {
-    const hair = curtain(4)
-    const before = hair.slice()
-    layOnCloth(hair, 4, new Float32Array(0), field, neck)
-    expect(hair).toEqual(before)
+  it('knows no cloth where none is worn', () => {
+    expect(ClothLayer.build(new Float32Array(0), field)).toBeNull()
+    expect(ClothLayer.build(sweater(), field)!.at(0, neck + 0.2, 0)).toBe(0)
   })
 })
 

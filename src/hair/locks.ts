@@ -18,6 +18,8 @@ export interface LockShape {
   /** Radius of the curls and length of one turn along the lock, in metres. 0 for straight locks. */
   radius: number
   pitch: number
+  /** Neighbouring locks swing together, as in long waves. Otherwise each winds its own way. */
+  together?: boolean
 }
 
 export interface Locks {
@@ -78,9 +80,14 @@ export function gatherLocks(positions: Float32Array, field: BodyField, shape: Lo
     const length = strandLength(positions, POINTS, g)
     // hair shorter than a lock is wide would only leave skin open between the locks
     const hold = shape.hold * smoothstep(0.008, 0.03, length) * (0.75 + 0.5 * hash(l * 5 + 1)) * (1 - 0.45 * hash(g * 3 + 2))
-    const r = Math.min(shape.radius * (0.65 + 0.7 * hash(l * 5 + 2)), length * 0.16) * (0.85 + 0.3 * hash(g * 3 + 1))
-    const phase = hash(l * 5 + 3) * 6.28 + (hash(g * 3) - 0.5) * 0.9
-    const way = hash(l * 5 + 4) < 0.5 ? -1 : 1
+    // a turn needs five points to look round, so long strands can only show wide curls
+    const pitch = Math.max(shape.pitch, (length / (POINTS - 1)) * 4.5)
+    const wide = Math.min(Math.max(shape.radius, 0.014), shape.radius * (pitch / (shape.pitch || 1)) ** 0.75)
+    const r = Math.min(wide * (0.65 + 0.7 * hash(l * 5 + 2)), length * 0.16) * (0.85 + 0.3 * hash(g * 3 + 1))
+    const [x, y, z] = [cores[c + mid], cores[c + mid + 1], cores[c + mid + 2]]
+    const swing = shape.together ? 2.6 * Math.sin(x * 31 + z * 17) + 1.8 * Math.sin(y * 9 + x * 13) + hash(l * 5 + 3) * 1.4 : hash(l * 5 + 3) * 6.28
+    const phase = swing + (hash(g * 3) - 0.5) * 0.9
+    const way = shape.together || hash(l * 5 + 4) < 0.5 ? -1 : 1
     let along = 0
     let started = false
     for (let i = 1; i < POINTS; i++) {
@@ -109,7 +116,7 @@ export function gatherLocks(positions: Float32Array, field: BodyField, shape: Lo
       w[1] = tangent[2] * u[0] - tangent[0] * u[2]
       w[2] = tangent[0] * u[1] - tangent[1] * u[0]
       along += length / (POINTS - 1)
-      const turn = phase + way * (along / shape.pitch) * 6.28
+      const turn = phase + way * (along / pitch) * 6.28
       const grow = r * smoothstep(0, 0.4, t)
       for (let j = 0; j < 3; j++) positions[o + j] += (u[j] * Math.cos(turn) + w[j] * Math.sin(turn)) * grow
     }

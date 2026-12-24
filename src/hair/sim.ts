@@ -3,6 +3,7 @@
  * store how far they are away from it. Gravity is already part of the groom, so only its change counts when the head
  * tilts. Therefore hair that is not disturbed does not move at all.
  */
+import type { ClothLayer } from './cloth'
 import { BONE } from '@/body/skeleton'
 import { clamp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
@@ -50,6 +51,7 @@ export class HairSim {
     guides: Float32Array,
     levels: HairLevels,
     private readonly field: BodyField,
+    private readonly cloth: ClothLayer | null = null,
   ) {
     this.count = guides.length / (POINTS * 3)
     const nodes = this.count * NODES
@@ -270,7 +272,6 @@ export class HairSim {
   private collide(k: number, skin: Float32Array): void {
     const { now, q, n, field, weights } = this
     const o = k * 3
-    const goal = Math.min(GAP, this.clear[k])
     for (const bone of [BONE.head, BONE.spine_03]) {
       const upper = bone === BONE.head
       // near the neck the two parts would disagree about where the skin is
@@ -281,6 +282,8 @@ export class HairSim {
       q[1] = skin[m + 4] * x + skin[m + 5] * y + skin[m + 6] * z
       q[2] = skin[m + 8] * x + skin[m + 9] * y + skin[m + 10] * z
       const d = field.at(q[0], q[1], q[2])
+      const worn = upper || !this.cloth ? 0 : this.cloth.at(q[0], q[1], q[2])
+      const goal = Math.min(GAP + worn, this.clear[k])
       if (d >= goal) continue
       field.away(q[0], q[1], q[2], n)
       const s = Math.min(0.02, goal - d)

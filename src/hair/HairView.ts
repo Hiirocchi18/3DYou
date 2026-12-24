@@ -8,7 +8,7 @@ import { connect, type Client } from '@/core/rpc'
 import type { Vec3 } from '@/core/vec'
 import type { Stage } from '@/render'
 import type { Quality } from '@/render/quality'
-import { clothPoints } from './cloth'
+import { ClothLayer, clothPoints } from './cloth'
 import { BodyField } from './field'
 import { ownFactor, PLAIN, type Groomed, type HairShape } from './groom'
 import type { HairHandlers, Layer } from './handlers'
@@ -178,7 +178,7 @@ export class HairView {
       state.mesh.set(result.hair, share)
       if (layer === 'hair') {
         if (result.field) this.field = BodyField.from(result.field)
-        this.sim = this.field && new HairSim(result.hair.guides, result.hair.levels, this.field)
+        this.sim = this.field && new HairSim(result.hair.guides, result.hair.levels, this.field, result.cloth && ClothLayer.from(result.cloth))
       }
       this.tellScalp(layer)
     }

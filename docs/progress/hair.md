@@ -22,7 +22,10 @@ the outside count as cover (`DEEP` in `finish.ts`): the dark holes of 066 and th
 Photo light was measured for all twelve on the hair of the photo: usual brightness (L*) within 4 and hue within 2 of the photo.
 Braids are lifted onto clothes as a whole (`liftBraids`).
 
-**In the middle of:** regrown kinds (straight, wavy, curly, coily, braids, locs) on 066, 017 and 183.
+The simulation knows the clothes too (`ClothLayer`), so hair stays on them in every pose; from behind it used to sink in.
+Regrown kinds: long waves and curls are visible, coily hair stands out from the head, braids and locs cover the whole scalp.
+
+**In the middle of:** looking at the regrown kinds on 066, 183 and 017 from all sides.
 
 **Still gives the avatar away (Dec 24):**
 

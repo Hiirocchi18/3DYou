@@ -7,7 +7,7 @@ import type { BodyModel } from '@/body/BodyModel'
 import { percentile } from '@/core/image'
 import { clamp, lerp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
-import { layOnCloth } from './cloth'
+import { type ClothLayer, layOnCloth } from './cloth'
 import { BodyField } from './field'
 import { lightTable } from './openness'
 import { hash, skullOf } from './scalp'
@@ -244,8 +244,8 @@ export interface GroomJob {
   coat: boolean
   /** The colours were measured in a photo, with its highlights and shades in them. */
   photo?: boolean
-  /** Points of the clothes that long hair lies on, see `clothPoints`. */
-  cloth?: Float32Array
+  /** Clothes that long hair lies on. */
+  cloth?: ClothLayer | null
 }
 
 /** Metres along the strands whose colours are compared with each other. */

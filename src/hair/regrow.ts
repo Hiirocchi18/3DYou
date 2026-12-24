@@ -5,11 +5,12 @@
 import type { Strands } from '@/avatar/types'
 import type { BodyModel } from '@/body/BodyModel'
 import { clamp, smoothstep } from '@/core/linalg'
+import type { Vec3 } from '@/core/vec'
 import { bundle, type Rope } from './bundle'
 import { BodyField } from './field'
 import { usualTexture, type HairKind, type Texture } from './kind'
 import { gatherLocks, type LockShape } from './locks'
-import { random, type Random } from './scalp'
+import { hash, random, type Random } from './scalp'
 import { POINTS, shorten, shuffled, smoothStrands, strandLength } from './strands'
 
 const ROW = POINTS * 3
@@ -68,6 +69,46 @@ export function ropeOf({ kind, size }: Texture, ropes: number, metres: number): 
   return { kind: kind === 'locs' ? 'loc' : 'braid', radius: size / 2, pitch, strands, fuzz: 0.2 }
 }
 
+/** Long waves and curls. The waves of a photo come from the photo, here there are none. */
+const LONG: Partial<Record<HairKind, LockShape>> = {
+  wavy: { size: 0.026, hold: 0.7, radius: 0.0095, pitch: 0.12, together: true },
+  curly: { size: 0.021, hold: 0.88, radius: 0.0115, pitch: 0.075, together: true },
+}
+
+/** Longest coily hair that still stands out from the head, in metres. */
+const AFRO = 0.115
+
+/** Coily hair does not hang: it stands out from the head on all sides, a little the way it was combed. */
+function standUp(positions: Float32Array, field: BodyField): void {
+  const n: Vec3 = [0, 0, 0]
+  const middle = [0, 1, 2].map((c) => {
+    let sum = 0
+    for (let o = c; o < positions.length; o += ROW) sum += positions[o]
+    return (sum * ROW) / positions.length
+  })
+  for (let o = 0; o < positions.length; o += ROW) {
+    const length = strandLength(positions, POINTS, o / ROW)
+    const reach = Math.min(AFRO, length) * (0.88 + 0.12 * hash(o))
+    field.away(positions[o], positions[o + 1], positions[o + 2], n)
+    const way = [0, 1, 2].map((c) => positions[o + 12 + c] - positions[o + c])
+    const l = Math.hypot(...way) || 1
+    const out = [0, 1, 2].map((c) => positions[o + c] - middle[c])
+    const far = Math.hypot(...out) || 1
+    // hairs lean every way, which closes the parting
+    const lean = [0, 1, 2].map((c) => 0.5 * n[c] + (0.6 * out[c]) / far + (0.18 * way[c]) / l + 0.6 * (hash(o + c + 1) - 0.5))
+    const at = [positions[o], positions[o + 1], positions[o + 2]]
+    for (let i = 1; i < POINTS; i++) {
+      const t = i / (POINTS - 1)
+      const d = [0, 1, 2].map((c) => lean[c] - (c === 1 ? 0.3 * t : 0))
+      const m = Math.hypot(...d) || 1
+      for (let c = 0; c < 3; c++) {
+        at[c] += ((d[c] / m) * reach) / (POINTS - 1)
+        positions[o + i * 3 + c] = at[c]
+      }
+    }
+  }
+}
+
 /**
  * Grows the strands of a scan again as another kind of hair. `rest` are the base vertices that the strands lie on. Length,
  * way, colours and hairline stay as they were measured.
@@ -103,9 +144,11 @@ export function regrow(model: BodyModel, strands: Strands, rest: Float32Array, k
     }
     return made
   }
-  // coils take up most of the length of the hair
-  if (kind === 'coily') for (let s = 0; s < count; s++) shorten(out.positions, POINTS, 1 - 0.6 * smoothstep(0.05, 0.3, strandLength(out.positions, POINTS, s)), s * ROW)
-  gatherLocks(out.positions, field, lockOf(texture, long ? 0.02 : usual * 0.4, long))
+  // curls and coils take up a part of the length
+  const taken = kind === 'coily' ? 0.6 : kind === 'curly' ? 0.28 : 0
+  if (taken) for (let s = 0; s < count; s++) shorten(out.positions, POINTS, 1 - taken * smoothstep(0.05, 0.3, strandLength(out.positions, POINTS, s)), s * ROW)
+  if (kind === 'coily' && usual > 0.07) standUp(out.positions, field)
+  gatherLocks(out.positions, field, (long && LONG[kind]) || lockOf(texture, long ? 0.02 : usual * 0.4, long))
   if (kind === 'coily') coil(out.positions, field, texture.size, rand)
   return out
 }
@@ -115,8 +158,10 @@ function spread(strands: Strands, gap: number, least: number): number[] {
   const { positions, count } = strands
   const cells = new Map<string, number[]>()
   const chosen: number[] = []
-  for (const s of shuffled(count, 3)) {
-    if (strandLength(positions, POINTS, s) < least) continue
+  const order = shuffled(count, 3)
+  const lengths = Float32Array.from({ length: count }, (_, s) => strandLength(positions, POINTS, s))
+  // where all hair is short, short strands are taken as well, otherwise that part of the head would be bare
+  for (const s of [...order.filter((s) => lengths[s] >= least), ...order.filter((s) => lengths[s] < least && lengths[s] > 0.035)]) {
     const o = s * ROW
     const [x, y, z] = [0, 1, 2].map((c) => Math.floor(positions[o + c] / gap))
     let free = true

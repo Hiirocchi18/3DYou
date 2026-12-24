@@ -48,7 +48,9 @@ class FibreModel extends LightingModel {
     // locks lie a little differently, which breaks the highlight that would run around the head as a ring
     const jitter = own.sub(0.5).mul(0.07).add(lock.sub(0.5).mul(0.2))
     // blond hair passes light on from strand to strand, dark hair swallows it
-    const arrives = pow(max(open(lightDirection), 0.001), mix(float(1), float(0.6), paleness(color)))
+    const free = max(open(lightDirection), 0.001)
+    // thick and thin places differ less for that reason, and none gets all the light
+    const arrives = mix(free, pow(free, 0.35).mul(0.62), paleness(color))
     // light that has passed through hair takes on its colour
     const tint = mix(vec3(1), pow(max(color, vec3(0.002)), vec3(0.35)), float(1).sub(arrives))
     const lit = vec3(arrives).mul(tint)

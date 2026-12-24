@@ -103,7 +103,32 @@ export function lightTable(positions: Float32Array, count: number, radii: Float3
     before[i * 4 + 3] = (sum / 6) * 255
     behind[i * 4 + 3] = 255
   }
+  for (let s = 0; s < count; s++) {
+    let length = 0
+    for (let i = s * POINTS + 1; i < (s + 1) * POINTS; i++) length += Math.hypot(positions[i * 3] - positions[i * 3 - 3], positions[i * 3 + 1] - positions[i * 3 - 2], positions[i * 3 + 2] - positions[i * 3 - 1])
+    if (length > LONG) for (const table of [before, behind]) even(table, s * POINTS * 4)
+  }
   return { before, behind }
+}
+
+/**
+ * Light runs a few centimetres along long hair before it leaves it. Without that, hair would be dark in one line where the
+ * head curves in to the neck, like the edge of a haircut.
+ */
+const LONG = 0.15
+const row = new Float32Array(POINTS * 4)
+function even(table: Uint8Array, at: number): void {
+  for (let i = 0; i < row.length; i++) row[i] = table[at + i]
+  for (let round = 0; round < 6; round++)
+    for (let c = 0; c < 4; c++) {
+      let last = row[c]
+      for (let i = 1; i < POINTS - 1; i++) {
+        const now = row[i * 4 + c]
+        row[i * 4 + c] = (last + 2 * now + row[i * 4 + 4 + c]) / 4
+        last = now
+      }
+    }
+  for (let i = 0; i < row.length; i++) table[at + i] = row[i]
 }
 
 /** Depth of material in front of each cell, seen from the six sides: +x, +y, +z, -x, -y, -z. */

@@ -2,6 +2,7 @@
 import { BodyModel } from '@/body/BodyModel'
 import type { Strands } from '@/avatar/types'
 import { transfer, type CallContext } from '@/core/rpc'
+import { ClothLayer } from './cloth'
 import { BodyField } from './field'
 import type { HairPiece } from './fromMesh'
 import { groom, type Groomed, type HairShape } from './groom'
@@ -42,6 +43,7 @@ export interface Dressed {
   hair: Groomed
   /** Grid of distances to the body, for the simulation. */
   field: BodyField | null
+  cloth: ClothLayer | null
 }
 
 let model: Promise<BodyModel> | undefined
@@ -80,9 +82,10 @@ export const hairHandlers = {
     const field = fieldOf(model, job.body)
     check()
     const strands = job.share < 1 ? firstStrands(source.strands, job.share) : source.strands
-    const hair = groom(model, { strands, from: source.from, to: job.body, shape: job.shape, field, moves: job.layer === 'hair', coat: job.layer === 'hair', photo: !job.style, cloth: job.cloth })
+    const cloth = job.cloth ? ClothLayer.build(job.cloth, field) : null
+    const hair = groom(model, { strands, from: source.from, to: job.body, shape: job.shape, field, moves: job.layer === 'hair', coat: job.layer === 'hair', photo: !job.style, cloth })
     const { points, colors, before, behind, info, links, guides } = hair
-    return transfer({ hair, field: job.layer === 'hair' ? field : null }, [points, colors, before, behind, info, links, guides].map((a) => a.buffer))
+    return transfer({ hair, field: job.layer === 'hair' ? field : null, cloth }, [points, colors, before, behind, info, links, guides].map((a) => a.buffer))
   },
 
   async convert({ pieces, body: rest }: ConvertJob, { check, progress }: CallContext): Promise<Strands> {

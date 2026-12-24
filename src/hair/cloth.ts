@@ -28,6 +28,79 @@ export function clothPoints(garments: ScanGarment[], body: ArrayLike<number>, ne
   return Float32Array.from(out)
 }
 
+/** How thick the clothes are at every place near the body, at rest. */
+export class ClothLayer {
+  private constructor(
+    readonly lo: Vec3,
+    readonly size: number[],
+    readonly thick: Float32Array,
+  ) {}
+
+  /** Gives a layer that has come from a worker its methods back. */
+  static from({ lo, size, thick }: Pick<ClothLayer, 'lo' | 'size' | 'thick'>): ClothLayer {
+    return new ClothLayer(lo, size, thick)
+  }
+
+  /** `points` lie on the clothes, see `clothPoints`. */
+  static build(points: Float32Array, field: BodyField): ClothLayer | null {
+    if (!points.length) return null
+    const [lo, hi]: [Vec3, Vec3] = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]]
+    for (let i = 0; i < points.length; i++) {
+      lo[i % 3] = Math.min(lo[i % 3], points[i])
+      hi[i % 3] = Math.max(hi[i % 3], points[i])
+    }
+    const size = lo.map((v, c) => Math.ceil((hi[c] - v) / CELL) + 5)
+    const [nx, ny, nz] = size
+    const slab = nx * ny
+    let thick: Float32Array = new Float32Array(slab * nz)
+    const cell = (x: number, y: number, z: number) => Math.round((x - lo[0]) / CELL) + 2 + nx * (Math.round((y - lo[1]) / CELL) + 2) + slab * (Math.round((z - lo[2]) / CELL) + 2)
+    const n: Vec3 = [0, 0, 0]
+    for (let i = 0; i < points.length; i += 3) {
+      let [x, y, z] = [points[i], points[i + 1], points[i + 2]]
+      const far = field.at(x, y, z)
+      if (far < 0.001 || far > MOST) continue
+      field.away(x, y, z, n)
+      // the whole way from the cloth to the skin knows how thick the cloth is
+      for (let d = far; d > -CELL; d -= CELL * 0.8) {
+        const j = cell(x, y, z)
+        if (far > (thick[j] ?? Infinity)) thick[j] = far
+        x -= n[0] * CELL * 0.8
+        y -= n[1] * CELL * 0.8
+        z -= n[2] * CELL * 0.8
+      }
+    }
+    // cells between the vertices take the value of their neighbours, and hems end softly
+    for (let round = 0; round < 2; round++) {
+      const next = thick.slice()
+      for (let z = 1; z < nz - 1; z++)
+        for (let y = 1; y < ny - 1; y++)
+          for (let x = 1; x < nx - 1; x++) {
+            const j = x + nx * y + slab * z
+            const most = Math.max(thick[j - 1], thick[j + 1], thick[j - nx], thick[j + nx], thick[j - slab], thick[j + slab])
+            next[j] = Math.max(thick[j], most * (round ? 0.75 : 0.95))
+          }
+      thick = next
+    }
+    return new ClothLayer(lo, size, thick)
+  }
+
+  /** Thickness in metres, 0 where nothing is worn. */
+  at(x: number, y: number, z: number): number {
+    const { lo, size, thick } = this
+    const [nx, ny, nz] = size
+    const fx = (x - lo[0]) / CELL + 2
+    const fy = (y - lo[1]) / CELL + 2
+    const fz = (z - lo[2]) / CELL + 2
+    if (fx < 0 || fy < 0 || fz < 0 || fx >= nx - 1 || fy >= ny - 1 || fz >= nz - 1) return 0
+    const [a, b, c] = [fx | 0, fy | 0, fz | 0]
+    const [tx, ty, tz] = [fx - a, fy - b, fz - c]
+    const j = a + nx * (b + ny * c)
+    let sum = 0
+    for (let k = 0; k < 8; k++) sum += thick[j + (k & 1) + (k & 2 ? nx : 0) + (k & 4 ? nx * ny : 0)] * (k & 1 ? tx : 1 - tx) * (k & 2 ? ty : 1 - ty) * (k & 4 ? tz : 1 - tz)
+    return sum
+  }
+}
+
 /** Braids are laid from short pieces: the scalp triangle of the braid that each belongs to, and how far along it begins. */
 export interface Braids {
   roots: ArrayLike<number>
@@ -35,54 +108,8 @@ export interface Braids {
 }
 
 /** Lifts strands that would run through the clothes. */
-export function layOnCloth(positions: Float32Array, count: number, points: Float32Array, field: BodyField, neck: number, braids: Braids | null = null): void {
-  if (!points.length) return
-  const [lo, hi]: [Vec3, Vec3] = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]]
-  for (let i = 0; i < points.length; i++) {
-    lo[i % 3] = Math.min(lo[i % 3], points[i])
-    hi[i % 3] = Math.max(hi[i % 3], points[i])
-  }
-  const size = lo.map((v, c) => Math.ceil((hi[c] - v) / CELL) + 5)
-  const [nx, ny, nz] = size
-  const slab = nx * ny
-  let thick: Float32Array = new Float32Array(slab * nz)
-  const cell = (x: number, y: number, z: number) => Math.round((x - lo[0]) / CELL) + 2 + nx * (Math.round((y - lo[1]) / CELL) + 2) + slab * (Math.round((z - lo[2]) / CELL) + 2)
-  const n: Vec3 = [0, 0, 0]
-  for (let i = 0; i < points.length; i += 3) {
-    let [x, y, z] = [points[i], points[i + 1], points[i + 2]]
-    const far = field.at(x, y, z)
-    if (far < 0.001 || far > MOST) continue
-    field.away(x, y, z, n)
-    // the whole way from the cloth to the skin knows how thick the cloth is
-    for (let d = far; d > -CELL; d -= CELL * 0.8) {
-      const j = cell(x, y, z)
-      if (far > (thick[j] ?? Infinity)) thick[j] = far
-      x -= n[0] * CELL * 0.8
-      y -= n[1] * CELL * 0.8
-      z -= n[2] * CELL * 0.8
-    }
-  }
-  // cells between the vertices take the value of their neighbours, and hems end softly
-  for (let round = 0; round < 2; round++) {
-    const next = thick.slice()
-    for (let z = 1; z < nz - 1; z++)
-      for (let y = 1; y < ny - 1; y++)
-        for (let x = 1; x < nx - 1; x++) {
-          const j = x + nx * y + slab * z
-          const most = Math.max(thick[j - 1], thick[j + 1], thick[j - nx], thick[j + nx], thick[j - slab], thick[j + slab])
-          next[j] = Math.max(thick[j], most * (round ? 0.75 : 0.95))
-        }
-    thick = next
-  }
-  const at = (x: number, y: number, z: number): number => {
-    const f = [(x - lo[0]) / CELL + 2, (y - lo[1]) / CELL + 2, (z - lo[2]) / CELL + 2]
-    if (f.some((v, c) => v < 0 || v >= size[c] - 1)) return 0
-    const [a, b, c] = f.map(Math.floor)
-    let sum = 0
-    for (let k = 0; k < 8; k++) sum += thick[a + (k & 1) + nx * (b + ((k >> 1) & 1)) + slab * (c + (k >> 2))] * (k & 1 ? f[0] - a : 1 - f[0] + a) * (k & 2 ? f[1] - b : 1 - f[1] + b) * (k & 4 ? f[2] - c : 1 - f[2] + c)
-    return sum
-  }
-  if (braids) return liftBraids(positions, count, braids, field, neck, at)
+export function layOnCloth(positions: Float32Array, count: number, cloth: ClothLayer, field: BodyField, neck: number, braids: Braids | null = null): void {
+  if (braids) return liftBraids(positions, count, braids, field, neck, cloth)
   const move = new Float32Array(POINTS * 3)
   const p = new Float32Array(3)
   for (let s = 0; s < count; s++) {
@@ -94,11 +121,11 @@ export function layOnCloth(positions: Float32Array, count: number, points: Float
     for (let i = 1; i < POINTS; i++) {
       const a = o + i * 3
       along += Math.hypot(positions[a] - positions[a - 3], positions[a + 1] - positions[a - 2], positions[a + 2] - positions[a - 1])
-      const cloth = at(positions[a], positions[a + 1], positions[a + 2]) * smoothstep(0.03, 0.09, along)
-      if (cloth < 0.002) continue
+      const thick = cloth.at(positions[a], positions[a + 1], positions[a + 2]) * smoothstep(0.03, 0.09, along)
+      if (thick < 0.002) continue
       const d = field.at(positions[a], positions[a + 1], positions[a + 2])
       // strands keep the order in which they lay over each other
-      const goal = cloth + 0.002 + 0.003 * hash(s * 3 + 1) + clamp(d, 0, 0.03) * 0.25
+      const goal = thick + 0.004 + 0.003 * hash(s * 3 + 1) + clamp(d, 0, 0.03) * 0.25
       if (d >= goal) continue
       for (let c = 0; c < 3; c++) p[c] = positions[a + c]
       if (p[1] < neck) field.pushBack(p, 0, goal)
@@ -124,7 +151,7 @@ export function layOnCloth(positions: Float32Array, count: number, points: Float
 const STIFF = 0.035
 
 /** A braid moves as one, otherwise its pieces would come apart. */
-function liftBraids(positions: Float32Array, count: number, { roots, starts }: Braids, field: BodyField, neck: number, cloth: (x: number, y: number, z: number) => number): void {
+function liftBraids(positions: Float32Array, count: number, { roots, starts }: Braids, field: BodyField, neck: number, cloth: ClothLayer): void {
   const ropes = new Map<string, number[]>()
   for (let s = 0; s < count; s++) {
     const key = `${roots[s * 3]} ${roots[s * 3 + 1]} ${roots[s * 3 + 2]}`
@@ -140,7 +167,7 @@ function liftBraids(positions: Float32Array, count: number, { roots, starts }: B
     for (const s of list) {
       const m = (s * POINTS + (POINTS >> 1)) * 3
       const [x, y, z] = [positions[m], positions[m + 1], positions[m + 2]]
-      const thick = cloth(x, y, z)
+      const thick = cloth.at(x, y, z)
       const far = thick * (1 - smoothstep(thick * 0.6, thick * 1.8 + 0.01, field.at(x, y, z)))
       field.away(x, y, z, n)
       // on the back it goes straight backwards, so that it does not come out beside the shoulder
