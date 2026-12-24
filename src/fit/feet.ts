@@ -9,7 +9,7 @@ import { samplePlane, type Plane } from '@/core/image'
 import { clamp, levenbergMarquardt, smoothstep } from '@/core/linalg'
 import { skinPositions, vertexNormals } from '@/core/mesh'
 import { projectPoints, rasterTriangles, type PhotoCamera } from '@/core/raster'
-import { add, cross, dot, qAxis, qFromVector, qInv, qMul, qToVector, qUnit, rotate, sub, unit, type Quat, type Vec3 } from '@/core/vec'
+import { add, cross, dot, qAxis, qBasis, qFromVector, qInv, qMul, qToVector, qUnit, rotate, sub, unit, type Quat, type Vec3 } from '@/core/vec'
 import type { View } from '@/photo/types'
 import { facesOf, footForm, shapeShoe, usualShoe, type FootForm, type Shape, type ShoePlan, type Stand } from './shoe'
 import { viewCamera } from './surface'
@@ -135,8 +135,9 @@ export function fitFeet(input: FeetInput): FeetFit | null {
   const legs = legsIn(input, full)
   const windows: Window[] = []
   for (const side of SIDES) {
-    const window = forms[side] && seen[side] > 0.35 ? windowOf(side, input, cam, step, legs) : null
-    if (window && window.sure > 40) windows.push(window)
+    const window = forms[side] && seen[side] > 0.12 ? windowOf(side, input, cam, step, legs) : null
+    // the pose network doubts feet that cross. They are there when enough of them is in the picture
+    if (window && window.sure > (seen[side] > 0.35 ? 40 : 700)) windows.push(window)
   }
   if (!windows.length) return null
   const sides = windows.map((w) => w.side)
@@ -162,7 +163,7 @@ export function fitFeet(input: FeetInput): FeetFit | null {
       { prior: 0, sigma: 0.09, low: -0.4, high: 0.4, step: 0.02 },
       { prior: 0, sigma: 0.07, low: -0.4, high: 0.4, step: 0.02 },
       // length of the foot against the one the body fit gave it
-      { prior: 1, sigma: 0.09, low: 0.9, high: 1.28, step: 0.015 },
+      { prior: 1, sigma: 0.1, low: 0.78, high: 1.28, step: 0.015 },
     ]
     if (bare) knobs.slice(0, 6).forEach((k, i) => i !== 1 && Object.assign(k, { prior: [0.003, 0, 0.1, 0.02, 0.003, 0.003][i], sigma: 1e-3 }))
     const flat = Math.asin(clamp((base.heel - base.front) / 0.14, 0, 0.9))
@@ -172,8 +173,8 @@ export function fitFeet(input: FeetInput): FeetFit | null {
         { prior: 0, sigma: 0.35, low: -1.4, high: 1.4, step: 0.02 },
         { prior: 0, sigma: 0.35, low: -1.1, high: 1.1, step: 0.02 },
         { prior: 0, sigma: 0.25, low: 0, high: 0.9, step: 0.03 },
-        { prior: 0, sigma: 0.016, low: -0.05, high: 0.05, step: 0.003 },
-        { prior: 0, sigma: 0.016, low: -0.05, high: 0.05, step: 0.003 },
+        { prior: 0, sigma: 0.02, low: -0.06, high: 0.06, step: 0.003 },
+        { prior: 0, sigma: 0.025, low: -0.06, high: 0.06, step: 0.003 },
         { prior: 0, sigma: 0.02, low: -0.05, high: 0.05, step: 0.006 },
       )
     const planOf = (x: ArrayLike<number>): ShoePlan => ({ ...base, room: x[0], width: x[1], toe: x[2], box: x[3], size: x[8], front: Math.min(x[4], x[5] + 0.004), heel: x[5] })
@@ -197,14 +198,22 @@ export function fitFeet(input: FeetInput): FeetFit | null {
     // the outline counts by its area, whatever the resolution of the photo
     const weight = Math.sqrt((pixel * pixel) / 3e-5)
     const facing = Math.sqrt((pixel * pixel) / 3e-4) / 0.9
-    let x = from ?? Float64Array.from(knobs, (k) => k.prior)
-    let cost = Infinity
-    for (const blur of blurs) {
+    /** Turns of a foot that stands flat on the ground and points anywhere. */
+    const level = (i: number) =>
+      Array.from({ length: 15 }, (_, n): Vec3 => {
+        const own = rotate(starts[i], [0, 0, 1])
+        const height = dot(own, up)
+        const flatly = own.map((v, k) => v - up[k] * height) as Vec3
+        const z = rotate(qAxis(up, (n - 7) * 0.2), Math.hypot(...flatly) > 0.2 ? unit(flatly) : ahead)
+        return qToVector(qMul(qInv(qMul(starts[i], qAxis(X, -flat))), qBasis(cross(up, z), up, z)))
+      })
+    const options = (wide: number) => ({ steps: knobs.map((k) => k.step * wide), lower: knobs.map((k) => k.low), upper: knobs.map((k) => k.high), maxIterations: 10, damping: 1e-2, tolerance: 4e-3 })
+    /** What is wrong with a stand, seen with an eye that blurs by so many metres. */
+    const problem = (blur: number) => {
       const radius = Math.max(1, Math.round(blur / pixel))
       const fields = windows.map((w) => ({ w, now: new Float32Array(w.target.length), spare: new Float32Array(w.target.length), depth: new Float32Array(w.target.length), normal: new Float32Array(w.target.length * 3), away: new Float32Array(w.target.length) }))
       const step = Math.max(1, radius >> 1)
-      const looks = facing
-      const count = fields.reduce((n, { w }) => n + 4 * Math.ceil(w.width / step) * Math.ceil(w.height / step), 0) + knobs.length + sides.length * 3
+      const count = fields.reduce((n, { w }) => n + 4 * Math.ceil(w.width / step) * Math.ceil(w.height / step), 0) + knobs.length + 1 + sides.length * 3
       const measure = (at: ArrayLike<number>, out: Float64Array) => {
           const all = pieces(at)
           let n = 0
@@ -213,17 +222,17 @@ export function fitFeet(input: FeetInput): FeetFit | null {
             for (const { drawn } of all) paint(drawn, w, depth, normal)
             // which way the surface faces tells a tilted foot from a high heel
             for (let k = 0; k < 3; k++) {
-              if (looks) {
-                for (let i = 0; i < away.length; i++) away[i] = depth[i] > 0 && w.target[i] ? (normal[i * 3 + k] - w.normals[i * 3 + k]) * w.counts[i] : 0
-                blurInto(away, spare, w.width, w.height, radius)
-              }
-              for (let y = 0; y < w.height; y += step) for (let c = 0; c < w.width; c += step) out[n++] = looks ? away[y * w.width + c] * looks * step : 0
+              for (let i = 0; i < away.length; i++) away[i] = depth[i] > 0 && w.target[i] ? (normal[i * 3 + k] - w.normals[i * 3 + k]) * w.counts[i] : 0
+              blurInto(away, spare, w.width, w.height, radius)
+              for (let y = 0; y < w.height; y += step) for (let c = 0; c < w.width; c += step) out[n++] = away[y * w.width + c] * facing * step
             }
             for (let i = 0; i < now.length; i++) now[i] = ((depth[i] > 0 ? 1 : 0) - w.target[i]) * w.counts[i]
             blurInto(now, spare, w.width, w.height, radius)
             for (let y = 0; y < w.height; y += step) for (let c = 0; c < w.width; c += step) out[n++] = now[y * w.width + c] * weight * step
           }
           knobs.forEach((k, i) => (out[n++] = (at[i] - k.prior) / k.sigma))
+          // wedges are rare: without a block the heel is hardly higher than the ball
+          out[n++] = base.block || bare ? 0 : Math.max(0, at[5] - at[4] - 0.012) / 0.008
           for (const { place } of all) {
             // the toes stand flat, unless the photo says otherwise clearly
             const normal = rotate(qMul(place.turn, qAxis(X, -place.bend)), [0, 1, 0])
@@ -237,15 +246,16 @@ export function fitFeet(input: FeetInput): FeetFit | null {
             out[n++] = dot(up, sight) < -0.08 ? Math.max(0, 0.04 + dot(normal, sight)) / 0.03 : 0
           }
       }
-      if (cost === Infinity && !from) x = lookAround(x, count, measure, sides.length)
-      const result = levenbergMarquardt(
-        measure,
-        x,
-        count,
-        { steps: knobs.map((k) => k.step * (blur > 0.01 ? 2.5 : 1.5)), lower: knobs.map((k) => k.low), upper: knobs.map((k) => k.high), maxIterations: 10, damping: 1e-2, tolerance: 4e-3 },
-      )
-      ;({ x, cost } = result)
+      return { measure, count, options: options(blur > 0.01 ? 2.5 : 1.5) }
     }
+    const [coarse, ...finer] = blurs.map(problem)
+    // a solver only finds the hole it starts in, so it starts from the best turn of all and from the best flat one
+    const plain = Float64Array.from(knobs, (k) => k.prior)
+    const all = sides.map(() => TURNS)
+    const begin = from ? [from] : [all, sides.map((_, i) => level(i))].map((turns) => lookAround(plain, coarse.count, coarse.measure, turns))
+    const { x, cost } = begin
+      .map((start) => finer.reduce((at, { measure, count, options }) => levenbergMarquardt(measure, at.x, count, options), levenbergMarquardt(coarse.measure, start, coarse.count, coarse.options)))
+      .reduce((a, b) => (b.cost < a.cost ? b : a))
     const miss = (at: ArrayLike<number>) => {
       const all = pieces(at)
       let [wrong, right] = [0, 0]
@@ -283,13 +293,13 @@ export function fitFeet(input: FeetInput): FeetFit | null {
 
   let best = attempt({}, [0.014, 0.0055])
   if (!bare) {
-    const high = attempt({ heel: 0.09, front: 0.018, block: 1 }, [0.014, 0.0055])
     // a high heel has to show itself, a flat shoe is what people usually wear
-    if (high.cost + 12 < 0.75 * best.cost && high.arch() > 0.75) best = high
+    const high = attempt({ heel: 0.09, front: 0.018, block: 1 }, [0.014, 0.0055])
+    if (high.miss[1] < 0.85 * best.miss[1] && high.arch() > FREE) best = high
     const { plan } = best
     if (!plan.block && plan.heel - plan.front > 0.01) {
       const cut = attempt({ block: 1 }, [0.0055], best.x)
-      if (cut.cost < 0.965 * best.cost) best = cut
+      if (cut.cost < 0.965 * best.cost && cut.miss[1] < best.miss[1] && cut.arch() > FREE) best = cut
     }
   }
   const { plan, miss } = best
@@ -298,32 +308,35 @@ export function fitFeet(input: FeetInput): FeetFit | null {
   return { plan, feet, bare, miss }
 }
 
+/** Share of the place below the arch that has to be seen empty before a heel stands on its own. */
+const FREE = 0.6
 const PITCH = [0, -0.4, 0.4]
 const YAW = [0, -0.35, 0.35, -0.7, 0.7, -1.05, 1.05]
 const ROLL = [0, -0.35, 0.35, -0.7, 0.7]
+const TURNS = ROLL.flatMap((c) => YAW.flatMap((b) => PITCH.map((a): Vec3 => [a, b, c])))
 
-/** Tries other turns of each foot, because a solver only finds the hole it starts in. */
-function lookAround(from: Float64Array, count: number, measure: (x: Float64Array, out: Float64Array) => void, feet: number): Float64Array {
+/** Takes the best of the given turns for each foot. */
+function lookAround(from: Float64Array, count: number, measure: (x: Float64Array, out: Float64Array) => void, turns: Vec3[][]): Float64Array {
   const out = new Float64Array(count)
   const x = from.slice()
   const cost = () => {
     measure(x, out)
-    return out.reduce((sum, v) => sum + v * v, 0)
+    let sum = 0
+    for (let i = 0; i < out.length; i++) sum += out[i] * out[i]
+    return sum
   }
-  let least = cost()
-  for (let round = 0; round < Math.min(2, feet); round++)
-    for (let i = 0; i < feet; i++) {
+  let least = Infinity
+  for (let round = 0; round < Math.min(2, turns.length); round++)
+    turns.forEach((list, i) => {
       const o = SHARED + i * EACH
       let best = x.slice(o, o + 3)
-      for (const a of PITCH)
-        for (const b of YAW)
-          for (const c of ROLL) {
-            x.set([a, b, c], o)
-            const now = cost()
-            if (now < least) [least, best] = [now, x.slice(o, o + 3)]
-          }
+      for (const turn of list) {
+        x.set(turn, o)
+        const now = cost()
+        if (now < least) [least, best] = [now, x.slice(o, o + 3)]
+      }
       x.set(best, o)
-    }
+    })
   return x
 }
 

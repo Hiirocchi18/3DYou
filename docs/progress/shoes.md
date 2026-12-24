@@ -3,7 +3,18 @@
 **Works:** feet are moved to their place in the photo (`src/fit/feet.ts`), shoes are built on a last with sole, heel, toe box and
 collar (`src/bake/shoe*.ts`, `src/fit/shoe.ts`), both shoes share what one of them shows.
 
-**In the middle of:** sandals with straps and block heels (125), collar height of low shoes (141).
+**New (Dec 24):** the foot fit starts from the best flat stand as well as from the best turn, so feet that point far outwards
+(141) and feet that cross (145) are found. High heels are taken when they explain the outline clearly better and the ground
+below the arch is seen (125, 000). Feet may be up to a fifth shorter than the body fit thinks.
+
+**In the middle of:** the lining comes through the leather as grey bars (all low shoes), light of the photo on shoes, straps.
+
+**What the next person must know**
+
+- `wardrobe/scan.ts` pushes every vertex of a photo garment at least 2 mm away from the skin. A lining that lies closer than
+  that to the foot is pushed out through the leather: these are the grey bars.
+- Shoes carry no `maps.light` yet. Without it the leather weave of `wardrobe/material.ts` is drawn at full strength, as light
+  dots on dark shoes.
 
 **Still gives the avatar away (Dec 24):**
 
