@@ -19,7 +19,11 @@ The line where the sole ends is read from the photo (`shoeSeam.ts`), turned-up t
 the shaft of a boot that tights go into belongs to the shoe (000, 207; on black tights it ends where the picture gets calm).
 The upper bends at ankle and ball with the weights of the skin (`moveAlong` in `shoeWrap.ts`).
 
-**In the middle of:** dark specks of lining in the shaft of 000, the step between boot and shaft of 066.
+A closed shoe is widened wherever foot, tights or lining need room (`makeRoom` in `shoeWrap.ts`), so nothing comes through the
+leather any more: the dark specks in the shafts of 000 and 207 and the dark ring of 066 are gone. A turned-up trouser leg that
+was taken for the shoe (141) closes the collar at its usual height.
+
+**In the middle of:** the small gap of skin between tights and boot of 000.
 
 **What the next person must know**
 
@@ -30,7 +34,8 @@ The upper bends at ankle and ball with the weights of the skin (`moveAlong` in `
 
 **Still gives the avatar away (Dec 24):**
 
-1. 000: specks of lining at the top of the shaft, a gap to the tights.
-2. 066: a step at the ankle where the shaft of the clothes layer begins.
-3. 145: toe less pointed than in the photo; the socks (clothes layer) are smeared.
-4. Not looked at yet: 058, 161, bare feet, feet that are cut off, other poses, whole scans in the renderer.
+1. 000: a narrow band of skin between the top of the boot and the tights.
+2. 066: seen from the side, the shaft of the clothes layer stands away from the boot in front.
+3. 141: shoes look a little short, white sole slightly pink in photo light.
+4. 145: toe less pointed than in the photo; the socks (clothes layer) are smeared.
+5. Not looked at yet: bare feet, feet that are cut off, other poses, whole scans in the renderer.

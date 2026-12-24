@@ -1,119 +1,162 @@
-/** Lays the upper of an open shoe on the foot: straps touch the skin, while closed shoes keep their own shape. */
-import { closestOnTriangle, vertexNormals } from '@/core/mesh'
+/**
+ * The upper of a shoe and the foot in it, both in the frame of the shoe: how far the leather stays away from the skin, how
+ * straps lie on it, and that both bend together.
+ */
+import { closestOnTriangle, skinPositions, vertexNormals } from '@/core/mesh'
 import { lerp, smoothstep } from '@/core/linalg'
+import { intoShoe, type Last } from '@/fit/shoePose'
 
-/** Leather above the skin, a little more than clothes keep from it anyway. */
+/** Straps above the skin, a little more than clothes keep from it anyway. */
 const ABOVE = 0.003
+/** Closed leather above the skin: room for tights and the lining. */
+const ROOM = 0.0072
+/** More of it in a shaft, where clothes stay away from the shin. */
+const SHAFT_ROOM = 0.004
 /** Share of the rows over which the leather comes in from the edge of the sole. */
 const RISE = 0.16
 
-/** Moves the points of a sheet that runs around the foot. `body` and the sheet are both at rest. */
-export function wrap(sheet: Float32Array, columns: number, rows: number, body: ArrayLike<number>, faces: ArrayLike<number>): void {
-  const W = columns + 1
-  const [low, high] = [[0, 0, 0], [0, 0, 0]].map((_, end) => [0, 1, 2].map((k) => {
-    let v = end ? -Infinity : Infinity
-    for (let i = k; i < sheet.length; i += 3) v = end ? Math.max(v, sheet[i]) : Math.min(v, sheet[i])
-    return v + (end ? 0.03 : -0.03)
-  }))
-  const place = new Map<number, number>()
-  const own: number[] = []
+export interface FootInShoe {
+  points: Float32Array
+  faces: number[]
+  /** Shares of the three bones that move a shoe, per point. */
+  shares: Float32Array
+}
+
+/** The part of the skin that a shoe can cover, standing in the shoe. `own` are the bones of the shoe. */
+export function footIn(last: Last, rest: ArrayLike<number>, triangles: ArrayLike<number>, { skinBones, skinWeights }: { skinBones: ArrayLike<number>; skinWeights: ArrayLike<number> }, skinVertices: number, own: ArrayLike<number>): FootInShoe {
   const mine: number[] = []
-  const near = (v: number) => [0, 1, 2].every((k) => body[v * 3 + k] > low[k] && body[v * 3 + k] < high[k])
-  for (let t = 0; t < faces.length; t += 3) {
-    if (!near(faces[t]) || !near(faces[t + 1]) || !near(faces[t + 2])) continue
-    for (let k = 0; k < 3; k++) {
-      const v = faces[t + k]
-      if (!place.has(v)) {
-        place.set(v, own.length / 3)
-        own.push(body[v * 3], body[v * 3 + 1], body[v * 3 + 2])
-      }
-      mine.push(place.get(v)!)
-    }
+  const place = new Map<number, number>()
+  const wanted = [own[0], own[1], own[2]]
+  for (let v = 0; v < skinVertices; v++) {
+    if (!wanted.includes(skinBones[v * 4]) || rest[v * 3 + 1] >= 0.3) continue
+    place.set(v, mine.length)
+    mine.push(v)
   }
-  if (!mine.length) return
-  const p = Float32Array.from(own)
-  const n = vertexNormals(p, mine)
-  const at: number[][] = Array.from({ length: p.length / 3 }, () => [])
-  mine.forEach((v, i) => at[v].push(i - (i % 3)))
-  const bary = [0, 0, 0]
-  for (let r = 1; r <= rows; r++)
-    for (let c = 0; c <= columns; c++) {
-      const o = (r * W + c) * 3
-      const [x, y, z] = [sheet[o], sheet[o + 1], sheet[o + 2]]
-      let [vertex, least] = [0, Infinity]
-      for (let i = 0; i < p.length; i += 3) {
-        const d = (p[i] - x) ** 2 + (p[i + 1] - y) ** 2 + (p[i + 2] - z) ** 2
-        if (d < least) [vertex, least] = [i / 3, d]
-      }
-      least = Infinity
-      const to = [x, y, z]
-      for (const t of at[vertex]) {
-        const [a, b, e] = [mine[t] * 3, mine[t + 1] * 3, mine[t + 2] * 3]
-        const d = closestOnTriangle(x, y, z, p[a], p[a + 1], p[a + 2], p[b], p[b + 1], p[b + 2], p[e], p[e + 1], p[e + 2], bary)
-        if (d >= least) continue
-        least = d
-        for (let k = 0; k < 3; k++) to[k] = bary[0] * (p[a + k] + ABOVE * n[a + k]) + bary[1] * (p[b + k] + ABOVE * n[b + k]) + bary[2] * (p[e + k] + ABOVE * n[e + k])
-      }
-      const share = smoothstep(0, RISE, r / rows)
-      for (let k = 0; k < 3; k++) sheet[o + k] = lerp(sheet[o + k], to[k], share)
+  const faces: number[] = []
+  // the frame of a right shoe is mirrored
+  const order = last.form.side === 'l' ? [0, 1, 2] : [0, 2, 1]
+  for (let t = 0; t < triangles.length; t += 3) {
+    const found = order.map((k) => place.get(triangles[t + k]))
+    if (found.every((v) => v !== undefined)) faces.push(...found)
+  }
+  const pick = (of: ArrayLike<number>, n: number) => Float32Array.from({ length: mine.length * n }, (_, i) => of[mine[Math.floor(i / n)] * n + (i % n)])
+  const shares = new Float32Array(mine.length * 3)
+  mine.forEach((v, i) => {
+    let sum = 0
+    for (let k = 0; k < 4; k++) {
+      const at = wanted.indexOf(skinBones[v * 4 + k])
+      if (at < 0) continue
+      shares[i * 3 + at] += skinWeights[v * 4 + k]
+      sum += skinWeights[v * 4 + k]
     }
+    for (let k = 0; k < 3; k++) shares[i * 3 + k] /= sum || 1
+  })
+  return { points: intoShoe(last, skinPositions(pick(rest, 3), Uint16Array.from(pick(skinBones, 4)), pick(skinWeights, 4), last.matrices)), faces, shares }
+}
+
+/** Finds the skin next to a point: gives the point on it and the direction away from it. */
+function skinSeeker({ points: p, faces }: FootInShoe): (x: number, y: number, z: number, at: number[], out: number[]) => void {
+  const n = vertexNormals(p, faces)
+  const around: number[][] = Array.from({ length: p.length / 3 }, () => [])
+  faces.forEach((v, i) => around[v].push(i - (i % 3)))
+  const bary = [0, 0, 0]
+  return (x, y, z, at, out) => {
+    let [vertex, least] = [0, Infinity]
+    for (let i = 0; i < p.length; i += 3) {
+      const d = (p[i] - x) ** 2 + (p[i + 1] - y) ** 2 + (p[i + 2] - z) ** 2
+      if (d < least) [vertex, least] = [i / 3, d]
+    }
+    least = Infinity
+    for (const t of around[vertex]) {
+      const [a, b, e] = [faces[t] * 3, faces[t + 1] * 3, faces[t + 2] * 3]
+      const d = closestOnTriangle(x, y, z, p[a], p[a + 1], p[a + 2], p[b], p[b + 1], p[b + 2], p[e], p[e + 1], p[e + 2], bary)
+      if (d >= least) continue
+      least = d
+      for (let k = 0; k < 3; k++) {
+        at[k] = bary[0] * p[a + k] + bary[1] * p[b + k] + bary[2] * p[e + k]
+        out[k] = bary[0] * n[a + k] + bary[1] * n[b + k] + bary[2] * n[e + k]
+      }
+    }
+    const l = Math.hypot(out[0], out[1], out[2]) || 1
+    for (let k = 0; k < 3; k++) out[k] /= l
+  }
+}
+
+/** Mean of the neighbours in a sheet that runs around the foot. */
+function around(values: Float32Array, size: number, columns: number, rows: number, r: number, c: number, k: number): number {
+  const at = (row: number, column: number) => values[(row * (columns + 1) + column) * size + k]
+  const across = (at(r, c > 0 ? c - 1 : columns - 1) + at(r, c < columns ? c + 1 : 1)) / 2
+  return r === rows || r === 0 ? across : (across + (at(r - 1, c) + at(r + 1, c)) / 2) / 2
+}
+
+/** Lays the upper of an open shoe on the skin. */
+export function wrap(sheet: Float32Array, columns: number, rows: number, foot: FootInShoe): void {
+  if (!foot.faces.length) return
+  const W = columns + 1
+  const seek = skinSeeker(foot)
+  const [at, out] = [[0, 0, 0], [0, 0, 0]]
+  for (let i = W * 3; i < sheet.length; i += 3) {
+    seek(sheet[i], sheet[i + 1], sheet[i + 2], at, out)
+    const share = smoothstep(0, RISE, Math.floor(i / 3 / W) / rows)
+    for (let k = 0; k < 3; k++) sheet[i + k] = lerp(sheet[i + k], at[k] + ABOVE * out[k], share)
+  }
   // leather spans the gaps between toes
   for (let round = 0; round < 6; round++) {
     const before = sheet.slice()
-    for (let r = 1; r <= rows; r++)
-      for (let c = 0; c <= columns; c++) {
-        const [left, right] = [c > 0 ? c - 1 : columns - 1, c < columns ? c + 1 : 1]
-        for (let k = 0; k < 3; k++) {
-          const get = (row: number, column: number) => before[(row * W + column) * 3 + k]
-          const across = (get(r, left) + get(r, right)) / 2
-          sheet[(r * W + c) * 3 + k] = 0.5 * get(r, c) + 0.5 * (r === rows ? across : (across + (get(r - 1, c) + get(r + 1, c)) / 2) / 2)
-        }
-      }
+    for (let r = 1; r <= rows; r++) for (let c = 0; c <= columns; c++) for (let k = 0; k < 3; k++) sheet[(r * W + c) * 3 + k] = 0.5 * before[(r * W + c) * 3 + k] + 0.5 * around(before, 3, columns, rows, r, c, k)
   }
 }
 
-interface Skinned {
-  rest: ArrayLike<number>
-  model: { skinBones: ArrayLike<number>; skinWeights: ArrayLike<number> }
-  skinVertices: number
+/** Widens a closed shoe where the leg or the foot needs it. */
+export function makeRoom(sheet: Float32Array, columns: number, rows: number, foot: FootInShoe, boot: boolean): void {
+  if (!foot.faces.length) return
+  const W = columns + 1
+  const seek = skinSeeker(foot)
+  const [at, out] = [[0, 0, 0], [0, 0, 0]]
+  for (let pass = 0; pass < 2; pass++) {
+    const need = new Float32Array(sheet.length)
+    for (let i = W * 3; i < sheet.length; i += 3) {
+      seek(sheet[i], sheet[i + 1], sheet[i + 2], at, out)
+      const up = Math.floor(i / 3 / W) / rows
+      const depth = ROOM * smoothstep(0, RISE, up) + (boot ? SHAFT_ROOM * smoothstep(0.4, 0.8, up) : 0) - out.reduce((sum, v, k) => sum + v * (sheet[i + k] - at[k]), 0)
+      if (depth > 0) for (let k = 0; k < 3; k++) need[i + k] = out[k] * Math.min(0.02, depth)
+    }
+    // the places around go along
+    let way: Float32Array = need
+    for (let round = 0; round < 12; round++) {
+      const before = way
+      way = new Float32Array(need.length)
+      for (let r = 1; r <= rows; r++)
+        for (let c = 0; c <= columns; c++) {
+          const o = (r * W + c) * 3
+          const mean = [0, 1, 2].map((k) => around(before, 3, columns, rows, r, c, k))
+          const wanted = Math.hypot(need[o], need[o + 1], need[o + 2])
+          const along = wanted ? (mean[0] * need[o] + mean[1] * need[o + 1] + mean[2] * need[o + 2]) / wanted : 0
+          for (let k = 0; k < 3; k++) way[o + k] = mean[k] + (wanted > along ? (need[o + k] / wanted) * (wanted - along) : 0)
+        }
+    }
+    for (let i = 0; i < sheet.length; i++) sheet[i] += way[i]
+  }
 }
 
-/** Weights that make a sheet bend at the ankle and the ball exactly where the skin below it does, or skin comes through. */
-export function moveAlong(sheet: Float32Array, columns: number, rows: number, { bones, weights }: { bones: Uint16Array; weights: Float32Array }, { rest, model, skinVertices }: Skinned): Float32Array {
-  const own = [bones[0], bones[1], bones[2]]
-  const mine: number[] = []
-  for (let v = 0; v < skinVertices; v++) if (own.includes(model.skinBones[v * 4]) && rest[v * 3 + 1] < 0.3) mine.push(v)
-  if (!mine.length) return weights
+/** Weights that make an upper bend at the ankle and the ball exactly where the skin below it does, or skin comes through. */
+export function moveAlong(sheet: Float32Array, columns: number, rows: number, weights: Float32Array, { points, shares }: FootInShoe): Float32Array {
+  if (!points.length) return weights
   const W = columns + 1
-  const out = weights.slice()
+  let out = weights.slice()
   for (let i = 0; i < sheet.length; i += 3) {
-    const share = smoothstep(0.035, 0.06, sheet[i + 1])
-    if (!share) continue
     let [best, least] = [0, Infinity]
-    for (const v of mine) {
-      const d = (rest[v * 3] - sheet[i]) ** 2 + (rest[v * 3 + 1] - sheet[i + 1]) ** 2 + (rest[v * 3 + 2] - sheet[i + 2]) ** 2
+    for (let v = 0; v < points.length; v += 3) {
+      const d = (points[v] - sheet[i]) ** 2 + (points[v + 1] - sheet[i + 1]) ** 2 + (points[v + 2] - sheet[i + 2]) ** 2
       if (d < least) [best, least] = [v, d]
     }
-    const found = [0, 0, 0]
-    for (let k = 0; k < 4; k++) {
-      const at = own.indexOf(model.skinBones[best * 4 + k])
-      if (at >= 0) found[at] += model.skinWeights[best * 4 + k]
-    }
-    const sum = found[0] + found[1] + found[2] || 1
-    for (let k = 0; k < 3; k++) out[(i / 3) * 4 + k] = lerp(out[(i / 3) * 4 + k], found[k] / sum, share)
+    for (let k = 0; k < 3; k++) out[(i / 3) * 4 + k] = shares[best + k]
   }
   // from vertex to vertex the weights jump
   for (let round = 0; round < 8; round++) {
-    const before = out.slice()
-    for (let r = 0; r <= rows; r++)
-      for (let c = 0; c <= columns; c++) {
-        const list = [r * W + (c > 0 ? c - 1 : columns - 1), r * W + (c < columns ? c + 1 : 1), Math.max(0, r - 1) * W + c, Math.min(rows, r + 1) * W + c]
-        for (let k = 0; k < 3; k++) out[(r * W + c) * 4 + k] = 0.5 * before[(r * W + c) * 4 + k] + 0.125 * list.reduce((sum, v) => sum + before[v * 4 + k], 0)
-      }
+    const before = out
+    out = out.map((v, i) => (i % 4 === 3 ? v : 0.5 * v + 0.5 * around(before, 4, columns, rows, Math.floor(i / 4 / W), Math.floor(i / 4) % W, i % 4)))
   }
-  // the edge at the sole stays with the sole, and the lining begins where the upper ends
-  return out.map((v, i) => {
-    const share = smoothstep(0.03, 0.05, sheet[(i >> 2) * 3 + 1])
-    return lerp(weights[i], v, share)
-  })
+  // the edge at the sole stays with the sole
+  return out.map((v, i) => lerp(weights[i], v, smoothstep(0.06, 0.3, Math.floor(i / 4 / W) / rows)))
 }

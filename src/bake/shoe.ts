@@ -17,7 +17,7 @@ import { findSeam } from './shoeSeam'
 import { drawLight, evenLight, takeLight } from './shoeLight'
 import { completePair, middleOf, shootPanels, strapsOf, type Panel, type ShoePhoto, type Surroundings } from './shoeSkin'
 import { cutStraps, sideOf } from './shoeStraps'
-import { moveAlong, wrap } from './shoeWrap'
+import { footIn, makeRoom, moveAlong, wrap } from './shoeWrap'
 import { CLOTH, OTHER, SKIN } from './shot'
 import { EPS, toByte } from './texels'
 
@@ -107,12 +107,13 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
     }
     // soles are dark, those of white shoes less so
     paste(color, x, slots.ground, (_, out) => copy(rubber.map((v, k) => 0.35 * v + [0.02, 0.018, 0.016][k]), 0, out, 1))
-    // one calm colour, that of the leather in the shade
+    // one calm colour, that of the leather in the shade, unless a shaft lies over it
     const mean = luminance(leather[0], leather[1], leather[2])
+    const covered = collar.top > SHAFT
     const calm = leather.map((v) => (collar.open ? 0.9 * v : 0.6 * lerp(v, mean, 0.4) + 0.01))
-    paste(color, x, slots.lining, (i, out) => copy(leather.map((v, k) => lerp(v, calm[k], collar.open ? 1 : smoothstep(0.1, 0.4, Math.floor(i / slots.lining.width) / slots.lining.height))), 0, out, 1))
+    paste(color, x, slots.lining, (i, out) => copy(leather.map((v, k) => lerp(v, calm[k], collar.open ? 1 : covered ? 0 : smoothstep(0.1, 0.4, Math.floor(i / slots.lining.width) / slots.lining.height))), 0, out, 1))
     relief(normal, x, slots.upper, uppers[side].color, uppers[side].width)
-    shade(extra, x, slots.lining, (r) => (collar.open ? 0.8 : 1 - 0.75 * smoothstep(0.1, 0.9, r)))
+    shade(extra, x, slots.lining, (r) => (collar.open ? 0.8 : covered ? 1 : 1 - 0.75 * smoothstep(0.1, 0.9, r)))
     shade(extra, x, slots.ground, () => 0.7)
   })
   bleed(color, slots)
@@ -199,21 +200,33 @@ interface Made {
 
 function shoeOf(side: Side, form: FootForm, last: Last, plan: FeetFit['plan'], matrices: ArrayLike<number>, body: Pick<ShoesInput, 'rest' | 'triangles' | 'model' | 'skinVertices'>, { open, top }: Pick<Collar, 'open' | 'top'>): Made {
   const { sheets } = shapeShoe(plan, form, FINE)
-  sheets.push(open ? insoleOf(sheets[0]) : liningOf(sheets[0]))
+  const [upper] = sheets
+  const usual = shoeSkin(last, upper.points)
+  const foot = footIn(last, body.rest, body.triangles, body.model, body.skinVertices, usual.bones)
+  if (open) wrap(upper.points, upper.columns, upper.rows, foot)
+  else {
+    makeRoom(upper.points, upper.columns, upper.rows, foot, plan.opening.back > 0.12 && top <= SHAFT)
+    if (top > SHAFT) goUnder(upper.points, upper.columns, upper.rows)
+  }
+  const along = moveAlong(upper.points, upper.columns, upper.rows, usual.weights, foot)
+  sheets.push(open ? insoleOf(upper) : liningOf(upper))
+  /** The lining moves with the rows of the upper that it lies in. */
+  const inside = (i: number) => {
+    const [r, W] = [Math.floor(i / 4 / (upper.columns + 1)), upper.columns + 1]
+    return along[((upper.rows - (r ? INNER[r - 1][0] : 0)) * W + (Math.floor(i / 4) % W)) * 4 + (i % 4)]
+  }
   return {
     last,
     sheets: sheets.map(({ id, columns, rows, points }) => {
       const faces = facesOf({ columns, rows }, 0, (id === 'upper' || id === 'lining') === (side === 'l'))
       const skin = shoeSkin(last, points)
-      const rest = toRest(last, points, skin)
-      if (open && id === 'upper') wrap(rest, columns, rows, body.rest, body.triangles)
-      if (top > SHAFT && id === 'upper') goUnder(rest, columns, rows)
       const { bones } = skin
-      const weights = id === 'upper' || id === 'lining' ? moveAlong(rest, columns, rows, skin, body) : skin.weights
+      const weights = id === 'upper' ? along : id === 'lining' && !open ? skin.weights.map((_, i) => inside(i)) : skin.weights
+      const rest = toRest(last, points, { bones, weights })
       const posed = skinPositions(rest, bones, weights, matrices)
       const normals = vertexNormals(posed, faces)
       if (id !== 'block') closeSeam(normals, columns, rows)
-      return { id, columns, rows, points: intoShoe(last, skinPositions(rest, bones, skin.weights, last.matrices)), rest, posed, normals, faces, bones, weights }
+      return { id, columns, rows, points, rest, posed, normals, faces, bones, weights }
     }),
   }
 }
@@ -222,13 +235,8 @@ function shoeOf(side: Side, form: FootForm, last: Last, plan: FeetFit['plan'], m
 function goUnder(points: Float32Array, columns: number, rows: number): void {
   const normals = vertexNormals(points, facesOf({ columns, rows }, 0, true))
   closeSeam(normals, columns, rows)
-  // which way is out depends on the side of the body
-  let way = 0
-  const last = rows * (columns + 1) * 3
-  const [x, z] = [0, 2].map((k) => (points[last + k] + points[last + (columns >> 1) * 3 + k]) / 2)
-  for (let c = 0; c <= columns; c++) way += normals[last + c * 3] * (points[last + c * 3] - x) + normals[last + c * 3 + 2] * (points[last + c * 3 + 2] - z)
   for (let i = 0; i < points.length; i += 3) {
-    const deep = 0.005 * smoothstep(UNDER[0], UNDER[1], points[i + 1]) * Math.sign(way)
+    const deep = 0.005 * smoothstep(UNDER[0], UNDER[1], points[i + 1])
     for (let k = 0; k < 3; k++) points[i + k] -= normals[i + k] * deep
   }
 }

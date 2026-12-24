@@ -29,6 +29,8 @@ interface Seen {
   y: number
   vote: number
   color: number[]
+  /** A turned-up trouser leg that was taken for the shoe. */
+  cuff?: boolean
   /** Trousers for sure. */
   cloth: boolean
   /** How much the photo varies within a few millimetres, as a log. Laces and folds do, and tights hardly. */
@@ -94,7 +96,7 @@ export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, 
   }
   const cuff = cuffOn(seen.flat())
   // networks take turned-up trousers for a part of the shoe
-  if (cuff) for (const v of seen.flat()) if (v.y > 0.05 && v.vote > 0 && onCuff(cuff, v.color.map((c) => Math.exp(c) - EPS)) > 0.45) v.vote = -1
+  if (cuff) for (const v of seen.flat()) if (v.y > 0.05 && v.vote > 0 && onCuff(cuff, v.color.map((c) => Math.exp(c) - EPS)) > 0.45) [v.vote, v.cuff] = [-1, true]
   const usual = usualShoe().opening
   const ends = seen.map((list) => {
     list.sort((a, b) => a.y - b.y)
@@ -126,6 +128,8 @@ export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, 
     const plain = [usual.front, usual.side, usual.back][i]
     return cut ? Math.min(plain + 0.03, Math.max(plain - 0.025, top)) : plain
   })
+  // the cuff hides the collar, and what may be seen between the two is rather shoe than skin
+  if (cuff && seen.flat().some((v) => v.cuff)) return { opening: { front: 0.1, side: 0.092, back: 0.1 }, top, hidden, open, cuff }
   const sock = top > SOCK ? sockFrom(seen) : null
   if (sock) return { opening: { front: Math.max(0.07, sock.from), side: clamp(sock.from - 0.02, 0.052, usual.side), back: usual.back - 0.015 }, top, hidden, open, sock }
   return { opening: { front, side: Math.min(side, front - 0.01, back - 0.005), back }, top, hidden, open, cuff }
