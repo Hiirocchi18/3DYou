@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { BONE_COUNT } from '@/body/skeleton'
 import { plane } from '@/core/image'
 import { behindBody } from '@/hair/behindBody'
 import type { Scene } from '@/hair/fromPhoto'
@@ -35,7 +36,7 @@ function scene(hair: boolean): Scene {
     },
   }
   // the camera stands before the person, at the height of the chest
-  return { input: { model, rest: bed.rest }, views: [view], field: { at: (x: number, y: number, z: number) => bed.field.at(x, y + neck[1] - 0.1, z + 3) } } as unknown as Scene
+  return { input: { model, rest: bed.rest, matrices: new Float32Array(BONE_COUNT * 16) }, views: [view], field: { at: (x: number, y: number, z: number) => bed.field.at(x, y + neck[1] - 0.1, z + 3) } } as unknown as Scene
 }
 const seen = (rest: Float32Array) => rest.map((v, i) => v - [0, neck[1] - 0.1, 3][i % 3])
 

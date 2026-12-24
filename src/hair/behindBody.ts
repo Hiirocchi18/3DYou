@@ -3,9 +3,11 @@
  * same place may lie before the shoulder, where a few strands without any neighbours would cross arm and chest.
  */
 import { samplePlane } from '@/core/image'
+import { BONE } from '@/body/skeleton'
 import { smoothstep } from '@/core/linalg'
 import { BodyField } from './field'
 import type { Scene } from './fromPhoto'
+import { closeLanes } from './lanes'
 import { POINTS } from './strands'
 
 /** Metres above the base of the neck from which hair belongs to one side of the shoulders. */
@@ -39,6 +41,22 @@ export function behindBody({ input, views, field: inPhoto }: Scene, posed: Array
     }
     return 0
   }
+  const visible = (a: number): boolean => {
+    for (const v of views) {
+      const d = v.project(posed[a], posed[a + 1], posed[a + 2], px)
+      if (v.covers(px[0], px[1])) return samplePlane(v.mask, px[0], px[1]) > 0.5 && d < v.nearest(v.front, px[0], px[1]) + 0.03
+    }
+    return false
+  }
+  /** Backwards at rest is sideways where a person is turned. True where hair would show against the background of the photo. */
+  const m = BONE.spine_03 * 16
+  const shows = (a: number, way: number): boolean => {
+    for (const v of views) {
+      v.project(posed[a] - input.matrices[m + 8] * way, posed[a + 1] - input.matrices[m + 9] * way, posed[a + 2] - input.matrices[m + 10] * way, px)
+      if (v.covers(px[0], px[1])) return samplePlane(v.mask, px[0], px[1]) < 0.5 && v.nearest(v.front, px[0], px[1]) <= 0
+    }
+    return false
+  }
   const move = new Float32Array(POINTS)
   for (let o = 0; o < rest.length; o += POINTS * 3) {
     let hidden = 0
@@ -56,12 +74,13 @@ export function behindBody({ input, views, field: inPhoto }: Scene, posed: Array
       const a = o + i * 3
       const [x, y, z] = [rest[a], rest[a + 1], rest[a + 2]]
       const low = smoothstep(level + 0.04, level - 0.02, y)
-      if (!low || z < ridge) continue
+      if (!low || z < ridge || visible(a)) continue
       let way = z - ridge
       while (way < WAY && field.at(x, y, z - way) < 0.006) way += 0.005
-      if (way < WAY) move[i] = way * low
+      if (way < WAY && !shows(a, way)) move[i] = way * low
     }
     for (let round = 0; round < 6; round++) for (let i = 2; i < POINTS; i++) move[i] = (move[i - 1] + 2 * move[i] + move[Math.min(POINTS - 1, i + 1)]) / 4
     for (let i = 2; i < POINTS; i++) rest[o + i * 3 + 2] -= move[i]
   }
+  closeLanes(rest, level, ridge, (a) => seen(a) <= 0)
 }

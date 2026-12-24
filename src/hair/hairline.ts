@@ -43,6 +43,11 @@ export class Hairline {
     return (samplePlane(m < 0.5 ? views[0].edge : views[0].skinEdge, this.px[0], this.px[1]) * grain) / Math.min(1, this.facing + 0.25)
   }
 
+  /** True where the photo does not show whether hair grows. */
+  unknown(p: Vec3): boolean {
+    return this.seen(p) < 0
+  }
+
   /** Share of hair that the photo shows at a point of the skin, or -1 where it does not show that place. */
   private seen(p: Vec3): number {
     const { views, field } = this.scene

@@ -10,7 +10,7 @@ import type { Vec3 } from '@/core/vec'
 import { beforeEar } from './besideFace'
 import type { Growth, Scene } from './fromPhoto'
 import type { Hairline } from './hairline'
-import { hash, type Random, type Roots } from './scalp'
+import { hash, taper, type Random, type Roots } from './scalp'
 import { POINTS, shorten, shuffled, strandLength } from './strands'
 
 /** Share of the hairs that may fly over the outline, and how far. */
@@ -36,7 +36,11 @@ export function finish(scene: Scene, hairline: Hairline, roots: Roots, growth: G
     if (length > 0.05 && beforeEar(scene, p)) continue
     const fine = smoothstep(0, 0.9, full)
     radii[s] *= 0.45 + 0.55 * fine
-    if (length < 0.12) shorten(positions, POINTS, 0.4 + 0.6 * fine, o)
+    if (length < 0.12) {
+      const cut = hairline.unknown(p) ? taper(roots.places[r], roots.places[r + 1], roots.places[r + 2]) : 1
+      shorten(positions, POINTS, (0.4 + 0.6 * fine) * cut, o)
+      radii[s] *= 0.4 + 0.6 * cut
+    }
     const free = bareFrom(scene, positions, o, rand() < FLY ? FAR * rand() : 0.0022 + 0.0015 * rand())
     if (free < 0.3) continue
     shorten(positions, POINTS, free, o)

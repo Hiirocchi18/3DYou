@@ -67,6 +67,12 @@ export function aboveHairline(x: number, y: number, z: number, recede = 0): numb
   return y - curve(HAIRLINE, az) - recede * (0.07 + 0.2 * temples) * (az < 75 ? 1 : 0)
 }
 
+/** Share of its length that a short hair keeps: from the ears back a cut gets shorter towards the hairline instead of ending like a cap. */
+export function taper(x: number, y: number, z: number): number {
+  const behind = smoothstep(80, 110, Math.abs(Math.atan2(x, z)) * (180 / Math.PI))
+  return 1 - 0.75 * behind * (1 - smoothstep(-0.02, 0.45, aboveHairline(x, y, z)))
+}
+
 export interface Roots {
   count: number
   positions: Float32Array

@@ -25,7 +25,7 @@ import { PhotoHead } from './photoHead'
 import { withHairBehind } from './photoReach'
 import { PhotoHair } from './photoView'
 import { coil, lockOf, ropeOf } from './regrow'
-import { hash, random, Scalp, type Random, type Roots } from './scalp'
+import { hash, random, Scalp, taper, type Random, type Roots } from './scalp'
 import { hairLevels, restStrands } from './skin'
 import { despike, multiply, orderStrands, POINTS, resample, shuffled, smoothStrands, strandLength } from './strands'
 import { fillGaps, lowerPeaks, MAX_STEPS, strays, Tracer, trim } from './tracer'
@@ -273,8 +273,9 @@ function cropped(scene: Scene, roots: Roots, rand: Random): Growth {
     const l = Math.hypot(t[0], t[1], t[2]) || 1
     // the skin keeps the hair that the photo shows, where the photo does not reach the strands are all there is
     const hidden = smoothstep(-0.35, 0.1, (n[0] * p[0] + n[1] * p[1] + n[2] * p[2]) / Math.hypot(p[0], p[1], p[2]))
-    radii[i] = (0.00005 + 0.00007 * hidden) * (0.8 + 0.4 * rand())
-    const length = clamp(head.liftAt(q) * 1.25, 0.0018, 0.0065) * (0.65 + 0.5 * rand())
+    const cut = taper(roots.places[i * 3], roots.places[i * 3 + 1], roots.places[i * 3 + 2])
+    radii[i] = (0.00005 + 0.00011 * hidden) * (0.8 + 0.4 * rand()) * (1 - hidden * (1 - cut))
+    const length = (1 - hidden * (1 - cut)) * clamp(head.liftAt(q) * 1.25, 0.0018, 0.0065) * (0.65 + 0.5 * rand())
     const lean = [0, 1, 2].map((c) => n[c] * 0.62 + (t[c] / l) * 0.5 + (rand() - 0.5) * 0.35)
     for (let j = 0; j < POINTS; j++) {
       const f = j / (POINTS - 1)
