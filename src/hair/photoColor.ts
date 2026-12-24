@@ -293,7 +293,10 @@ export function lightAt(light: ArrayLike<number>, x: number, y: number, z: numbe
 /** Divides the light of the photo out of a colour. The normal and the shade are those of the hair material. */
 function unlight(light: Float32Array, x: number, y: number, z: number, shade: number, color: Float32Array): void {
   const s = lightAt(light, x, y, z)
-  for (let c = 0; c < 3; c++) color[c] /= clamp(s[c] * shade, 0.2, 4)
+  // a very dark side of the light is brightened as a whole, or its weakest colour would be missing in the hair
+  const usual = Math.max(1e-3, 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2]) * shade
+  const raise = (clamp(usual, 0.16, 4) / usual) * shade
+  for (let c = 0; c < 3; c++) color[c] /= Math.max(0.05, s[c] * raise)
   // a highlight that no hair colour can explain gets darker, but keeps its gold
   const most = Math.max(color[0], color[1], color[2])
   if (most > 0.95) for (let c = 0; c < 3; c++) color[c] *= 0.95 / most

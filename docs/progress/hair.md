@@ -74,6 +74,13 @@ shoulders that stand differently there, and came out beside the photo's hair whe
 - `cutStrays` in `outline.ts` is the last step before painting: single hairs that came out again are cut where they leave the hair.
   Wisps stay within 6 mm of the outline; the white dots of 207 were the gaps below wisps 14 mm away.
 
+- In the pose of the photo the simulation moved 40 % of the hair of 125 by more than a centimetre, up over raised shoulders: rings at
+  the ends, clouds beside the shoulders, dots along outlines, only in the app and never in tests of the strands alone. `HairSim.know`
+  gets the pose of the photo now: near it hair lies exactly where it was measured, and the further a pose is away the less that counts.
+- Hair on clothes keeps the light it had before the clothes lifted it (`lit` in `groom.ts`).
+- `closeGaps` in `fromPhoto.ts` fills what cutting and laying on the body has opened, also behind a shoulder that is lower than in the photo
+  (`hairNeeded` in `outline.ts`). `dropThreads` in `photoView.ts` ignores hair thinner than 5 mm that the matte draws along arms.
+
 **Left:** 303 has a thin patch on the far side of the head, where the avatar's skull is wider than the hair in the photo and strands
 are cut short (`trim` in `tracer.ts`, `bareFrom` in `finish.ts`). 302 has lost its long loose lock. 401 to 405 were not looked at.
 

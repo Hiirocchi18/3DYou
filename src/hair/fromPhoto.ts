@@ -13,12 +13,12 @@ import type { Vec3 } from '@/core/vec'
 import { behindBody, closeBack } from './behindBody'
 import { besideFace, hangBack } from './besideFace'
 import { BodyField } from './field'
-import { finish } from './finish'
+import { finish, pick, thicken } from './finish'
 import { Hairline } from './hairline'
 import { bundle } from './bundle'
 import { readTexture, usualTexture, type HairKind, type Texture } from './kind'
 import { gatherLocks, wave } from './locks'
-import { cutStrays, keepOutline } from './outline'
+import { cutStrays, hairNeeded, keepOutline } from './outline'
 import { beardFromPhoto } from './photoBeard'
 import { paintFromPhoto } from './photoColor'
 import { readCut } from './photoCut'
@@ -58,7 +58,7 @@ export function strandsFromPhoto(photo: PhotoHairInput, options: PhotoHairOption
   const input = { ...photo, head: withHairBehind(photo, photo.head), body: withHairBehind(photo, photo.body) }
   const scalp = new Scalp(input.model)
   const field = BodyField.build(input.model, input.posed)
-  const views = [new PhotoHair(input.head, 384), new PhotoHair(input.body, 512, 0.005)]
+  const views = [new PhotoHair(input.head, 384, 0.015, 2), new PhotoHair(input.body, 512, 0.005)]
   const head = new PhotoHead(input)
   const at = input.posed[881 * 3 + 2]
   const scene: Scene = { input, views, head, field, scalp, grain: -at / views[0].camera.focal }
@@ -75,6 +75,8 @@ export interface Growth {
   edge: Float32Array
   /** Strands at rest, when they were laid in both poses. */
   rest?: Float32Array
+  /** Strands beside which `thicken` has put the ones at the end. */
+  from?: number[]
 }
 
 function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
@@ -108,12 +110,11 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
   if (!head.cropped && !growth.rest) finish(scene, hairline, roots, growth, rand, wanted)
   const { positions } = growth
   const count = growth.radii.length
-  const hair: Strands = { count, points: POINTS, positions, colors: new Uint8Array(count * POINTS * 3), radii: growth.radii, roots: new Uint16Array(count * 3) }
+  let hair: Strands = { count, points: POINTS, positions, colors: new Uint8Array(count * POINTS * 3), radii: growth.radii, roots: new Uint16Array(count * 3) }
   for (let s = 0; s < count; s++) for (let c = 0; c < 3; c++) hair.roots[s * 3 + c] = roots.triangles[growth.root[s] * 3 + c]
-  const order = shuffled(count)
   if (growth.rest) {
     const between = paintFromPhoto(scene, hair, growth, rand)
-    return orderStrands(refine({ ...hair, positions: growth.rest }, between), order)
+    return orderStrands(refine({ ...hair, positions: growth.rest }, between), shuffled(count))
   }
   const levels = hairLevels(input.model, input.rest)
   const settled = BodyField.build(input.model, input.rest)
@@ -122,15 +123,35 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
   despike(hair.positions, POINTS)
   const margin = head.cropped ? 0.0004 : 0.0015
   settle(hair, settled, levels, margin)
-  let kept = head.cropped ? null : new Set(keepOutline(scene, hair, levels))
-  if (kept) {
+  if (!head.cropped) {
+    const kept = new Set(keepOutline(scene, hair, levels))
     closeBack(scene, poseStrands(levels, hair.positions, POINTS, input.matrices), hair.positions)
     settle(hair, settled, levels, margin)
-    kept = cutStrays(scene, hair, levels, kept)
+    hair = closeGaps(scene, hair, growth, [...cutStrays(scene, hair, levels, kept)], levels, wanted, rand)
   }
   // colours come from where the strands lie in the end, and count on the shade that they will have there
   const between = paintFromPhoto(scene, { ...hair, positions: poseStrands(levels, hair.positions, POINTS, input.matrices) }, growth, rand, { positions: hair.positions, field: settled, levels })
-  return orderStrands(refine(hair, between), kept ? order.filter((s) => kept.has(s)) : order)
+  return orderStrands(refine(hair, between), shuffled(hair.count))
+}
+
+/** What has been moved out of the way or cut leaves gaps in the hair that the photo shows. The strands beside them get neighbours. */
+function closeGaps(scene: Scene, hair: Strands, growth: Growth, kept: number[], levels: HairLevels, most: number, rand: Random): Strands {
+  const { matrices } = scene.input
+  const row = POINTS * 3
+  growth.positions = poseStrands(levels, hair.positions, POINTS, matrices)
+  pick(growth, kept, [])
+  thicken(scene, growth, most, rand, hairNeeded(scene))
+  const count = growth.radii.length
+  const positions = new Float32Array(count * row)
+  kept.forEach((s, k) => positions.set(hair.positions.subarray(s * row, (s + 1) * row), k * row))
+  positions.set(restStrands(levels, growth.positions.subarray(kept.length * row), POINTS, matrices), kept.length * row)
+  const roots = new Uint16Array(count * 3)
+  for (let k = 0; k < count; k++) {
+    // the new ones stand beside a strand that is there
+    const s = k < kept.length ? kept[k] : kept[growth.from![k - kept.length]]
+    roots.set(hair.roots.subarray(s * 3, s * 3 + 3), k * 3)
+  }
+  return { count, points: POINTS, positions, colors: new Uint8Array(count * row), radii: growth.radii, roots }
 }
 
 /** Keeps strands at rest out of the body. */

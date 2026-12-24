@@ -49,8 +49,8 @@ export class PhotoHair {
   /** Mean strength of the fine lines, for telling smooth from textured hair. */
   readonly texture: number
 
-  /** Patches of hair that are smaller than `speck` times the largest one are left out. */
-  constructor(surface: PhotoSurface, size: number, speck = 0.015) {
+  /** Patches of hair that are smaller than `speck` times the largest one are left out, and so are threads narrower than `thin` pixels to each side. */
+  constructor(surface: PhotoSurface, size: number, speck = 0.015, thin = 0) {
     const { view, camera, depth } = surface
     this.source = view
     this.size = size
@@ -78,6 +78,7 @@ export class PhotoHair {
         for (let c = 0; c < 3; c++) linear.data[i * 3 + c] /= weight
         this.front.data[i] = depth.data[Math.min(view.size - 1, Math.floor((y + 0.5) / s)) * view.size + Math.min(view.size - 1, Math.floor((x + 0.5) / s))]
       }
+    if (thin) this.dropThreads(thin)
     this.keepLargeParts(speck)
     this.edge = signedDistance(this.mask)
     // Edge pixels mix hair with what is behind it, so their colour comes from further inside.
@@ -155,6 +156,14 @@ export class PhotoHair {
     const filled = { ...half }
     pullPush(filled, known)
     this.depth.data.set(gaussianBlur({ width: size, height: size, data: filled.data }, 3.5).data)
+  }
+
+  /** The matte draws lines along arms and fences, and locks that followed them would stick out of the hair like thorns. */
+  private dropThreads(thin: number): void {
+    const { mask } = this
+    const inside = signedDistance(mask)
+    const near = distanceTo({ ...mask, data: inside.data.map((d) => (d > thin ? 1 : 0)) }, 0.5)
+    for (let i = 0; i < mask.data.length; i++) mask.data[i] *= 1 - smoothstep(thin + 1, thin + 3, near.data[i])
   }
 
   /** Drops specks that are not connected to a sizeable patch of hair. */

@@ -3,7 +3,7 @@ import { Group, type Object3D } from 'three/webgpu'
 import type { HairSpec } from '@/avatar/spec'
 import type { FittedGarment, Scan, Strands } from '@/avatar/types'
 import type { BodyModel } from '@/body/BodyModel'
-import type { Rig } from '@/body/skeleton'
+import { skinMatrices, solvePose, type Rig } from '@/body/skeleton'
 import { connect, type Client } from '@/core/rpc'
 import type { Vec3 } from '@/core/vec'
 import type { Stage } from '@/render'
@@ -64,6 +64,7 @@ export class HairView {
   private scan: Scan | null = null
   private scanBody: Float32Array | null = null
   private body: Float32Array | null = null
+  private rig: Rig | null = null
   private bodyVersion = 0
   /** What is worn now. Null as long as nobody has told, then hair lies on the clothes of the scan. */
   private worn: FittedGarment[] | null = null
@@ -118,7 +119,7 @@ export class HairView {
 
   /** The body has changed: base vertices at rest and their rig. The hair follows as soon as the worker has fitted it. */
   setBody(basePositions: Float32Array, rig: Rig): void {
-    void rig
+    this.rig = rig
     this.body = basePositions.slice()
     this.bodyVersion++
     // the dialog that changes the body does not wait for the hair, and shows no error of its own for it
@@ -202,6 +203,8 @@ export class HairView {
       if (layer === 'hair') {
         if (result.field) this.field = BodyField.from(result.field)
         this.sim = this.field && new HairSim(result.hair.guides, result.hair.levels, this.field, result.cloth && ClothLayer.from(result.cloth))
+        // hair of the photo knows the pose of the photo, any other hair does not
+        if (this.sim && this.rig && this.scan && !style && !kind) this.sim.know(skinMatrices(this.rig, solvePose(this.rig, this.scan.pose)))
       }
       this.tellScalp(layer)
     }

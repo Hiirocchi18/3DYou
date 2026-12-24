@@ -529,6 +529,9 @@ export function groom(model: BodyModel, job: GroomJob): Groomed {
     }
   }
   shapeStrands(fitted, given.count, field, job.shape, clear)
+  // Clothes lift hair by a few centimetres. It still gets the light that it had in the photo: its colours were measured in that,
+  // and nobody knows of any clothes then
+  const bare = job.cloth ? fitted.slice() : fitted
   if (job.cloth) {
     const pieces = pieceStarts(given.roots, fitted, given.count, job.to)
     layOnCloth(fitted, given.count, job.cloth, field, heights.neck, pieces.some((v) => v > 0) ? { roots: given.roots, starts: pieces } : null, heights.ridge)
@@ -536,6 +539,7 @@ export function groom(model: BodyModel, job: GroomJob): Groomed {
   const { strands, every } = job.coat ? undercoat({ ...given, positions: fitted }, job.to, field) : { strands: { ...given, positions: fitted }, every: 0 }
   const { count } = strands
   const positions = strands.positions as Float32Array<ArrayBuffer>
+  const lit = job.cloth ? positions.slice() : positions
 
   const rows = Math.max(1, Math.ceil(count / PER_ROW))
   const texels = rows * PER_ROW * POINTS
@@ -552,6 +556,7 @@ export function groom(model: BodyModel, job: GroomJob): Groomed {
     let along = starts[s]
     // the undercoat has been put between the strands
     const source = !every ? s : s % every === every - 1 ? -1 : s - Math.floor(s / every)
+    if (job.cloth && source >= 0) lit.set(bare.subarray(source * wide, source * wide + wide), s * wide)
     for (let i = 0; i < POINTS; i++) {
       const k = s * POINTS + i
       const o = k * 3
@@ -579,7 +584,7 @@ export function groom(model: BodyModel, job: GroomJob): Groomed {
   }
   // the undercoat lies in the shade of the hair and throws none itself
   const thick = every ? strands.radii.map((r, s) => (s % every < every - 1 ? r : 0)) : strands.radii
-  const { before, behind } = lightTable(positions, count, thick, field, texels)
+  const { before, behind } = lightTable(lit, count, thick, field, texels)
   const hue = ownColors(points, colors, behind, count, job.photo ?? false)
   // neighbours stay neighbours while volume, curl or the body change, so the search is done once
   const known = plans.get(given)

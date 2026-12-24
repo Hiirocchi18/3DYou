@@ -30,6 +30,32 @@ interface Sight {
   cover: Plane
 }
 
+function sightsOf(scene: Scene): Sight[] {
+  let known = seen.get(scene)
+  if (known) return known
+  const triangles = triangulate(scene.input.model.quads)
+  known = scene.views.map((view): Sight => {
+    const body = renderDepth(projectPoints(view.camera, scene.input.posed), triangles, view.size, view.size).inverse
+    return { view, body, cover: signedDistance({ ...body, data: body.data.map((v, i) => (v > 0 ? 1 : view.mask.data[i])) }) }
+  })
+  seen.set(scene, known)
+  return known
+}
+const seen = new WeakMap<Scene, Sight[]>()
+
+/** Metres from the hair of the photo within which the hair behind the body is worth showing. */
+const BESIDE = 0.03
+
+/**
+ * Pixels of each view that hair has to cover: those where the photo shows hair, and those beside it where the photo shows a shoulder or
+ * a cheek that the avatar does not have there. Without the second the sky would show between hair and shoulder.
+ */
+export const hairNeeded = (scene: Scene): Plane[] =>
+  sightsOf(scene).map(({ view, body }) => {
+    const { mask, edge, front, bare, camera } = view
+    return { ...mask, data: mask.data.map((m, i) => ((m > 0.7 && edge.data[i] >= 1) || (body.data[i] <= 0 && bare.data[i] > 0.5 && front.data[i] > 0 && (-edge.data[i] * front.data[i]) / camera.focal < BESIDE) ? 1 : 0)) }
+  })
+
 /** Looks at points of posed hair with the camera of the photo. */
 class Lookout {
   private readonly sights: Sight[]
@@ -38,12 +64,8 @@ class Lookout {
   at: Sight
   d = 0
 
-  constructor({ views, input }: Scene) {
-    const triangles = triangulate(input.model.quads)
-    this.sights = views.map((view): Sight => {
-      const body = renderDepth(projectPoints(view.camera, input.posed), triangles, view.size, view.size).inverse
-      return { view, body, cover: signedDistance({ ...body, data: body.data.map((v, i) => (v > 0 ? 1 : view.mask.data[i])) }) }
-    })
+  constructor(scene: Scene) {
+    this.sights = sightsOf(scene)
     this.at = this.sights[0]
   }
 
@@ -61,7 +83,8 @@ class Lookout {
       const skin = view.nearest(body, px[0], px[1])
       if (skin > 0 && d - near > 1 / skin + 0.002) return 0
       const front = view.nearest(view.front, px[0], px[1])
-      return front > 0 && view.nearest(view.bare, px[0], px[1]) < 0.5 && d - near > front + 0.002 ? 0 : out
+      // where the avatar's shoulder is lower than that of the photo hair fills the space behind it
+      return front > 0 && (skin <= 0 || view.nearest(view.bare, px[0], px[1]) < 0.5) && d - near > front + 0.002 ? 0 : out
     }
     return 0
   }

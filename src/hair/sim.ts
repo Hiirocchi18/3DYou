@@ -8,7 +8,7 @@ import { BONE } from '@/body/skeleton'
 import { clamp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import type { BodyField } from './field'
-import { HAIR_BONES, HANG, hairWeights, type HairLevels } from './skin'
+import { carry, HAIR_BONES, HANG, hairWeights, poseStrands, type HairLevels } from './skin'
 import { POINTS } from './strands'
 
 /** Moving points per guide. The view reads smooth curves through them. */
@@ -28,6 +28,10 @@ const STILL = 0.8
 const LONG = 0.4
 /** Fastest swing against the groom in m/s. Faster hair is an error of the simulation, not a movement. */
 const SWING = 3
+
+/** The two bones that hair collides with, and the change of their directions over which the pose of the photo is left behind. */
+const HAIR_NEAR = [BONE.head, BONE.spine_03]
+const ALIKE = [0.04, 0.35]
 
 export class HairSim {
   readonly count: number
@@ -49,6 +53,10 @@ export class HairSim {
   private readonly carried: Float32Array
   private readonly pull: Float32Array
   private readonly seen = new Float32Array(HAIR_BONES.length * 16)
+  /** The pose of the photo, how much deeper than allowed each point lies there below head and shoulders, and what the offsets lack there. */
+  private known: { skin: Float32Array; deep: Float32Array; right: Float32Array } | null = null
+  /** 1 in the pose of the photo, 0 in one that has nothing to do with it. */
+  private near = 0
   private fresh = true
   private calm = 0
   private readonly q = new Float32Array(3)
@@ -57,8 +65,8 @@ export class HairSim {
 
   /** `guides` are strands at rest with POINTS points each. */
   constructor(
-    guides: Float32Array,
-    levels: HairLevels,
+    private readonly guides: Float32Array,
+    private readonly levels: HairLevels,
     private readonly field: BodyField,
     private readonly cloth: ClothLayer | null = null,
   ) {
@@ -102,6 +110,33 @@ export class HairSim {
         this.stiff[k] = omega * omega
       }
     }
+  }
+
+  /**
+   * Hair that was measured in a photo lies right in the pose of that photo, however the shoulders stand there: this simulation only
+   * knows shoulders that move with the upper back as one, and would push it out of raised ones. Takes the skin matrices of that pose.
+   */
+  know(skin: Float32Array): void {
+    const deep = new Float32Array(this.count * NODES * 2)
+    const right = new Float32Array(this.offsets.length)
+    this.known = { skin: skin.slice(), deep: deep.slice().fill(1), right }
+    this.pose(skin)
+    HAIR_NEAR.forEach((bone, b) => { for (let k = 0; k < this.count * NODES; k++) deep[k * 2 + b] = Math.max(0, 1.001 - this.room(this.goal, k, bone, skin)) })
+    this.known.deep = deep
+    this.settle(skin)
+    // a few points per guide cannot follow the bones as closely as the measurement did
+    const { guides, levels, offsets } = this
+    const exact = poseStrands(levels, guides, POINTS, skin)
+    const w = [1, 0, 0]
+    let along = 0
+    for (let i = 0; i < guides.length / 3; i++) {
+      const [x, y, z] = [guides[i * 3], guides[i * 3 + 1], guides[i * 3 + 2]]
+      along = i % POINTS ? along + Math.hypot(x - guides[i * 3 - 3], y - guides[i * 3 - 2], z - guides[i * 3 - 1]) : 0
+      const at = carry(skin, hairWeights(levels, y, along, w), [x, y, z])
+      HAIR_BONES.forEach((bone, b) => { for (let c = 0; c < 3; c++) at[c] += w[b] * skin[bone * 16 + 12 + c] })
+      for (let c = 0; c < 3; c++) right[i * 4 + c] = exact[i * 3 + c] - at[c] - offsets[i * 4 + c]
+    }
+    this.fresh = true
   }
 
   /** Puts the hair back into its groomed shape at the next update. */
@@ -189,6 +224,12 @@ export class HairSim {
 
   /** Carries the groom with the skeleton, and finds how much gravity has turned against it. */
   private pose(skin: Float32Array): void {
+    this.near = 0
+    if (this.known) {
+      let off = 0
+      for (const bone of HAIR_NEAR) for (let i = 0; i < 11; i++) if (i % 4 < 3) off = Math.max(off, Math.abs(skin[bone * 16 + i] - this.known.skin[bone * 16 + i]))
+      this.near = 1 - smoothstep(ALIKE[0], ALIKE[1], off)
+    }
     const { rest, goal, carried, spans, weights, pull, count } = this
     for (let k = 0; k < count * NODES; k++) {
       const [x, y, z] = [rest[k * 3], rest[k * 3 + 1], rest[k * 3 + 2]]
@@ -321,16 +362,17 @@ export class HairSim {
 
   /** Metres that a point is further out than it has to be, or less, seen from one of the bones. Leaves the place at rest in `q`. */
   private room(p: Float32Array, k: number, bone: number, skin: Float32Array): number {
-    const { q, field } = this
+    const { q, field, near, known } = this
     const [o, m] = [k * 3, bone * 16]
+    const spare = near && known ? near * known.deep[k * 2 + (bone === BONE.head ? 0 : 1)] : 0
     const [x, y, z] = [p[o] - skin[m + 12], p[o + 1] - skin[m + 13], p[o + 2] - skin[m + 14]]
     q[0] = skin[m] * x + skin[m + 1] * y + skin[m + 2] * z
     q[1] = skin[m + 4] * x + skin[m + 5] * y + skin[m + 6] * z
     q[2] = skin[m + 8] * x + skin[m + 9] * y + skin[m + 10] * z
     const d = field.at(q[0], q[1], q[2])
-    if (d > this.clear[k]) return d - this.clear[k]
+    if (d > this.clear[k]) return d - this.clear[k] + spare
     const worn = bone === BONE.head || !this.cloth ? 0 : this.cloth.at(q[0], q[1], q[2])
-    return d - Math.min(GAP + worn, this.clear[k])
+    return d - Math.min(GAP + worn, this.clear[k]) + spare
   }
 
   /** The same for all bones that count for this point: near the neck they would disagree about where the skin is. */
@@ -360,7 +402,8 @@ export class HairSim {
 
   /** Offsets at the strand points, on a smooth curve through the moving points. */
   private write(): void {
-    const { now, carried, offsets, count } = this
+    const { now, carried, offsets, count, near } = this
+    const right = near && this.known?.right
     for (let g = 0; g < count; g++)
       for (let j = 0; j < POINTS; j++) {
         const f = (j * (NODES - 1)) / (POINTS - 1)
@@ -374,7 +417,7 @@ export class HairSim {
         for (let k = 0; k < 3; k++) {
           const [p, q, r, s] = [now[a + k] - carried[a + k], now[b + k] - carried[b + k], now[c + k] - carried[c + k], now[d + k] - carried[d + k]]
           const v = q + 0.5 * t * (r - p + t * (2 * p - 5 * q + 4 * r - s + t * (3 * (q - r) + s - p)))
-          offsets[o + k] = Math.abs(v) < 1e-6 ? 0 : v
+          offsets[o + k] = (Math.abs(v) < 1e-6 ? 0 : v) + (right ? near * right[o + k] : 0)
         }
       }
   }

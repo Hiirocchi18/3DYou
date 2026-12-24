@@ -3,7 +3,7 @@
  * hairline or hang over skin that the photo shows bare. The border of the hair is what a person is recognised by: there
  * hairs get fewer, finer and shorter, and none covers what the photo shows uncovered.
  */
-import { samplePlane } from '@/core/image'
+import { samplePlane, type Plane } from '@/core/image'
 import type { PhotoHair } from './photoView'
 import { clamp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
@@ -134,7 +134,7 @@ function flyaway(scene: Scene, growth: Growth, rand: Random): void {
 }
 
 /** Keeps some strands and adds others: copies of strands on ways of their own. */
-function pick(growth: Growth, kept: number[], added: { of: number; way: Float32Array }[]): void {
+export function pick(growth: Growth, kept: number[], added: { of: number; way: Float32Array }[]): void {
   const row = POINTS * 3
   const { positions } = growth
   const all = [...kept, ...added.map((a) => a.of)]
@@ -142,6 +142,7 @@ function pick(growth: Growth, kept: number[], added: { of: number; way: Float32A
   kept.forEach((s, k) => next.set(positions.subarray(s * row, (s + 1) * row), k * row))
   added.forEach(({ way }, k) => next.set(way, (kept.length + k) * row))
   growth.positions = next
+  growth.from = added.map((a) => a.of)
   growth.radii = Float32Array.from(all, (s) => growth.radii[s])
   growth.root = Int32Array.from(all, (s) => growth.root[s])
   growth.lock = Int32Array.from(all, (s) => growth.lock[s])
@@ -152,8 +153,8 @@ function pick(growth: Growth, kept: number[], added: { of: number; way: Float32A
 const FULL = 4.5
 const DEEP = 0.022
 
-/** Closes places where the photo shows hair and light would still fall through: strands beside them get neighbours. */
-function thicken(scene: Scene, growth: Growth, most: number, rand: Random): void {
+/** Closes places where the photo shows hair, or that are `needed`, and light would still fall through: strands beside them get neighbours. */
+export function thicken(scene: Scene, growth: Growth, most: number, rand: Random, needed?: Plane[]): void {
   const { views, field } = scene
   const { positions, radii } = growth
   const count = radii.length
@@ -186,7 +187,7 @@ function thicken(scene: Scene, growth: Growth, most: number, rand: Random): void
     for (const goal of [0.8, 1.8, 3])
       for (const j of shuffled(size * size, 9)) {
         if (count + added.length >= most) break
-        if (cover[j] >= goal || mask.data[j] < 0.7 || edge.data[j] < 1) continue
+        if (cover[j] >= goal || (needed ? !needed[k].data[j] : mask.data[j] < 0.7 || edge.data[j] < 1)) continue
         const [x, y] = [j % size, Math.floor(j / size)]
         const d = view.depth.data[j]
         const p: Vec3 = [((x + 0.5 - camera.cx) / camera.focal) * d, ((camera.cy - y - 0.5) / camera.focal) * d, -d]
