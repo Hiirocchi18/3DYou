@@ -29,7 +29,8 @@ Tights end inside the boot (000), and the shaft of the clothes layer comes in to
 Feet that the photo does not show get no shoes: `fitFeet` wants 45 square centimetres of foot in the picture (the pose network
 claims to see ankles that lie outside of it), and `bakeClothes` leaves out shoes that nobody saw, except the shafts of boots.
 
-**In the middle of:** the same test with bare feet; first look at whole scans in the renderer (scratch: `feet.sh`, `full.sh`).
+**In the middle of:** whole scans of all twelve with this code (scratch: `full.sh`, about 25 minutes), then `feet.sh` for the
+pictures from all sides in photo light and studio.
 
 **What the next person must know**
 
@@ -41,7 +42,7 @@ claims to see ankles that lie outside of it), and `bakeClothes` leaves out shoes
 **Still gives the avatar away (Dec 24):**
 
 1. (done) 066: flecks of skin along the edge of the sole: skin is pressed inside the wall of the sole as well.
-2. Bare feet: test run is being made. (Feet that are cut off: done.)
+2. (done) Feet that are cut off get no shoes, and bare feet stay bare: both seen in the renderer with a changed photo of 183.
 3. 141: shoes look a little short, white sole slightly pink in photo light.
 4. 145: toe less pointed than in the photo; the socks (clothes layer) are smeared.
 5. Whole scans of all twelve in the renderer, in photo light and studio, from 45, 90 and 180 degrees.
