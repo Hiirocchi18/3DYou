@@ -19,6 +19,7 @@ import { Face } from '@/hair/face'
 import { aboveHairline, Scalp, skullOf } from '@/hair/scalp'
 import { evenOut, headShare } from './even'
 import { layOver } from './layers'
+import { neutralFace } from './neutral'
 import { coverOf, covers, grows } from './roots'
 import { seeSkin, type SkinMap, type SkinPhoto } from './seen'
 import { settleLight } from './settle'
@@ -70,13 +71,21 @@ export function beardShare(model: BodyModel): Float32Array {
   })
 }
 
-export function bakeSkin({ model, surface, photo, closeUp, base, size, shortHair, behind }: SkinBake): SurfaceMaps {
+export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, shortHair, behind }: SkinBake): SurfaceMaps {
   const { tris, pointTris, uvs } = surface
+  const { bones, weights } = surface.skin
+  const [headBone, neckBone] = [BONE.head, BONE.neck_01]
+  const head = Float32Array.from({ length: surface.pointCount }, (_, i) => {
+    let sum = 0
+    for (let k = i * 4; k < i * 4 + 4; k++) if (bones[k] === headBone || bones[k] === neckBone) sum += weights[k]
+    return headShare(sum)
+  })
+  const base = neutralFace(painted, model, surface, head)
   const xy = Float32Array.from(uvs, (v, i) => (i % 2 ? 1 - v : v) * size)
   const map: SkinMap = { surface, xy, size, base }
   const growth = { scalp: shortHair ? applyStencil(surface.stencil, scalpOf(model), 1) : null, behind: behind && !shortHair ? applyStencil(surface.stencil, behind, 1) : null }
   const seenSkin = seeSkin(map, photo, growth)
-  const { color, relief, shadow, shown, lamp, matte, sheen, plain, cover } = seenSkin
+  const { color, relief, shadow, shown, lamp, matte, sheen, plain, brows, cover } = seenSkin
   /** How much of each texel the photo itself has coloured. */
   const sure = Float32Array.from({ length: size * size }, (_, i) => color.data[i * 4 + 3] / 255)
   const points = surface.points(photo.points)
@@ -89,13 +98,6 @@ export function bakeSkin({ model, surface, photo, closeUp, base, size, shortHair
     layOver(map, seenSkin, near, { net, share: applyStencil(surface.stencil, closeUp.share.subarray(0, SKIN_VERTS), 1), usual: tone.map((v, k) => Math.log((v + EPS) / (closeUp.tone[k] + EPS))) })
   }
 
-  const { bones, weights } = surface.skin
-  const [headBone, neckBone] = [BONE.head, BONE.neck_01]
-  const head = Float32Array.from({ length: surface.pointCount }, (_, i) => {
-    let sum = 0
-    for (let k = i * 4; k < i * 4 + 4; k++) if (bones[k] === headBone || bones[k] === neckBone) sum += weights[k]
-    return headShare(sum)
-  })
   evenOut(map, seenSkin, { points, head, beard: applyStencil(surface.stencil, beardShare(model), 1) })
 
   // how much lighter or darker than the CC0 skin this person is, everywhere on the body
@@ -154,8 +156,8 @@ export function bakeSkin({ model, surface, photo, closeUp, base, size, shortHair
       rgb[k] = linear[color.data[o + k]]
       off += Math.log((rgb[k] + EPS) / (tone[k] + EPS)) / 3
     }
-    // a highlight that ends here must not run on
-    const w = (color.data[o + 3] / 255) * (1 - smoothstep(0.08, 0.35, off))
+    // a highlight that ends here must not run on, and neither must a brow
+    const w = (color.data[o + 3] / 255) * (1 - smoothstep(0.08, 0.35, off)) * (1 - brows[pixel] / 255)
     const { share, warm, rosy } = lightAt(pixel)
     const here = [Math.log(Math.max(0.01, share)), warm, rosy]
     for (const [v, part] of [[a, b0], [b, b1], [c, b2]]) {

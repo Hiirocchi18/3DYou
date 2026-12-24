@@ -11,9 +11,11 @@ import { projectPoints, rasterTriangles } from '@/core/raster'
 import type { Vec3 } from '@/core/vec'
 import { OPENINGS } from '@/fit/skin'
 import type { Detail, FaceResult } from '@/photo/types'
+import { browsOf } from './brows'
 import { least, shade } from './light'
+import { BROWS, fan, LIPS, NOSTRILS } from './rings'
 import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
-import { EPS } from './texels'
+import { average, EPS } from './texels'
 
 /** Width of a cell of the grid in metres, and the most cells on a side. */
 const CELL = 0.0014
@@ -51,21 +53,11 @@ export const USUAL = 128
 export const WHITE = 191
 export const HUES = 100
 
-/** Landmark ring around the lips. */
-export const LIPS = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185]
-const NOSTRILS = [
-  [166, 79, 239, 238, 20, 99, 75, 59],
-  [392, 309, 459, 458, 250, 328, 305, 289],
-]
-/** Landmark rings around the brows. */
-export const BROWS = [
-  [70, 63, 105, 66, 107, 55, 65, 52, 53, 46],
-  [300, 293, 334, 296, 336, 285, 295, 282, 283, 276],
-]
-
 export interface CastShadows {
   /** Light at a pixel of the detail image, for skin whose colour without the smooth light is `rgb` there. */
   at(x: number, y: number, rgb: ArrayLike<number>, out: Shadow): void
+  /** How much that pixel shows of a brow, 0 to 1. */
+  brows(x: number, y: number): number
 }
 
 /** The light that gets to a place, against the smooth light. */
@@ -147,10 +139,13 @@ export function castShadows({ shot, detail, light, tone, face, points, triangles
   // brows, lids and beards are dark by themselves, and so are lips, but these are large enough to be compared with the skin
   const drawn = plane(w, h)
   const lips = plane(w, h)
+  const brows = browsOf(face, detail, (0.001 * camera.focal) / depth)
   let step3: Step = [0, 0, 0]
   if (face) {
     const at = (id: number) => [((face.points[id * 3] - detail.x) * detail.scale) / step, ((face.points[id * 3 + 1] - detail.y) * detail.scale) / step]
     for (const [ring, k] of [[BROWS[0], 1.25], [BROWS[1], 1.25], [OPENINGS[0], 1.55], [OPENINGS[1], 1.55], [OPENINGS[2], 1.1], [NOSTRILS[0], 1.25], [NOSTRILS[1], 1.25]] as const) fan(ring.map(at), k, drawn)
+    const hairs = { ...drawn, data: drawn.data.map((_, i) => (brows(((i % w) + 0.5) * step, (((i / w) | 0) + 0.5) * step) > 0.15 ? 1 : 0)) }
+    for (const [i, v] of morph(hairs, cells(0.001)).data.entries()) drawn.data[i] = Math.max(drawn.data[i], v)
     const ring = LIPS.map(at)
     fan(ring, 1, lips)
     const found = lipStep([level, ...hues], lips, { ...skin, data: skin.data.map((v, i) => v * (1 - drawn.data[i])) }, cells(0.0015))
@@ -276,6 +271,7 @@ export function castShadows({ shot, detail, light, tone, face, points, triangles
   const fields = stack([gain.data, base.data, beyond, pixels, plain[0].data, plain[1].data, tinted[0].data, tinted[1].data, lips.data])
   const here = new Float32Array(9)
   return {
+    brows,
     at(x, y, rgb, out) {
       sampleStack(fields, w, h, x / step, y / step, here)
       const l = Math.log(luminance(rgb[0], rgb[1], rgb[2]) + EPS) - usual - here[8] * step3[0]
@@ -354,21 +350,6 @@ function follow(target: Plane, guide: Plane, mask: Plane, radius: number): { gai
   return { gain: blur(gain), base: blur(base) }
 }
 
-/** Mean colour of the pixels within a cell, linear. */
-function average({ width, height, data }: Shot['image'], x: number, y: number, step: number, out: Float32Array): void {
-  const r = (step - 1) / 2
-  const [x0, x1] = [Math.max(0, Math.floor(x - r)), Math.min(width - 1, Math.floor(x + r))]
-  const [y0, y1] = [Math.max(0, Math.floor(y - r)), Math.min(height - 1, Math.floor(y + r))]
-  out.fill(0)
-  for (let j = y0; j <= y1; j++)
-    for (let i = x0; i <= x1; i++) {
-      const o = (j * width + i) * 4
-      for (let c = 0; c < 3; c++) out[c] += LINEAR[data[o + c]]
-    }
-  const count = Math.max(1, (x1 - x0 + 1) * (y1 - y0 + 1))
-  for (let c = 0; c < 3; c++) out[c] /= count
-}
-
 /** Smooths what varies little and keeps what varies much: a guided filter with the picture as its own guide. */
 function flatten(src: Plane, mask: Plane, radius: number): Plane {
   const blur = (data: Float32Array) => gaussianBlur({ ...src, data }, radius).data
@@ -387,16 +368,3 @@ function flatten(src: Plane, mask: Plane, radius: number): Plane {
   const [a, b] = [blur(gain), blur(base)]
   return { ...src, data: src.data.map((v, i) => (mask.data[i] ? (a[i] * v + b[i]) / count[i] : 0)) }
 }
-
-/** Fills a ring that is `k` times as large, as a fan around its middle. */
-export function fan(ring: number[][], k: number, out: Plane): void {
-  const middle = [0, 1].map((c) => ring.reduce((sum, p) => sum + p[c], 0) / ring.length)
-  const points = [...ring.flatMap((p) => [0, 1].map((c) => middle[c] + (p[c] - middle[c]) * k)), ...middle]
-  const triangles = ring.flatMap((_, i) => [ring.length, i, (i + 1) % ring.length])
-  rasterTriangles(points, 2, triangles, out.width, out.height, (i) => (out.data[i] = 1))
-}
-
-const LINEAR = Float32Array.from({ length: 256 }, (_, i) => {
-  const c = i / 255
-  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
-})

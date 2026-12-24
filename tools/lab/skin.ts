@@ -18,6 +18,7 @@ const shrink = (p: Rgba, most: number): Rgba => { const k = Math.min(1, most / M
 /** The clothes of a finished scan in the pose of the photo. */
 export function wornOf(garments: any[], body: any) { const parts = garments.map((g) => { const n = g.offsets.length / 3, p = new Float32Array(n * 3); for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) { let s = g.offsets[i * 3 + c]; for (let k = 0; k < 3; k++) s += g.bindWeights[i * 3 + k] * body.own.rest[g.bindIds[i * 3 + k] * 3 + c]; p[i * 3 + c] = s } return { p: skinPositions(p, g.bones, g.weights, body.state.matrices), t: g.indices } })
   const points = new Float32Array(parts.reduce((s, x) => s + x.p.length, 0)), triangles = new Uint32Array(parts.reduce((s, x) => s + x.t.length, 0)); let a = 0, b = 0; for (const x of parts) { points.set(x.p, a); for (let i = 0; i < x.t.length; i++) triangles[b + i] = x.t[i] + a / 3; a += x.p.length; b += x.t.length } return { points, triangles } }
+if (process.env.PLANES) (globalThis as any).ON_PLANES = (p: any) => { writeFileSync(`${S}/lab/planes_${process.argv[2]}.bin`, serialize(p)); process.exit(0) }
 const model = await loadBody(), suit = await readPack<any>(new Uint8Array(readFileSync('/home/user/3DYou/public/assets/suit.pack')).buffer as any)
 const skins = JSON.parse(readFileSync('/home/user/3DYou/public/assets/skins/skins.json', 'utf8'))
 for (const key of process.argv.slice(2)) {

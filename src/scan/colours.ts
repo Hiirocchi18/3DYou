@@ -4,6 +4,7 @@ import { luminance } from '@/core/image'
 import { clamp, lerp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import { least, shade } from '@/bake/light'
+import { BROWS, LIPS } from '@/bake/rings'
 import type { Shot } from '@/bake/shot'
 import { PUPIL } from '@/body/eyes'
 import { OPENINGS } from '@/fit/skin'
@@ -28,11 +29,6 @@ const OPEN: Vec3 = [0.52, 0.46, 0.42]
 const EYES = [
   { centre: 468, sides: [469, 471], opening: OPENINGS[0] },
   { centre: 473, sides: [474, 476], opening: OPENINGS[1] },
-]
-const LIPS = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185]
-const BROWS = [
-  [70, 63, 105, 66, 107, 55, 65, 52, 53, 46],
-  [300, 293, 334, 296, 336, 285, 295, 282, 283, 276],
 ]
 
 type Ring = [number, number][]
@@ -89,7 +85,7 @@ function natural([red, green, blue]: Vec3): Vec3 {
 
 const mix = (a: Vec3, b: Vec3, t: number) => a.map((v, c) => v + (b[c] - v) * t) as Vec3
 
-export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light: Float32Array): FaceColours {
+export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light: Float32Array, browAt: (x: number, y: number) => number): FaceColours {
   const at = (id: number): [number, number] => [(face.points[id * 3] - detail.x) * detail.scale, (face.points[id * 3 + 1] - detail.y) * detail.scale]
   const each = (ring: Ring, visit: (rgb: Vec3, x: number, y: number) => void) => {
     const xs = ring.map((p) => p[0])
@@ -167,7 +163,7 @@ export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light:
     if (!inside(mouth, x, y)) lips.push(own(rgb, x, y))
   })
   const brows: Vec3[] = []
-  for (const ring of BROWS) each(ring.map(at), (rgb, x, y) => brows.push(own(rgb, x, y)))
+  for (const ring of BROWS) each(scaled(ring.map(at), 2), (rgb, x, y) => browAt(x, y) > 0.7 && brows.push(own(rgb, x, y)))
 
   return { eyes: { iris, rim, white: [...WHITE], lashes, pupil }, shade: { eyes: onEyes, mouth: inMouth }, glints, lips: between(lips, 0.2, 0.8), brows: between(brows, 0.02, 0.3), sharpness: radius }
 }

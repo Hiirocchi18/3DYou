@@ -258,8 +258,8 @@ export class ScanBuilder {
     const { rig, world } = b.state
     const seen = (id: number) => reading.pose[id].visibility
     const placement = placeInWorld(rig, world, uprightOf(b.state), Math.min(1, Math.max(seen(27), seen(28)) * 1.3), b.points)
-    const colours = face && faceColours(face, detail, shot, light.light)
-    const closer = near && faceColours(near.face!, near.detail, near.shot, near.light)
+    const colours = face && faceColours(face, detail, shot, light.light, cast.brows)
+    const closer = near && faceColours(near.face!, near.detail, near.shot, near.light, near.cast.brows)
     const best = closer && closer.sharpness > (colours?.sharpness ?? 0) ? closer : colours
     const hair = strands.hair ? meanColour(strands.hair) : null
     const [left, right] = (['l', 'r'] as const).map((side) => eyeOf(model, b.own.posed, side))

@@ -3,7 +3,7 @@
  * of a shadow, every fold and every blotch of the photo from the skin itself. But how much a face varies is known: a neutral
  * face shows it. What goes beyond is left to the light of the photo, see settle.ts. Hair, moles and freckles are spared.
  */
-import { components, gaussianBlur, morph, plane } from '@/core/image'
+import { components, gaussianBlur, morph, plane, pullPush, type Plane } from '@/core/image'
 import { clamp, smoothstep } from '@/core/linalg'
 import { rasterTriangles } from '@/core/raster'
 import type { Vec3 } from '@/core/vec'
@@ -30,11 +30,24 @@ const REDDEST = [0.9, 0.22] as const
 const GREY = [0.07, 0.015] as const
 /** Metres: the largest mole. Dark things that are as narrow, but longer, are folds, and no fold is darker than this. */
 const MOLE = 0.009
-const FOLD = 0.3
+const FOLD = 0.16
 /** Moles are darker than this, and may be this much cooler and greener than the skin around them. */
 const DARK = 0.17
 const COOL = 0.08
 const GREEN = 0.03
+/** The hue of a mole against the skin, as `warm` and `rosy`: they are brown. */
+const BROWN = [0.12, 0.05]
+
+/** Light spots on calm skin, up to the size of a mole, are light that was not told from it. This much of them stays, as a log. */
+const SPOT = 0.03
+/** Metres: over this distance skin tells in which light the hair beside it is, and how far that light may be from the usual, as logs. */
+const BESIDE = 0.0025
+const SUN: Vec3 = [1, 0.25, 0.12]
+/** The same towards darkness, for brows and for beards. Beside a beard it is mostly stubble. */
+const SHADE = [0.5, 0.08]
+/** Metres: hues of calm skin that change faster than this are mostly the noise of the photo, and this part of them goes. */
+const NOISE = 0.0013
+const QUIET = 0.7
 
 /** Metres: sizes between which stubble has more texture than bare skin. */
 const FINE = [0.0006, 0.0012, 0.0024]
@@ -131,6 +144,7 @@ export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSki
     }
     for (let i = 0; i < labels.length; i++) if (spared[labels[i]]) found.data[i] = 1
   }
+  const spots = morph(morph({ ...level, data: wide }, -MOLE / 2 / texel), MOLE / 2 / texel).data.map((v, i) => Math.max(0, wide[i] - v))
   const reach = Math.max(1, 0.0006 / texel)
   const marks = gaussianBlur(morph(found, reach), reach * 0.7).data
   stubble()
@@ -166,18 +180,36 @@ export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSki
     if (amount > 0.02) over((pixel, _, bearded) => (drawn[pixel] = Math.max(drawn[pixel], Math.round(255 * amount * Math.min(1, bearded())))))
   }
 
+  // Hair is as dark and as red as it is against the skin beside it: a brow in a patch of sun is dark, whatever it measures
+  over((pixel) => {
+    if (drawn[pixel] >= 80) plainly.data[place(pixel)] = 0
+  })
+  const blurred = (of: Plane, sigma: number) => gaussianBlur({ ...of, data: of.data.map((v, i) => v * plainly.data[i]) }, sigma).data
+  const close = gaussianBlur(plainly, BESIDE / texel).data
+  const enough = { ...plainly, data: close.map((v) => (v > 0.35 ? 1 : 0)) }
+  const beside = [level, warm, rosy].map((of, k) => {
+    const field = { width: w, height: h, channels: 1, data: blurred(of, BESIDE / texel).map((v, i) => (enough.data[i] ? clamp(v / close[i], -SUN[k], SUN[k]) : 0)) }
+    pullPush(field, enough)
+    return gaussianBlur({ ...of, data: field.data }, BESIDE / texel).data
+  })
+  const against = (i: number, kind: number): Vec3 => [level.data[i] - Math.max(-SHADE[kind], beside[0][i]), warm.data[i] - beside[1][i], rosy.data[i] - beside[2][i]]
+
   // the hair of this person, as far as the photo shows it. Beards are often redder than brows
   const strands: Vec3[][] = [[], []]
   const skins = [[0, 0], [0, 0]]
   over((pixel, _, bearded) => {
     const i = place(pixel)
-    if (drawn[pixel] < 150 || level.data[i] > 0) return
+    if (drawn[pixel] < 150) return
     const kind = bearded() > 0.5 ? 1 : 0
-    strands[kind].push([level.data[i], warm.data[i], rosy.data[i]])
+    const hair = against(i, kind)
+    if (hair[0] > 0) return
+    strands[kind].push(hair)
     const [, warm0, rosy0] = split(expected(pixel))
     skins[kind][0] += warm0
     skins[kind][1] += rosy0
   })
+  const around = gaussianBlur(plainly, NOISE / texel).data
+  const [calmWarm, calmRosy] = [warm, rosy].map((of) => blurred(of, NOISE / texel).map((v, i) => v / Math.max(1e-6, around[i])))
   const tones = strands.map((seen, kind) => hairTone(seen, skins[kind].map((sum) => sum / Math.max(1, seen.length))))
 
   over((pixel, share, bearded) => {
@@ -188,13 +220,19 @@ export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSki
     const now: Vec3 = [level.data[i], warm.data[i], rosy.data[i]]
     const fold = Math.min(0, now[0] - wide[i])
     const [skin0, skin1, skin2] = [0, 1, 2].map((k) => SKIN[k] + (LIPS[k] - SKIN[k]) * lip)
-    const { usually, hue } = tones[strand > 0 && bearded() > 0.5 ? 1 : 0]
-    const { usual: [warm1, rosy1], least: [warm0, rosy0] } = hue(now[0])
-    const calm: Vec3 = [bend(now[0] - fold, skin0) + bend(fold, FOLD), bend(now[1], skin1), bend(now[2], skin2)]
-    const hairy: Vec3 = [now[0] > 0 ? bend(now[0], HAIR[0]) : Math.max(now[0], usually + bend(now[0] - usually, DEEP)), Math.max(warm0, warm1 + bend(now[1] - warm1, HAIR[1])), Math.max(rosy0, rosy1 + bend(now[2] - rosy1, HAIR[2]))]
+    const kind = strand > 0 && bearded() > 0.5 ? 1 : 0
+    const { usually, hue } = tones[kind]
+    const hair = against(i, kind)
+    const { usual: [warm1, rosy1], least: [warm0, rosy0] } = hue(hair[0])
+    const quiet = plainly.data[i] * QUIET * smoothstep(0.2, 0.5, around[i])
+    const [warm2, rosy2] = [now[1] + (calmWarm[i] - now[1]) * quiet, now[2] + (calmRosy[i] - now[2]) * quiet]
+    const spot = (spots[i] - bend(spots[i], SPOT)) * plainly.data[i]
+    const calm: Vec3 = [bend(now[0] - fold - spot, skin0) + bend(fold, FOLD), bend(warm2, skin1), bend(rosy2, skin2)]
+    const hairy: Vec3 = [hair[0] > 0 ? bend(hair[0], HAIR[0]) : Math.max(hair[0], usually + bend(hair[0] - usually, DEEP)), Math.max(warm0, warm1 + bend(hair[1] - warm1, HAIR[1])), Math.max(rosy0, rosy1 + bend(hair[2] - rosy1, HAIR[2]))]
     const then = join([0, 1, 2].map((k) => {
       const free = calm[k] + (hairy[k] - calm[k]) * strand
-      return now[k] + (free + (now[k] - free) * mark - now[k]) * share
+      const moles = k ? bend(now[k], BROWN[k - 1]) : now[k]
+      return now[k] + (free + (moles - free) * mark - now[k]) * share
     }) as Vec3)
     const usual = expected(pixel)
     for (let k = 0; k < 3; k++) color.data[pixel * 4 + k] = toByte(Math.exp(then[k] + usual[k]) - EPS)

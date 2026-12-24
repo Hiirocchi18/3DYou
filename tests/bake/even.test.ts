@@ -54,3 +54,26 @@ it('takes colours from skin that no skin has', () => {
   expect(g - r).toBeGreaterThan(0)
   expect(g - r).toBeLessThan(0.16)
 })
+
+const browAt = (x: number, y: number) => x > 44 && x < 84 && y > 58 && y < 68
+const plainSkin = (part: 'drawn' | 'plain', x: number, y: number) => (part === 'drawn' ? (browAt(x, y) ? 255 : 0) : browAt(x, y) ? 0 : 255)
+
+it('judges a brow by the skin beside it, not by the usual light', () => {
+  // the usual light is only on the left, and twice as much of it on brow and forehead
+  const at = run((x, y) => (x < 20 ? TONE : dark(browAt(x, y) ? 0.6 : 1.9)), (part, x, y) => (part === 'plain' ? (x < 20 ? 255 : 0) : plainSkin(part, x, y)))
+  expect(at(64, 63)[1]).toBeLessThan(-0.9)
+  expect(at(64, 40)[1]).toBeLessThan(0.25)
+})
+
+it('lets hair be red, but never bluer than grey', () => {
+  const red = run((x, y) => (browAt(x, y) ? [0.16, 0.035, 0.02] : TONE), plainSkin)(64, 63)
+  expect(red[0] - red[2]).toBeGreaterThan(0.9)
+  const blue = run((x, y) => (browAt(x, y) ? [0.02, 0.026, 0.05] : TONE), plainSkin)(64, 63)
+  const [r, , b] = blue.map((v, c) => Math.exp(v) * TONE[c])
+  expect(b).toBeLessThan(r * 1.02)
+})
+
+it('takes light spots from calm skin', () => {
+  const at = run((x, y) => (Math.hypot(x - 64, y - 64) < 4 ? dark(1.25) : TONE), (part) => (part === 'plain' ? 255 : 0))
+  expect(at(64, 64)[1]).toBeLessThan(0.08)
+})
