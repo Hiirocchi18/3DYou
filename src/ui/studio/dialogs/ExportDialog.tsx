@@ -58,7 +58,7 @@ function Export({ open, onClose }: { open: boolean; onClose: () => void }) {
     setShare(0)
     try {
       const { spec, scan } = useAvatar.getState()
-      const blob = await format.run({ stage: session.stage, view: session.view, hair: session.hair, spec, scan }, options, (s) => !abort.signal.aborted && setShare(s), abort.signal)
+      const blob = await format.run({ stage: session.stage, view: session.view, hair: session.hair, spec, scan, stance: session.stance }, options, (s) => !abort.signal.aborted && setShare(s), abort.signal)
       if (abort.signal.aborted) return
       const { download } = await services.exporter()
       download(blob, spec.name, format.extension)

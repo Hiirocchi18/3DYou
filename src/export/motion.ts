@@ -3,6 +3,8 @@ import type { AvatarSpec } from '@/avatar/spec'
 import type { BodyModel } from '@/body/BodyModel'
 import { BONE, BONE_COUNT, BONES, PARENT, restPose, skinMatrices, solvePose, TWISTS, twistRotations, type Pose, type Rig, type Side, type WorldPose } from '@/body/skeleton'
 import { add, qInv, qMul, qUnit, rotate, sub, writeMatrix, type Quat, type Vec3 } from '@/core/vec'
+import { BAREFOOT, standIn, type Stance } from '@/fit/shoeStance'
+import { copyPose } from '@/motion/fk'
 import { clipInfo, HAND_CLIPS, Performer, poseFor } from '@/motion'
 import { breathe } from './face'
 import { JOINTS, type ModelAnimation, type ModelJoint } from './model'
@@ -116,10 +118,12 @@ interface Director {
   model: BodyModel
   positions: Float32Array
   spec: AvatarSpec
+  /** High heels raise the feet in every movement, as on the stage. */
+  stance?: Stance
 }
 
 /** One movement: a body clip or still pose with the hands and adjustments of the document, or a hand animation for both hands. */
-export async function bakeClip(id: string, { rig, model, positions, spec }: Director, standing: Pose, signal?: AbortSignal): Promise<ModelAnimation | null> {
+export async function bakeClip(id: string, { rig, model, positions, spec, stance = BAREFOOT }: Director, standing: Pose, signal?: AbortSignal): Promise<ModelAnimation | null> {
   const performer = new Performer(rig, { model, positions })
   // breath and swaying never repeat, so a loop could not close with them
   performer.setLife({ breathing: 0, blink: false })
@@ -141,8 +145,10 @@ export async function bakeClip(id: string, { rig, model, positions, spec }: Dire
     return take.tracks(`Hands: ${hand.label}`, HAND_JOINTS, false)
   }
   if (!info) {
-    const still = poseFor(id, rig)
-    if (!still) return null
+    const found = poseFor(id, rig)
+    if (!found) return null
+    const still = copyPose(found)
+    standIn(stance, rig, still, { l: true, r: true })
     take.add(still)
     take.add(still)
     return take.tracks(id)
@@ -156,8 +162,10 @@ export async function bakeClip(id: string, { rig, model, positions, spec }: Dire
   performer.seek(info.loop ? info.duration - lead / FPS : 0)
   for (let f = -lead; f <= frames; f++) {
     if (f % 20 === 0) await pause(signal)
-    const { pose } = performer.update(f === -lead ? 0 : 1 / FPS)
-    if (f >= 0) take.add(pose)
+    const { pose, planted } = performer.update(f === -lead ? 0 : 1 / FPS)
+    if (f < 0) continue
+    standIn(stance, rig, pose, planted)
+    take.add(pose)
   }
   if (info.loop) take.close()
   return take.tracks(info.label)

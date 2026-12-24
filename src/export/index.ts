@@ -3,6 +3,7 @@ import type { AvatarSpec } from '@/avatar/spec'
 import type { Scan } from '@/avatar/types'
 import { connect, transfer, type Client } from '@/core/rpc'
 import { HAIR_EXPORTS, type HairView } from '@/hair'
+import type { Stance } from '@/fit/shoeStance'
 import type { AvatarView, Stage } from '@/render'
 import { zipSync } from 'fflate'
 import { Collector, type CollectOptions, type Draft } from './collect'
@@ -18,6 +19,8 @@ export interface ExportSource {
   hair: HairView | null
   spec: AvatarSpec
   scan: Scan | null
+  /** How the shoes make the avatar stand. Movements are made for flat feet. */
+  stance?: Stance
 }
 
 export interface ModelOptions {

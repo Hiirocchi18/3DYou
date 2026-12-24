@@ -12,12 +12,14 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { newAvatar, wear, type Hex } from '@/avatar/spec'
 import type { Performance, Scan } from '@/avatar/types'
 import { BodyModel, type Expression } from '@/body/BodyModel'
+import { stanceOf, standIn } from '@/fit/shoeStance'
 import { restPose, toPose } from '@/body/skeleton'
 import type { FaceUnit } from '@/body/sliders'
 import type { Rgba } from '@/core/image'
 import { download, FORMATS, type ExportSource, type ModelOptions } from '@/export'
 import { HairView } from '@/hair'
 import { poseFor } from '@/motion'
+import { copyPose } from '@/motion/fk'
 import { AvatarView, Stage, type Shot } from '@/render'
 import { fitOutfit, soleDepth } from '@/wardrobe'
 import { posture } from '@/wardrobe/postures'
@@ -85,18 +87,22 @@ async function setup(): Promise<ExportSource & { acting: Performance }> {
   if (!saved) spec.outfit = [...list('wear'), ...(scan?.garments ?? []).map((g) => g.id)].map((id) => wear(id))
   const garments = await fitOutfit(spec.outfit, { model, positions: view.basePositions }, { scans: Object.fromEntries((scan?.garments ?? []).map((g) => [g.id, g])) })
   view.setGarments(garments)
-  view.root.position.y = soleDepth(garments)
+  const stance = stanceOf(garments.filter((g) => g.slot === 'shoes').flatMap((g) => g.parts.map((p) => p.mesh)), view.rig)
+  view.root.position.y = stance.raise.l || stance.raise.r ? stance.depth : soleDepth(garments)
   await view.ready
   if (!saved || q.has('light')) Object.assign(spec.scene, { light: q.get('light') ?? 'studio', backdrop: q.get('backdrop') ?? 'wall', depth: 0, grain: 0, vignette: 0 })
   stage.setScene(spec.scene)
   const name = q.get('pose') ?? (saved?.scan ? 'photo' : 'stand')
-  const pose = name === 'photo' && scan ? scan.pose : name === 'rest' ? restPose(view.rig) : name === 'stand' ? toPose(view.rig, posture('stand', view.rig)) : (poseFor(name, view.rig) ?? restPose(view.rig))
+  const chosen = name === 'photo' && scan ? scan.pose : name === 'rest' ? restPose(view.rig) : name === 'stand' ? toPose(view.rig, posture('stand', view.rig)) : (poseFor(name, view.rig) ?? restPose(view.rig))
+  // the shoes change it below, and the scan keeps its own
+  const pose = copyPose(chosen)
   const face: Expression = saved && !q.has('face') ? { ...scan?.expression } : Object.fromEntries(list('face').map((p) => p.split(':')).map(([k, v = '1']) => [k as FaceUnit, Number(v)]))
   const rad = Math.PI / 180
   const acting: Performance = { pose, face, gaze: { yaw: num('yaw') * rad, pitch: num('pitch') * rad }, planted: { l: true, r: true } }
+  standIn(stance, view.rig, acting.pose, acting.planted)
   view.apply(acting)
   for (let i = 0; i < 20; i++) hair.update(1 / 30, view.skin)
-  return { stage, view, hair, spec, scan, acting }
+  return { stage, view, hair, spec, scan, stance, acting }
 }
 
 let made: Blob | null = null

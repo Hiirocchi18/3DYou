@@ -64,7 +64,7 @@ export class StudioSession {
   private cloths: Cloth[] = []
   private lift = 0
   /** How high heels are. Clips are made for flat feet. */
-  private stance = BAREFOOT
+  stance = BAREFOOT
   /** How the photo is framed while comparing, and what for. */
   private framed: { key: string; fit: Fit } | null = null
 

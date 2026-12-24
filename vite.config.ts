@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defaultClientConditions, type Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
-import { withCsp } from './src/project/csp'
+import { withCsp } from './src/project/csp.ts'
 
 const dir = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 

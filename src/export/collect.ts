@@ -125,7 +125,7 @@ export class Collector {
       await this.addGarments()
       const animations = []
       if (options.clips.length) {
-        const director = { rig: view.rig, model, positions: view.basePositions, spec }
+        const director = { rig: view.rig, model, positions: view.basePositions, spec, stance: source.stance }
         for (const [i, id] of options.clips.entries()) {
           const clip = await bakeClip(id, director, toPose(view.rig, worldOf(view.rig, matrices)), signal)
           if (clip) animations.push(clip)
