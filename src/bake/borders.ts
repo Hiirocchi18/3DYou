@@ -3,7 +3,7 @@
  * another one come from fingers, straps and small errors of the fit. Left alone, each of them would pull the hem on the
  * hidden side after it.
  */
-import { isLeg, LEG_L, LEG_R, TRUNK, type Shell } from '@/fit/shell'
+import { isArm, isLeg, LEG_L, LEG_R, TRUNK, type Shell } from '@/fit/shell'
 import { blur, type Look } from './look'
 import type { Unrolled } from './unroll'
 
@@ -23,6 +23,68 @@ export function withoutIslands({ roll, known, firm, label }: Pick<Look, 'roll' |
     // the neck of the trunk is bare, and trousers have holes
     const scrap = l < 0 ? (roll.part === TRUNK ? top > 25 && cells.length < FINGERS : cells.length < 60) : cells.length < FEW && cells.length < SCRAP * largest.get(l)!
     if (scrap) for (const i of cells) known[i] = firm[i] = 0
+  }
+}
+
+/** Tallest band on a forearm that can be a watch, in rows, and the rows above it that have to be bare. */
+const WATCH = 45
+const BARE = 24
+
+/** Watches and bracelets are no clothes: a band below bare skin on an arm belongs to the skin, or it would become a sleeve. */
+export function withoutWatches({ roll, known, label }: Pick<Look, 'roll' | 'known' | 'label'>): void {
+  if (!isArm(roll.part)) return
+  const { columns: W, rows: H } = roll
+  for (const { label: l, cells, top } of piecesOf(known, label, W, H).areas) {
+    if (l < 0 || cells.reduce((r, i) => Math.max(r, (i / W) | 0), 0) - top > WATCH) continue
+    // the first cell of every column, and what lies above it
+    const first = new Map<number, number>()
+    for (const i of cells) first.set(i % W, Math.min(first.get(i % W) ?? H, (i / W) | 0))
+    let [bare, all] = [0, 0]
+    for (const [c, r] of first)
+      for (let q = r - 1; q >= Math.max(0, r - BARE); q--) {
+        if (!known[q * W + c]) continue
+        all++
+        if (label[q * W + c] < 0) bare++
+      }
+    if (all > 3 * first.size && bare > 0.8 * all) for (const i of cells) label[i] = -1
+  }
+}
+
+/** Cells that a wrong border may lie inside another garment. */
+const ASTRAY = 26
+/** Garments whose colours differ less than this are not told apart by colour. */
+const TWINS = 24
+
+/**
+ * At its lower end the bulge of a jumper can be taken for a piece of the skirt. What borders on a garment, looks just like it
+ * and nothing like its own one, is a part of that garment.
+ */
+export function sortBorder(looks: Pick<Look, 'roll' | 'known' | 'label' | 'lab'>[], garments: number, shoes = -1): void {
+  const usual = Array.from({ length: garments }, (_, g) =>
+    [0, 1, 2].map((k) => {
+      const list: number[] = []
+      for (const { known, label, lab } of looks) for (let i = 0; i < known.length; i += 5) if (known[i] && label[i] === g) list.push(lab[i * 3 + k])
+      return Float64Array.from(list).sort()[list.length >> 1] ?? NaN
+    }),
+  )
+  const off = (lab: Float32Array, i: number, g: number) => Math.hypot(0.7 * (lab[i * 3] - usual[g][0]), lab[i * 3 + 1] - usual[g][1], lab[i * 3 + 2] - usual[g][2])
+  for (const { roll: { columns: W, rows: H }, known, label, lab } of looks) {
+    let front: number[] = []
+    for (let i = 0; i < known.length; i++) if (known[i] && label[i] >= 0 && label[i] !== shoes) front.push(i)
+    for (let step = 0; step < ASTRAY && front.length; step++) {
+      const next: number[] = []
+      for (const i of front) {
+        const g = label[i]
+        const row = i - (i % W)
+        for (const j of [row + ((i + 1) % W), row + ((i + W - 1) % W), i - W, i + W]) {
+          if (j < 0 || j >= W * H || !known[j] || label[j] < 0 || label[j] === g || label[j] === shoes) continue
+          if (!(Math.hypot(...usual[g].map((v, k) => v - usual[label[j]][k])) > TWINS) || off(lab, j, g) > 0.35 * off(lab, j, label[j])) continue
+          label[j] = g
+          next.push(j)
+        }
+      }
+      front = next
+    }
   }
 }
 

@@ -2,6 +2,7 @@
 import type { FoundGarment } from '@/fit/garments'
 import { isFoot, LEG_L, LEG_R, TRUNK } from '@/fit/shell'
 import { emptyBack, type Back } from './back'
+import { evenEdge } from './edge'
 import { frayOf, type Fray } from './fray'
 import { blur, type Look } from './look'
 import { emptyFill, type Fill } from './quilt'
@@ -21,7 +22,7 @@ export interface Cut {
   fill: Fill
   /** The cell whose tone each cell takes, -1 where the copied place keeps its own. */
   as: Int32Array
-  /** How much of the cloth around each cell is there, 0 to 1. The garment ends at a half. */
+  /** How far each cell lies inside (up to 1) or outside (down to 0) of the edge. The garment ends at a half. */
   mask: Float32Array
   /** Torn places, where each pixel decides what is cloth. */
   fray?: Fray | null
@@ -107,7 +108,8 @@ function finish(cut: Cut, { roll, mixed }: Look, own: Fill): void {
     return
   }
   const there = blur(Float32Array.from(triangle, (t) => (t < 0 ? 0 : 1)), W, H, EVEN)
-  cut.mask = blur(Float32Array.from(cut.cover, (v) => (v ? 1 : 0)), W, H, EVEN).map((v, i) => v / Math.max(1e-3, there[i]))
+  const soft = blur(Float32Array.from(cut.cover, (v) => (v ? 1 : 0)), W, H, EVEN).map((v, i) => v / Math.max(1e-3, there[i]))
+  cut.mask = evenEdge(soft, (i) => triangle[i] >= 0, W, H)
   const good = Uint8Array.from(cut.cover, (v, i) => (v && !(v === 1 && mixed[i]) && cut.fill.share[i] >= 0 ? 1 : 0))
   if (!good.includes(1)) return
   const nearest = new Int32Array(W * H).fill(-1)

@@ -43,13 +43,13 @@ export function shapeOfScan(source: ScanGarment): ScanShape {
     const [i, j] = [Math.floor(x), Math.floor(y)]
     const [s, t] = [x - i, y - j]
     cover[v] = ((alpha(i, j) * (1 - s) + alpha(i + 1, j) * s) * (1 - t) + (alpha(i, j + 1) * (1 - s) + alpha(i + 1, j + 1) * s) * t) / 255
-    // a hole has one even value over many texels, the soft edge of a hem runs through all of them quickly
+    // a hole has one even value over many texels, the edge of a hem rises from texel to texel
     let [even, all] = [0, 0]
     for (let b = -3; b <= 4; b++)
       for (let a = -3; a <= 4; a++) {
         const value = alpha(i + a, j + b)
-        if (Math.abs(value - TORN) < 7) even++
-        if (value > TORN - 7) all++
+        if (Math.abs(value - TORN) < 2) even++
+        if (value > TORN - 2) all++
       }
     // straps of shoes fall off slowly at their edges, and are never ripped
     if (source.slot !== 'shoes' && even > 10 && all > 50) cover[v] = torn[v] = 1

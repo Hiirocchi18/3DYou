@@ -8,7 +8,7 @@ import type { FoundGarment } from '@/fit/garments'
 import { isArm, isLeg, TRUNK, type Shell } from '@/fit/shell'
 import { ARM_L, ARM_R } from '@/fit/worn'
 import type { Crop } from '@/photo/types'
-import { rename, renameLegs, withoutIslands } from './borders'
+import { rename, renameLegs, sortBorder, withoutIslands, withoutWatches } from './borders'
 import { settleCloth } from './dye'
 import { shade } from './light'
 import { evenRim } from './rim'
@@ -79,6 +79,8 @@ export interface LookInput {
 export function readLook(input: LookInput): Look[] {
   const arms = aroundArms(input)
   const looks = input.unrolled.rolls.map((roll) => lookOf(roll, input, arms))
+  looks.forEach(withoutWatches)
+  sortBorder(looks, input.garments.length, input.garments.findIndex((g) => g.slot === 'shoes'))
   looks.forEach(rename)
   renameLegs(looks)
   input.garments.forEach(({ slot }, g) => {

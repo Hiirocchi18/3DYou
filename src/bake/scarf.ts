@@ -47,9 +47,9 @@ export function aroundNeck({ roll, known, own, lab }: Pick<Look, 'roll' | 'known
         cells.push(r * W + c)
       }
     // a high collar, a shirt or a jacket begins in the colour of the garment somewhere, a scarf is something else throughout
-    if (own > 9 && first < line) cloth++
+    if (own > 9 && first < shoulder + SOFT) cloth++
   }
-  if (columns < W * 0.12 || cloth < 0.7 * columns) return null
+  if (columns < W * 0.12 || cloth < 0.6 * columns) return null
   const colour = [0, 1, 2].map((k) => Float64Array.from(cells, (i) => own[i * 3 + k]).sort()[cells.length >> 1])
   const painted = new Uint8Array(W * H)
   for (let i = 0; i < (line + SOFT) * W; i++) {

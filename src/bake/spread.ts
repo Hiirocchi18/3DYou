@@ -16,9 +16,9 @@ const ROUNDS = 160
 /** Cloth that differs more than this from what a garment usually looks like has light of its own: scarves, prints. */
 const ODD = 14
 
-/** 1 for the seen cells in the usual colour of the garment, whose light tells about the cloth beside them. */
-export function plainCells({ lab, known, label }: Pick<Look, 'lab' | 'known' | 'label'>, garment: number, usual: number[]): Float32Array {
-  return Float32Array.from(known, (k, i) => (k && label[i] === garment && Math.hypot(0.6 * (lab[i * 3] - usual[0]), lab[i * 3 + 1] - usual[1], lab[i * 3 + 2] - usual[2]) < ODD ? 1 : 0))
+/** 1 for the seen cells in the usual colour of the garment, whose light tells about the cloth beside them. Mixtures with hair or skin do not. */
+export function plainCells({ lab, known, label, mixed }: Pick<Look, 'lab' | 'known' | 'label' | 'mixed'>, garment: number, usual: number[]): Float32Array {
+  return Float32Array.from(known, (k, i) => (k && !mixed[i] && label[i] === garment && Math.hypot(0.6 * (lab[i * 3] - usual[0]), lab[i * 3 + 1] - usual[1], lab[i * 3 + 2] - usual[2]) < ODD ? 1 : 0))
 }
 
 /** Middle colour (Lab) of what the photo shows of a garment. */
