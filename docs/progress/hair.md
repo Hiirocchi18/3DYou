@@ -29,6 +29,10 @@ Regrown kinds: long waves and curls are visible, coily hair stands out from the 
 fitting and by the scan page. The worker compares the old and the new clothes at the hair (`sameFor`) and answers at once when
 nothing changed there.
 
+Whatever the photo's camera sees of the strands has the colour of the photo there, however deep it was expected (`frontOf` in
+`photoColor.ts`); before, guessed dark strands showed beside the face and at the nape. Close by, ribbons get curved halves
+between their points (`CURVED` in `StrandMesh.ts`), so the outline shows no corners.
+
 **In the middle of:** looking at all twelve new scans (lab/qa_*.pack) from all sides, then regrown kinds, catalogue, movement.
 
 **Still gives the avatar away (Dec 24):**

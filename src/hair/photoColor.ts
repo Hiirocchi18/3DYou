@@ -1,6 +1,6 @@
 /** Colours for strands grown from a photo: the photo itself where it shows them, its statistics elsewhere. */
 import type { Strands } from '@/avatar/types'
-import { samplePlane, type FloatImage } from '@/core/image'
+import { samplePlane, type FloatImage, type Plane } from '@/core/image'
 import { percentile } from '@/core/image'
 import { clamp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
@@ -52,6 +52,7 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
   const { light: sun } = scene.input
   // the light that the view will let through, so that hair in the light of the photo looks as it was photographed
   const { before, behind } = lightTable(positions, count, hair.radii, scene.field, count * points)
+  const fronts = new Map(scene.views.map((v) => [v, frontOf(v, hair)]))
   for (let i = 0; i < count * points; i++) {
     const [x, y, z] = [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]]
     along[i] = i % points ? along[i - 1] + Math.hypot(x - positions[i * 3 - 3], y - positions[i * 3 - 2], z - positions[i * 3 - 1]) : 0
@@ -72,7 +73,10 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
     // where the hair turns away from the camera one pixel would smear over a long stretch of it
     scene.field.away(x, y, z, normal)
     const facing = -(normal[0] * x + normal[1] * y + normal[2] * z) / Math.hypot(x, y, z)
-    const w = (1 - smoothstep(0.012, 0.035, deep)) * smoothstep(0.1, 0.5, mask) * smoothstep(-0.1, 0.35, facing)
+    // whatever the camera sees of the avatar's hair has to look like the photo there, however deep it was expected
+    const under = d - view.nearest(fronts.get(view)!, px[0], px[1])
+    const seen = 1 - smoothstep(0.003, 0.012, under)
+    const w = Math.max(seen, 1 - smoothstep(0.012, 0.035, deep)) * smoothstep(0.1, 0.5, mask) * Math.max(seen, smoothstep(-0.1, 0.35, facing))
     if (w <= 0) continue
     // pixels at the edge are half background, so there the colour comes from further inside
     if (samplePlane(view.edge, px[0], px[1]) > 2) view.shown(px[0], px[1], color)
@@ -87,7 +91,8 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
     }
     // the pixels of thin locks are half skin or background
     const pure = smoothstep(1, 5, samplePlane(view.edge, px[0], px[1]))
-    plain[i] = 0.3 + 0.5 * pure
+    // other light takes the hues of the photo back, see `ownColors`
+    plain[i] = 0.3 + (0.5 + 0.2 * seen) * pure
     known[i] = w * (0.75 + 0.25 * pure)
     rgb.set(color, i * 3)
     if (w > 0.8 && mask > 0.9 && i % 7 === 0) samples[Math.min(BINS - 1, Math.floor(along[i] / BIN))].push(color[0], color[1], color[2])
@@ -104,7 +109,7 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
     const l = light(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2])
     const k = clamp(l, lo, hi) / Math.max(l, 1e-4)
     // what is dark in light hair shows the colour of its surroundings rather than its own
-    if (usual) plain[i] *= smoothstep(0.25, 0.8, l / usual)
+    if (usual) plain[i] *= 0.4 + 0.6 * smoothstep(0.2, 0.7, l / usual)
     if (l > 1e-4 && k !== 1) for (let c = 0; c < 3; c++) rgb[i * 3 + c] *= k
   }
   steadyHue(samples, rgb, known, along, plain)
@@ -146,6 +151,42 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
       if (w > 0.5) carry = 1
     }
   }
+}
+
+/** Distance to the nearest strand along the view axis of every pixel of a view, single loose hairs left out. */
+function frontOf(view: PhotoHair, { positions, count, points }: Strands): Plane {
+  const { size } = view
+  const front: Plane = { width: size, height: size, data: new Float32Array(size * size).fill(Infinity) }
+  const second = front.data.slice()
+  const a = [0, 0]
+  const b = [0, 0]
+  for (let s = 0; s < count; s++) {
+    let o = s * points * 3
+    let from = view.project(positions[o], positions[o + 1], positions[o + 2], a)
+    for (let i = 1; i < points; i++) {
+      o += 3
+      const to = view.project(positions[o], positions[o + 1], positions[o + 2], b)
+      const steps = Math.min(64, Math.ceil(Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]))) || 1)
+      for (let k = 0; k < steps; k++) {
+        const t = (k + 0.5) / steps
+        const x = (a[0] + (b[0] - a[0]) * t) | 0
+        const y = (a[1] + (b[1] - a[1]) * t) | 0
+        if (x < 0 || y < 0 || x >= size || y >= size) continue
+        const d = from + (to - from) * t
+        const j = y * size + x
+        // a single hair in front hides nothing, so the second one counts
+        if (d < front.data[j]) {
+          second[j] = front.data[j]
+          front.data[j] = d
+        } else if (d < second[j]) second[j] = d
+      }
+      a[0] = b[0]
+      a[1] = b[1]
+      from = to
+    }
+  }
+  for (let j = 0; j < second.length; j++) if (second[j] < Infinity) front.data[j] = second[j]
+  return front
 }
 
 const SH = [0.282095, 0.488603, 0.488603, 0.488603, 1.092548, 1.092548, 0.315392, 1.092548, 0.546274]

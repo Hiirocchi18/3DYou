@@ -22,6 +22,7 @@ export function finish(scene: Scene, hairline: Hairline, roots: Roots, growth: G
   const row = POINTS * 3
   const p: Vec3 = [0, 0, 0]
   const kept: number[] = []
+  tuckIn(scene, positions)
   for (let s = 0; s < radii.length; s++) {
     const o = s * row
     for (let c = 0; c < 3; c++) p[c] = positions[o + c]
@@ -44,9 +45,44 @@ export function finish(scene: Scene, hairline: Hairline, roots: Roots, growth: G
   if (head.height > 0.012) flyaway(scene, growth, rand)
 }
 
+/** Metres that hair may stand over the outline of the photo, and most that it is brought back. */
+const OVER = 0.001
+const BACK = 0.02
+
+/** The outline of the hair is that of the photo: what stands out against the background goes back inside, a strand as a whole. */
+function tuckIn({ views, field }: Scene, positions: Float32Array): void {
+  const px = [0, 0]
+  const move = new Float32Array(POINTS * 3)
+  for (let o = 0; o < positions.length; o += POINTS * 3) {
+    let any = false
+    move.fill(0)
+    for (let i = 1; i < POINTS; i++) {
+      const a = o + i * 3
+      const [x, y, z] = [positions[a], positions[a + 1], positions[a + 2]]
+      const view = views.find((v) => v.project(x, y, z, px) > 0 && v.covers(px[0], px[1], 6))
+      // beside something else the photo does not tell where the hair ends
+      if (!view || view.nearest(view.front, px[0], px[1]) > 0) continue
+      const pixel = -z / view.camera.focal
+      const out = -samplePlane(view.edge, px[0], px[1]) * pixel - OVER
+      if (out <= 0 || out > BACK) continue
+      const gx = samplePlane(view.edge, px[0] + 2, px[1]) - samplePlane(view.edge, px[0] - 2, px[1])
+      const gy = samplePlane(view.edge, px[0], px[1] - 2) - samplePlane(view.edge, px[0], px[1] + 2)
+      const l = Math.hypot(gx, gy)
+      if (l < 1.5) continue
+      move[i * 3] = (gx / l) * out
+      move[i * 3 + 1] = (gy / l) * out
+      any = true
+    }
+    if (!any) continue
+    for (let round = 0; round < 3; round++) for (let i = 3; i < POINTS * 3; i++) move[i] = (move[i - 3] + 2 * move[i] + move[i + 3 < POINTS * 3 ? i + 3 : i]) / 4
+    for (let i = 3; i < POINTS * 3; i++) positions[o + i] += move[i]
+    for (let i = 1; i < POINTS; i++) field.push(positions, o + i * 3, 0.0015)
+  }
+}
+
 /** Share of single hairs and of whole wisps that leave the outline. */
 const LOOSE = 0.008
-const WISPS = 0.07
+const WISPS = 0.05
 
 /** A photo keeps single hairs that stand off the outline, which the measured outline has lost. Without them hair looks cut out. */
 function flyaway(scene: Scene, growth: Growth, rand: Random): void {

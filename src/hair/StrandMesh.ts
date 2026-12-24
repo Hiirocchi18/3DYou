@@ -4,7 +4,7 @@
  * and upper back, moved by its three guides and turned towards the camera.
  */
 import { BufferAttribute, Color, DataTexture, FloatType, InstancedBufferGeometry, Matrix4, Mesh, RGBAFormat, Sphere, UnsignedByteType, Vector2, Vector3, type Camera, type Node, type PerspectiveCamera, type Renderer } from 'three/webgpu'
-import { attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cross, dot, float, floor, Fn, fract, instanceIndex, int, exp2, ivec2, length, max, min, mix, modelWorldMatrix, normalize, positionViewDirection, pow, screenCoordinate, screenSize, select, sin, smoothstep, textureLoad, uniform, varyingProperty, vec2, vec3, vec4 } from 'three/tsl'
+import { attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cross, dot, float, floor, Fn, fract, If, instanceIndex, int, exp2, ivec2, length, max, min, mix, modelWorldMatrix, normalize, positionViewDirection, pow, screenCoordinate, screenSize, select, sin, smoothstep, textureLoad, uniform, varyingProperty, vec2, vec3, vec4 } from 'three/tsl'
 import { grain } from '@/render/grain'
 import type { LightUniforms } from '@/render/lightUniforms'
 import { GUIDES, PER_ROW, type Groomed } from './groom'
@@ -22,6 +22,12 @@ const SHADOW = 7000
 const THIN = 0.34
 /** How much of the hair's own area is kept when thinner lines are not possible and strands are left out instead. */
 const COVER = 1.7
+/** Indices of a ribbon with one piece per pair of points, and of one with curved halves between them, stored after it. */
+const PLAIN = { start: 0, count: (POINTS - 1) * 6 }
+const CURVED = { start: PLAIN.count, count: PLAIN.count * 2 }
+/** Metres per pixel below which the corners of a plain ribbon would show, and the least quality that rounds them. */
+const NEAR = 0.0009
+const ROUNDED = 0.5
 
 const dataTexture = (data: Float32Array<ArrayBuffer> | Uint8Array<ArrayBuffer>, width: number, height: number) => {
   const map = new DataTexture(data, width, height, RGBAFormat, data instanceof Float32Array ? FloatType : UnsignedByteType)
@@ -73,14 +79,20 @@ export class StrandMesh {
 
   constructor(light: LightUniforms, name: string) {
     const geometry = new InstancedBufferGeometry()
-    const corners = new Float32Array(POINTS * 2 * 3)
-    const index = new Uint16Array((POINTS - 1) * 6)
-    for (let j = 0; j < POINTS; j++) {
-      corners.set([-1, j, 0, 1, j, 0], j * 6)
-      if (j < POINTS - 1) index.set([j * 2, j * 2 + 1, j * 2 + 2, j * 2 + 1, j * 2 + 3, j * 2 + 2], j * 6)
+    const corners: number[] = []
+    const index: number[] = []
+    for (const step of [1, 0.5]) {
+      const first = corners.length / 3
+      const last = (POINTS - 1) / step
+      for (let j = 0; j <= last; j++) {
+        corners.push(-1, j * step, 0, 1, j * step, 0)
+        const v = first + j * 2
+        if (j < last) index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2)
+      }
     }
-    geometry.setAttribute('position', new BufferAttribute(corners, 3))
-    geometry.setIndex(new BufferAttribute(index, 1))
+    geometry.setAttribute('position', new BufferAttribute(Float32Array.from(corners), 3))
+    geometry.setIndex(new BufferAttribute(Uint16Array.from(index), 1))
+    geometry.setDrawRange(PLAIN.start, PLAIN.count)
     geometry.instanceCount = 0
     geometry.boundingSphere = new Sphere(new Vector3(0, 1.5, 0), 1)
     this.mesh = new Mesh(geometry, this.build(light))
@@ -93,6 +105,7 @@ export class StrandMesh {
     // three calls these around the shadow map, where few wide strands are enough
     this.mesh.onBeforeShadow = () => {
       this.shadowCount.now = geometry.instanceCount
+      geometry.setDrawRange(PLAIN.start, PLAIN.count)
       geometry.instanceCount = Math.min(geometry.instanceCount, SHADOW)
     }
     this.mesh.onAfterShadow = () => {
@@ -129,13 +142,30 @@ export class StrandMesh {
         const column = id.mod(PER_ROW).toVar()
         const row = id.div(PER_ROW).toVar()
         const j = int(corner.y).toVar()
-        const spot = ivec2(column.mul(POINTS).add(j), row)
-        const here = textureLoad(maps.points, spot).toVar()
+        const half = corner.y.sub(float(j)).toVar()
+        const spot = ivec2(column.mul(POINTS).add(j), row).toVar()
+        const point = (by: Node<'int'>) => textureLoad(maps.points, spot.add(ivec2(by, 0)))
+        const here = point(int(0)).toVar()
         const info = textureLoad(maps.info, ivec2(column, row)).toVar()
-        const step = select(j.greaterThan(0), int(1), int(0))
-        const ahead = select(j.lessThan(POINTS - 1), int(1), int(0))
-        const from = textureLoad(maps.points, ivec2(column.mul(POINTS).add(j).sub(step), row)).xyz
-        const to = textureLoad(maps.points, ivec2(column.mul(POINTS).add(j).add(ahead), row)).xyz
+        const from = point(select(j.greaterThan(0), int(-1), int(0))).toVar()
+        const to = point(select(j.lessThan(POINTS - 1), int(1), int(0))).toVar()
+        const span = to.w.sub(from.w).toVar()
+        const way = to.xyz.sub(from.xyz).toVar()
+        // halfway between two points a strand follows the curve through its neighbours
+        If(half.greaterThan(0), () => {
+          const next = point(select(j.lessThan(POINTS - 2), int(2), int(1))).toVar()
+          const mid = here.add(to).mul(0.5625).sub(from.add(next).mul(0.0625)).toVar()
+          way.assign(to.xyz.sub(here.xyz).mul(2.75).sub(next.xyz.sub(from.xyz).mul(0.25)))
+          span.assign(to.w.sub(here.w).mul(2))
+          here.assign(vec4(mid.xyz, here.w.add(to.w).mul(0.5)))
+        })
+        const share = (map: DataTexture) => {
+          const value = textureLoad(map, spot).toVar()
+          If(half.greaterThan(0), () => {
+            value.assign(value.add(textureLoad(map, spot.add(ivec2(1, 0)))).mul(0.5))
+          })
+          return value
+        }
         const along = here.w
 
         // the rule of skin.ts
@@ -147,7 +177,7 @@ export class StrandMesh {
         const wHead = float(1).sub(wBack).sub(wNeck)
         const carry = (v: Node<'vec4'>) => u.head.mul(v).xyz.mul(wHead).add(u.neck.mul(v).xyz.mul(wNeck)).add(u.back.mul(v).xyz.mul(wBack))
         const p = carry(vec4(here.xyz, 1)).toVar()
-        const axis = carry(vec4(to.sub(from).add(vec3(0, 1e-7, 0)), 0)).toVar()
+        const axis = carry(vec4(way.add(vec3(0, 1e-7, 0)), 0)).toVar()
 
         const link = textureLoad(maps.links, ivec2(column, row)).toVar()
         const wa = floor(link.w).div(1000)
@@ -162,7 +192,7 @@ export class StrandMesh {
         const d0 = at(k).toVar()
         const d1 = at(k.add(1)).toVar()
         p.addAssign(mix(d0, d1, t).mul(u.moves))
-        axis.addAssign(d1.sub(d0).mul(info.w).mul(textureLoad(maps.points, ivec2(column.mul(POINTS).add(j).add(ahead), row)).w.sub(textureLoad(maps.points, ivec2(column.mul(POINTS).add(j).sub(step), row)).w)).mul(u.moves))
+        axis.addAssign(d1.sub(d0).mul(info.w).mul(span).mul(u.moves))
 
         const world = modelWorldMatrix.mul(vec4(p, 1)).xyz.toVar()
         const line = normalize(modelWorldMatrix.mul(vec4(axis, 0)).xyz).toVar()
@@ -182,8 +212,8 @@ export class StrandMesh {
         vLock.assign(fract(link.x.mul(0.618).add(link.y.mul(0.377))))
         vCover.assign(full.div(wide))
 
-        const before = textureLoad(maps.before, spot).toVar()
-        const behind = textureLoad(maps.behind, spot).toVar()
+        const before = share(maps.before)
+        const behind = share(maps.behind)
         vBefore.assign(before)
         vBehind.assign(vec4(behind.xyz, info.z))
         const open = before.xyz.sub(behind.xyz).add(vec3(0, 0.02, 0.0001))
@@ -192,7 +222,7 @@ export class StrandMesh {
         vTangent.assign(cameraViewMatrix.mul(vec4(line, 0)).xyz)
 
         // colour: the twin of tint.ts
-        const raw = textureLoad(maps.colors, spot).toVar()
+        const raw = share(maps.colors)
         const measured = raw.xyz.mul(raw.xyz).toVar()
         // the photo has its own light in its colours; other light finds the hair as it is by itself
         const plain = measured.mul(exp2(behind.w.mul(255).sub(128).div(32))).toVar()
@@ -326,6 +356,8 @@ export class StrandMesh {
     const share = Math.min(1, Math.max(0.2, (COVER * thick) / Math.max(thick, (pixel * THIN) / 2)))
     mesh.geometry.instanceCount = Math.round(this.count * Math.min(1, (share * this.keep) / this.part))
     // the strands that are drawn stand for all of them
+    const { start, count } = this.keep >= ROUNDED && pixel < NEAR ? CURVED : PLAIN
+    mesh.geometry.setDrawRange(start, count)
     u.widen.value = Math.min(6, Math.max(1, this.count / this.part / Math.max(1, mesh.geometry.instanceCount)))
   }
 

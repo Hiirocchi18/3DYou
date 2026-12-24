@@ -11,7 +11,7 @@ import { POINTS } from './strands'
 
 /** Metres per cell, and the thickest cloth that hair is lifted onto: what stands off further is a hood or a sleeve. */
 const CELL = 0.01
-const MOST = 0.045
+const MOST = 0.075
 /** Metres below the neck that hair reaches at most. */
 const REACH = 0.65
 /** Clothes that hair can lie on. */
