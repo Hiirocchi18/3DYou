@@ -13,7 +13,7 @@ thigh no longer turn jeans into a skirt (141 has legs again), a bit of a top tha
    dressed is still missing.
 2. 058: red bits of the sleeve stripes on the chest; the right sleeve is cut short; the collar ends too early.
 3. 145: the flap on the right ends straight at the top of the leg, the hem should hang lower.
-4. 066: the light grey base layer shows below the hem of the dress.
+4. 066: under the hem the pale shorts of the base layer show: src/render/BaseLayer.ts would have to go dark under skirts (not my file).
 5. 183: a strap shows through the upper arm; a slit where the arm hid the top; stain on the thigh.
 6. 174: a shoulder strap ends in a spike instead of running over the shoulder.
 7. 000: the skirt is missing where the bag hid it.

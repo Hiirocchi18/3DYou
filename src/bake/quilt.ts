@@ -176,7 +176,8 @@ function quilt({ look, label, garment, fill, detail, tone, down, up }: Work): vo
         const dr = (q === 4 ? 0 : (q & 2 ? 1 : -1) * ((r1 - r0) >> 2)) * W
         const i = at - (at % W) + ((at % W) + dc + W) % W + dr
         const j = middle - (middle % W) + ((middle % W) + (mirrored ? -dc : dc) + W) % W + dr
-        off += Math.max(0, Math.hypot(tone[i * 3] - tone[j * 3], tone[i * 3 + 1] - tone[j * 3 + 1], tone[i * 3 + 2] - tone[j * 3 + 2]) - 6)
+        const [x, y, z] = [tone[i * 3] - tone[j * 3], tone[i * 3 + 1] - tone[j * 3 + 1], tone[i * 3 + 2] - tone[j * 3 + 2]]
+        off += Math.max(0, Math.sqrt(x * x + y * y + z * z) - 6)
       }
       fixed += 3 * off
       for (const q of recent) {
@@ -212,7 +213,7 @@ function quilt({ look, label, garment, fill, detail, tone, down, up }: Work): vo
       for (let shift = -Math.floor(reach / step) * step; shift <= reach; shift += step) {
         const row = top + shift
         if (row + r0 < 0 || row + r1 >= H) continue
-        for (let column = 0; column < W; column += 2) {
+        for (let column = 0; column < W; column += 3) {
           attempt(column, row, false, plain)
           attempt(column, row, true, plain)
         }
