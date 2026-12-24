@@ -146,36 +146,45 @@ export function layOnCloth(positions: Float32Array, count: number, cloth: ClothL
   for (let s = 0; s < count; s++) {
     const o = s * POINTS * 3
     if (positions[o + (POINTS - 1) * 3 + 1] > neck + 0.06 && positions[o + 1] > neck + 0.06) continue
-    let along = 0
-    let any = false
-    move.fill(0)
-    for (let i = 1; i < POINTS; i++) {
-      const a = o + i * 3
-      along += Math.hypot(positions[a] - positions[a - 3], positions[a + 1] - positions[a - 2], positions[a + 2] - positions[a - 1])
-      const thick = cloth.at(positions[a], positions[a + 1], positions[a + 2]) * smoothstep(0.03, 0.09, along)
-      if (thick < 0.002) continue
-      const d = field.at(positions[a], positions[a + 1], positions[a + 2])
-      // strands keep the order in which they lay over each other
-      const goal = thick + 0.004 + 0.003 * hash(s * 3 + 1) + clamp(d, 0, 0.03) * 0.25
-      if (d >= goal) continue
-      for (let c = 0; c < 3; c++) p[c] = positions[a + c]
-      if (p[1] < neck) field.pushBack(p, 0, goal)
-      else field.push(p, 0, goal)
-      for (let c = 0; c < 3; c++) move[i * 3 + c] = p[c] - positions[a + c]
-      any = true
-    }
-    if (!any) continue
-    // a strand moves as a whole, so the points before and after the cloth go along part of the way
-    for (let round = 0; round < 4; round++)
-      for (const dir of [1, -1])
-        for (let k = 1; k < POINTS - 1; k++) {
-          const i = dir > 0 ? k + 1 : POINTS - 1 - k
-          const [a, b] = [i * 3, (i - dir) * 3]
-          const [here, there] = [Math.hypot(move[a], move[a + 1], move[a + 2]), Math.hypot(move[b], move[b + 1], move[b + 2]) * 0.72]
-          if (there > here) for (let c = 0; c < 3; c++) move[a + c] += (move[b + c] * 0.72 - move[a + c]) * 0.6
-        }
-    for (let i = 3; i < POINTS * 3; i++) positions[o + i] += move[i]
+    // where a strand comes to lie after the first time the clothes may be thicker
+    if (lift(positions, o, s, move, p, cloth, field, neck)) lift(positions, o, s, move, p, cloth, field, neck)
   }
+}
+
+/** Lifts one strand onto the clothes. Returns false when it did not touch them. */
+function lift(positions: Float32Array, o: number, s: number, move: Float32Array, p: Float32Array, cloth: ClothLayer, field: BodyField, neck: number): boolean {
+  let along = 0
+  let any = false
+  move.fill(0)
+  for (let i = 1; i < POINTS; i++) {
+    const a = o + i * 3
+    along += Math.hypot(positions[a] - positions[a - 3], positions[a + 1] - positions[a - 2], positions[a + 2] - positions[a - 1])
+    const thick = cloth.at(positions[a], positions[a + 1], positions[a + 2]) * smoothstep(0.03, 0.09, along)
+    if (thick < 0.002) continue
+    const d = field.at(positions[a], positions[a + 1], positions[a + 2])
+    // strands keep the order in which they lay over each other
+    const goal = thick + 0.004 + 0.003 * hash(s * 3 + 1) + clamp(d, 0, 0.03) * 0.25
+    if (d >= goal) continue
+    for (let c = 0; c < 3; c++) p[c] = positions[a + c]
+    if (p[1] < neck) field.pushBack(p, 0, goal)
+    else field.push(p, 0, goal)
+    for (let c = 0; c < 3; c++) move[i * 3 + c] = p[c] - positions[a + c]
+    any = true
+  }
+  if (!any) return false
+  // a strand moves as a whole, so the points before and after the cloth go along part of the way
+  for (let round = 0; round < 4; round++)
+    for (const dir of [1, -1])
+      for (let k = 1; k < POINTS - 1; k++) {
+        const i = dir > 0 ? k + 1 : POINTS - 1 - k
+        const [a, b] = [i * 3, (i - dir) * 3]
+        const [here, there] = [Math.hypot(move[a], move[a + 1], move[a + 2]), Math.hypot(move[b], move[b + 1], move[b + 2]) * 0.72]
+        if (there > here) for (let c = 0; c < 3; c++) move[a + c] += (move[b + c] * 0.72 - move[a + c]) * 0.6
+      }
+  for (let i = 3; i < POINTS * 3; i++) positions[o + i] += move[i]
+  // points that only went along may have ended in an arm
+  for (let i = 3; i < POINTS; i++) if (move[i * 3] || move[i * 3 + 1] || move[i * 3 + 2]) field.push(positions, o + i * 3, 0.003)
+  return true
 }
 
 /** Metres along a braid that move together. */

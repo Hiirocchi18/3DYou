@@ -38,6 +38,11 @@ on the rim of the neck hang behind it, long hairs before a hidden ear are left o
 side any more (183, 058). Strands outside the photo's outline are tucked in (`tuckIn` in `finish.ts`). Hair that the photo does not
 show is as light as what it shows (the back of 066 was acid yellow, the back of 207 grey).
 
+Movement (`sim.ts`): the shape that the hair is drawn to stays outside the body itself, pieces keep their direction (`SHAPE`), a push
+out of skin or cloth gives no speed. The largest jump of a point from frame to frame in the walk of 183 went from 17 cm to 1 cm.
+After a pause of more than 0.4 s hair starts at rest. Strands of the crown that only have their root at the rim of a wide triangle
+no longer count as braids (`groom.ts`), so the hair of 066 lies on the turtleneck, and `layOnCloth` lifts every strand twice.
+
 **In the middle of:** looking at all twelve new scans (lab/qa_*.pack) from all sides, then regrown kinds, catalogue, movement.
 
 **Still gives the avatar away (Dec 24):**

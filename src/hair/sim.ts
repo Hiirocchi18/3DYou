@@ -20,6 +20,14 @@ const GRAVITY = 9.81 * 0.35
 const REACTION = 0.9
 /** Hair may come this close to the skin, unless the groom puts it closer. */
 const GAP = 0.004
+/** How fast every piece turns back to its direction in the groom, per second. Without it hair crumples up on a shoulder in its way. */
+const SHAPE = 30
+/** Share of that turn that gives a point no speed. */
+const STILL = 0.8
+/** Seconds after which hair begins anew: the window was hidden, and nobody saw what the hair did meanwhile. */
+const LONG = 0.4
+/** Fastest swing against the groom in m/s. Faster hair is an error of the simulation, not a movement. */
+const SWING = 3
 
 export class HairSim {
   readonly count: number
@@ -45,6 +53,7 @@ export class HairSim {
   private calm = 0
   private readonly q = new Float32Array(3)
   private readonly n: Vec3 = [0, 0, 0]
+  private readonly before: Vec3 = [0, 0, 0]
 
   /** `guides` are strands at rest with POINTS points each. */
   constructor(
@@ -104,8 +113,8 @@ export class HairSim {
   update(dt: number, skin: Float32Array): boolean {
     if (!this.count) return false
     const turned = this.turned(skin)
-    // a new clip or a jump of the whole avatar must not whip the hair
-    if (this.fresh || turned > 0.45) {
+    // a new clip, a jump of the whole avatar or a pause must not whip the hair
+    if (this.fresh || turned > 0.45 || dt > LONG) {
       this.settle(skin)
       this.fresh = false
       this.calm = 0
@@ -124,7 +133,7 @@ export class HairSim {
     const steps = clamp(Math.ceil(Math.min(dt, 0.1) / STEP), 1, 6)
     const h = Math.min(dt, 0.1) / steps
     let fastest = 0
-    for (let s = 1; s <= steps; s++) fastest = this.step(h, s / steps, skin)
+    for (let s = 1; s <= steps; s++) fastest = this.step(h, s / steps, 1 / steps, skin)
     this.calm = fastest < 0.0012 ? this.calm + 1 : 0
     this.write()
     this.awake = true
@@ -160,7 +169,7 @@ export class HairSim {
     for (let k = 0; k < count * NODES; k++) {
       if (k % NODES === 0) continue
       this.tighten(k)
-      if (k % NODES > 1) this.collide(k, skin)
+      if (k % NODES > 1) this.collide(now, k, skin)
     }
     last.set(now)
     goalBefore.set(goal)
@@ -206,19 +215,36 @@ export class HairSim {
       carried[k * 3] = px
       carried[k * 3 + 1] = py
       carried[k * 3 + 2] = pz
-      // loose hair points down whichever way the body leans, and only turns with it
-      const h = first ? 0 : HANG * (1 - weights[k * 3])
-      if (h) {
-        const l = Math.hypot(ox, oz) || 1
-        dx += h * ((oz * sx + ox * sz) / l - dx)
-        dy += h * (sy - dy)
-        dz += h * ((oz * sz - ox * sx) / l - dz)
+      let h = 0
+      if (!first) {
+        // loose hair points down whichever way the body leans, and only turns with it
+        h = HANG * (1 - weights[k * 3])
+        const turn = Math.hypot(ox, oz) || 1
+        const [ux, uy, uz] = [(oz * sx + ox * sz) / turn, sy, (oz * sz - ox * sx) / turn]
+        const l = spans[k]
+        // on a back that leans forward it lies instead, or it would hang through the body
+        if (h) {
+          const s = l / (Math.hypot(ux, uy, uz) || 1)
+          goal[k * 3] = goal[k * 3 - 3] + ux * s
+          goal[k * 3 + 1] = goal[k * 3 - 2] + uy * s
+          goal[k * 3 + 2] = goal[k * 3 - 1] + uz * s
+          h *= smoothstep(-0.02, 0, this.free(goal, k, skin))
+        }
+        dx += h * (ux - dx)
+        dy += h * (uy - dy)
+        dz += h * (uz - dz)
+        // Long hair is not fixed to the back: every piece only turns with it, and the whole length slides along.
+        const s = l / (Math.hypot(dx, dy, dz) || 1)
+        goal[k * 3] = goal[k * 3 - 3] + dx * s
+        goal[k * 3 + 1] = goal[k * 3 - 2] + dy * s
+        goal[k * 3 + 2] = goal[k * 3 - 1] + dz * s
+        // a turned head carries hair into the shoulders: what it is drawn to has to be outside as well, or it never comes to rest
+        if (k % NODES > 1) this.collide(goal, k, skin)
+      } else {
+        goal[k * 3] = px
+        goal[k * 3 + 1] = py
+        goal[k * 3 + 2] = pz
       }
-      // Long hair is not fixed to the back: every piece only turns with it, and the whole length slides along.
-      const l = first ? 0 : spans[k] / (Math.hypot(dx, dy, dz) || 1)
-      goal[k * 3] = first ? px : goal[k * 3 - 3] + dx * l
-      goal[k * 3 + 1] = first ? py : goal[k * 3 - 2] + dy * l
-      goal[k * 3 + 2] = first ? pz : goal[k * 3 - 1] + dz * l
       const g = GRAVITY * (1 - h)
       pull[k * 3] = g * gx
       pull[k * 3 + 1] = g * (gy - 1)
@@ -226,9 +252,12 @@ export class HairSim {
     }
   }
 
-  private step(h: number, t: number, skin: Float32Array): number {
-    const { now, last, goal, goalBefore, pull, stiff, count } = this
+  /** One step to the part `t` of the frame. A step is `share` of the frame. */
+  private step(h: number, t: number, share: number, skin: Float32Array): number {
+    const { now, last, goal, goalBefore, pull, stiff, count, before } = this
     const drag = Math.exp(-3.2 * h)
+    const most = SWING * h
+    const shape = 1 - Math.exp(-SHAPE * h)
     let fastest = 0
     for (let g = 0; g < count; g++)
       for (let i = 0; i < NODES; i++) {
@@ -236,6 +265,10 @@ export class HairSim {
         const o = k * 3
         const [rx, ry, rz] = [goalBefore[o] + (goal[o] - goalBefore[o]) * t, goalBefore[o + 1] + (goal[o + 1] - goalBefore[o + 1]) * t, goalBefore[o + 2] + (goal[o + 2] - goalBefore[o + 2]) * t]
         const [x, y, z] = [now[o], now[o + 1], now[o + 2]]
+        const [ex, ey, ez] = [rx - before[0], ry - before[1], rz - before[2]]
+        before[0] = rx
+        before[1] = ry
+        before[2] = rz
         if (i === 0) {
           now[o] = rx
           now[o + 1] = ry
@@ -248,6 +281,10 @@ export class HairSim {
         now[o] = (x + (x - last[o]) * drag + pull[o] * h * h + rx * a) * f
         now[o + 1] = (y + (y - last[o + 1]) * drag + pull[o + 1] * h * h + ry * a) * f
         now[o + 2] = (z + (z - last[o + 2]) * drag + pull[o + 2] * h * h + rz * a) * f
+        const [sx, sy, sz] = [(now[o - 3] + ex - now[o]) * shape, (now[o - 2] + ey - now[o + 1]) * shape, (now[o - 1] + ez - now[o + 2]) * shape]
+        now[o] += sx
+        now[o + 1] += sy
+        now[o + 2] += sz
         // hair does not stretch
         const [fx, fy, fz] = [now[o], now[o + 1], now[o + 2]]
         this.tighten(k)
@@ -258,39 +295,63 @@ export class HairSim {
           last[o - 2] += (now[o + 1] - fy) * REACTION
           last[o - 1] += (now[o + 2] - fz) * REACTION
         }
-        if (i > 1) this.collide(k, skin)
-        last[o] = x
-        last[o + 1] = y
-        last[o + 2] = z
+        const [cx, cy, cz] = [now[o], now[o + 1], now[o + 2]]
+        if (i > 1) this.collide(now, k, skin)
         const v = Math.abs(now[o] - x) + Math.abs(now[o + 1] - y) + Math.abs(now[o + 2] - z)
         if (v > fastest) fastest = v
+        // Skin and clothes stop hair, they do not throw it back: the way out of them is no speed. The same goes for most
+        // of the way back into shape, which every point would hand down the strand otherwise.
+        last[o] = x + now[o] - cx + sx * STILL
+        last[o + 1] = y + now[o + 1] - cy + sy * STILL
+        last[o + 2] = z + now[o + 2] - cz + sz * STILL
+        const [gx, gy, gz] = [(goal[o] - goalBefore[o]) * share, (goal[o + 1] - goalBefore[o + 1]) * share, (goal[o + 2] - goalBefore[o + 2]) * share]
+        const [dx, dy, dz] = [now[o] - last[o] - gx, now[o + 1] - last[o + 1] - gy, now[o + 2] - last[o + 2] - gz]
+        const swing = Math.hypot(dx, dy, dz)
+        if (swing > most) {
+          const f = 1 - most / swing
+          last[o] += dx * f
+          last[o + 1] += dy * f
+          last[o + 2] += dz * f
+        }
       }
     return fastest / h
   }
 
+  /** Metres a point is further out than it has to be, seen from one of the bones. Leaves the place at rest in `q`. */
+  private room(p: Float32Array, k: number, bone: number, skin: Float32Array): number {
+    const { q, field } = this
+    const [o, m] = [k * 3, bone * 16]
+    const [x, y, z] = [p[o] - skin[m + 12], p[o + 1] - skin[m + 13], p[o + 2] - skin[m + 14]]
+    q[0] = skin[m] * x + skin[m + 1] * y + skin[m + 2] * z
+    q[1] = skin[m + 4] * x + skin[m + 5] * y + skin[m + 6] * z
+    q[2] = skin[m + 8] * x + skin[m + 9] * y + skin[m + 10] * z
+    const worn = bone === BONE.head || !this.cloth ? 0 : this.cloth.at(q[0], q[1], q[2])
+    return field.at(q[0], q[1], q[2]) - Math.min(GAP + worn, this.clear[k])
+  }
+
+  /** The same for all bones that count for this point: near the neck they would disagree about where the skin is. */
+  private free(p: Float32Array, k: number, skin: Float32Array): number {
+    const w = this.weights[k * 3]
+    return Math.min(w < 0.35 ? 1 : this.room(p, k, BONE.head, skin), w > 0.75 ? 1 : this.room(p, k, BONE.spine_03, skin))
+  }
+
   /** Keeps a point outside the head, and outside neck and shoulders, each where its own bone has carried it. */
-  private collide(k: number, skin: Float32Array): void {
-    const { now, q, n, field, weights } = this
-    const o = k * 3
-    for (const bone of [BONE.head, BONE.spine_03]) {
-      const upper = bone === BONE.head
-      // near the neck the two parts would disagree about where the skin is
-      if (upper ? weights[o] < 0.35 : weights[o] > 0.75) continue
-      const m = bone * 16
-      const [x, y, z] = [now[o] - skin[m + 12], now[o + 1] - skin[m + 13], now[o + 2] - skin[m + 14]]
-      q[0] = skin[m] * x + skin[m + 1] * y + skin[m + 2] * z
-      q[1] = skin[m + 4] * x + skin[m + 5] * y + skin[m + 6] * z
-      q[2] = skin[m + 8] * x + skin[m + 9] * y + skin[m + 10] * z
-      const d = field.at(q[0], q[1], q[2])
-      const worn = upper || !this.cloth ? 0 : this.cloth.at(q[0], q[1], q[2])
-      const goal = Math.min(GAP + worn, this.clear[k])
-      if (d >= goal) continue
-      field.away(q[0], q[1], q[2], n)
-      const s = Math.min(0.02, goal - d)
-      now[o] += (skin[m] * n[0] + skin[m + 4] * n[1] + skin[m + 8] * n[2]) * s
-      now[o + 1] += (skin[m + 1] * n[0] + skin[m + 5] * n[1] + skin[m + 9] * n[2]) * s
-      now[o + 2] += (skin[m + 2] * n[0] + skin[m + 6] * n[1] + skin[m + 10] * n[2]) * s
-    }
+  private collide(p: Float32Array, k: number, skin: Float32Array): void {
+    const w = this.weights[k * 3]
+    if (w >= 0.35) this.pushOut(p, k, BONE.head, skin)
+    if (w <= 0.75) this.pushOut(p, k, BONE.spine_03, skin)
+  }
+
+  private pushOut(p: Float32Array, k: number, bone: number, skin: Float32Array): void {
+    const { q, n } = this
+    const room = this.room(p, k, bone, skin)
+    if (room >= 0) return
+    this.field.away(q[0], q[1], q[2], n)
+    const s = Math.min(0.02, -room)
+    const [o, m] = [k * 3, bone * 16]
+    p[o] += (skin[m] * n[0] + skin[m + 4] * n[1] + skin[m + 8] * n[2]) * s
+    p[o + 1] += (skin[m + 1] * n[0] + skin[m + 5] * n[1] + skin[m + 9] * n[2]) * s
+    p[o + 2] += (skin[m + 2] * n[0] + skin[m + 6] * n[1] + skin[m + 10] * n[2]) * s
   }
 
   /** Offsets at the strand points, on a smooth curve through the moving points. */

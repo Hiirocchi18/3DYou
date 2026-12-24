@@ -589,13 +589,17 @@ export function groom(model: BodyModel, job: GroomJob): Groomed {
  */
 function pieceStarts(roots: Uint16Array, positions: Float32Array, count: number, body: ArrayLike<number>): Float32Array {
   const starts = new Float32Array(count)
+  let pieces = 0
   for (let s = 0; s < count; s++) {
     let sum = 0
     for (let c = 0; c < 3; c++) sum += (positions[s * wide + c] - (body[roots[s * 3] * 3 + c] + body[roots[s * 3 + 1] * 3 + c] + body[roots[s * 3 + 2] * 3 + c]) / 3) ** 2
     // triangles of the scalp are up to two centimetres wide
-    if (sum > 0.022 ** 2) starts[s] = Math.sqrt(sum)
+    if (sum <= 0.022 ** 2) continue
+    starts[s] = Math.sqrt(sum)
+    pieces++
   }
-  return starts
+  // a few roots at the rim of a wide triangle do not make braids
+  return pieces > count * 0.05 ? starts : starts.fill(0)
 }
 
 /** Which guides move which strands, by the strands they were found for. */
