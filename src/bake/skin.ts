@@ -77,14 +77,26 @@ export function beardShare(model: BodyModel): Float32Array {
   })
 }
 
-/** How near each skin vertex is to an eye: 1 on the lids, fading out before brow, cheek and nose bridge. */
+/**
+ * Millimetres from the middle of an eyeball between which make-up fades out: beside the eye, above it and below it. Below, the
+ * upper lashes hang over the skin more often than it is painted, so only `BELOW` of it counts at the edge of that lid.
+ */
+const ASIDE = [18, 13]
+const ABOVE = [19, 12]
+const UNDER = [10.5, 4.5]
+const BELOW = 0.65
+
+/** How much each skin vertex can be painted together with an eye, 0 to 1. */
 function aroundEyes(model: BodyModel): Float32Array {
   const plain = model.shape(averageShape())
   const eyes = SIDES.map((side) => eyeOf(model, plain, side))
-  return Float32Array.from({ length: SKIN_VERTS }, (_, v) => {
-    const [x, y, z] = [plain[v * 3], plain[v * 3 + 1], plain[v * 3 + 2]]
-    return Math.max(...eyes.map(({ centre, radius }) => (z < centre[2] ? 0 : smoothstep(2.15, 1.5, Math.hypot(x - centre[0], y - centre[1], z - centre[2]) / radius))))
-  })
+  return Float32Array.from({ length: SKIN_VERTS }, (_, v) =>
+    Math.max(...eyes.map(({ centre }) => {
+      const [x, y, z] = [0, 1, 2].map((c) => 1000 * (plain[v * 3 + c] - centre[c]))
+      if (z < 0) return 0
+      const height = y > 0 ? smoothstep(ABOVE[0], ABOVE[1], y) : smoothstep(UNDER[0], UNDER[1], -y) * (1 - (1 - BELOW) * smoothstep(0, 4, -y))
+      return height * smoothstep(ASIDE[0], ASIDE[1], Math.abs(x))
+    })))
 }
 
 /** Share of the photo's light that the face itself lets through to each point of the head, against the usual place on it. */

@@ -33,7 +33,7 @@ export const TRIMS: readonly Fabric[] = [
   make('thread', 'Thread', 'thread', 900, { roughness: 0.75, sheen: 0.1, bump: 0.6 }),
   make('plastic', 'Plastic', 'smooth', 1, { roughness: 0.35, sheen: 0, bump: 0, stiffness: 1 }),
   make('acetate', 'Polished acetate', 'smooth', 1, { roughness: 0.16, sheen: 0, bump: 0, stiffness: 1 }),
-  make('glass', 'Glass', 'glass', 1, { roughness: 0.04, sheen: 0, bump: 0, opacity: 0.1, stiffness: 1 }),
+  make('glass', 'Glass', 'glass', 1, { roughness: 0.04, sheen: 0, bump: 0, opacity: 0.04, stiffness: 1 }),
   make('tinted', 'Tinted glass', 'glass', 1, { roughness: 0.05, sheen: 0, bump: 0, opacity: 0.86, stiffness: 1 }),
 ]
 
