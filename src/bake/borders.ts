@@ -3,6 +3,7 @@
  * another one come from fingers, straps and small errors of the fit. Left alone, each of them would pull the hem on the
  * hidden side after it.
  */
+import { apart } from './back'
 import { isArm, isLeg, LEG_L, LEG_R, TRUNK, type Shell } from '@/fit/shell'
 import { blur, type Look } from './look'
 import type { Unrolled } from './unroll'
@@ -244,6 +245,7 @@ export function dropHem({ look: { roll, known }, back: { label, tone } }: Rolled
     // how far down the legs show it, as a height
     const heights: number[] = []
     let [shown, whole] = [0, 0]
+    const others = new Map<number, number>()
     for (const { look, back } of legs) {
       const { columns, rows, high, low } = look.roll
       for (let i = 0; i < look.known.length; i++) {
@@ -251,10 +253,14 @@ export function dropHem({ look: { roll, known }, back: { label, tone } }: Rolled
         if (look.known[i]) {
           if (back.label[i] === g) shown++
           else whole++
+          if (back.label[i] >= 0 && back.label[i] !== g) others.set(back.label[i], (others.get(back.label[i]) ?? 0) + 1)
         }
       }
     }
-    if (shown < REACHES || shown > whole) continue
+    if (shown < REACHES || shown > whole || !others.size) continue
+    // a black shirt on black trousers is not told apart well enough to say where it ends
+    const [main] = [...others].reduce((a, b) => (b[1] > a[1] ? b : a))
+    if (apart(usual[g], usual[main]) < TWINS) continue
     dropped.add(g)
     const end = heights.sort((a, b) => a - b)[Math.floor(heights.length * 0.02)]
     const reached = legs.map(({ look }) => new Uint8Array(look.roll.columns))

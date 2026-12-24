@@ -31,7 +31,7 @@ export function usualGlow(looks: Look[], garment: number): [number, number, numb
  * The factor per cell and channel, in logs. Wherever the photo shows the finished garment (`shown`), however little of
  * its cloth could be used there, it leads to the colour in the photo. Elsewhere it is the light that spread there (`wide`).
  */
-export function glowOf({ roll: { columns: W, rows: H }, known, label, lit, drawn, lab, mixed, torn }: Look, garment: number, usual: number[], shown: Shown | null, wide: Float32Array): [Float32Array, Float32Array, Float32Array] | null {
+export function glowOf({ roll: { columns: W, rows: H, triangle, near: beside }, known, label, lit, drawn, lab, mixed, torn }: Look, garment: number, usual: number[], shown: Shown | null, wide: Float32Array): [Float32Array, Float32Array, Float32Array] | null {
   if (!drawn || known.length < 2) return null
   const mask = Float32Array.from(known, (k, i) => (k && (label[i] === garment || torn?.[i] === garment + 1) ? 1 : 0))
   const whole = [0, 1, 2].map((k) => mask.map((m, i) => (m ? Math.log(lit[i * 3 + k] / Math.max(0.02, drawn[i * 3 + k])) : wide[i * 3 + k])))
@@ -39,13 +39,15 @@ export function glowOf({ roll: { columns: W, rows: H }, known, label, lit, drawn
   // a scarf on a jumper has light of its own, which says nothing about the jumper beside it
   const plain = plainCells({ lab, known, label, mixed }, garment, usual)
   const sides = [shown.sure, plain.map((p, i) => p * shown.sure[i])].map((cells, n) => ({ cells, radius: BESIDE[n], amount: blur(cells, W, H, BESIDE[n]) }))
+  // the ragged end of a roll has cells without cloth, and between them and the last ones the light would fail
+  const filled = (map: Float32Array) => map.map((v, i) => (triangle[i] < 0 && beside[i] >= 0 ? map[beside[i]] : v))
   return whole.map((map, k) => {
     const more = sides.map(({ cells, radius }) => blur(map.map((v, i) => (cells[i] ? shown.light[i * 3 + k] - v : 0)), W, H, radius))
-    return map.map((v, i) => {
+    return filled(map.map((v, i) => {
       if (shown.sure[i]) return shown.light[i * 3 + k]
       const [near, far] = [Math.min(1, 3 * sides[0].amount[i]), Math.min(1, 2 * sides[1].amount[i])]
       return v + (near ? (near * more[0][i]) / sides[0].amount[i] : 0) + (far ? ((1 - near) * far * more[1][i]) / sides[1].amount[i] : 0)
-    })
+    }))
   }) as [Float32Array, Float32Array, Float32Array]
 }
 
