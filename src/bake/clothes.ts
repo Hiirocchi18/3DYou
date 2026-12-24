@@ -9,7 +9,7 @@ import { ARM_L, ARM_R, FOOT_L, FOOT_R, isLeg, LEG_L, LEG_R, SEAT, TRUNK, type Sh
 import type { Crop } from '@/photo/types'
 import { backOf, bareArms, closeBoots, emptyBack, openArms, usualTones, withoutCuffs, withoutPeeps, type Back } from './back'
 import { runBands } from './bands'
-import { levelHem, seamOf } from './borders'
+import { dropHem, levelHem, seamOf } from './borders'
 import { borrow, cutsOf, seatOf } from './cuts'
 import { hang } from './hang'
 import type { Look } from './look'
@@ -64,7 +64,10 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   })
   if (!unrolled.skirt) {
     const [trunk, left, right] = [TRUNK, LEG_L, LEG_R].map((part) => ({ look: looks[part], back: backs[part] }))
-    levelHem(trunk, [left, right], seamOf(input.shell, unrolled), (a, b) => garments[a].layer > garments[b].layer)
+    const seam = seamOf(input.shell, unrolled)
+    const over = (a: number, b: number) => garments[a].layer > garments[b].layer
+    const dropped = dropHem(trunk, [left, right], seam, over, usual)
+    levelHem(trunk, [left, right], seam, over, dropped)
   }
   const bare = bareArms([backs[ARM_L], backs[ARM_R]])
   const tops = new Set(garments.flatMap((g, index) => (g.slot === 'top' || g.slot === 'dress' ? [index] : [])))

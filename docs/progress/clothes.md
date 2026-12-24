@@ -18,7 +18,9 @@ collarbones. Cloth of the photo that belongs to no garment goes to the one besid
 Light of the photo spreads over the surface itself (`spread.ts`), so sleeve and trunk agree where a bag's strap hid their seam (207), and the light of a scarf
 does not stain the jumper beside it. A scarf goes on around the neck (`scarf.ts`).
 Edges are cut along a distance (`edge.ts`) and not along a soft mask, which the coarse mesh turned into scallops. Watches are no sleeves (`withoutWatches`),
-and `sortBorder` gives a bulge of the jumper back that was taken for skirt (both in `borders.ts`).
+and `sortBorder` gives a bulge of the jumper back that was taken for skirt (both in `borders.ts`). A jacket that the photo shows on the legs ends at one height all around (`dropHem`).
+Trousers no longer come out through a shirt: a top lies 4.5 mm off the body and trousers 2 mm (`wardrobe/scan.ts`), and trousers go on below the front edges
+of an open jacket (`cutsOf`). Badges and other marks take the light of the cloth around them (`marks.ts`), so that studio light keeps their colour.
 
 **In the middle of:** poses in the browser (first round of six people looked good), then dressing up and speed.
 

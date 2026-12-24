@@ -227,12 +227,75 @@ export function seamOf({ triangles, partOf }: Pick<Shell, 'triangles' | 'partOf'
   return { leg, column }
 }
 
+/** Fewest cells of a jacket on the legs that tell how far down it reaches, and the most rows it may miss at the end of the trunk. */
+const REACHES = 25
+const MISSING = 45
+const FEW_LEFT = 1500
+
+/**
+ * A jacket that the photo shows further down than the trunk reaches goes around at that height. Without this it would end
+ * wherever the arms or its own flaps hide it, in the ragged border between trunk and legs.
+ */
+export function dropHem({ look: { roll, known }, back: { label, tone } }: Rolled, legs: [Rolled, Rolled], seam: Seam, over: (upper: number, lower: number) => boolean, usual: number[][]): Set<number> {
+  const dropped = new Set<number>()
+  const { columns: W, rows: H, triangle } = roll
+  const tops = new Set(label.subarray((H - MISSING) * W).filter((l, i) => l >= 0 && known[(H - MISSING) * W + i]))
+  for (const g of tops) {
+    // how far down the legs show it, as a height
+    const heights: number[] = []
+    let [shown, whole] = [0, 0]
+    for (const { look, back } of legs) {
+      const { columns, rows, high, low } = look.roll
+      for (let i = 0; i < look.known.length; i++) {
+        if (back.label[i] === g) heights.push(high - ((high - low) * (((i / columns) | 0) + 0.5)) / rows)
+        if (look.known[i]) {
+          if (back.label[i] === g) shown++
+          else whole++
+        }
+      }
+    }
+    if (shown < REACHES || shown > whole) continue
+    dropped.add(g)
+    const end = heights.sort((a, b) => a - b)[Math.floor(heights.length * 0.02)]
+    const reached = legs.map(({ look }) => new Uint8Array(look.roll.columns))
+    for (let c = 0; c < W; c++) {
+      let last = H - 1
+      while (last > 0 && triangle[last * W + c] < 0) last--
+      let r = last
+      while (r > last - MISSING && r > 0 && !known[r * W + c] && label[r * W + c] >= 0 && label[r * W + c] !== g && over(g, label[r * W + c])) r--
+      if (label[r * W + c] !== g) continue
+      for (let q = r + 1; q <= last; q++) {
+        label[q * W + c] = g
+        tone.set(tone.subarray((r * W + c) * 3, (r * W + c) * 3 + 3), (q * W + c) * 3)
+      }
+      reached[seam.leg[c]][seam.column[c]] = 1
+    }
+    legs.forEach(({ look, back }, side) => {
+      const { columns, rows, high, low } = look.roll
+      const until = Math.min(rows, Math.round(((high - end) / (high - low)) * rows))
+      const wide = blur(Float32Array.from(reached[side]), columns, 1, 6, 1)
+      for (let c = 0; c < columns; c++) {
+        if (wide[c] < 0.02) continue
+        for (let r = 0; r < until; r++) {
+          const i = r * columns + c
+          if (look.known[i] || back.label[i] < 0 || back.label[i] === g || !over(g, back.label[i])) continue
+          back.label[i] = g
+          back.tone.set(usual[g], i * 3)
+        }
+      }
+      // the few cells at its corner are no source for all of it, the trunk shows this cloth much better
+      if (shown < FEW_LEFT) for (let i = 0; i < look.known.length; i++) if (back.label[i] === g) look.known[i] = 0
+    })
+  }
+  return dropped
+}
+
 /**
  * A shirt that ends just where the legs begin would end in the ragged border between two parts of the mesh. Its hem goes
  * around at the height at which the photo shows it, and stays on the trunk. `legs` are the left and the right one, and
- * `over` tells which garment lies over which.
+ * `over` tells which garment lies over which. Garments in `dropped` end on the legs.
  */
-export function levelHem({ look: { roll, known }, back: { label, tone } }: Rolled, legs: [Rolled, Rolled], seam: Seam, over: (upper: number, lower: number) => boolean): void {
+export function levelHem({ look: { roll, known }, back: { label, tone } }: Rolled, legs: [Rolled, Rolled], seam: Seam, over: (upper: number, lower: number) => boolean, dropped: ReadonlySet<number> = new Set()): void {
   const { columns: W, rows: H, triangle } = roll
   const end = Array.from({ length: W }, (_, c) => {
     for (let r = H - 1; r > 0; r--) if (triangle[r * W + c] >= 0) return r
@@ -257,7 +320,7 @@ export function levelHem({ look: { roll, known }, back: { label, tone } }: Rolle
   for (let c = 0; c < W; c++) {
     const last = label[end[c] * W + c]
     const leg = under[c]
-    if (last >= 0 && leg >= 0 && last !== leg && over(last, leg)) cut.push(c)
+    if (last >= 0 && leg >= 0 && last !== leg && over(last, leg) && !dropped.has(last)) cut.push(c)
     else if (leg >= 0 && last === leg) {
       for (let r = end[c]; r > end[c] - 60 && r > 0; r--) {
         const i = (r - 1) * W + c

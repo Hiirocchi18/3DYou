@@ -11,6 +11,7 @@ import type { Crop } from '@/photo/types'
 import { rename, renameLegs, sortBorder, withoutIslands, withoutWatches } from './borders'
 import { settleCloth } from './dye'
 import { shade } from './light'
+import { keepMarks } from './marks'
 import { evenRim } from './rim'
 import { drawStripes } from './stripe'
 import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
@@ -84,10 +85,12 @@ export function readLook(input: LookInput): Look[] {
   looks.forEach(rename)
   renameLegs(looks)
   input.garments.forEach(({ slot }, g) => {
+    const marks = slot === 'shoes' ? [] : looks.map((look) => keepMarks(look, g))
     brighten(looks, g)
     if (slot === 'shoes') return
     const kinds = settleCloth(looks, g)
     looks.forEach((look, part) => evenRim(look, g, kinds?.[part]))
+    for (const restore of marks) restore()
   })
   looks.forEach(withoutIslands)
   drawStripes(looks, input.garments.length)

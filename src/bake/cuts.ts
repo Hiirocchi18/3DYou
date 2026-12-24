@@ -1,15 +1,18 @@
 /** Which cells of the rolled out photo belong to a garment, with a margin below the garments that lie over it. */
 import type { FoundGarment } from '@/fit/garments'
 import { isFoot, LEG_L, LEG_R, TRUNK } from '@/fit/shell'
-import { emptyBack, type Back } from './back'
+import { apart, emptyBack, type Back } from './back'
 import { evenEdge } from './edge'
 import { frayOf, type Fray } from './fray'
 import { blur, type Look } from './look'
 import { emptyFill, type Fill } from './quilt'
+import { ringsFrom } from './rim'
 import { CELL, rowAt, type Roll, type Unrolled } from './unroll'
 
 /** How far garments go on below the ones above them, in metres. */
 const OVERLAP = 0.08
+/** The same to its sides, in cells. */
+const SIDE = 14
 /** Height of the waist as a multiple of that of the crotch. */
 const WAIST = 1.27
 
@@ -61,6 +64,16 @@ export function cutsOf(index: number, garment: FoundGarment, all: FoundGarment[]
             tones.push([part, i, from])
           }
         }
+      // and to the sides, below the front edges of an open jacket
+      const { steps, from: near } = ringsFrom(cover.map((v) => (v === 1 ? 1 : 0)), (i) => label[i] >= 0 && above[label[i]], W, H, SIDE)
+      for (let i = 0; i < cover.length; i++) {
+        if (!steps[i] || cover[i]) continue
+        if (fill === fills[part]) fill = copyFill(fill)
+        cover[i] = 2
+        under[i] = steps[i]
+        point(fill, i, fills[part], near[i])
+        tones.push([part, i, near[i]])
+      }
     }
     return { cover, under, fill, as: Int32Array.from(label, (_, i) => i), mask: new Float32Array(0) }
   })
@@ -68,7 +81,7 @@ export function cutsOf(index: number, garment: FoundGarment, all: FoundGarment[]
   if (garment.slot === 'bottom' && (unrolled.skirt?.garment ?? index) === index) raise(index, above, cuts, backs, fills, looks, crotch)
   for (const [part, i, from] of tones) cuts[part].as[i] = from
   cuts.forEach((cut, part) => {
-    finish(cut, looks[part], fills[part])
+    finish(cut, looks[part], fills[part], index)
     if (garment.slot !== 'shoes') tear(cut, looks[part], backs[part].label, index)
   })
   return cuts
@@ -96,12 +109,16 @@ function tear(cut: Cut, look: Look, label: Int8Array, index: number): void {
 const EVEN = 4
 /** How far cloth is mirrored outwards over the uncertain cells at an edge, in cells. */
 const REACH = 12
+/** How far off the border between two garments may lie, in cells. */
+const OFF = 4
+/** Difference (Lab) from which on cloth further inside is of another colour than that at the edge. */
+const ANOTHER = 14
 
 /**
  * The edge of a garment as an even line, and clean cloth up to it and beyond: right at the edge the picture mixes
  * cloth with skin and background, so these cells take what lies as far inside.
  */
-function finish(cut: Cut, { roll, mixed }: Look, own: Fill): void {
+function finish(cut: Cut, { roll, mixed, soft: calm, known, label }: Look, own: Fill, index: number): void {
   const { columns: W, rows: H, triangle } = roll
   if (triangle.length < 2) {
     cut.mask = new Float32Array(1)
@@ -110,7 +127,11 @@ function finish(cut: Cut, { roll, mixed }: Look, own: Fill): void {
   const there = blur(Float32Array.from(triangle, (t) => (t < 0 ? 0 : 1)), W, H, EVEN)
   const soft = blur(Float32Array.from(cut.cover, (v) => (v ? 1 : 0)), W, H, EVEN).map((v, i) => v / Math.max(1e-3, there[i]))
   cut.mask = evenEdge(soft, (i) => triangle[i] >= 0, W, H)
-  const good = Uint8Array.from(cut.cover, (v, i) => (v && !(v === 1 && mixed[i]) && cut.fill.share[i] >= 0 ? 1 : 0))
+  // beside another garment or skin the measured border may lie a few cells off, and would show the colour of that
+  const { steps: beside } = ringsFrom(known.map((k, i) => (k && label[i] !== index ? 1 : 0)), (i) => known[i] > 0 && label[i] === index, W, H, OFF)
+  // below the garment above, a cell is as good as the one that it was copied from
+  const doubtful = (i: number) => i >= 0 && (mixed[i] || beside[i])
+  const good = Uint8Array.from(cut.cover, (v, i) => (v && !doubtful(v === 1 ? i : cut.as[i]) && cut.fill.share[i] >= 0 ? 1 : 0))
   if (!good.includes(1)) return
   const nearest = new Int32Array(W * H).fill(-1)
   const steps = new Uint8Array(W * H)
@@ -143,7 +164,9 @@ function finish(cut: Cut, { roll, mixed }: Look, own: Fill): void {
     const n = nearest[i]
     const r = 2 * ((n / W) | 0) - ((i / W) | 0)
     const c = ((((n % W) - wrapped((i % W) - (n % W))) % W) + W) % W
-    const twin = r >= 0 && r < H && good[r * W + c] ? r * W + c : n
+    const across = r * W + c
+    // mirroring stays within a narrow cuff, or the stripes above it would show up in its edge
+    const twin = r >= 0 && r < H && good[across] && !(calm[across * 3] && calm[n * 3] && apart(calm.subarray(across * 3, across * 3 + 3), calm.subarray(n * 3, n * 3 + 3)) > ANOTHER) ? across : n
     point(cut.fill, i, from, twin)
     cut.as[i] = cut.as[twin]
   }

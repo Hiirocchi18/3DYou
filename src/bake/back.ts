@@ -400,7 +400,7 @@ export function sameCloth(colour: number[], usual: number[]): boolean {
 }
 
 /** How different two linear colours look. Lightness counts less, because light changes it. */
-function apart(a: ArrayLike<number>, b: ArrayLike<number>): number {
+export function apart(a: ArrayLike<number>, b: ArrayLike<number>): number {
   const p = linearToLab(a[0], a[1], a[2])
   const q = linearToLab(b[0], b[1], b[2])
   return Math.hypot((p[0] - q[0]) * 0.6, p[1] - q[1], p[2] - q[2])

@@ -74,11 +74,14 @@ export function sew(input: ClothesBake, garment: FoundGarment, cuts: Cut[], back
 
   // the shape, a little deeper below other garments
   const depth = new Float32Array(shell.count)
+  const lies = garments.map((g) => g.layer > garment.layer)
   for (const t of mine)
     for (let k = 0; k < 3; k++) {
       const cut = cuts[partOf[t]]
       const i = cellAt(looks[partOf[t]].roll, corners[(t * 3 + k) * 2], corners[(t * 3 + k) * 2 + 1])
-      if (cut.cover[i] === 2) depth[T[t * 3 + k]] = TUCK * smoothstep(0, 6, cut.under[i])
+      if (cut.cover[i] === 2) depth[T[t * 3 + k]] = TUCK * (0.4 + 0.6 * smoothstep(0, 6, cut.under[i]))
+      // beyond its upper edge too, or the triangles across that edge would come out through the shirt
+      else if (!cut.cover[i] && lies[backs[partOf[t]].label[i]]) depth[T[t * 3 + k]] = TUCK
     }
   const outward = normalsOf(shell, shape)
   const points = shape.map((x, i) => x - outward[i] * depth[(i / 3) | 0])
