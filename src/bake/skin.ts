@@ -211,7 +211,9 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
       rgb[k] = linear[color.data[o + k]]
       off += Math.log((rgb[k] + EPS) / (tone[k] + EPS)) / 3
     }
-    const hairy = Math.max(brows[pixel], makeUp[pixel], drawn[pixel] * Math.min(1, b0 * bearded[a] + b1 * bearded[b] + b2 * bearded[c])) * (color.data[o + 3] / 255)
+    // a beard is darker than the skin, and not a part of the hairline, whose strands can hang over the cheek
+    const beards = Math.min(1, b0 * bearded[a] + b1 * bearded[b] + b2 * bearded[c]) * smoothstep(0.02, 0.15, Math.log((fill[1] + EPS) / (rgb[1] + EPS))) * smoothstep(0.85, 0.98, cover[pixel] / 255)
+    const hairy = Math.max(brows[pixel], makeUp[pixel], drawn[pixel] * beards) * (color.data[o + 3] / 255)
     if (hairy) {
       hairs.share[pixel] = hairy
       for (let k = 0; k < 3; k++) hairs.tone[pixel * 3 + k] = clamp(Math.round(TONES * Math.log((rgb[k] + EPS) / (fill[k] + EPS))), -127, 127)
