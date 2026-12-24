@@ -40,6 +40,8 @@ export interface ClothesBake {
   shoes?: ShoesInput | null
   /** The photo's light without its exposure. */
   light?: Float32Array
+  /** Brings points of the shell from rest into the pose and the place in front of the camera that they have in the photo. */
+  pose?: (points: Float32Array) => Float32Array
 }
 
 export function bakeClothes(input: ClothesBake): ScanGarment[] {

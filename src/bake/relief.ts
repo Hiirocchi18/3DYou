@@ -9,7 +9,7 @@ import { encodeNormal, uvGradients } from './tangent'
 import { cellAt } from './unroll'
 
 /** Folds of another place come along weakly: many of them side by side look like dents. */
-const weak = (slope: number) => 0.06 * Math.tanh((0.3 * slope) / 0.06)
+export const weak = (slope: number) => 0.06 * Math.tanh((0.3 * slope) / 0.06)
 
 export function reliefMap({ shell, unrolled, looks }: ClothesBake, cuts: Cut[], mine: number[], triangles: Uint32Array, uv: Float32Array, points: Float32Array, normals: Float32Array, width: number, height: number, owner: number[]): Rgba {
   const { corners } = unrolled

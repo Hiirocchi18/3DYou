@@ -9,6 +9,7 @@ import { linearToLab } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
 import type { Back } from './back'
 import { blur, type Look } from './look'
+import { softenRim } from './rim'
 
 /** For every cell of a roll: up to two cells to copy from, and the share of the first. */
 export interface Fill {
@@ -67,6 +68,7 @@ export function compose(look: Look, back: Back): Fill {
   const [down, up] = hems(back.label, W, H)
   for (const garment of new Set(back.label)) if (garment >= 0) quilt({ look, label: back.label, garment, fill, detail, tone, down, up })
   spread(look, back.label, fill)
+  softenRim(look, back.label, fill)
   return fill
 }
 

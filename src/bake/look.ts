@@ -11,6 +11,7 @@ import type { Crop } from '@/photo/types'
 import { rename, renameLegs, withoutIslands } from './borders'
 import { settleCloth } from './dye'
 import { shade } from './light'
+import { evenRim } from './rim'
 import { drawStripes } from './stripe'
 import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
 import type { Roll, Unrolled } from './unroll'
@@ -82,7 +83,9 @@ export function readLook(input: LookInput): Look[] {
   renameLegs(looks)
   input.garments.forEach(({ slot }, g) => {
     brighten(looks, g)
-    if (slot !== 'shoes') settleCloth(looks, g)
+    if (slot === 'shoes') return
+    settleCloth(looks, g)
+    looks.forEach((look) => evenRim(look, g))
   })
   looks.forEach(withoutIslands)
   drawStripes(looks, input.garments.length)
@@ -356,7 +359,7 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
 const clip = (v: number) => Math.min(1.2, Math.max(-1.2, v))
 
 /** Unit direction from one cell to another, within the surface. */
-function direction(place: Float32Array, triangle: Int32Array, from: number, to: number, nx: number, ny: number, nz: number): [number, number, number] | null {
+export function direction(place: Float32Array, triangle: Int32Array, from: number, to: number, nx: number, ny: number, nz: number): [number, number, number] | null {
   if (triangle[from] < 0 || triangle[to] < 0) return null
   let x = place[to * 3] - place[from * 3]
   let y = place[to * 3 + 1] - place[from * 3 + 1]

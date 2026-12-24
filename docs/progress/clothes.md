@@ -2,25 +2,15 @@
 
 **Works:** shells of the clothes in the photo, textures with the cloth's own colour, the light of the photo in a map of its own
 (`SurfaceMaps.light`, saved with the scan), stripes that run on around the limbs, closed skirts, calm backs. Torn jeans keep their holes, white
-threads and frayed rims (`fray.ts`: every pixel decides there; alpha 64 = hole over which the mesh goes on). Hands in front of a
-thigh no longer turn jeans into a skirt (141 has legs again), a bit of a top that an arm cuts off stays the top.
+threads and frayed rims (`fray.ts`: every pixel decides there; alpha 64 = hole over which the mesh goes on).
+New: `asShown.ts` compares every finished garment, as the photo's camera sees it, with the photo and puts the difference into its light,
+so in the photo's light clothes look like the photo wherever it shows them. `rim.ts` takes the dark or blue rim, where the cloth turns away
+from the camera, out of the own colour and blends the seen part into the made up one. `withoutBackground` in `fit/worn.ts`: the network took grey
+leggings (183) for road, so most of the legs was made up although the photo shows them. Above a bare waist is no trouser, below no top.
 
-**In the middle of:** the light at grazing places (`glow.ts`).
+**In the middle of:** own colours and backs of 145 (pale patches), 141 (blocks on the back of the jeans).
 
-**Still gives the avatar away (Dec 24):**
-
-1. 141: the thigh on the left is darker than in the photo. A last check that every dressed limb is
-   dressed is still missing.
-2. 058: red bits of the sleeve stripes on the chest; the right sleeve is cut short; the collar ends too early.
-3. 145: the flap on the right ends straight at the top of the leg, the hem should hang lower.
-4. 066: under the hem the pale shorts of the base layer show: src/render/BaseLayer.ts would have to go dark under skirts (not my file).
-5. 183: a strap shows through the upper arm; a slit where the arm hid the top; stain on the thigh.
-6. 174: a shoulder strap ends in a spike instead of running over the shoulder.
-7. 000: the skirt is missing where the bag hid it.
-8. 017: a notch of skin beside the collar and at the cuff; white marks at the fly; hem cut straight.
-9. 014: pale patches of the bag strap on the shoulder.
-10. 125: pink shadow of the hand left on the white top.
-11. 207: grey patches on the shoulders under hair and strap.
+**Still gives the avatar away:** straps on the shoulder (174, 183), shirt of 058, collar and one cuff of 141, bag of 000 on the skirt, 066, 207, 014, 125, 017 not looked at yet.
 
 **Good to know**
 

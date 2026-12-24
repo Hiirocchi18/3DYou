@@ -68,7 +68,7 @@ export function readWorn(input: WornInput): Worn {
   /** Pixels per metre at the distance of the person. */
   const scale = (camera.focal * count) / Math.max(1e-6, depth)
   widen(limb, high, size, Math.round(0.3 * scale))
-  const classes = legwear(input, inside, high, limb, scale)
+  const classes = legwear({ ...input, view: { ...view, classes: withoutBackground(view.classes, input.mask, inside) } }, inside, high, limb, scale)
   const carried = carriedThings({ ...view, classes }, input, inside, high, scale)
   if (!carried) return { view: { ...view, classes }, mask: input.mask, carried: new Uint8Array(size * size), limbs: limb }
   const without = (p: Plane): Plane => ({ ...p, data: p.data.map((v, i) => (carried[i] ? 0 : v)) })
@@ -92,6 +92,44 @@ function widen(limb: Uint8Array, high: Float32Array, size: number, rings: number
     }
     front = next
   }
+}
+
+/** From this share of all classes together on, a pixel tells which of them it is. */
+const FAINT = 0.08
+
+/**
+ * Smooth leggings on a grey road can look like background to the network that names things, while the one that cuts people
+ * out knows better. Where both the outline and the fitted body say that there is somebody, the other classes share the whole pixel.
+ */
+export function withoutBackground(classes: ClassMap, mask: Plane, inside: Uint8Array): ClassMap {
+  const names = ['hair', 'bodySkin', 'faceSkin', 'clothes', 'other'] as const
+  const { width: size } = mask
+  const out = names.map((name) => classes[name].data.slice())
+  const total = (i: number) => out.reduce((sum, data) => sum + data[i], 0)
+  const open = new Uint8Array(mask.data.length)
+  let front: number[] = []
+  for (let i = 0; i < open.length; i++) {
+    if (!inside[i] || !(mask.data[i] > 0.6)) continue
+    const all = total(i)
+    if (all < FAINT) open[i] = 1
+    else {
+      if (all < 0.95) for (const data of out) data[i] /= all
+      front.push(i)
+    }
+  }
+  while (front.length) {
+    const next: number[] = []
+    for (const i of front)
+      for (const j of [i - 1, i + 1, i - size, i + size]) {
+        if (!open[j]) continue
+        open[j] = 0
+        for (const data of out) data[j] = data[i]
+        next.push(j)
+      }
+    front = next
+  }
+  const planes = Object.fromEntries(names.map((name, k) => [name, { ...classes[name], data: out[k] }])) as Pick<ClassMap, (typeof names)[number]>
+  return { ...classes, ...planes, background: { ...classes.background, data: classes.background.data.map((v, i) => (inside[i] && mask.data[i] > 0.6 ? 0 : v)) } }
 }
 
 const labAt = ({ image }: View, i: number) => {

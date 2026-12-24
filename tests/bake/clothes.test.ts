@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { closeBoots, neckline, openArms, type Back } from '@/bake/back'
+import { bareArms, closeBoots, neckline, openArms, type Back } from '@/bake/back'
 import { cutsOf } from '@/bake/cuts'
 import { shoesOn } from '@/bake/last'
 import type { Look } from '@/bake/look'
@@ -111,7 +111,7 @@ describe('the hidden side', () => {
     const look = lookOf(roll, () => 0, () => false)
     const back = backOfLook(look)
     const arm = (label: number): Back => ({ label: new Int8Array(1000).fill(label), tone: new Float32Array(3000) })
-    openArms(look, back, [arm(-1), arm(0)])
+    openArms(look, back, bareArms([arm(-1), arm(0)]))
     expect(back.label[30 * W + 83]).toBe(-1)
     expect(back.label[30 * W + 20]).toBe(0)
   })

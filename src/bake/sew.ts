@@ -6,6 +6,7 @@ import { vertexNormals } from '@/core/mesh'
 import { rasterTriangles } from '@/core/raster'
 import type { FoundGarment } from '@/fit/garments'
 import { normalsOf, type Shell } from '@/fit/shell'
+import { emptyTally, shownLight } from './asShown'
 import type { Back } from './back'
 import type { ClothesBake } from './clothes'
 import type { Cut } from './cuts'
@@ -91,6 +92,7 @@ export function sew(input: ClothesBake, garment: FoundGarment, cuts: Cut[], back
   const calm = strength(looks, backs, garments.indexOf(garment))
   const got: Sample = { x: 0, y: 0, lit: [1, 1, 1], around: 0, along: 0 }
   const rgb = [0, 0, 0]
+  const tallies = looks.map(({ roll }) => emptyTally(roll.triangle.length))
   rasterTriangles(scaled(width, height), 2, triangles, width, height, (pixel, n, b0, b1, b2) => {
     const t = mine[n]
     const part = partOf[t]
@@ -150,13 +152,20 @@ export function sew(input: ClothesBake, garment: FoundGarment, cuts: Cut[], back
       byte = Math.max(TORN, Math.round(255 * threadAt(cut.fray, l, a, b)))
     }
     color.data[o + 3] = byte
+    if (byte > 100) {
+      const { own, texels } = tallies[part]
+      own[i * 3] += sum0 / weight
+      own[i * 3 + 1] += sum1 / weight
+      own[i * 3 + 2] += sum2 / weight
+      texels[i]++
+    }
     if (byte > most[n]) most[n] = byte
   })
   grow(color, covered, 6)
 
   const relief = reliefMap(input, cuts, mine, triangles, uv, points, normals, Math.ceil(width / 2), Math.ceil(height / 2), owner)
 
-  const maps: SurfaceMaps = { color, normal: relief, extra: null, light: lightMap(input, garments.indexOf(garment), mine, triangles, uv, width, height, backs) }
+  const maps: SurfaceMaps = { color, normal: relief, extra: null, light: lightMap(input, garments.indexOf(garment), mine, triangles, uv, width, height, shownLight(input, garments.indexOf(garment), cuts, points, tallies)) }
 
   // leave out what is transparent all over
   const kept: number[] = []

@@ -109,9 +109,12 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
   const shin = Math.min(crotch - 0.05, Math.max(0.55, lowest + 0.35 * (crotch - lowest)))
   const chest = crotch + 0.62 * (chestOf(height, partOf) - crotch)
   const have = [0, 0, 0]
+  // above a bare waist there is nothing of the trousers, and below it nothing of the top
+  const bare = bareWaist(Int8Array.from(cloth, (c) => (c ? TOP : -1)), part, high, crotch, chest)
   pixels.forEach((i, k) => {
     const p = part[i]
     const h = high[i]
+    if (bare !== null && (p === TRUNK || p === 3 || p === 4) && Math.abs(h - bare) > 0.015 && h > shin) seed[k] = h > bare ? TOP : BOTTOM
     if (p >= 5 && h < 0.05) seed[k] = SHOES
     else if ((p === 3 || p === 4) && h > Math.max(0.22, lowest) && h < shin) seed[k] = BOTTOM
     else if (p === 1 || p === 2 || (p === TRUNK && h > chest)) seed[k] = TOP
