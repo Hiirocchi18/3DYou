@@ -4,7 +4,7 @@
  * along: they take on the tone that the seen part has next to them.
  */
 import { gaussianBlur, luminance, plane, pullPush, samplePlane, type Plane } from '@/core/image'
-import { clamp, smoothstep } from '@/core/linalg'
+import { clamp, lerp, smoothstep } from '@/core/linalg'
 import { projectPoints, rasterTriangles, renderDepth } from '@/core/raster'
 import type { Crop } from '@/photo/types'
 import { shade } from './light'
@@ -43,8 +43,8 @@ export interface ShoePhoto {
 
 /** Middle colours around the shoes, and shares of what lies over or beside them. */
 export interface Surroundings {
-  /** Set when a sock of another hue is in the shoe. */
-  sock?: { hue: number[]; limit: number }
+  /** Set when a sock of another hue is in the shoe, with the height at which it begins. */
+  sock?: { from: number; hue: number[]; limit: number }
   /** Set when trousers of another hue lie on the shoe: the hues of shoe and trousers. */
   cuff?: { shoe: number[]; cloth: number[] }
   /** Hues of the ground that the shoe has not. */
@@ -63,6 +63,9 @@ export interface Surroundings {
   /** Height at rest above which the photo shows trousers and not the shoe. */
   top: number
 }
+
+/** At the collar a pixel may differ this much in hue from the leather. Below it shine and the ground colour the shoe much more. */
+const EDGE_HUE = 0.3
 
 export const shareAt = ({ shot, share, crop }: Pick<ShoePhoto, 'shot' | 'share' | 'crop'>, x: number, y: number): number => {
   const [X, Y] = shot.toPhoto(x, y)
@@ -121,6 +124,7 @@ export function shootPanels(panels: Panel[], photo: ShoePhoto, around: Surroundi
   for (const panel of panels) {
     const { points: P, normals: N, triangles: T, color, cover, weight, told } = panel
     const rim = new Float32Array(weight.length)
+    const sock = around.sock ? new Float32Array(weight.length) : null
     rasterTriangles(panel.places, 2, T, panel.width, panel.height, (i, t, b0, b1, b2) => {
       const [a, b, c] = [T[t * 3] * 3, T[t * 3 + 1] * 3, T[t * 3 + 2] * 3]
       const mix = (s: Float32Array, k: number) => b0 * s[a + k] + b1 * s[b + k] + b2 * s[c + k]
@@ -149,7 +153,10 @@ export function shootPanels(panels: Panel[], photo: ShoePhoto, around: Surroundi
       told[i] = cloth > 0.12 ? 0 : inside * smoothstep(0.15, 0.55, facing)
       const mine = open && upper ? (around.skin ? smoothstep(0.55, 0.95, likeness(rgb, around.shoe, around.skin, 0.05)) : 1) : (upper ? (shaft ? 1 : smoothstep(0.45, 0.85, shoe)) : smoothstep(0.4, 0.8, shoe + 0.8 * (kinds[OTHER] + kinds[CLOTH]) * (1 - cloth))) * (1 - bare) * (upper ? 1 - smoothstep(0.1, 0.4, cloth) : 1)
       const edge = upper ? smoothstep(0.005, 0.03, 1 - row) : 1
-      if (around.sock && upper && height > 0.045 && Math.hypot(Math.log((rgb[0] + EPS) / (rgb[1] + EPS)) - around.sock.hue[0], Math.log((rgb[2] + EPS) / (rgb[1] + EPS)) - around.sock.hue[1]) > around.sock.limit) return
+      if (sock && around.sock && upper && height > 0.045 && Math.hypot(Math.log((rgb[0] + EPS) / (rgb[1] + EPS)) - around.sock.hue[0], Math.log((rgb[2] + EPS) / (rgb[1] + EPS)) - around.sock.hue[1]) > lerp(around.sock.limit, Math.min(EDGE_HUE, around.sock.limit), smoothstep(around.sock.from - 0.03, around.sock.from - 0.01, height))) {
+        sock[i] = 1
+        return
+      }
       if (around.cuff && upper && height > 0.045 && onCuff(around.cuff, rgb) > 0.45) return
       if (upper && row > 0.5 && around.floor.some((f) => Math.hypot(Math.log((rgb[0] + EPS) / (rgb[1] + EPS)) - f[0], Math.log((rgb[2] + EPS) / (rgb[1] + EPS)) - f[1]) < 0.45)) return
       const sure = height > around.top ? 0 : mine * inside * edge * smoothstep(0.15, 0.55, facing)
@@ -162,6 +169,11 @@ export function shootPanels(panels: Panel[], photo: ShoePhoto, around: Surroundi
       rim[i] = shaft ? 1 : rimOf(at[0], at[1], rgb)
     })
     dropStrange(panel, rim, around)
+    // threads of the sock may have the hue of the leather: what lies among them is sock
+    if (sock) {
+      const near = gaussianBlur({ width: panel.width, height: panel.height, data: sock }, 5).data
+      for (let i = 0; i < sock.length; i++) weight[i] *= 1 - smoothstep(0.15, 0.4, near[i])
+    }
     // what is seen ends in a soft edge
     for (const known of [weight, told]) {
       const near = gaussianBlur({ width: panel.width, height: panel.height, data: known }, 5).data

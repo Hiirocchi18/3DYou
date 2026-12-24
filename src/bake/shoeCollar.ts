@@ -18,7 +18,7 @@ export interface Collar {
   /** Straps with skin between them. */
   open: boolean
   /** The hue of the shoe where a sock of other colours is seen above it, and how far the shoe strays from it. */
-  sock?: { hue: number[]; limit: number }
+  sock?: { from: number; hue: number[]; limit: number }
   /** Set for a shaft that ends higher than the network says, because tights and leather are alike. */
   shaft?: number
   /** The hues of shoe and trousers when a cuff lies on the shoe. */

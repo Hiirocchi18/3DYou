@@ -39,6 +39,8 @@ shoe (`shoeShare.ts`): without it 141 lost its stripe, laces and white sole. San
 The straps of 125 are read from the shoe that tells more, not from the mean of both; the edge of the insole under the arch is no
 strap, something always holds the toes, and the leather of the heel closes where the photo does not look (`shoeStraps.ts`).
 
+Threads of a sock no longer colour the collar (145), and the skin under the heel does not pull a thorn out of the leather (017).
+
 A shaft lies in the layer above its boot, and the boot goes in to the leg below it (`goUnder`): both had fought for the same place
 and left a black fringe (066, 207).
 

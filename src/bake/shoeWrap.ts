@@ -123,7 +123,9 @@ export function makeRoom(sheet: Float32Array, columns: number, rows: number, foo
       const depth = ROOM * smoothstep(0, RISE, up) + (boot ? SHAFT_ROOM * smoothstep(0.4, 0.8, up) : 0) - out.reduce((sum, v, k) => sum + v * (sheet[i + k] - at[k]), 0)
       // toes that were pressed can be folded, and what faces sideways there would pull a thorn out of the leather
       const agree = smoothstep(0, 0.3, out.reduce((sum, v, k) => sum + v * normals[i + k], 0))
-      if (depth > 0) for (let k = 0; k < 3; k++) need[i + k] = out[k] * Math.min(0.02, depth) * agree
+      // the skin under the heel is the sole's business: going out there leads down
+      const beside = 1 - smoothstep(0.3, 0.65, -out[1])
+      if (depth > 0) for (let k = 0; k < 3; k++) need[i + k] = out[k] * Math.min(0.02, depth) * agree * beside
     }
     // the places around go along
     let way: Float32Array = need
