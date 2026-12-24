@@ -25,6 +25,9 @@ None of the 19 people without a hat gets one.
 
 **Left**
 
+- Most important: without his beanie 506 has a shaved head with thin stubble. The hair is there (48000 strands) but only `PRESSED` = 5 mm deep (`src/bake/hatOn.ts`) and too thin to hide
+  the scalp. Next step: 12 to 15 mm there (`pressHair` keeps it under the cloth), or a hair tone on the scalp below the hat.
+- The hats of the last pictures were put into older scans (`lab/hats_rebake.ts`); a whole new scan with the final code was not run.
 - `spare` belongs into `Scan` and `project/scan.ts`: when a project is opened again and set back to the photo, a hat of the wardrobe is missing.
 - 505 and 502 are far off as persons (pose and outline are wrong), whatever they wear. A new reading of 505 with the larger head view was not tried.
 - Fingers of 501 came through the brim a little; the forearm now lies 7 cm further back, not yet seen in a picture.
