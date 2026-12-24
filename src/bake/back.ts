@@ -9,7 +9,7 @@ import { evenLabels } from './borders'
 import { isLamp, sameDye } from './dye'
 import { blur, type Look } from './look'
 import { isArm, isLeg, TRUNK } from '@/fit/shell'
-import { aroundNeck } from './scarf'
+import { aroundNeck, withoutScarf } from './scarf'
 import { CELL } from './unroll'
 
 export interface Back {
@@ -117,6 +117,7 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
   if (roll.part === TRUNK) {
     const middle = gaps.map((_, r) => (known[r * W + (W >> 1)] ? endOf(r * W + (W >> 1)) : null))
     for (const side of ends) withoutShirt(side, middle)
+    withoutScarf(ends, usual, apart)
   }
   const cache = new Map<number, [End | null, End | null]>()
   const pair = (r: number, g: number) => {

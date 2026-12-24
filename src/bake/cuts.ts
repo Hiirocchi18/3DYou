@@ -224,6 +224,9 @@ interface Leg {
   fill: Fill
 }
 
+/** Share of a leg from its top at which only the trousers are left. */
+const THIGH = 0.35
+
 /** Under a skirt the photo shows nothing of the seat: what is worn on the legs goes on up to the waist, mirrored. */
 export function seatOf({ columns: W, rows: H, triangle }: Roll, legs: Leg[]): { back: Back; fill: Fill } {
   if (triangle.length < 2) return { back: emptyBack(), fill: emptyFill(1) }
@@ -237,6 +240,9 @@ export function seatOf({ columns: W, rows: H, triangle }: Roll, legs: Leg[]): { 
     let start = 0
     while (start < rows && leg.back.label[start * columns + across] < -1) start++
     if (start >= rows || leg.back.label[start * columns + across] < 0) continue
+    // a jacket hangs behind the legs and not between them: there are the trousers that go on below it
+    const lower = Math.floor(Math.min(rows - 1, start + rows * THIGH))
+    if (leg.back.label[lower * columns + across] >= 0 && leg.back.label[lower * columns + across] !== leg.back.label[start * columns + across]) start = lower
     const label = leg.back.label[start * columns + across]
     for (let r = 0; r < H; r++) {
       const i = r * W + c

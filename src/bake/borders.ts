@@ -232,6 +232,8 @@ export function seamOf({ triangles, partOf }: Pick<Shell, 'triangles' | 'partOf'
 const REACHES = 25
 const MISSING = 45
 const FEW_LEFT = 1500
+/** Share of the way round a leg to both sides of its inner line that a jacket leaves out. */
+const BETWEEN = 0.1
 
 /**
  * A jacket that the photo shows further down than the trunk reaches goes around at that height. Without this it would end
@@ -281,7 +283,8 @@ export function dropHem({ look: { roll, known }, back: { label, tone } }: Rolled
       const until = Math.min(rows, Math.round(((high - end) / (high - low)) * rows))
       const wide = blur(Float32Array.from(reached[side]), columns, 1, 6, 1)
       for (let c = 0; c < columns; c++) {
-        if (wide[c] < 0.02) continue
+        // between the legs hang the trousers and not the jacket
+        if (wide[c] < 0.02 || Math.abs(c / columns - (side ? 0.75 : 0.25)) < BETWEEN) continue
         for (let r = 0; r < until; r++) {
           const i = r * columns + c
           if (look.known[i] || back.label[i] < 0 || back.label[i] === g || !over(g, back.label[i])) continue
@@ -290,7 +293,12 @@ export function dropHem({ look: { roll, known }, back: { label, tone } }: Rolled
         }
       }
       // the few cells at its corner are no source for all of it, the trunk shows this cloth much better
-      if (shown < FEW_LEFT) for (let i = 0; i < look.known.length; i++) if (back.label[i] === g) look.known[i] = 0
+      if (shown < FEW_LEFT)
+        for (let i = 0; i < look.known.length; i++) {
+          if (back.label[i] !== g) continue
+          look.known[i] = 0
+          back.tone.set(usual[g], i * 3)
+        }
     })
   }
   return dropped

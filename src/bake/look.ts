@@ -9,6 +9,7 @@ import { isArm, isLeg, TRUNK, type Shell } from '@/fit/shell'
 import { ARM_L, ARM_R } from '@/fit/worn'
 import type { Crop } from '@/photo/types'
 import { rename, renameLegs, sortBorder, withoutIslands, withoutWatches } from './borders'
+import { soberDark } from './dark'
 import { settleCloth } from './dye'
 import { shade } from './light'
 import { keepMarks } from './marks'
@@ -91,6 +92,7 @@ export function readLook(input: LookInput): Look[] {
     const kinds = settleCloth(looks, g)
     looks.forEach((look, part) => evenRim(look, g, kinds?.[part]))
     for (const restore of marks) restore()
+    looks.forEach((look) => soberDark(look, g))
   })
   looks.forEach(withoutIslands)
   drawStripes(looks, input.garments.length)

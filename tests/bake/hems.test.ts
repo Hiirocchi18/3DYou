@@ -27,7 +27,9 @@ describe('a jacket that reaches the legs', () => {
     const { trunk, legs, dropped } = make(5)
     expect([...dropped]).toEqual([JACKET])
     expect(trunk.back.label[95 * W + 5]).toBe(JACKET)
-    for (const { back } of legs) expect([back.label[8 * L + 50], back.label[25 * L + 50]]).toEqual([JACKET, TROUSERS])
+    // the trousers show between the legs
+    expect(legs[1].back.label[8 * L + 45]).toBe(TROUSERS)
+    for (const { back } of legs) expect([back.label[8 * L + 56], back.label[25 * L + 56]]).toEqual([JACKET, TROUSERS])
     // what the photo shows stays
     expect(trunk.back.label[95 * W + 60]).toBe(TROUSERS)
     expect(legs[1].back.label[8 * L + 10]).toBe(TROUSERS)

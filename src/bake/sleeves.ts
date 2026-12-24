@@ -10,6 +10,8 @@ import type { Look } from './look'
 /** Share of the arm from the shoulder on that tells whether it is bare, and what share of it the photo has to show as skin for that. */
 const UPPER = 0.45
 const SKIN = 0.04
+/** Share of the upper arm below which what the photo shows of its sleeve is only a glimpse, often of something else. */
+const GLIMPSE = 0.05
 /** Share of the upper arm that a garment has to cover on the other side. */
 const DRESSED = 0.7
 const FEW = 500
@@ -40,7 +42,7 @@ export function lostSleeve(looks: Pick<Seen, 'roll' | 'known' | 'label'>[], back
   })
   return arms.findIndex((own, n) => {
     const other = arms[1 - n]
-    return own.all > 0 && own.dressed < 0.3 * own.all && own.skin < SKIN * own.all && other.cloth > FEW && other.dressed > DRESSED * other.all
+    return own.all > 0 && (own.dressed < 0.3 * own.all || own.cloth < GLIMPSE * own.all) && own.skin < SKIN * own.all && other.cloth > FEW && other.dressed > DRESSED * other.all
   })
 }
 

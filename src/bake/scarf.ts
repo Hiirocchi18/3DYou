@@ -72,3 +72,37 @@ export function aroundNeck({ roll, known, own, lab }: Pick<Look, 'roll' | 'known
   }
   return painted
 }
+
+/** Difference of colour (Lab) from which an end of a row is not the garment itself, the fewest rows of that, and the rows by which both ends of one band may differ. */
+const FOREIGN = 25
+const TALL = 15
+const LEVEL = 25
+
+type Ended = { label: number; near: number[]; wide: number[] } | null
+
+/**
+ * A scarf that hangs aslant reaches both sides of what the photo shows, but at different heights. It is no band of the coat
+ * below it and must not run around the back like one: the hidden side of these rows gets the colour of the coat.
+ */
+export function withoutScarf<T extends Ended>(sides: T[][], usual: number[][], apart: (a: ArrayLike<number>, b: ArrayLike<number>) => number): void {
+  const runs = sides.map((side) => {
+    let [best, from]: [[number, number], number] = [[0, 0], -1]
+    for (let r = 0; r <= side.length; r++) {
+      const end = side[r]
+      const odd = end && end.label >= 0 && usual[end.label] && apart(end.near, usual[end.label]) > FOREIGN
+      if (odd && from < 0) from = r
+      if (odd || from < 0) continue
+      if (r - from > best[1] - best[0]) best = [from, r]
+      from = -1
+    }
+    return best
+  })
+  const [a, b] = runs
+  if (runs.some(([from, to]) => to - from < TALL) || (Math.abs(a[0] - b[0]) < LEVEL && Math.abs(a[1] - b[1]) < LEVEL)) return
+  sides.forEach((side, n) => {
+    for (let r = runs[n][0]; r < runs[n][1]; r++) {
+      const end = side[r]
+      if (end) side[r] = { ...end, near: usual[end.label], wide: usual[end.label] } as T
+    }
+  })
+}

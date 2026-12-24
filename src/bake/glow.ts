@@ -5,7 +5,7 @@
  */
 import { rgba, type Rgba } from '@/core/image'
 import { rasterTriangles } from '@/core/raster'
-import type { Shown } from './asShown'
+import { atEnd, type Shown } from './asShown'
 import type { ClothesBake } from './clothes'
 import { lightByte } from './lit'
 import { blur, type Look } from './look'
@@ -27,6 +27,9 @@ export function usualGlow(looks: Look[], garment: number): [number, number, numb
   }) as [number, number, number]
 }
 
+/** Rows from the end of a roll within which a whole cell is looked for. */
+const DEEP = 8
+
 /**
  * The factor per cell and channel, in logs. Wherever the photo shows the finished garment (`shown`), however little of
  * its cloth could be used there, it leads to the colour in the photo. Elsewhere it is the light that spread there (`wide`).
@@ -41,10 +44,16 @@ export function glowOf({ roll: { columns: W, rows: H, triangle, near: beside }, 
   const sides = [shown.sure, plain.map((p, i) => p * shown.sure[i])].map((cells, n) => ({ cells, radius: BESIDE[n], amount: blur(cells, W, H, BESIDE[n]) }))
   // the ragged end of a roll has cells without cloth, and between them and the last ones the light would fail
   const filled = (map: Float32Array) => map.map((v, i) => (triangle[i] < 0 && beside[i] >= 0 ? map[beside[i]] : v))
+  // and the last cells themselves are cut by the mesh: they take the light of the first whole one in their column
+  const whence = Int32Array.from(triangle, (t, i) => {
+    if (t < 0 || shown.sure[i] || !atEnd(triangle, i, W)) return i
+    for (let d = W; d <= DEEP * W; d += W) for (const j of [i - d, i + d]) if (shown.sure[j]) return j
+    return i
+  })
   return whole.map((map, k) => {
     const more = sides.map(({ cells, radius }) => blur(map.map((v, i) => (cells[i] ? shown.light[i * 3 + k] - v : 0)), W, H, radius))
     return filled(map.map((v, i) => {
-      if (shown.sure[i]) return shown.light[i * 3 + k]
+      if (shown.sure[whence[i]]) return shown.light[whence[i] * 3 + k]
       const [near, far] = [Math.min(1, 3 * sides[0].amount[i]), Math.min(1, 2 * sides[1].amount[i])]
       return v + (near ? (near * more[0][i]) / sides[0].amount[i] : 0) + (far ? ((1 - near) * far * more[1][i]) / sides[1].amount[i] : 0)
     }))

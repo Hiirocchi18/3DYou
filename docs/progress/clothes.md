@@ -25,12 +25,15 @@ Borders are cut on a mesh that is halved three times where the border runs (`fin
 The straps of a top get a drawn edge on the shoulder (`strapEdge.ts`), because one row of the picture is centimetres long there.
 The shirt in an open jacket is told from the jacket by its place in the middle of the chest (`inner.ts`): the shirt of 145 is white and its jacket one beige in studio light.
 An open jacket is no scarf (`LONG` in `scarf.ts`), so 161 has a closed red collar. An arm that the photo hides wears the sleeve of the other one, mirrored (`sleeves.ts`: 404, 405).
-Still open: the dark strap with its buckle on the dark shirt of 014 (following the strap as a straight band did not help, because it is not named as a thing of its own); the pocket square of 145 lies so close to the sleeve that it counts as sleeve and is missing in studio light; one strap of
+A top that the photo cuts off above the hips ends in a level hem at the hip, and trousers of which only the waist shows go on to the ankles (`cutOff.ts`: 403, 404, 405).
+A scarf that hangs aslant does not run around the back as a pale band (`withoutScarf`: 402). The faint tint that a filter gives the blacks of a photo is not taken for dye (`dark.ts`).
+The ragged ends of trunk and legs take their light from the whole cells beside them (`glow.ts`), which had left dark dashes across the thigh of 174.
+Still open: the scarf of 402 is painted on the coat and not a loop of its own. The pin of 145 is only half there in studio light. The dark strap with its buckle on the dark shirt of 014 (following the strap as a straight band did not help, because it is not named as a thing of its own); the pocket square of 145 lies so close to the sleeve that it counts as sleeve and is missing in studio light; one strap of
 174 is too dark in the photo's light where hair hangs over it.
 
-**In the middle of:** poses in the browser (first round of six people looked good), then dressing up and speed.
+**In the middle of:** a last look in the browser, and speed.
 
-**Still gives the avatar away:** pale patches of 145 where the arms hid the jacket, marks at the fly of 017, small notches at cuffs and collars.
+**Still gives the avatar away:** marks at the fly of 017, small notches at cuffs and collars.
 
 **Good to know**
 

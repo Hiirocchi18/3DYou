@@ -10,6 +10,7 @@ import type { Crop } from '@/photo/types'
 import { backOf, bareArms, closeBoots, emptyBack, openArms, usualTones, withoutCuffs, withoutPeeps, type Back } from './back'
 import { runBands } from './bands'
 import { dropHem, levelHem, seamOf } from './borders'
+import { hemAtHip, longLegs } from './cutOff'
 import { borrow, cutsOf, seatOf } from './cuts'
 import { hang } from './hang'
 import type { Look } from './look'
@@ -72,6 +73,9 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
     levelHem(trunk, [left, right], seam, over, dropped)
   }
   const tops = new Set(garments.flatMap((g, index) => (g.slot === 'top' || g.slot === 'dress' ? [index] : [])))
+  const rolled = (part: number) => ({ look: looks[part], back: backs[part] })
+  hemAtHip(rolled(TRUNK), [LEG_L, LEG_R].map(rolled), new Set([...tops].filter((g) => garments[g].slot === 'top')))
+  garments.forEach((g, index) => g.slot === 'bottom' && !unrolled.skirt && longLegs(rolled(TRUNK), [LEG_L, LEG_R].map(rolled), index, usual[index]))
   const lost = lostSleeve(looks, backs, tops)
   if (lost >= 0) mirrorSleeve(looks, backs, lost, tops)
   const bare = bareArms([backs[ARM_L], backs[ARM_R]])

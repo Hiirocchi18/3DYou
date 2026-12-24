@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { sortBorder, withoutWatches } from '@/bake/borders'
-import { aroundNeck } from '@/bake/scarf'
+import { apart } from '@/bake/back'
+import { aroundNeck, withoutScarf } from '@/bake/scarf'
 import type { Roll } from '@/bake/unroll'
 import { linearToLab } from '@/core/image'
 import { ARM_L, LEG_L, TRUNK } from '@/fit/shell'
@@ -59,5 +60,21 @@ describe('the border between two garments', () => {
     const look = { roll: rollOf(LEG_L, W, H), known, label, ...painted(W * H, (i) => ((i / W | 0) < 60 ? WHITE : GREEN)) }
     sortBorder([look], 2)
     expect([label[55 * W + 5], label[65 * W + 5]]).toEqual([0, 1])
+  })
+})
+
+describe('a scarf that hangs aslant over a coat', () => {
+  const side = (from: number, to: number) => Array.from({ length: 200 }, (_, r) => ({ label: 0, near: r >= from && r < to ? WHITE : GREEN, wide: r >= from && r < to ? WHITE : GREEN }))
+
+  it('does not run around the back', () => {
+    const sides = [side(10, 100), side(40, 180)]
+    withoutScarf(sides, [GREEN], apart)
+    expect(sides.flat().every((e) => e.wide === GREEN && e.near === GREEN)).toBe(true)
+  })
+
+  it('is not mistaken for a band of a jumper, which lies level', () => {
+    const sides = [side(40, 80), side(46, 84)]
+    withoutScarf(sides, [GREEN], apart)
+    expect(sides[0][60].wide).toBe(WHITE)
   })
 })

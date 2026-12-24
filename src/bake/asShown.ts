@@ -59,7 +59,7 @@ export function shownLight({ shell, looks, shot, light, crop, garments, pose }: 
     const photo = new Float32Array(W * H * 3)
     const drawn = new Float32Array(W * H * 3)
     for (let i = 0; i < W * H; i++) {
-      if (triangle[i] < 0 || !texels[i]) continue
+      if (triangle[i] < 0 || !texels[i] || atEnd(triangle, i, W)) continue
       const [px, py, pz] = [place[i * 3], place[i * 3 + 1], place[i * 3 + 2]]
       const n = [normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]]
       if (-(n[0] * px + n[1] * py + n[2] * pz) / Math.hypot(px, py, pz) < GRAZING) continue
@@ -86,6 +86,10 @@ export function shownLight({ shell, looks, shot, light, crop, garments, pose }: 
     return { light: factor, sure }
   })
 }
+
+/** The ragged ends of a roll: their cells are cut by the mesh and compare a corner of the cloth with a whole piece of the photo. */
+const END = 3
+export const atEnd = (triangle: Int32Array, i: number, W: number) => (triangle[i - END * W] ?? -1) < 0 || (triangle[i + END * W] ?? -1) < 0
 
 /** Point and normal of every cell of a roll. */
 function surfaceOf({ roll: { columns, rows, triangle, b1, b2 } }: Look, T: Uint32Array, points: Float32Array, normals: Float32Array): { place: Float32Array; normal: Float32Array } {
