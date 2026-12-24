@@ -317,7 +317,8 @@ export class ScanBuilder {
     const cast = castShadows({ shot, detail, light: light.light, tone, face, points: b.points, triangles: this.triangles, beard, covered })
     const photoSkin: SkinPhoto = { points: b.points, shot, detail, light: light.light, face, tone, cast, beard, covered }
     const near = b.closeUp && this.portraitSkin(b.closeUp, beard)
-    const body = bakeSkin({ model, surface, photo: photoSkin, closeUp: near, base, size: SKIN_MAP, shortHair: lengthOf(strands.hair) < CROPPED, behind: behindHairline(b.own.rest, strands.hair) })
+    const hair = strands.hair ? meanColour(strands.hair) : null
+    const body = bakeSkin({ model, surface, photo: photoSkin, closeUp: near, base, size: SKIN_MAP, shortHair: lengthOf(strands.hair) < CROPPED, behind: behindHairline(b.own.rest, strands.hair), hair })
     report(0.9)
 
     const { rig, world } = b.state
@@ -328,7 +329,6 @@ export class ScanBuilder {
     const glasses = this.glasses(shot)
     const hat = this.hat && this.hatShape && garmentOfHat(this.hatPlace(this.hat), this.hatShape, { shot, detail, light: light.light, model })
     const { gaze, eyes, shade, lips, brows } = this.features(shot, tone, cast.brows, near, placement.turn)
-    const hair = strands.hair ? meanColour(strands.hair) : null
     const scale = photo.width / reading.width
     return {
       id,

@@ -61,6 +61,43 @@ export function handsInFront(pose: PosePoint[], hands: { l: Float32Array | null;
   return out
 }
 
+/** How surely a mark has to be seen for an arm to be where the network says. */
+const [ELBOW_SEEN, WRIST_SEEN] = [0.3, 0.6]
+
+/**
+ * The network gives marks for every arm, also for one behind the body or below the edge of the photo, and then it may put
+ * a hand on the chest that is not in the picture. An arm of which neither elbow nor hand is seen hangs down, slightly bent.
+ */
+export function hangUnseen(pose: PosePoint[], hands: { l: Float32Array | null; r: Float32Array | null }, pixelsPerMetre: number): PosePoint[] {
+  const unseen = (['l', 'r'] as const).filter((side) => !hands[side] && pose[13 + MIRRORED[side]].visibility < ELBOW_SEEN && pose[15 + MIRRORED[side]].visibility < WRIST_SEEN)
+  if (!unseen.length) return pose
+  const out = pose.map((p) => ({ ...p }))
+  const long = (a: number, b: number) => Math.max(...[0, 1].map((k) => len(sub(pose[a + k].world, pose[b + k].world))))
+  const [upper, fore] = [long(11, 13), long(13, 15)]
+  // the network's axes: x right, y down, z away from the viewer
+  const middle = (a: number): Vec3 => mul(add(pose[a].world, pose[a + 1].world), 0.5)
+  const down = unit(add([0, 1, 0], mul(unit(sub(middle(23), middle(11))), 0.5)))
+  for (const side of unseen) {
+    const k = MIRRORED[side]
+    const shoulder = pose[11 + k]
+    const aside = across(sub(shoulder.world, pose[12 - k].world), down)
+    const ahead = mul(cross(aside, down), side === 'l' ? -1 : 1)
+    const place = (i: number, from: Vec3, forwards: number, sideways: number, length: number) => {
+      const world = add(from, mul(unit(add(down, add(mul(ahead, forwards), mul(aside, sideways)))), length))
+      const [right, below] = sub(world, shoulder.world)
+      out[i + k] = { world, x: shoulder.x + right * pixelsPerMetre, y: shoulder.y + below * pixelsPerMetre, visibility: 0.1 }
+      return world
+    }
+    const elbow = place(13, shoulder.world, 0, 0.14, upper)
+    const wrist = place(15, elbow, 0.22, 0.02, fore)
+    // little finger behind, forefinger and thumb in front: the palm looks at the thigh
+    place(17, wrist, -0.2, 0, 0.09)
+    place(19, wrist, 0.4, 0, 0.09)
+    place(21, wrist, 0.9, 0, 0.05)
+  }
+  return out
+}
+
 export function startPose(rig: Rig, pose: PosePoint[], hip: Vec3): WorldPose {
   const at = (i: number) => toCamera(pose[i])
   const side = (s: 'l' | 'r', left: number) => at(left + MIRRORED[s])

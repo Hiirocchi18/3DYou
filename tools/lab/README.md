@@ -17,7 +17,8 @@ build/scan/                    the files of pictures/; pictures land here
 | Freeze a copy of the code and serve it | `snap.sh lead 5188` |
 | Read photos with the networks | `PORT=5188 OUT=readings node read.cjs 183 000` |
 | Whole scan of a person | `ROOT=$S/snap/lead NAME=pr ./run.sh t40.ts 183` (`FRESH=1` repeats the body fit) |
-| Only the skin again | `KEEP=1 BASE=pr NAME=ps ./run.sh skin.ts 183` |
+| Only the skin again | `BASE=pr FIT=pr_ NAME=ps ./run.sh skinonly.ts 183` |
+| Skin without a browser, in seconds: photo, in its light, own colours from four sides | `./run.sh skinview.ts out pr:183 ps:183 ps:183@handl` |
 | Photo, avatar in the photo's light, avatar in studio light | `PORT=5188 pictures/bodies.sh out pr 183`, `pictures/faces.sh out.jpg pr 183 058` |
 | Any other view | `node pictures/run.cjs <pack> <prefix> '[{"shot":"face","light":"studio"}]'` |
 | Pose of a photo in several crops | `poses/run.cjs`, `poses/arms.cjs`, `poses/draw.py` |

@@ -121,3 +121,8 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   sharp border any more (014). The hem of a mask shines on the skin beside it, so masks cover three millimetres more than glasses do (`HEMMED` in `src/photo/covers.ts`).
   Texels on the edge of two triangles were painted twice, which drew faint lines in the highlights. `tools/lab/skinonly.ts` paints the skin of a finished scan
   again in a minute, `tools/lab/skinview.ts` shows it in seconds without a browser. `docs/ARCHITECTURE.md` and `docs/PHOTO.md` describe the code as it is now.
+- Dec 24, 18:40 UTC — A face has two halves (`src/bake/twins.ts`): brows, lashes and beards that the photo shows on one side only are mirrored, where both sides
+  are seen their skin gets the same tone, and brows that glasses or a fringe hide on both sides are usual ones. 405 had half a beard and no brows seen from the
+  front, 141 a beard on one cheek only. Lips below a moustache are not dark purple any more: bare lips are at most so much darker than the skin, and lipstick that
+  is darker is also redder (`lipTone` in `src/bake/seen.ts`). An arm of which neither elbow nor hand is seen hangs down (`hangUnseen` in `src/fit/start.ts`), 405
+  had a hand on the chest that is not in the photo. `tools/README.md` explains how the assets are made. The site builds (213 MB, no file above 24 MB).

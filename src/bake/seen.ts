@@ -447,12 +447,24 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
 
 /** Lips have more blood than skin, whatever shines on them. Null when this is something else, for example a mask. */
 export function lipTone(seen: Vec3, skin: Vec3): Vec3 | null {
-  const least = hueOf(skin)[1] + 0.06
+  const [skinWarm, skinRosy] = hueOf(skin)
   let white = 0
   const most = 0.6 * Math.min(...seen)
-  while (hueOf(seen.map((v) => v - white))[1] < least) if ((white += most / 24) > most) return null
-  return seen.map((v) => v - white) as Vec3
+  while (hueOf(seen.map((v) => v - white))[1] < skinRosy + 0.06) if ((white += most / 24) > most) return null
+  const tone = seen.map((v) => v - white) as Vec3
+  const [warm, rosy] = hueOf(tone)
+  const level = Math.log((luminance(tone[0], tone[1], tone[2]) + EPS) / (luminance(skin[0], skin[1], skin[2]) + EPS))
+  const lift = -DARKEST - STRONG * Math.max(0, rosy - skinRosy - RED) - level
+  if (lift <= 0) return tone
+  // what dims lips below a nose or a moustache also has a hue, often a blue one
+  const cooler = (1 - Math.exp(-lift)) * Math.max(0, skinWarm + 0.05 - warm)
+  return [tone[0] * Math.exp(lift + cooler), tone[1] * Math.exp(lift), tone[2] * Math.exp(lift - cooler)]
 }
+
+/** Bare lips are at most this much darker than the skin, as a log. Lipstick can be darker, but then it is also redder, beyond `RED`. The rest is shade. */
+const DARKEST = 1.3
+const STRONG = 4
+const RED = 0.25
 
 /** Light that a highlight adds to lips whose usual colour is `tone`. */
 function whiteOn([r, g, b]: Float32Array, tone: Vec3): number {

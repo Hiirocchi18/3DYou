@@ -61,7 +61,12 @@ An avatar turns around, a photo does not. Everything out of sight is completed f
 
 - **The other half** (`fit/complete.ts`). A head that looks aside shows one half of the face. The far half is the mirror
   image of the near one, but first `leanOf` takes out what both halves have in common: that is how the head is held, and
-  mirroring it would tear the face apart. The copy begins gradually at the edge of what is seen.
+  mirroring it would tear the face apart. The copy begins gradually at the edge of what is seen. Brows, lashes and beards come
+  in pairs as well (`bake/twins.ts`): where only one half is seen the other gets its mirror image, and where both are seen
+  their skin gets the same tone, because what makes one half darker or greener is the light. Brows that glasses or a
+  fringe hide on both sides are usual ones.
+- **Arms.** The pose network gives marks for every arm, also for one it cannot see. An arm of which neither elbow nor
+  hand is seen hangs down (`hangUnseen` in `fit/start.ts`).
 - **Skin that was covered.** Its own colour goes on from the skin around it (`bake/skin.ts`), and so does the light
   (`bake/beyond.ts`). Things held in a hand are not painted onto the fingers (`bake/held.ts`).
 - **Glasses and masks** (`photo/covers.ts`). Both are found by their shape and colour over the marks of the face. Neither is
