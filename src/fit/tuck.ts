@@ -1,0 +1,340 @@
+/**
+ * Hands that cloth or the other arm hides: in a pocket, or under the arm that lies over it. The body fit only knows
+ * where such an arm ends in the picture. Here the arm is bent a little, so that every part of the hand lies in front of
+ * the body where the photo shows skin, and below the surface where it shows cloth.
+ */
+import { SKIN_VERTS, type BodyModel } from '@/body/BodyModel'
+import { BONE, BONES, PARENT, type Rig, type Side, type WorldPose } from '@/body/skeleton'
+import { distanceTo, samplePlane, type Plane } from '@/core/image'
+import { levenbergMarquardt } from '@/core/linalg'
+import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
+import { across, add, cross, dot, len, mix3, mul, qBasis, qFromVector, qInv, qMul, qToVector, qUnit, rotate, sub, unit, type Quat, type Vec3 } from '@/core/vec'
+import type { Reading } from '@/photo/types'
+import { fingersOf, looseBends, readHand } from './hands'
+import { project } from './human'
+
+/** Landmarks of the pose: wrist, little finger, index finger and thumb of the left hand. The right ones follow each. */
+const WRIST = 15
+/** The marks of a hand on its four long fingers, beyond the knuckles. */
+const FINGER_MARKS = [6, 7, 8, 10, 11, 12, 14, 15, 16, 18, 19, 20]
+/** Half the thickness of a hand at each of its 21 marks, in metres. */
+const THICK = Float64Array.from({ length: 21 }, (_, i) => (i === 0 ? 0.02 : i % 4 === 1 ? 0.013 : 0.008))
+/** Side of the picture around the hand, in pixels and in metres. */
+const PIXELS = 256
+const METRES = 0.64
+
+/** What the photo shows at a place: shares of skin, of cloth, and of what does not belong to the person. */
+interface Shown {
+  skin: Plane
+  cloth: Plane
+  mask: Plane
+}
+
+/** A square of the photo with the grid that everything here is measured on. */
+interface Window {
+  camera: PhotoCamera
+  /** Pixels per metre at the hand. */
+  scale: number
+  shown: Shown
+}
+
+/** Pixels of the view, from pixels of the photo. */
+const inView = ({ body }: Reading, x: number, y: number): [number, number] => {
+  const k = body.size / (2 * body.crop.half)
+  return [(x - body.crop.cx + body.crop.half) * k, (y - body.crop.cy + body.crop.half) * k]
+}
+
+const skinAt = ({ body }: Reading, u: number, v: number) => samplePlane(body.classes.bodySkin, u, v)
+
+/**
+ * Whether cloth hides this hand, wholly or but for the thumb. A hand that was found is hidden when its long fingers all
+ * lie where the photo shows cloth. One that was not found is, when the photo shows cloth beyond its wrist but skin beside it.
+ */
+export function isTucked(reading: Reading, side: Side, ppm: number): boolean {
+  const { classes } = reading.body
+  const clothAt = (x: number, y: number) => {
+    const [u, v] = inView(reading, x, y)
+    const cloth = samplePlane(classes.clothes, u, v)
+    return cloth > 0.5 && cloth > skinAt(reading, u, v)
+  }
+  const marks = reading.hands[side]
+  if (marks) return FINGER_MARKS.filter((i) => clothAt(marks[i * 3], marks[i * 3 + 1])).length > 10
+  const [wrist, pinky, index, thumb] = [0, 2, 4, 6].map((i) => reading.pose[WRIST + i + (side === 'l' ? 0 : 1)])
+  // a hand behind the back is further away than the hips
+  if (wrist.world[2] > 0.03) return false
+  if ([pinky, index, thumb].filter((p) => clothAt(p.x, p.y)).length < 2) return false
+  let skin = 0
+  let all = 0
+  const r = 0.07 * ppm
+  for (let j = -8; j <= 8; j++)
+    for (let i = -8; i <= 8; i++) {
+      if (i * i + j * j > 64) continue
+      all++
+      if (skinAt(reading, ...inView(reading, wrist.x + (i * r) / 8, wrist.y + (j * r) / 8)) > 0.5) skin++
+    }
+  return skin > 0.03 * all
+}
+
+function windowAt(reading: Reading, mask: Plane, camera: PhotoCamera, at: Vec3): Window {
+  const [x, y] = project(camera, at)
+  const scale = PIXELS / METRES
+  const k = (scale * -at[2]) / camera.focal
+  const small: PhotoCamera = { width: PIXELS, height: PIXELS, focal: camera.focal * k, cx: (camera.cx - x) * k + PIXELS / 2, cy: (camera.cy - y) * k + PIXELS / 2 }
+  const cut = (plane: Plane): Plane => ({
+    width: PIXELS,
+    height: PIXELS,
+    data: Float32Array.from({ length: PIXELS * PIXELS }, (_, i) => samplePlane(plane, ...inView(reading, x + ((i % PIXELS) + 0.5 - PIXELS / 2) / k, y + (Math.floor(i / PIXELS) + 0.5 - PIXELS / 2) / k))),
+  })
+  return { camera: small, scale, shown: { skin: cut(reading.body.classes.bodySkin), cloth: cut(reading.body.classes.clothes), mask: cut(mask) } }
+}
+
+/** Triangles of the skin on both hands and arms, or on neither. Every triangle belongs to the bone of its first corner. */
+function trianglesOf(model: BodyModel, triangles: ArrayLike<number>, wanted: (bone: string) => boolean): Uint32Array {
+  const kept: number[] = []
+  const on = Uint8Array.from({ length: SKIN_VERTS }, (_, v) => (wanted(BONES[model.skinBones[v * 4]] ?? 'pelvis') ? 1 : 0))
+  for (let t = 0; t < triangles.length; t += 3) if (on[triangles[t]]) kept.push(triangles[t], triangles[t + 1], triangles[t + 2])
+  return Uint32Array.from(kept)
+}
+
+/** Camera depth (z, negative) of the nearest or the farthest surface per pixel, NaN where there is none. */
+function surfaceOf(camera: PhotoCamera, points: Float32Array, triangles: Uint32Array, far = false): Plane {
+  const seen = projectPoints(camera, points)
+  const most = 10
+  if (far) for (let i = 2; i < seen.length; i += 3) seen[i] = seen[i] === 0 ? 0 : most - seen[i]
+  const { inverse } = renderDepth(seen, triangles, PIXELS, PIXELS)
+  return { ...inverse, data: inverse.data.map((v) => (v === 0 ? NaN : -1 / (far ? most - v : v))) }
+}
+
+/** Lets a surface go on beside itself, slowly falling away from the camera: clothes are wider than the body in them. */
+function goOn(surface: Plane, scale: number): Plane {
+  const data = surface.data.slice()
+  const { width: w, height: h } = surface
+  const take = (i: number, from: number, far: number) => {
+    const z = data[from] - (0.4 * far) / scale
+    if (!Number.isNaN(z) && !(data[i] >= z)) data[i] = z
+  }
+  const known = surface.data.map((z) => (Number.isNaN(z) ? 0 : 1))
+  for (const back of [false, true])
+    for (let k = 0; k < w * h; k++) {
+      const i = back ? w * h - 1 - k : k
+      if (known[i]) continue
+      const s = back ? 1 : -1
+      const [x, y] = [i % w, Math.floor(i / w)]
+      const [side, line] = [x + s >= 0 && x + s < w, y + s >= 0 && y + s < h]
+      if (side) take(i, i + s, 1)
+      if (line) take(i, i + s * w, 1)
+      if (line && side) take(i, i + s * w + s, Math.SQRT2)
+      if (line && x - s >= 0 && x - s < w) take(i, i + s * w - s, Math.SQRT2)
+    }
+  return { ...surface, data }
+}
+
+export interface TuckInput {
+  model: BodyModel
+  reading: Reading
+  camera: PhotoCamera
+  mask: Plane
+  rig: Rig
+  /** Skin of the fitted body in camera space, and its triangles. */
+  posed: Float32Array
+  triangles: ArrayLike<number>
+  ppm: number
+}
+
+const ARM = /^(upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)/
+
+/** Knobs of the arm: turn of the upper arm, bend and twist of the elbow, turn of the wrist, curl of the fingers, bend and spread of the thumb. */
+const SPREAD = [0.2, 0.25, 0.2, 0.5, 0.45, 0.35, 0.12, 0.25, 0.35, 0.25, 0.25]
+const KNOBS = SPREAD.length
+
+/** Changes arm, hand and fingers of `world` in place for a hand that is hidden. */
+export function tuckHand({ model, reading, camera, mask, rig, posed, triangles, ppm }: TuckInput, world: WorldPose, side: Side): void {
+  const [shoulder, elbow, wrist] = ['upperarm', 'lowerarm', 'hand'].map((n) => BONE[`${n}_${side}`])
+  const { camera: cam, scale, shown } = windowAt(reading, mask, camera, world.p[wrist])
+  const other = side === 'l' ? 'r' : 'l'
+  const trunk = goOn(surfaceOf(cam, posed, trianglesOf(model, triangles, (b) => !ARM.test(b))), scale)
+  const limb = trianglesOf(model, triangles, (b) => ARM.test(b) && b.endsWith(`_${other}`))
+  const over = surfaceOf(cam, posed, limb, true)
+  const arm: Plane = { ...over, data: over.data.map((z) => (Number.isNaN(z) ? 0 : 1)) }
+  // metres to the other arm and to the person
+  const toArm = distanceTo(arm, 0.5)
+  const toPerson = distanceTo(shown.mask, 0.5)
+
+  const marks = reading.hands[side]
+  const p0 = WRIST + (side === 'l' ? 0 : 1)
+  const seen = [0, 2, 4, 6].map((i) => reading.pose[p0 + i])
+  const bases = armsThrough(world, side, depthAt(trunk, PIXELS / 2, PIXELS / 2))
+  let base = bases[0]
+  const found = marks && readHand(rig, world, camera, marks, side)
+  // the network makes up the fingers that it cannot see, but the thumb and its bends are right
+  const bends = looseBends(0.6)
+  if (found) bends.set(found.bends.subarray(4, 9), 4)
+  const bent = Float64Array.from(bends)
+  const [elbowAt, wristAt] = [project(camera, world.p[elbow]), project(camera, world.p[wrist])]
+  const scratch: WorldPose = { q: [...world.q], p: [...world.p] }
+
+  const place = (x: ArrayLike<number>): Vec3[] => {
+    scratch.q[shoulder] = qMul(base.upper, qFromVector([x[0], x[1], x[2]]))
+    scratch.q[elbow] = qMul(scratch.q[shoulder], qMul(base.bend, qFromVector([x[3], x[4], 0])))
+    scratch.p[elbow] = add(scratch.p[shoulder], rotate(scratch.q[shoulder], rig.offset[elbow]))
+    scratch.p[wrist] = add(scratch.p[elbow], rotate(scratch.q[elbow], rig.offset[wrist]))
+    scratch.q[wrist] = qMul(scratch.q[elbow], qMul(rig.restLocal[wrist], qFromVector([x[5], x[6], x[7]])))
+    // the thumb keeps its own bends, because it is often the one that can be seen
+    for (let i = 9; i < bends.length; i++) bent[i] = bends[i] * Math.exp(x[8])
+    bent[4] = bends[4] + x[9]
+    bent[5] = bends[5] + x[10]
+    return fingersOf(rig, scratch.q[wrist], scratch.p[wrist], bent, side, scratch, 1)
+  }
+  // under the other arm only if that lies over the hand already
+  const under = [0, 5, 9, 17].some((i) => {
+    const [u, v] = project(cam, place(new Float64Array(KNOBS))[i])
+    return samplePlane(toArm, u, v) < 0.03 * scale
+  })
+  const patch = skinBeside(shown, project(cam, world.p[wrist]), reading.hands[other], camera, cam)
+
+  const residuals = (x: Float64Array, out: Float64Array) => {
+    const points = place(x)
+    let n = 0
+    for (let i = 0; i < KNOBS; i++) out[n++] = x[i] / SPREAD[i]
+    const near = (at: Vec3, to: [number, number], sigma: number) => {
+      const [u, v] = project(camera, at)
+      out[n++] = (u - to[0]) / ppm / sigma
+      out[n++] = (v - to[1]) / ppm / sigma
+    }
+    near(scratch.p[elbow], elbowAt, 0.02)
+    near(scratch.p[wrist], wristAt, 0.02)
+    near(points[0], [seen[0].x, seen[0].y], 0.02 / Math.max(0.3, seen[0].visibility))
+    if (marks) {
+      for (let i = 1; i < 21; i++) {
+        const at = inView(reading, marks[i * 3], marks[i * 3 + 1])
+        near(points[i], [marks[i * 3], marks[i * 3 + 1]], skinAt(reading, ...at) > 0.5 ? 0.015 : 0.15)
+      }
+    } else [17, 5, 4].forEach((i, k) => near(points[i], [seen[k + 1].x, seen[k + 1].y], 0.05 / Math.max(0.3, seen[k + 1].visibility)))
+    // the hand reaches everything that is seen of it
+    for (const [u, v] of patch) {
+      let least = Infinity
+      const reach = (a: Vec3, b: Vec3, r: number) => {
+        const [[ax, ay], [bx, by]] = [project(cam, a), project(cam, b)]
+        const along = Math.min(1, Math.max(0, ((u - ax) * (bx - ax) + (v - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1)))
+        least = Math.min(least, Math.hypot(u - ax - along * (bx - ax), v - ay - along * (by - ay)) / scale - r)
+      }
+      reach(scratch.p[elbow], points[0], 0.025)
+      reach(points[0], points[5], 0.018)
+      reach(points[0], points[17], 0.018)
+      for (const i of [1, 5, 9, 13, 17]) for (let k = 0; k < 3; k++) reach(points[i + k], points[i + k + 1], 0.009)
+      out[n++] = Math.max(0, least) / 0.01
+    }
+    const surface = (at: Vec3, r: number) => {
+      const [u, v] = project(cam, at)
+      const skin = samplePlane(shown.skin, u, v)
+      const cloth = samplePlane(shown.cloth, u, v)
+      out[n++] = samplePlane(toPerson, u, v) / scale / 0.01
+      const body = depthAt(trunk, u, v)
+      const cover = under ? depthAt(over, u, v) : NaN
+      // in front of the body where it is seen
+      const ahead = Number.isNaN(body) ? 0 : at[2] - body - r - 0.012
+      let hidden = 0
+      let loose = 0
+      if (under) {
+        hidden = Number.isNaN(cover) ? samplePlane(toArm, u, v) / scale + 0.01 : Math.max(0, at[2] - (cover - r - 0.01))
+        loose = Math.min(0, ahead)
+      } else if (!Number.isNaN(body)) {
+        hidden = Math.max(0, at[2] - (body - r - 0.006))
+        // flat along the body, not deep inside it
+        loose = Math.min(0, at[2] - (body - r - 0.018))
+      }
+      out[n++] = (skin * Math.min(0, ahead)) / 0.008
+      out[n++] = (cloth * hidden) / 0.008
+      out[n++] = (cloth * loose) / (under ? 0.03 : 0.05)
+    }
+    for (let i = 0; i < 21; i++) surface(points[i], THICK[i])
+    // the middle of the palm and its edge
+    surface(mix3(points[0], points[9], 0.6), 0.014)
+    surface(mix3(points[0], points[17], 0.6), 0.013)
+  }
+  const count = KNOBS + 6 + (marks ? 40 : 6) + patch.length + 23 * 4
+  const lower = Float64Array.from(SPREAD, (s) => -3 * s)
+  const upper = Float64Array.from(SPREAD, (s) => 3 * s)
+  const solve = (from: number[]) => levenbergMarquardt(residuals, from, count, { steps: new Float64Array(KNOBS).fill(4e-3), lower, upper, maxIterations: 40, damping: 1e-2, tolerance: 1e-4 })
+  // the way into a pocket can lie on either side of the start
+  const [best] = bases
+    .flatMap((from) => {
+      const seenTurn = found && qToVector(qMul(qInv(qMul(from.upper, qMul(from.bend, rig.restLocal[wrist]))), found.turn))
+      return [...[0, 0.35, -0.35].map((bend): Vec3 => [bend, 0, 0]), ...(seenTurn ? [seenTurn] : [])].map((turn) => {
+        base = from
+        return { from, ...solve([0, 0, 0, 0, 0, ...turn, 0, 0, 0]) }
+      })
+    })
+    .sort((a, b) => a.cost - b.cost)
+  base = best.from
+  place(best.x)
+  for (let i = 0; i < BONES.length; i++)
+    if (i === shoulder || hangsOn(i, shoulder)) {
+      world.q[i] = qUnit(scratch.q[i] as Quat)
+      world.p[i] = scratch.p[i]
+    }
+}
+
+interface Arm {
+  /** World rotation of the upper arm, and the forearm seen from it. */
+  upper: Quat
+  bend: Quat
+}
+
+/**
+ * The arm as it is, and the one that looks the same in the picture but whose elbow is as far behind the shoulder as it
+ * was in front, or the other way round. A photo hardly tells these two apart; where the hand has to be does.
+ */
+function armsThrough(world: WorldPose, side: Side, ground: number): Arm[] {
+  const [shoulder, elbow, wrist] = ['upperarm', 'lowerarm', 'hand'].map((n) => BONE[`${n}_${side}`])
+  const now: Arm = { upper: world.q[shoulder], bend: qMul(qInv(world.q[shoulder]), world.q[elbow]) }
+  const [s, e, w] = [shoulder, elbow, wrist].map((b) => world.p[b])
+  const other: Vec3 = [e[0], e[1], 2 * s[2] - e[2]]
+  const upper = unit(sub(other, s))
+  const at = add(s, mul(upper, len(sub(e, s))))
+  // along the line of sight through the wrist, as far from the elbow as the forearm is long
+  const sight = mul(w, 1 / -w[2])
+  const fore = len(sub(w, e))
+  const middle = dot(at, sight) / dot(sight, sight)
+  const left = fore ** 2 - len(sub(mul(sight, middle), at)) ** 2
+  const root = Math.sqrt(Math.max(0, left) / dot(sight, sight))
+  const goal = -(Number.isNaN(ground) ? w[2] : ground + 0.03)
+  const far = Math.abs(middle - root - goal) < Math.abs(middle + root - goal) ? middle - root : middle + root
+  const lower = unit(sub(mul(sight, far), at))
+  const hinge = cross(upper, lower)
+  if (len(hinge) < 0.1) return [now]
+  const frame = (y: Vec3): Quat => {
+    const x = across(hinge, y)
+    return qBasis(x, y, cross(x, y))
+  }
+  return [now, { upper: frame(upper), bend: qMul(qInv(frame(upper)), frame(lower)) }]
+}
+
+const hangsOn = (bone: number, from: number): boolean => PARENT[bone] >= 0 && (PARENT[bone] === from || hangsOn(PARENT[bone], from))
+
+/** The surface at a place, or NaN beside it. */
+function depthAt({ data }: Plane, u: number, v: number): number {
+  const [x, y] = [Math.floor(u), Math.floor(v)]
+  if (x < 1 || y < 1 || x >= PIXELS - 1 || y >= PIXELS - 1) return NaN
+  const [fx, fy] = [u - x, v - y]
+  const i = y * PIXELS + x
+  // finite differences see the slope of the surface
+  const smooth = (data[i] * (1 - fx) + data[i + 1] * fx) * (1 - fy) + (data[i + PIXELS] * (1 - fx) + data[i + PIXELS + 1] * fx) * fy
+  return Number.isNaN(smooth) ? data[i] : smooth
+}
+
+/** Places of the skin that is seen within a hand's length of the wrist and does not belong to the other hand. */
+function skinBeside({ skin }: Shown, [wx, wy]: [number, number], otherHand: Float32Array | null, camera: PhotoCamera, cam: PhotoCamera): [number, number][] {
+  const out: [number, number][] = []
+  const k = cam.focal / camera.focal
+  const step = 7
+  const reach = (0.1 * PIXELS) / METRES
+  for (let y = step >> 1; y < PIXELS; y += step)
+    for (let x = step >> 1; x < PIXELS; x += step) {
+      if (skin.data[y * PIXELS + x] < 0.6 || Math.hypot(x - wx, y - wy) > reach) continue
+      let theirs = false
+      if (otherHand) for (let i = 0; i < 21 && !theirs; i++) theirs = Math.hypot((otherHand[i * 3] - camera.cx) * k + cam.cx - x, (otherHand[i * 3 + 1] - camera.cy) * k + cam.cy - y) < (0.045 * PIXELS) / METRES
+      if (!theirs) out.push([x + 0.5, y + 0.5])
+    }
+  return out
+}

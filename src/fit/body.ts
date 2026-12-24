@@ -3,6 +3,7 @@
  * matching the body's surface to the outline and to the measured surface directions refine it.
  */
 import { SKIN_VERTS, type BodyModel, type BodyShape } from '@/body/BodyModel'
+import { skinMatrices } from '@/body/skeleton'
 import { components, gaussianBlur, resizePlane, samplePlane, type Plane } from '@/core/image'
 import { levenbergMarquardt, smoothstep } from '@/core/linalg'
 import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
@@ -12,6 +13,7 @@ import { pixelsPerMetre } from '@/photo/scale'
 import { signedDistance } from './evidence'
 import { Human, placeOf, project, skinPoints, type HumanState } from './human'
 import { handsInFront, ON_ARM, startPose, toCamera } from './start'
+import { isTucked, tuckHand } from './tuck'
 
 export interface BodyFit {
   human: Human
@@ -238,6 +240,7 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
   const full = new Float32Array(SKIN_VERTS * 3)
   const triangles = spreadTriangles(model, model.shape(start), 0.045)
   const { face, hands } = reading
+  const tucked = { l: isTucked(reading, 'l', ppm0), r: isTucked(reading, 'r', ppm0) }
   const hipX = (pose[23].x + pose[24].x) / 2
   const hipY = (pose[23].y + pose[24].y) / 2
   const depth = focal / ppm0
@@ -382,20 +385,25 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
       const lean = uprightOf(state)
       out[n++] = Math.atan2(lean[2], lean[1]) / 0.12
       out[n++] = Math.atan2(lean[0], lean[1]) / 0.12
-      // a hand that can be seen lies in front of an arm that it crosses, not in it or behind it
+      // a hand that can be seen lies in front of an arm that it crosses, not in it or behind it, and a hidden one behind it
       const onArm = { l: 0, r: 0 }
       for (const [hand, place, from, to] of CROSSED) {
         let r = 0
-        if (hands[hand]) {
+        if (hands[hand] || tucked[hand]) {
           const [h, a, b] = [placeOf(state, place), placeOf(state, from), placeOf(state, to)]
           const [hx, hy, ax, ay, bx, by] = [h, a, b].flatMap((v) => [v[0] / -v[2], v[1] / -v[2]])
           const along = Math.min(1, Math.max(0, ((hx - ax) * (bx - ax) + (hy - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)))
           const off = Math.hypot(hx - ax - along * (bx - ax), hy - ay - along * (by - ay)) * -h[2]
           // hands that hold each other can lie either way
-          const over = (1 - smoothstep(0.075, 0.11, off)) * (to.startsWith('hand') ? 1 - smoothstep(0.7, 0.9, along) : 1)
+          const over = (1 - (tucked[hand] ? smoothstep(0.1, 0.14, off) : smoothstep(0.075, 0.11, off))) * (to.startsWith('hand') ? 1 - smoothstep(0.7, 0.9, along) : 1)
           const room = Math.sqrt(Math.max(0, ON_ARM ** 2 - off * off))
-          r = over * robust(Math.min(0, h[2] - (a[2] + along * (b[2] - a[2])) - room) / 0.02, 2)
-          onArm[hand] = Math.max(onArm[hand], over)
+          // and it rests on that arm instead of floating ahead of it
+          const gap = h[2] - (a[2] + along * (b[2] - a[2])) - room
+          if (tucked[hand]) r = over * robust(Math.max(0, gap + 2 * room) / 0.02, 2)
+          else {
+            r = over * robust(gap / (gap < 0 ? 0.02 : 0.04), 2)
+            onArm[hand] = Math.max(onArm[hand], over)
+          }
         }
         out[n++] = r
       }
@@ -478,6 +486,13 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
     x = levenbergMarquardt(residuals, x, total, { steps, lower, upper, maxIterations: round.iterations, damping: 1e-2, tolerance: 1e-4 }).x
   })
   const state = human.evaluate(x)
+  if (tucked.l || tucked.r) {
+    const { rig, shape, world } = state
+    const posed = new Float32Array(SKIN_VERTS * 3)
+    skinPoints(model.shape(shape), model.skinBones, model.skinWeights, state.matrices, posed)
+    for (const side of ['l', 'r'] as const) if (tucked[side]) tuckHand({ model, reading, camera, mask, rig, posed, triangles: quadTriangles(model.quads), ppm: ppm() }, world, side)
+    state.matrices.set(skinMatrices(rig, world))
+  }
   return { human, x, state, camera, ppm: ppm(), mask }
 }
 
