@@ -11,8 +11,8 @@ thigh no longer turn jeans into a skirt (141 has legs again), a bit of a top tha
 
 1. 141: the thigh on the left is darker than in the photo. A last check that every dressed limb is
    dressed is still missing.
-2. 058: torn skirt front; red bits of the sleeve stripes on the chest; the right sleeve is cut short; the collar ends too early.
-3. 145: the flap on the left is too pale in studio light, the hem should hang a little lower.
+2. 058: red bits of the sleeve stripes on the chest; the right sleeve is cut short; the collar ends too early.
+3. 145: the flap on the right ends straight at the top of the leg, the hem should hang lower.
 4. 066: pale patches on the raised sleeve, a green one on the other; the dress is darker than in the photo.
 5. 183: a strap shows through the upper arm; a slit where the arm hid the top; stain on the thigh.
 6. 174: a shoulder strap ends in a spike instead of running over the shoulder; stain at the crotch.
@@ -32,4 +32,5 @@ thigh no longer turn jeans into a skirt (141 has legs again), a bit of a top tha
 - The tube of a skirt may only take the width of the photo a hand below its seam (`BLEND` in `skirt.ts`): right at the seam the cloth folded over and looked torn.
 - Hair hides collars: `neckline` in `back.ts` goes on from where skin meets cloth, and rises to the shoulder seam before the armhole.
 - Both sleeves of a garment are equally wide, tights lie on the leg: `slim` in `shape.ts`.
+- A lamp can bleach half a jacket until it looks like the shirt. If a corner of the pale part lies in the shade, `dye.ts` looks for the cloth of that corner elsewhere.
 - The garment that hangs too far out hides what lies below it in the wardrobe (`press`), so a wrong skirt makes legs vanish.

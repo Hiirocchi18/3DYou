@@ -233,7 +233,15 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
     const wide = Math.min(thick(size[a], areas.rim[a]), thick(size[b], areas.rim[b])) > WIDE
     const shade = areas.side[dim] > 12 && thick(size[dim], areas.rim[dim]) > NARROW && size[lit] > 2 * size[dim]
     if (((wide || shade) && sameDye(low, high, 0.8, 0.2)) || (areas.side[lit] > 12 && thick(size[lit], areas.rim[lit]) > NARROW && size[dim] > 0.5 * size[lit] && isLamp(low, high)) || (jump / n < 0.88 * Math.hypot(...apart(a, b)) && areas.side[dim] > 12 && size[lit] > size[dim] && isGlow(low, high))) join(dim, lit)
-    else touching.add(q)
+    else {
+      // the lamp left only a corner in the shade: the cloth of that corner lies elsewhere too
+      const far = areas.side[lit] > 12 && thick(size[lit], areas.rim[lit]) > NARROW && size[dim] > 2 * AREA && n > size[dim] && isLamp(low, high)
+      const more = far ? size.reduce((best, s, g) => (g && s > size[lit] && s > size[best] && alike(g, dim) && sameDye(toneOf(g), low, 0.95) ? g : best), 0) : 0
+      if (more) {
+        join(more, dim)
+        join(more, lit)
+      } else touching.add(q)
+    }
   }
   // cloth on both sides of an arm is the same when only its brightness differs
   const total = new Float64Array(N * 2)
@@ -253,7 +261,9 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
     for (const h of heads.slice(0, n)) {
       // the lit corner of a jacket may lie on another limb, where nothing else of it shows
       const corner = areas.side[g] > 8 && total[g * 2] < 0.15 * total[h * 2] && isLamp(toneOf(h), toneOf(g))
-      if (find(h) !== h || !alike(g, h) || apartFrom.has(g * N + h) || !(corner || sameDye(toneOf(g), toneOf(h), 0.95))) continue
+      // bright light washes the weave out
+      const close = alike(g, h) || (corner && areas.rough[g] < areas.rough[h])
+      if (find(h) !== h || !close || apartFrom.has(g * N + h) || !(corner || sameDye(toneOf(g), toneOf(h), 0.95))) continue
       root[g] = h
       break
     }
