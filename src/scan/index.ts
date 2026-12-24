@@ -2,7 +2,7 @@
  * From a photo to a measured person: the one entry to photo/, fit/ and bake/ for the interface.
  * Everything runs in workers on this device.
  */
-import { newAvatar, wear, type AvatarSpec } from '@/avatar/spec'
+import { newAvatar, type AvatarSpec } from '@/avatar/spec'
 import type { Scan } from '@/avatar/types'
 import type { Rgba } from '@/core/image'
 import { connect, transfer, type CallOptions } from '@/core/rpc'
@@ -11,6 +11,7 @@ import { MODELS } from '@/photo/models'
 import type { PersonBox, View } from '@/photo/types'
 import type { VisionHandlers } from '@/photo/vision.worker'
 import { marksOf } from './marks'
+import { firstOutfit } from './outfit'
 import type { ScanHandlers } from './scan.worker'
 
 export interface ScanAnswers {
@@ -211,7 +212,7 @@ async function scan(file: Blob, answers: ScanAnswers, { face, choose, onProgress
   return result
 }
 
-/** The avatar as the photo shows it: same body, clothes, hair, pose, face and light. */
+/** The avatar as the photo shows it: same body, clothes, hair, pose, face and light. Legs outside the photo get plain clothes. */
 export function specFromScan(scan: Scan): AvatarSpec {
   const start = newAvatar()
   return {
@@ -220,7 +221,7 @@ export function specFromScan(scan: Scan): AvatarSpec {
     body: structuredClone(scan.shape),
     skin: { ...start.skin, source: 'photo', shine: 0.3 },
     hair: { ...start.hair, style: scan.hair ? 'photo' : 'none', color: null, highlights: 0, frizz: 0, beard: scan.beard ? 'photo' : 'none' },
-    outfit: [...scan.garments].sort((a, b) => a.layer - b.layer).map((g) => wear(g.id)),
+    outfit: firstOutfit(scan),
     motion: { ...start.motion, clip: 'photo' },
     face: { ...start.face, gaze: 'photo' },
     scene: { ...start.scene, light: 'photo' },
