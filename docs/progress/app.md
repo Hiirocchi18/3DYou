@@ -19,6 +19,9 @@ Start page, measuring, studio, dialogs, saving, export, and the build.
 - Outlines of fields and the credits link have enough contrast in light and dark.
 - The small picture that saving makes stops the page for seconds without a graphics card, so it is made rarely there.
 - `tests/e2e/studio.mjs` waits for each picture to be drawn, which makes it many times faster on a busy machine.
+- Without 3D graphics the curtain opens on the explanation and a way back. It stayed closed before.
+- A face close to the camera that the reader finds twice is asked about once.
+- A picture that was slow to make is not made again for every saving.
 
 ## In the middle of
 

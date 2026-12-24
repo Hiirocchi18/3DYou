@@ -10,6 +10,7 @@ import { bytesText, heightText, readHeight } from '@/ui/format'
 import { Button, IconButton, Notice, Segmented, SwingTag, TapeProgress, TextField } from '@/ui/kit'
 import { useLeaveWarning } from '@/ui/leave'
 import { Marks } from './Marks'
+import { everybodyOnce, type Somebody } from './people'
 import css from './Measure.module.css'
 
 const STEPS: { id: ScanStep; doing: string; done: string }[] = [
@@ -31,7 +32,7 @@ type FrameChoice = keyof typeof FRAMES
 type Stage =
   | { is: 'check' }
   | { is: 'running'; progress: ScanProgress | null }
-  | { is: 'people'; progress: ScanProgress | null; people: PersonBox[]; size: { width: number; height: number }; pick: (index: number) => void }
+  | { is: 'people'; progress: ScanProgress | null; people: Somebody[]; size: { width: number; height: number }; pick: (index: number) => void }
   | { is: 'failed'; code: ScanFailure; message: string }
 
 const useObjectUrl = (file: Blob | null): string | null => {
@@ -102,8 +103,10 @@ export function Measure({ file, onScan, onBack, onPhoto }: { file: File; onScan:
         choose: (photo, people) =>
           new Promise((resolve, reject) => {
             abort.signal.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')), { once: true })
+            const known = everybodyOnce(people)
+            if (known.length === 1) return resolve(known[0].index)
             const size = { width: photo.width, height: photo.height }
-            setStage({ is: 'people', progress: last, people, size, pick: (index) => { setStage({ is: 'running', progress: last }); resolve(index) } })
+            setStage({ is: 'people', progress: last, people: known, size, pick: (index) => { setStage({ is: 'running', progress: last }); resolve(index) } })
           }),
       })
       if (!abort.signal.aborted) onScan(scan)
@@ -248,7 +251,7 @@ const FAILED: Record<ScanFailure, { title: string; photo: boolean }> = {
 }
 
 /** People from left to right, as they stand in the picture. */
-const order = (people: PersonBox[]) => people.map((box, index) => ({ box, index })).sort((a, b) => a.box.x + a.box.width / 2 - b.box.x - b.box.width / 2)
+const order = (people: Somebody[]) => [...people].sort((a, b) => a.box.x + a.box.width / 2 - b.box.x - b.box.width / 2)
 const place = (i: number, n: number) => (i === 0 ? ', on the left' : i === n - 1 ? ', on the right' : '')
 
 /** Boxes come in pixels of the photo, or already as shares of it. */

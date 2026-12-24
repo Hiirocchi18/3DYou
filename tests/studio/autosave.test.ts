@@ -80,12 +80,17 @@ describe('the picture of a project', () => {
   it('is made rarely where drawing is slow', async () => {
     for (const [slow, pictures] of [[10, 2], [15_000, 1]]) {
       const still = vi.fn(() => new Promise((resolve) => setTimeout(() => resolve(new Blob()), slow)))
-      const { store, saver } = open(`p${slow}`, null, { still } as unknown as StudioSession)
+      const { store, saver } = open(`p${slow}`, null, { still, stage: { quality: 'high' } } as unknown as StudioSession)
       rename(store, 'One')
       await vi.advanceTimersByTimeAsync(60_000)
       rename(store, 'Two')
       await vi.advanceTimersByTimeAsync(30_000)
       expect(still).toHaveBeenCalledTimes(pictures)
+      // nor does the button for saving wait for a slow one again
+      const project = saver.project(true)
+      await vi.advanceTimersByTimeAsync(20_000)
+      await project
+      expect(still).toHaveBeenCalledTimes(slow > 5000 ? 1 : pictures + 1)
       saver.dispose()
     }
   })

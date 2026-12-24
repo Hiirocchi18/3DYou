@@ -38,8 +38,8 @@ export function App() {
     setPlace({ at: 'studio', key: ++keys })
   }, [])
 
-  // the curtain only opens on something worth seeing; a failure is explained in front of it
-  useEffect(() => useStudio.subscribe((now, before) => now.phase === 'ready' && before.phase !== 'ready' && setOpen(true)), [])
+  // the curtain opens on the avatar, or on the reason why there is none and a way on
+  useEffect(() => useStudio.subscribe((now, before) => now.phase !== 'loading' && before.phase === 'loading' && setOpen(true)), [])
 
   const photo = (file: File) => {
     // the studio is needed next, whatever the answers are

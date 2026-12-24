@@ -38,11 +38,13 @@ const QUIET = 1800
 const PICTURE_EVERY = 45_000
 /** Without a graphics card a picture stops the page for seconds. This many times as long passes before the next one. */
 const PICTURE_REST = 60
+/** Milliseconds after which a picture counts as slow. Saving never waits for a second one like it. */
+const SLOW = 5000
 
 export class Saver {
   private timer: ReturnType<typeof setTimeout> | undefined
   private running: Promise<boolean> | null = null
-  private picture: { id: string; next: number; blob: Blob | null } | null = null
+  private picture: { id: string; next: number; slow: boolean; blob: Blob | null } | null = null
   private readonly stop: (() => void)[] = []
 
   constructor(
@@ -79,11 +81,11 @@ export class Saver {
     const { id, spec, scan, hair } = this.store.getState()
     const old = this.picture
     const session = this.session()
-    if (session && (fresh || old?.id !== id || Date.now() > old.next)) {
+    if (session && (old?.id !== id || (fresh && !old.slow) || Date.now() > old.next)) {
       const from = Date.now()
-      const blob = await session.still({ width: 240, height: 320, exposures: 6 }).catch(() => old?.blob ?? null)
+      const blob = await session.still({ width: 240, height: 320, exposures: old?.slow || session.stage.quality === 'low' ? 1 : 6 }).catch(() => old?.blob ?? null)
       const now = Date.now()
-      this.picture = { id, next: now + Math.max(PICTURE_EVERY, (now - from) * PICTURE_REST), blob }
+      this.picture = { id, next: now + Math.max(PICTURE_EVERY, (now - from) * PICTURE_REST), slow: now - from > SLOW, blob }
     }
     return { id, spec, scan, hair: { ...hair }, thumbnail: this.picture?.id === id ? this.picture.blob : null }
   }

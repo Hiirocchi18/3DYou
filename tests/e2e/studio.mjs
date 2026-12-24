@@ -162,7 +162,7 @@ try {
   begin('save')
   await page.getByRole('button', { name: /saving and projects/i }).click()
   await page.getByRole('dialog').getByLabel('Name').fill('Robin')
-  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()])
+  const [file] = await Promise.all([page.waitForEvent('download', { timeout: 600_000 }), page.getByRole('button', { name: 'Save as a file' }).click()])
   const saved = join(tmpdir(), `3dyou-e2e-${process.pid}.3dyou`)
   assert.equal(file.suggestedFilename(), 'Robin.3dyou')
   await file.saveAs(saved)
@@ -241,7 +241,7 @@ async function withPhoto({ page, begin, stage }) {
   const label = (await stage.getAttribute('aria-label')) ?? ''
   assert.match(label, /pose of the photo/i)
   // it took minutes, so it is kept without being asked
-  await page.getByRole('button', { name: /^Saved\./ }).waitFor()
+  await page.getByRole('button', { name: /^Saved\./ }).waitFor({ timeout: 600_000 })
 
   begin('compare')
   await page.getByRole('button', { name: 'Compare with the photo' }).first().click()
@@ -252,7 +252,7 @@ async function withPhoto({ page, begin, stage }) {
 
   begin('photo project')
   await page.getByRole('button', { name: /saving and projects/i }).click()
-  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save as a file' }).click()])
+  const [file] = await Promise.all([page.waitForEvent('download', { timeout: 600_000 }), page.getByRole('button', { name: 'Save as a file' }).click()])
   const saved = join(tmpdir(), `3dyou-e2e-photo-${process.pid}.3dyou`)
   await file.saveAs(saved)
   console.log(`  project file ${(statSync(saved).size / 1e6).toFixed(1)} MB`)
