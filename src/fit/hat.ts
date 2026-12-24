@@ -64,6 +64,10 @@ const GAP: Record<HatKind, [number, number]> = { knit: [6 * MM, 13 * MM], cap: [
 const LEAST = 3 * MM
 /** Thickness of cloth, felt or straw. */
 const THICK: Record<HatKind, number> = { knit: 3.6 * MM, cap: 1.8 * MM, brim: 2.4 * MM }
+/** Room between the skin and the inside of the cloth at its edge, and the angle above the edge over which the crown takes its own shape. */
+const [SNUG, SNUG_BELOW] = [1.2 * MM, 16 * DEG]
+/** Lowest and highest place of the edge at the back of the head. */
+const NAPE = [-15 * DEG, 4 * DEG]
 /** What stands out this far from the skull below the crown is a brim or a peak. */
 const STANDS_OUT = 30 * MM
 /** Rows of the crown, and of a brim. */
@@ -301,13 +305,21 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
   const [columns, levels] = [96, 40]
   const more = new Float32Array(columns * levels).fill(1)
   const cell = (a: number, e: number): [number, number] => [((a / (2 * Math.PI)) * columns + 2 * columns) % columns, clamp(((e - LOW) / (Math.PI / 2 - LOW)) * (levels - 1), 0, levels - 1.001)]
-  const radius = (a: number, e: number, dir: Vec3) => {
+  /** The crown as the outline wants it, however the cloth lies further below. */
+  const free = (a: number, e: number, dir: Vec3) => {
     const [u, v] = cell(a, e)
     const [i, j] = [Math.floor(u), Math.floor(v)]
     const [s, t] = [u - i, v - j]
     const at = (y: number, x: number) => more[y * columns + (x % columns)]
     const k = (at(j, i) * (1 - s) + at(j, i + 1) * s) * (1 - t) + (at(j + 1, i) * (1 - s) + at(j + 1, i + 1) * s) * t
     return Math.max(skull(dir) + LEAST, base(a, e, dir) * k)
+  }
+  const radius = (a: number, e: number, dir: Vec3) => {
+    const full = free(a, e, dir)
+    if (kind === 'brim') return full
+    // the outline pulls the whole crown outwards, but cloth ends on the skin: only beside the head the photo shows how far off
+    const facing = Math.abs(dir[0] * towards[0] + dir[1] * towards[1] + dir[2] * towards[2])
+    return lerp(full, Math.min(full, skull(dir) + SNUG + THICK[kind]), smoothstep(0.1, 0.5, facing) * (1 - smoothstep(0, SNUG_BELOW, e - edgeAt(a))))
   }
   const edgeAt = (a: number) => {
     const u = ((a / (2 * Math.PI)) * AROUND + 2 * AROUND) % AROUND
@@ -330,7 +342,7 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
   }
   const follow = (rounds: number) => {
     for (let round = 0; round < rounds; round++) {
-      reachOf(rings(frame, radius, edgeAt, 24, 96), cx, cy, now)
+      reachOf(rings(frame, free, edgeAt, 24, 96), cx, cy, now)
       const ratio = new Float32Array(BINS).fill(1)
       const weight = new Float32Array(BINS)
       for (let b = 0; b < BINS; b++) {
@@ -341,23 +353,27 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
         ratio[b] = clamp(k, 0.75, 1.6)
         weight[b] = 1
       }
-      const smooth = around(ratio, weight, 1.6, 1, 0.05)
+      const smooth = around(ratio, weight, kind === 'knit' ? 3 : 1.6, 1, 0.05)
       const change = new Float32Array(columns * levels)
       const q = [0, 0]
       for (let j = 0; j < levels; j++)
         for (let i = 0; i < columns; i++) {
           const [a, e] = [(i / columns) * 2 * Math.PI, LOW + (j / (levels - 1)) * (Math.PI / 2 - LOW)]
           const dir = along(frame, a, e)
-          point(dir, radius(a, e, dir), q)
+          point(dir, free(a, e, dir), q)
           const r = Math.hypot(q[0] - cx, q[1] - cy)
           const b = ((Math.atan2(cy - q[1], q[0] - cx) / (2 * Math.PI)) * BINS + BINS) % BINS
           const [f, g] = [Math.floor(b), b - Math.floor(b)]
           const k = lerp(smooth[f % BINS], smooth[(f + 1) % BINS], g)
           const share = clamp(r / Math.max(1, lerp(now[f % BINS], now[(f + 1) % BINS], g)), 0, 1) ** 2
-          change[j * columns + i] = 1 + (k - 1) * share
+          // the lower part of the far side does not make the outline: there the cloth just lies on the head
+          const far = smoothstep(-0.15, -0.6, dir[0] * towards[0] + dir[1] * towards[1] + dir[2] * towards[2]) * smoothstep(40 * DEG, 10 * DEG, e)
+          change[j * columns + i] = 1 + (k - 1) * share * (1 - far)
         }
       blur(change, columns, levels, 2)
-      for (let i = 0; i < more.length; i++) more[i] *= change[i]
+      for (let i = 0; i < more.length; i++) more[i] = clamp(more[i] * change[i], 0.8, 1.35)
+      // soft cloth has no ledges
+      if (kind === 'knit') blur(more, columns, levels, 3)
     }
   }
 
@@ -403,7 +419,12 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
     if (!x) return
     const line = Float32Array.from({ length: AROUND }, (_, i) => terms((i / AROUND) * 2 * Math.PI).reduce((sum, t, k) => sum + t * x[k], 0))
     const rest = around(seen.map((v, i) => v - line[i]), weight, 3, 0, 0.6)
-    low = line.map((v, i) => clamp(v + rest[i], -45 * DEG, 60 * DEG))
+    low = line.map((v, i) => {
+      const edge = clamp(v + rest[i], -45 * DEG, 60 * DEG)
+      // a hat ends at the nape, however steeply its edge falls beside the face
+      const behind = smoothstep(95 * DEG, 145 * DEG, Math.min(i, AROUND - i) / AROUND * 2 * Math.PI) * (1 - Math.min(1, weight[i] * 2))
+      return lerp(edge, clamp(edge, NAPE[0], NAPE[1]), behind)
+    })
   }
 
   if (kind === 'brim') follow(5)
