@@ -8,8 +8,8 @@ import { projectPoints, type PhotoCamera } from '@/core/raster'
 import type { ClothFit } from '@/fit/cloth'
 import type { MeasuredSurface } from '@/fit/surface'
 import { Patch, unpose } from '@/fit/patch'
-import { FOOT_L, shellOf } from '@/fit/shell'
-import { closeHem, fitSkirt, hull, type SkirtFit } from '@/fit/skirt'
+import { FOOT_L, LEG_L, shellOf } from '@/fit/shell'
+import { closeHem, fitSkirt, hull, over, type SkirtFit } from '@/fit/skirt'
 import type { Worn } from '@/fit/worn'
 
 const SIZE = 256
@@ -113,5 +113,19 @@ describe('a skirt', () => {
       const u = [0, 1, 2].map((k) => uv[corners[t * 3 + k] * 2])
       expect(Math.max(...u) - Math.min(...u)).toBeLessThan(0.08)
     }
+  })
+})
+
+describe('a leg that is further forward than at rest', () => {
+  it('lifts the skirt instead of coming through it', () => {
+    // the thigh is a flat wall at z = 0 facing the camera (towards -z), and the middle of the cloth lies behind it
+    const body = Float32Array.from([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0])
+    const shell = { triangles: Uint32Array.from([0, 2, 1, 0, 3, 2]), partOf: Uint8Array.from([LEG_L, LEG_L]) }
+    const [columns, rows] = [20, 12]
+    const cloth = new Float32Array(columns * rows * 3)
+    for (let r = 0; r < rows; r++) for (let k = 0; k < columns; k++) cloth.set([k * 0.008, r * 0.008, k > 6 && k < 12 ? 0.02 : -0.03], (r * columns + k) * 3)
+    const out = over(cloth, shell, body, 0, columns)
+    for (let i = 0; i < columns * rows; i++) expect(out[i * 3 + 2]).toBeLessThan(-0.004)
+    expect(out[2]).toBeCloseTo(-0.03, 5)
   })
 })

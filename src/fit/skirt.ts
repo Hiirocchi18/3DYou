@@ -129,7 +129,7 @@ export function fitSkirt(input: SkirtInput): SkirtFit | null {
   const trust: Plane = { ...share, data: share.data.map((s, i) => (worn.carried[i] ? 0 : s * worn.mask.data[i])) }
   const free = net.area.map((a, i) => (i < loop.length ? a * 60 : a * 0.02))
   const settled = settleOn({ camera, outline, signed: signedDistance(worn.mask), triangles, net, bones: skin.bones, weights: skin.weights, hold: free, inside: points.filter((_, i) => i % 3 === 1).map((y) => (y > input.hem ? 1 : 0)) }, minimum(eased), targetOf(cloth.surface, trust, 0.008), [[0.03, 0.12, 0.1], [0.012, 0.09, 0.05], [0.006, 0.06, 0.03]])
-  const shaped = minimum(settled)
+  const shaped = over(minimum(settled), shell, cloth.body, loop.length, columns)
   shaped.set(start.subarray(0, loop.length * 3))
 
   // the part above the hem
@@ -363,7 +363,7 @@ function skinOf(model: BodyModel, rest: Float32Array, points: Float32Array, shel
   // in front it has to rise with a knee, at the back it hangs from the seat
   const between = sides.map((x, k) => {
     const aside = Math.abs((2 * (x - left)) / Math.max(1e-6, right - left) - 1)
-    return deep[k] > middle ? smoothstep(0.95, 0.4, aside) : smoothstep(0.6, 0.2, aside)
+    return deep[k] < middle ? smoothstep(0.95, 0.4, aside) : smoothstep(0.6, 0.2, aside)
   })
   for (let round = 0; round < 12; round++) {
     const next = dense.slice()
@@ -427,6 +427,49 @@ function clear(posed: Float32Array, start: Float32Array, skin: Skin, matrices: F
     flat[i * 3 + 2] = cz + (z / r) * least
   }
   return skinPoints(flat, skin.bones, skin.weights, matrices, new Float32Array(flat.length))
+}
+
+/** Distance in metres up to which cloth that got into a leg is brought out of it again. */
+const INTO = 0.06
+
+/**
+ * The legs of the photo may be further apart or further up than those at rest, where the cloth was kept clear of them. In
+ * the pose of the photo it lies on them too: whatever is inside a leg comes out, and the cloth around it follows.
+ */
+export function over(posed: Float32Array, { triangles, partOf }: Pick<Shell, 'triangles' | 'partOf'>, body: Float32Array, loop: number, columns: number): Float32Array {
+  const list = triangles.filter((_, i) => [LEG_L, LEG_R, TRUNK].includes(partOf[(i / 3) | 0]))
+  const tree = contactTree(body, list)
+  const n = posed.length / 3
+  const out = posed.slice()
+  const rows = (n - loop) / columns
+  for (let round = 0; round < 3; round++) {
+    let push = new Float32Array((n - loop) * 3)
+    let any = false
+    for (let i = loop; i < n; i++) {
+      if (!tree.closest(out[i * 3], out[i * 3 + 1], out[i * 3 + 2], INTO)) continue
+      const deep = 1.5 * ROOM - (tree.dx * tree.nx + tree.dy * tree.ny + tree.dz * tree.nz)
+      if (deep <= 0) continue
+      any = true
+      push.set([tree.nx * deep, tree.ny * deep, tree.nz * deep], (i - loop) * 3)
+    }
+    if (!any) break
+    // a dent would show where only single points move
+    for (let smooth = 0; smooth < 4; smooth++) {
+      const next = push.slice()
+      for (let r = 1; r < rows; r++)
+        for (let k = 0; k < columns; k++) {
+          const around = [r * columns + ((k + 1) % columns), r * columns + ((k + columns - 1) % columns), (r - 1) * columns + k, Math.min(rows - 1, r + 1) * columns + k]
+          const o = r * columns + k
+          for (let c = 0; c < 3; c++) {
+            const mean = around.reduce((sum, j) => sum + push[j * 3 + c], 0) / 4
+            if (Math.abs(mean) > Math.abs(push[o * 3 + c])) next[o * 3 + c] = mean
+          }
+        }
+      push = next
+    }
+    for (let i = loop; i < n; i++) for (let c = 0; c < 3; c++) out[i * 3 + c] += push[(i - loop) * 3 + c]
+  }
+  return out
 }
 
 /** Row of the hem per column, as a fraction: measured where the photo shows it, and closed evenly around the back. */

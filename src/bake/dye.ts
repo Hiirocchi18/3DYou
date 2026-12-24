@@ -362,8 +362,15 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
     })
     for (const [a, list] of facing) {
       const [h, n] = [...list].filter(([g]) => g).sort((x, y) => y[1] - x[1])[0] ?? [0, 0]
-      const [low, high] = [toneOf(h), toneOf(a)]
-      if (h && h !== find(a) && n > MIRRORED * size[a] && size[h] > size[a] && low.every((v, k) => high[k] > v + 0.1)) root[a] = h
+      const [low, high, now] = [toneOf(h), toneOf(a), toneOf(find(a))]
+      const seen = size[a] - (list.get(0) ?? 0)
+      const far = (tone: ArrayLike<number>) => Math.hypot(...high.map((v, k) => v - tone[k]))
+      if (!(h && h !== find(a) && n > MIRRORED * seen && seen > 0.15 * size[a] && size[h] > size[a] && (low.every((v, k) => high[k] > v + 0.1) || far(low) < far(now)))) continue
+      // the shirt that was thought to be the same goes on without it
+      const others = root.map((_, g) => g).filter((g) => g !== a && find(g) === a)
+      const heir = others.reduce((best, g) => (size[g] > size[best] ? g : best), others[0] ?? a)
+      for (const g of others) root[g] = heir
+      root[a] = find(h)
     }
   })
   sumUp()
@@ -386,8 +393,8 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
   return areas.ids.map((ids) => ids && ids.map((g) => out[g]))
 }
 
-/** Share of an area that has to face another cloth on the other side of the trunk. */
-const MIRRORED = 0.4
+/** Share of the visible other side of the trunk that has to be another cloth. */
+const MIRRORED = 0.6
 /** Share of a garment from which on the rest of it is judged by its largest cloth. */
 const PLAIN = 0.55
 /** Width in cells of an area that is no stripe, and of one that is wide enough to be the shadow of an arm. */
