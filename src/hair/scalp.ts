@@ -67,6 +67,16 @@ export function aboveHairline(x: number, y: number, z: number, recede = 0): numb
   return y - curve(HAIRLINE, az) - recede * (0.07 + 0.2 * temples) * (az < 75 ? 1 : 0)
 }
 
+/** Metres that hair may stand off the scalp and still count as lying on it. */
+const CLOSE = 0.02
+
+/** Whether a point of hair lies on the scalp well inside the hairline. It stays there even where the head in the photo is narrower. `q` is scratch. */
+export function onScalp(head: { place: (x: number, y: number, z: number, out: Vec3) => number }, field: { at: (x: number, y: number, z: number) => number }, x: number, y: number, z: number, q: Vec3): boolean {
+  if (field.at(x, y, z) > CLOSE) return false
+  const l = head.place(x, y, z, q) || 1
+  return q[1] > 0 && aboveHairline(q[0] / l, q[1] / l, q[2] / l) > 0.25
+}
+
 /** Share of its length that a short hair keeps: from the ears back a cut gets shorter towards the hairline instead of ending like a cap. */
 export function taper(x: number, y: number, z: number): number {
   const behind = smoothstep(80, 110, Math.abs(Math.atan2(x, z)) * (180 / Math.PI))

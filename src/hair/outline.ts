@@ -16,7 +16,7 @@ import { POINTS, shorten } from './strands'
 
 /** Metres that hair may come out, and most that it is moved. */
 const OUT = 0.003
-const MOST = 0.03
+const MOST = 0.018
 /** Shortest piece of a strand that is worth keeping, in metres. It still covers the scalp. */
 const LEAST = 0.015
 
@@ -104,15 +104,16 @@ export function keepOutline({ views, input }: Scene, hair: Pick<Strands, 'count'
       continue
     }
     for (let round = 0; round < 3; round++) for (let i = 3; i < row; i++) move[i] = (move[i - 3] + 2 * move[i] + move[i + 3 < row ? i + 3 : i]) / 4
-    let free = 1
+    // only an end that stays outside is cut: most strands that leave the hair come back into it further down
+    let last = 0
     along = 0
     for (let i = 1; i < POINTS; i++) {
       const a = o + i * 3
       for (let c = 0; c < 3; c++) shown[a + c] += move[i * 3 + c]
       reach(i)
-      if (free < 1 || positions[a + 1] > levels.head) continue
-      if (outside(shown[a], shown[a + 1], shown[a + 2], nearer(i)) > OUT * 1.5) free = (i - 0.7) / (POINTS - 1)
+      if (positions[a + 1] > levels.head || outside(shown[a], shown[a + 1], shown[a + 2], nearer(i)) <= OUT * 1.5) last = i
     }
+    const free = Math.min(1, (last + 0.3) / (POINTS - 1))
     if (free * along < LEAST) continue
     const own = shown.slice(o, o + row)
     shorten(own, POINTS, free)

@@ -10,7 +10,7 @@ import type { Vec3 } from '@/core/vec'
 import { beforeEar } from './besideFace'
 import type { Growth, Scene } from './fromPhoto'
 import type { Hairline } from './hairline'
-import { hash, taper, type Random, type Roots } from './scalp'
+import { hash, onScalp, taper, type Random, type Roots } from './scalp'
 import { POINTS, shorten, shuffled, strandLength } from './strands'
 
 /** Share of the hairs that may fly over the outline, and how far. */
@@ -269,6 +269,7 @@ function bareFrom({ views, grain, head, field }: Scene, positions: Float32Array,
       const pixel = view === views[0] ? grain : d / view.camera.focal
       if (samplePlane(view.mask, px[0], px[1]) < 0.3 && samplePlane(view.edge, px[0], px[1]) * pixel < -far) {
         // where the head itself is a little wider than in the photo its hair stays
+        if (onScalp(head, field, x, y, z, q)) break
         if (front > 0 || field.at(x, y, z) > 0.02 || head.place(x, y, z, q) > 1.6 || q[1] < 0) return (i - 0.5) / (POINTS - 1)
       }
       break

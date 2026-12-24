@@ -8,7 +8,7 @@ import type { Vec3 } from '@/core/vec'
 import type { Scene } from './fromPhoto'
 import type { Cut } from './photoCut'
 import type { PhotoHair } from './photoView'
-import { aboveHairline, type Random, type Roots } from './scalp'
+import { aboveHairline, onScalp, type Random, type Roots } from './scalp'
 import { POINTS, shuffled } from './strands'
 
 /** Most steps of one way; a strand from a hair pixel has two. */
@@ -42,7 +42,7 @@ export function trim(scene: Scene, line: Float32Array, count: number, long: bool
       const d = view.project(x, y, z, px)
       if (!view.covers(px[0], px[1])) continue
       const front = view.nearest(view.front, px[0], px[1])
-      if (samplePlane(view.mask, px[0], px[1]) < 0.2 && samplePlane(view.edge, px[0], px[1]) < (front <= 0 ? -9 : -2.5) && (front <= 0 || front > d - 0.004)) {
+      if (samplePlane(view.mask, px[0], px[1]) < 0.2 && samplePlane(view.edge, px[0], px[1]) < (front <= 0 ? -9 : -2.5) && (front <= 0 || front > d - 0.004) && !onScalp(head, field, x, y, z, q)) {
         if (!bare) last = i
         bare += step
         gone += step

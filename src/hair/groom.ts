@@ -251,8 +251,10 @@ export interface GroomJob {
 /** Metres along the strands whose colours are compared with each other. */
 const REACH = 0.03
 /** Shares of the contrast of the photo that belong to the hair itself, from strand to strand and across the head. The rest was light. */
-const OWN = 0.6
+const OWN = 0.75
 const BROAD = 0.12
+/** Strength of the usual hue. The surface of hair mirrors white light, which takes some of the hue away again in the studio. */
+const RICH = 1.3
 /** Metres over which light changes across the hair. */
 const WIDTH = 0.03
 
@@ -280,10 +282,12 @@ function ownColors(points: Float32Array, colors: Uint8Array, behind: Uint8Array,
   // light hair in the shade takes the colour of what is around it, while the brightest parts of dark hair mirror the sky
   const blond = smoothstep(0.04, 0.14, middle)
   const sure = middle * 0.6 * blond
-  const hue = shares.map((list) => (list.length ? percentile(list.filter((_, i) => lights[i] >= sure), 0.5) : 1)) as Vec3
+  const hue = shares.map((list) => (list.length ? percentile(list.filter((_, i) => lights[i] >= sure), 0.5) ** (photo ? RICH : 1) : 1)) as Vec3
+  const bright = 0.2126 * hue[0] + 0.7152 * hue[1] + 0.0722 * hue[2]
+  for (let c = 0; c < 3; c++) hue[c] /= bright
   let last = 0
   // thin bins at the longest tips follow the hair before them
-  const usual = Array.from(lists, (list) => (last = list && (list.length > 60 || !last) ? percentile(list, 0.5 + 0.06 * blond) : last))
+  const usual = Array.from(lists, (list) => (last = list && (list.length > 60 || !last) ? percentile(list, 0.5 - 0.06 * blond) : last))
   const goals = new Float32Array(total)
   const around = photo ? broadLight(points, total, (i) => Math.log(Math.max(0.0008, light(i)))) : goals
   for (let i = 0; i < total; i++) {
