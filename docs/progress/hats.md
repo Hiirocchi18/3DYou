@@ -5,4 +5,15 @@ Beanies, caps and hats with a brim that the photo shows on the head become a gar
 **Works:** `src/photo/hat.ts` finds them (straw hat 501, felt hat 503; none of the 19 people without a hat gets one). The class network calls a hat
 background, thing or cloth; the matte still counts it as person. So the place decides: on the head above the brows, no skin, no hair.
 
-**In the middle of:** the shape (`src/fit/hat.ts`), then colours (`src/bake/hat.ts`), then `src/scan/build.ts`.
+The shape (`src/fit/hat.ts`): a crown over the skull and, for caps and hats, a brim, placed by a dozen numbers (tilt, height, width, droop) so that the
+outline in the photo's camera is that of the photo; then every direction gives way to the outline. `src/bake/hat.ts` colours it: what the photo shows,
+mirrored ring by ring to the far side, shade of more than a centimetre goes into the light. `src/bake/hatOn.ts`: the hair builder gets a photo without the hat,
+with short hair where the scalp below it is, and `pressHair` keeps all strands under the cloth. `src/scan/build.ts` only calls these.
+
+**In the middle of:** first whole scans (501, 503) and their pictures.
+
+**Good to know**
+
+- The head view of a face in profile can miss most of the head (505): the square comes from `headOf` in `photo/vision.ts`.
+- When the face fills the whole photo (502), the matte takes a dark beanie for background, and no hat is found.
+- Reading a photo needs 4 GB of memory; it crashes the browser when others are at work.

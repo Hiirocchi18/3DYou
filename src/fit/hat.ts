@@ -171,7 +171,7 @@ function outlineOf({ mask, person }: HatSight, cx: number, cy: number): Outline 
       if (samplePlane(person, x, y) > 0.5) body = r
     }
     if (last > edge - 3) (reach[b] = last, ends[b] = 0)
-    else if (!last) (reach[b] = body, ends[b] = body < edge - 3 ? 3 : 0)
+    else if (!last) (reach[b] = body < edge - 3 ? body : 0, ends[b] = body < edge - 3 ? 3 : 0)
     else {
       // just beyond the hat: background, or hair, a shoulder, a hand
       let beside = 0
@@ -202,6 +202,14 @@ function reachOf(lines: ArrayLike<number>[], cx: number, cy: number, out: Float3
         out[k] = Math.max(out[k], lerp(ra, rb, turn ? (b - from) / turn : 0))
       }
     }
+}
+
+/** The same lines across: from every line to the next at the same place. A ring that is seen from its side covers no direction by itself. */
+function withRibs(lines: number[][]): number[][] {
+  const count = Math.min(...lines.map((l) => l.length))
+  const ribs: number[][] = []
+  for (let i = 0; i < count; i += 2) ribs.push(lines.flatMap((l) => [l[i], l[i + 1]]))
+  return [...lines, ...ribs]
 }
 
 /** Values around a ring with weights, made smooth; places without weight follow the nearest that have some. */
@@ -248,7 +256,7 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
 
   // the head alone, as wide as cloth would make it
   const rings = (frame: Frame, radius: (a: number, e: number, dir: Vec3) => number, low: (a: number) => number, steps = 14, count = 48) =>
-    Array.from({ length: steps }, (_, j) => {
+    withRibs(Array.from({ length: steps }, (_, j) => {
       const line: number[] = []
       for (let i = 0; i <= count; i++) {
         const a = (i / count) * 2 * Math.PI
@@ -257,22 +265,21 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
         point(dir, radius(a, e, dir), line, i * 2)
       }
       return line
-    })
+    }))
   const plain = tipped(0, 0)
   reachOf(rings(plain, (_a, _e, dir) => skull(dir) + 0.008, () => LOW * 0.7), cx, cy, now)
   // what stands out beside the crown, on either side of the picture
   const beyond = { l: 0, r: 0 }
-  let [known, up] = [0, 0]
+  let known = 0
   for (let b = 0; b < BINS; b++) {
     const angle = (b / BINS) * 360
-    if (outline.ends[b] === 1) known++
-    if (outline.reach[b] && outline.ends[b] !== 3 && angle > 50 && angle < 130) up++
+    if (outline.reach[b] && outline.ends[b] !== 3 && angle > 20 && angle < 160) known++
     if (!outline.reach[b] || outline.ends[b] === 3) continue
     const more = (outline.reach[b] - now[b]) / pixel
     const side = angle > 320 || angle < 40 ? 'r' : angle > 140 && angle < 240 ? 'l' : null
     if (side && more > STANDS_OUT) beyond[side] += 1 / BINS
   }
-  if (known < BINS / 12 && up < BINS / 9) return null
+  if (known < BINS / 8) return null
   const [most, least] = [Math.max(beyond.l, beyond.r), Math.min(beyond.l, beyond.r)]
   const kind: HatKind = least > 0.02 ? 'brim' : most > 0.02 ? 'cap' : 'knit'
   const [gap, crownGap] = GAP[kind]
@@ -307,6 +314,20 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
     const i = Math.floor(u)
     return lerp(low[i % AROUND], low[(i + 1) % AROUND], u - i)
   }
+  /** How far a brim or a peak reaches in the picture, before it follows the outline. */
+  const rim = new Float32Array(BINS)
+  if (brim) {
+    const [line, foot]: number[][] = [[], []]
+    for (let i = 0; i <= AROUND; i++) {
+      const a = (i / AROUND) * 2 * Math.PI
+      const [e, out, d] = [edgeAt(a), brim.wide(a), brim.droop(a)]
+      const [dir, flat] = [along(frame, a, e), along(frame, a, 0)]
+      const r = radius(a, e, dir)
+      point([0, 1, 2].map((c) => dir[c] * r + flat[c] * out * Math.cos(d) + frame[1][c] * out * Math.sin(d)) as Vec3, 1, line, i * 2)
+      point(dir, r, foot, i * 2)
+    }
+    reachOf(withRibs([foot, line]), cx, cy, rim)
+  }
   const follow = (rounds: number) => {
     for (let round = 0; round < rounds; round++) {
       reachOf(rings(frame, radius, edgeAt, 24, 96), cx, cy, now)
@@ -315,8 +336,8 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
       for (let b = 0; b < BINS; b++) {
         if (outline.ends[b] !== 1 || !now[b]) continue
         const k = outline.reach[b] / now[b]
-        // a brim takes over where the outline leaves the crown
-        if (brim && (outline.reach[b] - now[b]) / pixel > 12 * MM) continue
+        // where the rim lies further out than the crown, the outline is that of the rim
+        if (brim && (rim[b] > now[b] || (outline.reach[b] - now[b]) / pixel > 12 * MM)) continue
         ratio[b] = clamp(k, 0.75, 1.6)
         weight[b] = 1
       }
@@ -390,16 +411,15 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
 
   const sheets: HatSheet[] = [crownSheet()]
   if (brim) sheets.push(...flapSheets(brim))
-  const lines = sheets.map(({ positions, rows, there }) => Array.from({ length: rows }, (_, j) => {
+  const lines = sheets.map(({ positions, rows }) => withRibs(Array.from({ length: rows }, (_, j) => {
     const line: number[] = []
     for (let i = 0; i <= AROUND; i++) {
       const v = (j * (AROUND + 1) + i) * 3
-      if (there && !there[v / 3]) continue
       const p: Vec3 = [positions[v] - middle[0], positions[v + 1] - middle[1], positions[v + 2] - middle[2]]
-      point(p, 1, line, line.length)
+      point(p, 1, line, i * 2)
     }
     return line
-  })).flat()
+  }))).flat()
   reachOf(lines, cx, cy, now)
   const misses: number[] = []
   for (let b = 0; b < BINS; b++) if (outline.ends[b] === 1) misses.push((Math.abs(now[b] - outline.reach[b]) / pixel) * 1000)
@@ -460,9 +480,9 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
     }
     const q = [0, 0]
     for (let round = 0; round < 6; round++) {
-      const rim: number[] = []
-      for (let i = 0; i <= AROUND; i++) point(spotAt(i, 1, 0), 1, rim, i * 2)
-      reachOf([...rings(frame, radius, edgeAt, 16, 96), rim], cx, cy, now)
+      const [rim, foot]: number[][] = [[], []]
+      for (let i = 0; i <= AROUND; i++) (point(spotAt(i, 1, 0), 1, rim, i * 2), point(spotAt(i, 0, 0), 1, foot, i * 2))
+      reachOf([...rings(frame, radius, edgeAt, 16, 96), ...withRibs([foot, rim])], cx, cy, now)
       const [want, weight] = [new Float32Array(AROUND), new Float32Array(AROUND)]
       for (let i = 0; i < AROUND; i++) {
         const width = wide(((i % AROUND) / AROUND) * 2 * Math.PI)
@@ -539,7 +559,7 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
       return { x, y: inside > 4 && last < mask.height - 6 ? last : NaN }
     })
     const usual = kind === 'brim' ? [0, 0, 14 * DEG, 0.125, 0.065, 0, 0, 0, 0, 0, 0, 0] : [0, 0, 6 * DEG, 0.122, 0.07, 0, 0, -0.15, 0, 0, 0, 0]
-    const faith = kind === 'brim' ? [0.35, 0.2, 0.2, 0.02, 0.09, 0.03, 0.03, 0.35, 0.35, 0.35, 0.3, 1e-3] : [0.25, 0.15, 0.12, 0.014, 0.016, 1e-3, 1e-3, 0.25, 1e-3, 1e-3, 1e-3, 0.25]
+    const faith = kind === 'brim' ? [0.2, 0.12, 0.12, 0.012, 0.09, 0.015, 0.012, 0.4, 0.3, 0.12, 0.25, 1e-3] : [0.25, 0.15, 0.12, 0.014, 0.016, 1e-3, 1e-3, 0.25, 1e-3, 1e-3, 1e-3, 0.25]
     const lines: number[][] = []
     const model = new Float32Array(BINS)
     const count = BINS + COLUMNS + 12
@@ -549,6 +569,7 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
       lines.length = 0
       lines.push(...rings(frame, base, () => edge, 7, N))
       const lowest = new Float32Array(COLUMNS).fill(-1)
+      const flap: number[][] = []
       for (const s of [0, 0.5, 1]) {
         const line: number[] = []
         for (let i = 0; i <= N; i++) {
@@ -568,8 +589,9 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
             lowest[k] = Math.max(lowest[k], lerp(y0, y1, (u - x0) / (x1 - x0)))
           }
         }
-        lines.push(line)
+        flap.push(line)
       }
+      lines.push(...withRibs(flap))
       reachOf(lines, cx, cy, model)
       const robust = (d: number) => Math.sign(d) * Math.min(Math.abs(d), Math.sqrt(Math.abs(d) * 0.02))
       for (let b = 0; b < BINS; b++) {
@@ -579,11 +601,11 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
       for (let k = 0; k < COLUMNS; k++) out[BINS + k] = lowest[k] < 0 || Number.isNaN(lower[k].y) ? 0 : robust((lowest[k] - lower[k].y) / pixel) / 0.003
       for (let k = 0; k < 12; k++) out[BINS + COLUMNS + k] = (x[k] - start[k]) / faith[k]
     }
-    const lower0 = [-0.5, -0.45, -25 * DEG, 0.095, 0.02, -0.08, -0.08, -1.1, -0.9, -0.9, -0.7, -Math.PI * 1.5]
-    const upper0 = [1.25, 0.45, 50 * DEG, 0.17, 0.3, 0.08, 0.08, 1.1, 0.9, 0.9, 0.7, Math.PI * 1.5]
+    const lower0 = [-0.5, -0.45, -15 * DEG, 0.095, 0.02, -0.08, -0.08, -1.1, -0.9, -0.9, -0.7, -Math.PI * 1.5]
+    const upper0 = [1, 0.45, 50 * DEG, 0.17, 0.3, 0.08, 0.08, 1.1, 0.9, 0.9, 0.7, Math.PI * 1.5]
     // the peak points forwards or backwards, whichever of both lies on its side of the picture
     const leftwards = m[8] * side
-    const starts = kind === 'brim' ? [-0.15, 0.2, 0.55, 0.9].map((pitch) => ({ ...usual, [PITCH]: pitch })) : [{ ...usual, [YAW]: leftwards > 0 ? 0 : Math.PI }]
+    const starts = kind === 'brim' ? [-0.15, 0.15, 0.45].map((pitch) => ({ ...usual, [PITCH]: pitch })) : [{ ...usual, [YAW]: leftwards > 0 ? 0 : Math.PI }]
     const tries = starts.map((s) => {
       const start = Array.from({ length: 12 }, (_, i) => (s as Record<number, number>)[i])
       const own = usual.slice()

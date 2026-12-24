@@ -156,9 +156,9 @@ function whole(mask: Plane, { matte, classes, size }: View, { down, tall, x: fx,
   return soft
 }
 
-/** How much of the hat covers each pixel of the detail image, so many millimetres beyond its edge. */
+/** How much of the hat covers each pixel of the detail image, so many millimetres beyond its edge, or inside of it below zero. */
 export function hatCover({ mask, view: { crop, size }, unit }: Hat, detail: Omit<Detail, 'image'>, beyond = 2): Cover {
-  const wide = beyond > 0 ? morph(mask, Math.max(0.5, unit * beyond)) : mask
+  const wide = beyond > 0 ? morph(mask, Math.max(0.5, unit * beyond)) : beyond < 0 ? shrink(mask, Math.max(0.5, -unit * beyond)) : mask
   const k = size / (2 * crop.half)
   return (x, y) => {
     const [u, v] = [(x / detail.scale + detail.x - crop.cx + crop.half) * k, (y / detail.scale + detail.y - crop.cy + crop.half) * k]
@@ -167,17 +167,8 @@ export function hatCover({ mask, view: { crop, size }, unit }: Hat, detail: Omit
 }
 
 /** The same view with the hat as a part of the hair: it hides the head as hair does, and stands off it as far. */
-export function hatAsHair(view: View, hat: Hat): View {
-  return relabel(view, hat, 'hair', false)
-}
-
-/** The same view without the hat. */
-export function withoutHat(view: View, hat: Hat): View {
-  return relabel(view, hat, 'background', true)
-}
-
-function relabel(view: View, { mask, view: from }: Hat, to: 'hair' | 'background', cut: boolean): View {
-  const { size, crop, classes, matte } = view
+export function hatAsHair(view: View, { mask, view: from }: Hat): View {
+  const { size, crop, classes } = view
   const scale = from.size / (2 * from.crop.half)
   const share = new Float32Array(size * size)
   for (let y = 0; y < size; y++)
@@ -187,9 +178,9 @@ function relabel(view: View, { mask, view: from }: Hat, to: 'hair' | 'background
       if (u >= 0 && v >= 0 && u <= from.size && v <= from.size) share[y * size + x] = samplePlane(mask, u, v)
     }
   const names = ['background', 'hair', 'bodySkin', 'faceSkin', 'clothes', 'other'] as const
-  const out = Object.fromEntries(names.map((name) => [name, { ...classes[name], data: classes[name].data.map((v, i) => v * (1 - share[i]) + (name === to ? share[i] : 0)) }])) as unknown as View['classes']
-  return { ...view, classes: out, matte: cut ? { ...matte, data: matte.data.map((v, i) => v * (1 - share[i])) } : matte }
+  const out = Object.fromEntries(names.map((name) => [name, { ...classes[name], data: classes[name].data.map((v, i) => v * (1 - share[i]) + (name === 'hair' ? share[i] : 0)) }])) as unknown as View['classes']
+  return { ...view, classes: out }
 }
 
-/** A reading in which both views see the hat in the same way. */
-export const inViews = (reading: Reading, change: (view: View) => View): Reading => ({ ...reading, body: change(reading.body), head: change(reading.head) })
+/** A reading whose views take the hat for hair. */
+export const readAsHair = (reading: Reading, hat: Hat): Reading => ({ ...reading, body: hatAsHair(reading.body, hat), head: hatAsHair(reading.head, hat) })
