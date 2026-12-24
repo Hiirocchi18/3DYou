@@ -83,3 +83,12 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 - Dec 24, 13:45 UTC — Black fingers on left hands are gone. The skin's map has a corner that belongs to the inside of the mouth and is kept
   dark; the rectangle also held the tips of the left hand's fingers. `MOUTH_MAP` in `src/render/mouthLight.ts` now has a step that leaves
   them out, and a test looks at every vertex (`tests/render/mouth.test.ts`).
+- Dec 24, 14:00 UTC — Both feet stand on one floor. Each foot was found by itself, so one could stand up to 7 cm above the other.
+  `src/fit/ground.ts` tilts and rolls the floor a little and moves each foot along the camera's line of sight until both stand on it
+  (`levelFloor`); a foot that is really raised (058) stays raised. The world of a scan stands on the lowest point of its shoes or bare
+  feet (`shoesOn`, `placeInWorld` in `src/scan/frame.ts`). Before: 0.9 to 6.8 cm apart on 12 people, now 0 to 4 mm on the ones rebuilt so
+  far (125, 145). `tools/lab/{floor,soles}.ts` measure it. Tests: `tests/fit/ground.test.ts`.
+- The close view of the head fades out into the view of the whole person over 12 % of its side (`Shot.read` in `src/bake/shot.ts`,
+  `skinTrust` in `src/fit/skin.ts`): its border was a straight line across arms, chest and coats. Pictures follow with the next rebuild.
+- Dec 24, 14:03 UTC — Legs and feet outside the photo get plain jeans and sneakers from the wardrobe instead of staying bare
+  (`firstOutfit` in `src/scan/outfit.ts`, test beside it).
