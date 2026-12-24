@@ -10,6 +10,7 @@
 import type { PhotoHairInput, Strands } from '@/avatar/types'
 import { clamp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
+import { behindBody } from './behindBody'
 import { besideFace, hangBack } from './besideFace'
 import { BodyField } from './field'
 import { finish } from './finish'
@@ -114,8 +115,9 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
     return orderStrands(hair, shuffled(count))
   }
   hair.positions = restStrands(hairLevels(input.model, input.rest), hair.positions, POINTS, input.matrices)
-  despike(hair.positions, POINTS)
   const settled = BodyField.build(input.model, input.rest)
+  if (!head.cropped) behindBody(scene, positions, hair.positions, settled)
+  despike(hair.positions, POINTS)
   const nape = input.model.joints(input.rest).neck_01[1]
   for (let i = 0; i < hair.positions.length; i += 3) if ((i / 3) % POINTS) settled[hair.positions[i + 1] < nape ? 'pushBack' : 'push'](hair.positions, i, head.cropped ? 0.0004 : 0.0015)
   return orderStrands(hair, shuffled(count))
@@ -248,7 +250,9 @@ function roped(scene: Scene, guides: Float32Array, rootOf: number[], texture: Te
   const tags = Uint16Array.from({ length: count * 3 }, (_, i) => Math.floor(i / 3))
   const shown = bundle(guides, tags, rope, field, random(seed), { lengths })
   const settled = BodyField.build(input.model, input.rest)
-  const rest = bundle(restStrands(hairLevels(input.model, input.rest), guides, POINTS, input.matrices), tags, rope, settled, random(seed), { lengths })
+  const hung = restStrands(hairLevels(input.model, input.rest), guides, POINTS, input.matrices)
+  behindBody(scene, guides, hung, settled)
+  const rest = bundle(hung, tags, rope, settled, random(seed), { lengths })
   const of = Int32Array.from({ length: shown.count }, (_, s) => shown.roots[s * 3])
   return { positions: shown.positions, rest: rest.positions, radii: shown.radii, root: of.map((g) => rootOf[g]), lock: of, edge: new Float32Array(shown.count) }
 }

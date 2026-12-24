@@ -1,9 +1,12 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { BONE, makeRig, restPose, skinMatrices, solvePose } from '@/body/skeleton'
+import { readPack } from '@/core/pack'
 import { qAxis } from '@/core/vec'
 import { HairSim } from '@/hair/sim'
-import { hairLevels } from '@/hair/skin'
+import { HAIR_BONES, hairLevels, hairWeights } from '@/hair/skin'
 import { POINTS } from '@/hair/strands'
+import { decodeClip, sampleClip, type ClipData } from '@/motion/clip'
 import { bed, model, scalp, styleStrands } from './setup'
 
 const rig = makeRig(model.joints(scalp.average))
@@ -13,13 +16,35 @@ const skinAt = (degrees: number): Float32Array => {
   return skinMatrices(rig, solvePose(rig, pose))
 }
 
-async function sim(id: string): Promise<HairSim> {
+async function guidesOf(id: string): Promise<Float32Array> {
   const strands = await styleStrands(id)
   const row = POINTS * 3
   const step = Math.floor(strands.count / 60)
   const guides = new Float32Array(60 * row)
   for (let g = 0; g < 60; g++) guides.set(strands.positions.subarray(g * step * row, (g * step + 1) * row), g * row)
-  return new HairSim(guides, hairLevels(model, scalp.average), bed.field)
+  return guides
+}
+const levels = hairLevels(model, scalp.average)
+const sim = async (id: string): Promise<HairSim> => new HairSim(await guidesOf(id), levels, bed.field)
+
+/** Share of the points of the hair in the body, where the upper back has carried it. */
+function inside(guides: Float32Array, offsets: Float32Array, skin: Float32Array): number {
+  const w = [1, 0, 0]
+  const m = BONE.spine_03 * 16
+  let along = 0
+  let deep = 0
+  let all = 0
+  for (let i = 0; i < guides.length / 3; i++) {
+    const p = [0, 1, 2].map((c) => guides[i * 3 + c])
+    along = i % POINTS ? along + Math.hypot(...p.map((v, c) => v - guides[i * 3 - 3 + c])) : 0
+    hairWeights(levels, p[1], along, w)
+    if (w[2] < 0.9) continue
+    const world = [0, 1, 2].map((r) => offsets[i * 4 + r] + HAIR_BONES.reduce((sum, bone, b) => sum + w[b] * (skin[bone * 16 + r] * p[0] + skin[bone * 16 + 4 + r] * p[1] + skin[bone * 16 + 8 + r] * p[2] + skin[bone * 16 + 12 + r]), 0) - skin[m + 12 + r])
+    const [x, y, z] = [0, 4, 8].map((c) => skin[m + c] * world[0] + skin[m + c + 1] * world[1] + skin[m + c + 2] * world[2])
+    all++
+    if (bed.field.at(x, y, z) < -0.004) deep++
+  }
+  return deep / all
 }
 
 describe('hair in motion', () => {
@@ -54,5 +79,39 @@ describe('hair in motion', () => {
     hair.update(3, skinAt(55))
     expect(hair.offsets.every(Number.isFinite)).toBe(true)
     expect(Math.max(...hair.offsets.map(Math.abs))).toBeLessThan(0.3)
+  })
+
+  it('swings softly in a walk, without a jump from frame to frame', async () => {
+    const hair = await sim('sleek-long')
+    const clip = decodeClip(await readPack<ClipData>(new Uint8Array(readFileSync('public/assets/motion/clip-walk.pack'))))
+    const pose = restPose(rig)
+    const before = new Float32Array(hair.offsets.length)
+    const speed = new Float32Array(hair.offsets.length)
+    let jump = 0
+    let far = 0
+    for (let f = 0; f < 200; f++) {
+      const skin = skinMatrices(rig, solvePose(rig, sampleClip(clip, (f / 60) % clip.duration, pose)))
+      hair.update(1 / 60, skin)
+      hair.offsets.forEach((v, i) => {
+        // the first frames start from rest
+        if (f > 5) jump = Math.max(jump, Math.abs(v - before[i] - speed[i]))
+        speed[i] = v - before[i]
+        before[i] = v
+        far = Math.max(far, Math.abs(v))
+      })
+    }
+    // tips may flick, whole strands may not
+    expect(jump).toBeLessThan(0.05)
+    expect(far).toBeLessThan(0.25)
+  })
+
+  it('lies on a back that leans forward', async () => {
+    const guides = await guidesOf('sleek-long')
+    const hair = new HairSim(guides, levels, bed.field)
+    const pose = restPose(rig)
+    pose.q[BONE.pelvis] = qAxis([1, 0, 0], 0.7)
+    const skin = skinMatrices(rig, solvePose(rig, pose))
+    for (let f = 0; f < 120; f++) hair.update(1 / 60, skin)
+    expect(inside(guides, hair.offsets, skin)).toBeLessThan(0.02)
   })
 })

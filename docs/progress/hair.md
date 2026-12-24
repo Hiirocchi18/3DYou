@@ -43,6 +43,9 @@ out of skin or cloth gives no speed. The largest jump of a point from frame to f
 After a pause of more than 0.4 s hair starts at rest. Strands of the crown that only have their root at the rim of a wide triangle
 no longer count as braids (`groom.ts`), so the hair of 066 lies on the turtleneck, and `layOnCloth` lifts every strand twice.
 
+Hair that hangs behind a raised arm or a turned shoulder in the photo goes over the shoulder to the back at rest (`behindBody.ts`);
+before, 183 had a thin patch of it on arm and chest.
+
 **In the middle of:** looking at all twelve new scans (lab/qa_*.pack) from all sides, then regrown kinds, catalogue, movement.
 
 **Still gives the avatar away (Dec 24):**

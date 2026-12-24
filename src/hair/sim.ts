@@ -222,13 +222,15 @@ export class HairSim {
         const turn = Math.hypot(ox, oz) || 1
         const [ux, uy, uz] = [(oz * sx + ox * sz) / turn, sy, (oz * sz - ox * sx) / turn]
         const l = spans[k]
+        let room = 0
         // on a back that leans forward it lies instead, or it would hang through the body
         if (h) {
           const s = l / (Math.hypot(ux, uy, uz) || 1)
           goal[k * 3] = goal[k * 3 - 3] + ux * s
           goal[k * 3 + 1] = goal[k * 3 - 2] + uy * s
           goal[k * 3 + 2] = goal[k * 3 - 1] + uz * s
-          h *= smoothstep(-0.02, 0, this.free(goal, k, skin))
+          room = this.free(goal, k, skin)
+          h *= smoothstep(-0.02, 0, room)
         }
         dx += h * (ux - dx)
         dy += h * (uy - dy)
@@ -239,7 +241,7 @@ export class HairSim {
         goal[k * 3 + 1] = goal[k * 3 - 2] + dy * s
         goal[k * 3 + 2] = goal[k * 3 - 1] + dz * s
         // a turned head carries hair into the shoulders: what it is drawn to has to be outside as well, or it never comes to rest
-        if (k % NODES > 1) this.collide(goal, k, skin)
+        if (k % NODES > 1 && room < 0.02) this.collide(goal, k, skin)
       } else {
         goal[k * 3] = px
         goal[k * 3 + 1] = py
@@ -317,7 +319,7 @@ export class HairSim {
     return fastest / h
   }
 
-  /** Metres a point is further out than it has to be, seen from one of the bones. Leaves the place at rest in `q`. */
+  /** Metres that a point is further out than it has to be, or less, seen from one of the bones. Leaves the place at rest in `q`. */
   private room(p: Float32Array, k: number, bone: number, skin: Float32Array): number {
     const { q, field } = this
     const [o, m] = [k * 3, bone * 16]
@@ -325,8 +327,10 @@ export class HairSim {
     q[0] = skin[m] * x + skin[m + 1] * y + skin[m + 2] * z
     q[1] = skin[m + 4] * x + skin[m + 5] * y + skin[m + 6] * z
     q[2] = skin[m + 8] * x + skin[m + 9] * y + skin[m + 10] * z
+    const d = field.at(q[0], q[1], q[2])
+    if (d > this.clear[k]) return d - this.clear[k]
     const worn = bone === BONE.head || !this.cloth ? 0 : this.cloth.at(q[0], q[1], q[2])
-    return field.at(q[0], q[1], q[2]) - Math.min(GAP + worn, this.clear[k])
+    return d - Math.min(GAP + worn, this.clear[k])
   }
 
   /** The same for all bones that count for this point: near the neck they would disagree about where the skin is. */
