@@ -37,7 +37,8 @@ Where the networks take a toe or a sole for the ground, everything that lies und
 shoe (`shoeShare.ts`): without it 141 lost its stripe, laces and white sole. Sandals are left out, because there is skin between the straps.
 
 The straps of 125 are read from the shoe that tells more, not from the mean of both; the edge of the insole under the arch is no
-strap, something always holds the toes, and the leather of the heel closes where the photo does not look (`shoeStraps.ts`).
+strap, something always holds the toes, and the leather of the heel closes where the photo does not look (`shoeStraps.ts`). The cover
+falls off over 12 mm across an edge of a strap: the mesh is cut along it, and a hard step gave edges like a saw.
 
 Socks above low shoes are a garment of the fitted shoes now (`shoeSock.ts`): the photo is laid on a tube around the ankle where the
 fitted foot is, levelled by height, and the pattern goes on around the leg and up below the trousers. Before, 145 had smeared

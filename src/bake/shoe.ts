@@ -74,7 +74,7 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
 
   const pick = (id: Id) => panels.map((list) => list.find((p) => p.id === id) ?? null)
   const covers = collar.open ? strapped(pick('upper'), some.sheets[0], slots.upper) : null
-  if (covers) for (const p of pick('upper')) p?.weight.forEach((w, i) => (p.weight[i] = Math.max(w, covers[i] > 0.9 ? p.told[i] * smoothstep(0.2, 0.6, p.cover[i]) : 0)))
+  if (covers) for (const p of pick('upper')) p?.weight.forEach((w, i) => (p.weight[i] = Math.max(w, covers[i] > 0.6 ? p.told[i] * smoothstep(0.2, 0.6, p.cover[i]) : 0)))
   const glows = { upper: takeLight(pick('upper')), wall: takeLight(pick('wall')), block: takeLight(pick('block')) }
   const known = middleOf(panels.flat()) ?? [0.1, 0.1, 0.1]
   const uppers = completePair(pick('upper'), known)

@@ -39,6 +39,9 @@ export function sideOf(points: Float32Array, columns: number, rows: number, widt
   return out
 }
 
+/** Width of the slope in the cover across an edge. The mesh is cut along it, and between its points only a slope tells where. */
+const SOFT = 0.012
+
 const BIN = 0.001
 const SPAN = 400
 /** Straps are not narrower than this, in bins, and rarely more than this many. */
@@ -173,7 +176,7 @@ export function cutStraps({ width, height, cover, told, side }: StrapView): Stra
       const near = Math.max(0, round - Math.abs(d - e)) / round
       d = Math.max(d, e) + near * near * round * 0.25
     }
-    out[i] = smoothstep(-0.001, 0.001, d)
+    out[i] = clamp(0.5 + d / SOFT, 0, 1)
   }
   return { cover: out, explained: got / wanted, wanted }
 }
