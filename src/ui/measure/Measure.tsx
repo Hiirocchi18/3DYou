@@ -175,7 +175,7 @@ export function Measure({ file, onScan, onBack, onPhoto }: { file: File; onScan:
         <p className={css.text} role="alert">{stage.message}</p>
         {FAILED[stage.code].photo && stage.code !== 'unreadable' && (
           <ul className={css.tips}>
-            <li>Head to shoes in the picture</li>
+            <li>Head to shoes, and large in the picture</li>
             <li>Facing the camera, arms a little away from your sides</li>
             <li>Even light, and nobody in front of you</li>
           </ul>

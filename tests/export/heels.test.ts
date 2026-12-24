@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { newAvatar } from '@/avatar/spec'
+import { garmentName } from '@/export/collect'
 import { bakeClip } from '@/export/motion'
 import { BAREFOOT } from '@/fit/shoeStance'
 import { BODIES, model, serveAssets } from '../motion/setup'
@@ -22,5 +23,14 @@ describe('movements in a file', () => {
     const high = await hips(id, 0.5)
     expect(high.hip - flat.hip).toBeGreaterThan(0.015)
     expect(high.turns.length).toBe(flat.turns.length)
+  })
+})
+
+describe('names in a file', () => {
+  it('are words people know, each used once', () => {
+    expect(garmentName('photo:shoes main', new Set())).toBe('Shoes')
+    expect(garmentName('straight-jeans main', new Set(['Skin']))).toBe('Straight jeans')
+    expect(garmentName('photo:top', new Set(['Top', 'Top 2']))).toBe('Top 3')
+    expect(garmentName('hoodie cord', new Set())).toBe('Hoodie cord')
   })
 })

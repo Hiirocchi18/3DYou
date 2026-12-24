@@ -270,7 +270,7 @@ export class Collector {
 
   private async addGarment(part: GarmentPart, mesh: SkinnedMesh): Promise<void> {
     const { fabric, maps } = part
-    const name = `${mesh.name.replace(/^\w/, (c) => c.toUpperCase())}`
+    const name = garmentName(mesh.name, new Set(this.meshes.map((m) => m.name)))
     const worn = mesh.material as MeshPhysicalNodeMaterial
     const uvs = part.mesh.uvs
     const frame = uvFrame(uvs)
@@ -302,6 +302,13 @@ export class Collector {
       plain.dispose()
     }
   }
+}
+
+/** What a garment is called in other programs: the words of its id, and a number when the word is taken. */
+export function garmentName(id: string, taken: ReadonlySet<string>): string {
+  const words = id.replace(/^\w+:/, '').replace(/ main$/, '').replace(/[-_\s]+/g, ' ').trim()
+  const name = words.replace(/^\w/, (c) => c.toUpperCase()) || 'Clothes'
+  for (let n = 1; ; n++) if (!taken.has(n > 1 ? `${name} ${n}` : name)) return n > 1 ? `${name} ${n}` : name
 }
 
 /** The same cloth without the shade of its folds. */
