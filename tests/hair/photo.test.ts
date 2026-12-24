@@ -15,18 +15,18 @@ const rest = Float32Array.from(bed.rest)
 const posed = rest.map((v, i) => v - [0, HEIGHT, DISTANCE][i % 3])
 
 /** A drawn picture instead of a photo: the body, hair as a cap or a curtain around the head, and brown lines on it. */
-function surface(camera: PhotoCamera, long: boolean): PhotoSurface {
+function surface(camera: PhotoCamera, long: boolean, thick: number): PhotoSurface {
   const size = camera.width
   const projected = projectPoints(camera, posed.slice())
   const triangles = triangulate(model.quads)
   const { inverse } = renderDepth(projected, triangles, size, size)
-  // the cap is the scalp, moved out by two centimetres
+  // the cap is the scalp, moved out
   const cap = posed.slice()
   const [cx, cy, cz] = [0, 1.58 - HEIGHT, -DISTANCE]
   for (let i = 0; i < cap.length; i += 3) {
     const d = [cap[i] - cx, cap[i + 1] - cy, cap[i + 2] - cz]
     const l = Math.hypot(...d) || 1
-    for (let c = 0; c < 3; c++) cap[i + c] += (d[c] / l) * 0.02
+    for (let c = 0; c < 3; c++) cap[i + c] += (d[c] / l) * thick
   }
   const inHair = scalp.hairMask()
   const hairy = (v: number) => inHair([scalp.places[v * 3], scalp.places[v * 3 + 1], scalp.places[v * 3 + 2]], [0, 0, 0]) > 0.5
@@ -66,13 +66,13 @@ function surface(camera: PhotoCamera, long: boolean): PhotoSurface {
   }
 }
 
-function input(long: boolean): PhotoHairInput {
+function input(long: boolean, thick = 0.02): PhotoHairInput {
   const matrices = new Float32Array(SKIN_BONE_COUNT * 16)
   for (let b = 0; b < SKIN_BONE_COUNT; b++) matrices.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -HEIGHT, -DISTANCE, 1], b * 16)
   return {
     model,
-    head: surface({ width: 384, height: 384, focal: 2200, cx: 192, cy: 230 }, long),
-    body: surface({ width: 256, height: 256, focal: 380, cx: 128, cy: 40 }, long),
+    head: surface({ width: 384, height: 384, focal: 2200, cx: 192, cy: 230 }, long, thick),
+    body: surface({ width: 256, height: 256, focal: 380, cx: 128, cy: 40 }, long, thick),
     posed: posed.slice(),
     rest,
     matrices,
@@ -105,6 +105,12 @@ describe('hair from a photo', () => {
     long.colors.forEach((v, i) => (sum[i % 3] += v))
     expect(sum[0]).toBeGreaterThan(sum[1] * 1.3)
     expect(sum[1]).toBeGreaterThan(sum[2])
+  })
+
+  it('tells hair that is combed flat from clipped hair', () => {
+    const [clipped, sleek] = [false, true].map((long) => strandsFromPhoto(input(long, 0.0025), { strands: 3000, seed: 3 }).hair!)
+    expect(typical(clipped)).toBeLessThan(0.02)
+    expect(typical(sleek)).toBeGreaterThan(0.12)
   })
 
   it('gives the same strands for the same photo', () => {

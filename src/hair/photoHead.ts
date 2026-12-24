@@ -19,6 +19,10 @@ const AROUND = 48
 const UP = 24
 /** Steps around the outline of the head. */
 const RIM = 72
+/** Hair flatter than this is clipped, in metres, unless a share of it hangs down from the head: then it is combed flat, and lies this high at least. */
+const CLIPPED = 0.006
+const HANGS = 0.05
+const SLEEK = 0.007
 
 export class PhotoHead {
   readonly skull: Skull
@@ -28,7 +32,7 @@ export class PhotoHead {
   mess = 0
   /** Clipped so short that skin shows between the hairs. */
   get cropped(): boolean {
-    return this.height < 0.006
+    return this.height < CLIPPED
   }
   private readonly shift: Vec3
   /** Height of the outer surface of the hair over the skin, by direction on the skull. */
@@ -83,12 +87,15 @@ export class PhotoHead {
     const near = { gap: 0 }
     const around: number[][] = Array.from({ length: RIM }, () => [])
     const high: number[] = []
+    let [all, hanging] = [0, 0]
     for (let y = 0; y < size; y += 2)
       for (let x = 0; x < size; x += 2) {
         if (mask.data[y * size + x] < 0.5) continue
         const d = view.approach(field, x + 0.5, y + 0.5, nearest, nearest + 0.5, near)
         const p = [((x + 0.5 - camera.cx) / camera.focal) * d, ((camera.cy - y - 0.5) / camera.focal) * d]
         const l = this.place(p[0], p[1], -d, q)
+        all++
+        if (l > 1.6) hanging++
         if (near.gap < 0.001 || near.gap > 0.12 || q[1] / l < -0.35) continue
         const turn = Math.atan2(p[1] - middle[1], p[0] - middle[0]) / (2 * Math.PI) + 1
         around[Math.floor(turn * RIM) % RIM].push(near.gap)
@@ -96,6 +103,7 @@ export class PhotoHead {
       }
     // The outline covers a rim of hair, so its outer part tells the height.
     this.height = high.length > 12 ? percentile(high, 0.8) : 0.002
+    if (hanging > HANGS * all) this.height = Math.max(this.height, SLEEK)
     // The outermost hairs are strays. Where no hair passes the outline of the head it lies close.
     let rim = around.map((list, i) => (list.length > 3 ? Math.min(0.07, percentile(list, 0.88)) : i / RIM > 0.5 ? Math.min(this.height * 0.6, 0.012) : 0.002))
     for (let round = 0; round < 3; round++) rim = rim.map((v, i) => (rim[(i + RIM - 1) % RIM] + 2 * v + rim[(i + 1) % RIM]) / 4)

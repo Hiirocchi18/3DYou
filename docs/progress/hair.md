@@ -72,6 +72,9 @@ are cut short (`trim` in `tracer.ts`, `bareFrom` in `finish.ts`). 302 has lost i
 1. Skin below thin parts of a beard is blotchy in studio light (`src/bake/even.ts`).
 2. 014: light skin shows between the hairs at the hairline in studio light, it comes from the skin texture.
 
+3. Repaired (18:20 UTC): sleek long hair (183) was taken for clipped hair, because it never passes the outline of the head. Now hair that hangs down
+   decides (`HANGS` in `photoHead.ts`), test "tells hair that is combed flat from clipped hair".
+
 **Good to know**
 
 - `poseStrands` measures the way along each strand, so it poses the short pieces of braids wrongly. The view does it right.
