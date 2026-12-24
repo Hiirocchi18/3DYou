@@ -3,7 +3,7 @@
  * which can lie lower or higher. Leather and rubber differ in colour, so along the right line the photo has a step.
  */
 import type { Rig } from '@/body/skeleton'
-import { skinPositions } from '@/core/mesh'
+import { skinPositions, vertexNormals } from '@/core/mesh'
 import { projectPoints, renderDepth } from '@/core/raster'
 import type { FeetFit } from '@/fit/feet'
 import { facesOf, seamOf, shapeShoe, type ShoePlan } from '@/fit/shoe'
@@ -100,4 +100,49 @@ export function findSeam({ plan, feet }: FeetFit, rig: Rig, matrices: ArrayLike<
   const far = ({ heel, front }: { heel: number; front: number }) => ((heel - plan.heel) / 0.03) ** 2 + ((front - plan.front) / 0.02) ** 2
   const best = tried.filter((t) => t.count > 0.7 * most).reduce((a, b) => (b.step - 0.1 * far(b.seam) > a.step - 0.1 * far(a.seam) ? b : a))
   return best.step > STEP && best.step > 1.25 * now.step ? best.seam : undefined
+}
+
+/** Height of the air under the arch, and shares of the length between which the heel stands and the arch begins. */
+const AIR = 0.012
+const HEEL = [0.08, 0.25] as const
+const ARCH = [0.3, 0.46] as const
+
+/** Low heels are too small for the outline of a whole shoe to tell, but between heel and ball one sees the ground through the sole. */
+export function findStep({ plan, feet }: FeetFit, rig: Rig, matrices: ArrayLike<number>, photo: ShoePhoto): number | undefined {
+  if (plan.block > 0.5) return undefined
+  const at = new Float64Array(3)
+  const kinds = new Float32Array(4)
+  let step: number | undefined
+  for (const side of ['l', 'r'] as const) {
+    const found = feet[side]
+    if (!found) continue
+    const last = lastOf(rig, plan, found.form)
+    const { sheets, stand } = shapeShoe({ ...plan, step: 0 }, found.form, { columns: COLUMNS, upper: 14 })
+    const wall = sheets.find((s) => s.id === 'wall')
+    if (!wall) continue
+    const { points, columns, rows } = wall
+    const skin = shoeSkin(last, points)
+    const posed = skinPositions(toRest(last, points, skin), skin.bones, skin.weights, matrices)
+    const normals = vertexNormals(posed, facesOf(wall, 0, side === 'r'))
+    /** Mean share of shoe a centimetre above the ground, or less than nothing when too little is seen. */
+    const solid = (from: number, to: number, high: number) => {
+      let [sum, count] = [0, 0]
+      for (let c = 0; c < columns; c++) {
+        const [top, low] = [(3 * (columns + 1) + c) * 3, (rows * (columns + 1) + c) * 3]
+        const z = points[top + 2] / stand.length
+        const p = [0, 1, 2].map((k) => posed[top + k])
+        if (z < from || z > to || -p.reduce((s, v, k) => s + v * normals[top + k], 0) < 0.25 * Math.hypot(...p)) continue
+        const t = (high - points[low + 1]) / Math.max(1e-4, points[top + 1] - points[low + 1])
+        const [x, y, d] = [0, 1, 2].map((k) => posed[low + k] + (posed[top + k] - posed[low + k]) * t)
+        photo.shot.place(x, y, d, at)
+        sum += Math.max(photo.shot.material(at[0], at[1], kinds), shareAt(photo, at[0], at[1]))
+        count++
+      }
+      return count < 4 ? -1 : sum / count
+    }
+    const arch = solid(...ARCH, 0.007)
+    if (arch >= 0 && arch < 0.45 && solid(...HEEL, 0.007) > 0.8 && solid(...ARCH, 0.018) > 0.8) return AIR
+    if (arch > 0.8) step = 0
+  }
+  return step
 }

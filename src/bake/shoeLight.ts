@@ -27,7 +27,7 @@ export type Glow = Float32Array[]
 /** Takes the light out of the colours of the same sheet of both shoes. */
 export function takeLight(pair: (Panel | null)[]): (Glow | null)[] {
   const some = pair.filter((p): p is Panel => p !== null)
-  const main = mainOf(some)
+  const main = mainOf(some, some[0]?.id !== 'upper')
   if (!main) return pair.map(() => null)
   // on brown leather shine is less brown than the leather
   const warm = Math.log((main.color[0] + EPS) / (main.color[2] + EPS)) > 0.35
@@ -78,11 +78,31 @@ export function takeLight(pair: (Panel | null)[]): (Glow | null)[] {
       for (const list of glow) list[i] = mean * (0.5 + 0.5 * near) + (list[i] - mean) * near
     }
     stepsOf(logs, glow, own, width, height)
+    if (warm) shineOf(logs, glow, weight, width, height)
     for (const list of glow) pullPush({ width, height, channels: 1, data: list }, { width, height, data: known.map((v) => smoothstep(0.02, 0.2, v)) })
     for (const list of glow) for (let i = 0; i < list.length; i++) list[i] += over
     for (let i = 0; i < weight.length; i++) if (weight[i]) for (let k = 0; k < 3; k++) color[i * 3 + k] = Math.max(0, Math.exp(Math.log(color[i * 3 + k] + EPS) - glow[k][i]) - EPS)
     return glow
   })
+}
+
+/** Highlights on brown leather are paler than it and never its own, however small they are. */
+function shineOf(logs: Float32Array[], glow: Glow, weight: Float32Array, width: number, height: number): void {
+  const [w, h] = [Math.ceil(width / COARSE), Math.ceil(height / COARSE)]
+  const more = logs.map(() => new Float32Array(w * h))
+  const count = new Float32Array(w * h)
+  for (let i = 0; i < weight.length; i++) {
+    if (weight[i] < 0.05) continue
+    const j = Math.floor(Math.floor(i / width) / COARSE) * w + Math.floor((i % width) / COARSE)
+    count[j]++
+    const d = logs.map((list, k) => list[i] - glow[k][i])
+    const mean = (d[0] + d[1] + d[2]) / 3
+    if (mean <= 0 || d[2] < d[0]) continue
+    const share = smoothstep(0.05, 0.3, mean)
+    d.forEach((v, k) => (more[k][j] += share * v))
+  }
+  const steps = more.map((data) => gaussianBlur({ width: w, height: h, data: data.map((v, j) => v / Math.max(1, count[j])) }, 0.6))
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) glow.forEach((light, k) => (light[y * width + x] += samplePlane(steps[k], (x + 0.5) / COARSE, (y + 0.5) / COARSE)))
 }
 
 /** Half the width of the window, in texels of the light map, whose median is light. Lines that are narrower than it leave no trace in a median. */
@@ -114,23 +134,26 @@ function stepsOf(logs: Float32Array[], glow: Glow, own: Float32Array, width: num
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) glow.forEach((light, k) => (light[y * width + x] += samplePlane(steps[k], (x + 0.5) / COARSE, (y + 0.5) / COARSE)))
 }
 
-/** The colour that most of a sheet has. A median lies between the two of a shoe in black and white, and is neither. */
-export function mainOf(pictures: Pick<Panel, 'color' | 'weight'>[]): { color: number[]; mixed: boolean } | null {
+/**
+ * The colour that most of a sheet has. A median lies between the two of a shoe in black and white, and is neither. The dark
+ * part of a sole is mostly the shadow on the ground, so there the `bright` one counts unless there is hardly any of it.
+ */
+export function mainOf(pictures: Pick<Panel, 'color' | 'weight'>[], bright = false): { color: number[]; mixed: boolean } | null {
   const list: { color: Float32Array; i: number; tone: number }[] = []
   for (const { color, weight } of pictures) for (let i = 0; i < weight.length; i += 7) if (weight[i] > 0.5) list.push({ color, i, tone: Math.log(luminance(color[i * 3], color[i * 3 + 1], color[i * 3 + 2]) + EPS) })
   if (list.length < 20) return null
   list.sort((a, b) => a.tone - b.tone)
-  let [dark, bright] = [list[Math.floor(list.length * 0.1)].tone, list[Math.floor(list.length * 0.9)].tone]
+  let [dark, light] = [list[Math.floor(list.length * 0.1)].tone, list[Math.floor(list.length * 0.9)].tone]
   let cut = 0
   for (let n = 0; n < 8; n++) {
-    const middle = (dark + bright) / 2
+    const middle = (dark + light) / 2
     cut = list.findIndex((v) => v.tone > middle)
     if (cut <= 0) break
     dark = list.slice(0, cut).reduce((sum, v) => sum + v.tone, 0) / cut
-    bright = list.slice(cut).reduce((sum, v) => sum + v.tone, 0) / (list.length - cut)
+    light = list.slice(cut).reduce((sum, v) => sum + v.tone, 0) / (list.length - cut)
   }
-  const mixed = cut > 0 && bright - dark > 1.3
-  const part = !mixed ? list : cut > 0.35 * list.length ? list.slice(0, cut) : list.slice(cut)
+  const mixed = cut > 0 && light - dark > 1.3
+  const part = !mixed ? list : cut > (bright ? 0.8 : 0.35) * list.length ? list.slice(0, cut) : list.slice(cut)
   const middle = (some: typeof list) => [0, 1, 2].map((k) => some.map((v) => v.color[v.i * 3 + k]).sort((a, b) => a - b)[some.length >> 1])
   const color = middle(part)
   // shine makes brown leather grey, and its own hue is found where there is less of it

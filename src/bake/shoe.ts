@@ -14,7 +14,7 @@ import { closing, facesOf, shapeShoe, type FootForm, type Sheet } from '@/fit/sh
 import { lastOf, shoeSkin, toRest, type Last } from '@/fit/shoePose'
 import { BOOT, readCollar, SHAFT, type Collar } from './shoeCollar'
 import { paintCuffs } from './shoeCuff'
-import { findSeam } from './shoeSeam'
+import { findSeam, findStep } from './shoeSeam'
 import { shoeShare } from './shoeShare'
 import { bleed, closeSeam, copy, GAP, joinParts, layout, panelOf, paste, relief, shade, WIDE, type Built, type Id, type Made, type Slot } from './shoeSheet'
 import { drawLight, evenLight, takeLight } from './shoeLight'
@@ -62,7 +62,7 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
   around.cuff = collar.cuff
   around.shaft = collar.shaft
   if (collar.hidden && !collar.open && collar.top < collar.opening.front) around.top = collar.top - 0.006
-  const plan = { ...fit.plan, opening: collar.opening, seam: findSeam(fit, rig, matrices, photo) }
+  const plan = { ...fit.plan, opening: collar.opening, seam: findSeam(fit, rig, matrices, photo), step: findStep(fit, rig, matrices, photo) }
   const made = SIDES.map((side) => {
     const form = fit.feet[side]?.form ?? forms[side]
     return form && shoeOf(side, form, lastOf(rig, plan, form), plan, matrices, { rest, triangles, model, skinVertices }, collar)

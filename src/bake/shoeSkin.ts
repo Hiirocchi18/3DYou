@@ -309,27 +309,29 @@ const EVENED = 0.12
 const LIT = 0.8
 
 /** Completes the same sheet of both shoes. `usual` is the colour of a sheet that the photo shows nowhere, `finish` fills what neither shoe shows. */
-export function completePair(pair: (Picture | null | undefined)[], usual: number[], finish: (picture: Picture, usual: number[]) => void = settle): Picture[] {
+export function completePair(pair: (Picture | null | undefined)[], usual: number[], finish: (picture: Picture, usual: number[], main: ReturnType<typeof mainOf>) => void = settle): Picture[] {
   const blank = (like: Picture): Picture => ({ ...like, color: new Float32Array(like.color.length), cover: new Float32Array(like.cover.length).fill(1), weight: new Float32Array(like.weight.length), told: new Float32Array(like.weight.length) })
   const some = pair.find((p) => p) as Picture
   const own = pair.map((p): Picture => p ?? blank(some))
   const most = finish === settle ? EVENED : LIT
+  // one colour for both shoes
+  const seen = own.reduce((sum, { weight }) => sum + weight.reduce((all, w) => all + smoothstep(0.05, 0.3, w), 0) / weight.length, 0)
+  const main = seen > 0.03 ? mainOf(own, 'id' in some && some.id !== 'upper') : null
   return own.map((mine, side) => {
     const other = own[1 - side]
     let picture = fill(mine, other, most)
     picture = fill(picture, mirrored(mine), most)
     picture = fill(picture, mirrored(other), most)
-    finish(picture, usual)
+    finish(picture, usual, main)
     return picture
   })
 }
 
 /** Gives the places that no view shows the usual colour of the sheet, with the grain of what is seen elsewhere. */
-function settle({ width: w, height: h, color, cover, weight, told }: Picture, usual: number[]): void {
+function settle({ width: w, height: h, color, cover, weight, told }: Picture, usual: number[], main: ReturnType<typeof mainOf>): void {
   const known = weight.map((v) => smoothstep(0.05, 0.3, v))
   pullPush({ width: w, height: h, channels: 1, data: cover }, { width: w, height: h, data: told.map((v) => smoothstep(0.05, 0.3, v)) })
   const share = known.reduce((sum, v) => sum + v, 0) / known.length
-  const main = share > 0.06 ? mainOf([{ color, weight }]) : null
   const mean = main?.color ?? usual
   // between white laces and dark leather there is no grey
   const [from, to] = main?.mixed ? [0.25, 0.6] : [0, 0.3]

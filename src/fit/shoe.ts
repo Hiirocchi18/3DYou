@@ -30,6 +30,8 @@ export interface ShoePlan {
   welt: number
   /** Heights at heel and ball of the line where the sole ends on the outside, when it is not as high as the foot stands. */
   seam?: { heel: number; front: number }
+  /** Air under the arch in front of a low heel. Without it a drop from heel to ball tells. */
+  step?: number
 }
 
 export const usualShoe = (): ShoePlan => ({ size: 1, room: 0.014, width: 0.1, toe: 0.3, box: 0.031, front: 0.02, heel: 0.03, block: 0, opening: { back: 0.085, side: 0.066, front: 0.105 }, welt: 0.004 })
@@ -262,7 +264,7 @@ function resample(points: P2[], count: number): P2[] {
 /** Leather and air between foot and outside. */
 const AIR = 0.007
 /** The toe of every shoe bends up a little. */
-const SPRING = 0.008
+const SPRING = 0.006
 
 /** Height of the edge between upper and sole. */
 export const seamOf = ({ heel, front }: { heel: number; front: number }, { ball, length }: Pick<Stand, 'ball' | 'length'>, z: number): number => lerp(heel, front, smoothstep(0.045, ball - 0.015, z)) + springOf(ball, length, z)
@@ -376,8 +378,9 @@ export function shapeShoe(plan: ShoePlan, bare: FootForm, { columns: N, upper: V
       upper[o] = lerp(low, high, ankle)
       const rise = v < 1e-6 ? 0 : t ** 1.25
       const y = lerp(yb, yf, rise) - dip * Math.sin(Math.PI * clamp(t * 1.02, 0, 1)) ** 1.3
-      // the first rows follow the edge of the sole
-      upper[o + 1] = lerp(edge(z), y, smoothstep(-0.02, 0.22, v))
+      // the first rows follow the edge of the sole and rise from it as steeply as the side view does, or the toe gets a lip
+      const low0 = lerp(backs[0][1], fronts[0][1], t ** 1.25)
+      upper[o + 1] = v < 1e-6 ? edge(z) : y + (edge(z) - low0) * (1 - smoothstep(0, 0.3, v))
       upper[o + 2] = z
     }
   }
@@ -422,10 +425,14 @@ const BREAST = 0.27
 
 /** `seam` is the lowest row of the upper. All sheets meet exactly, so that the shoe has no open edge but its collar. */
 function soleOf(plan: ShoePlan, { L, N, ball, way, soleX, middle, edge, spring }: SoleInput, seam: Float32Array): Sheet[] {
-  const e = plan.welt
+  const e = 0.7 * plan.welt
   const high = plan.block > 0.5
-  /** Lower face: on the ground, except at the toe and, with a heel of its own, below the arch. */
-  const under = (z: number) => (high ? Math.max(0, edge(z) - Math.min(plan.front, 0.016 + 0.25 * plan.front) - (plan.front - Math.min(plan.front, 0.016 + 0.25 * plan.front)) * smoothstep(ball - 0.075, ball - 0.03, z)) : spring(z))
+  // a low heel is a step in the sole, as high as the foot drops
+  const breast = BREAST * L + 0.004
+  const notch = plan.step ?? Math.min(0.013, smoothstep(0.005, 0.009, plan.heel - plan.front) * 1.2 * (plan.heel - plan.front))
+  const arch = (z: number) => notch * smoothstep(breast - 0.002, breast + 0.002, z) * (1 - smoothstep(ball - 0.065, ball - 0.015, z))
+  /** Lower face: on the ground, except at the toe and below the arch. */
+  const under = (z: number) => (high ? Math.max(0, edge(z) - Math.min(plan.front, 0.016 + 0.25 * plan.front) - (plan.front - Math.min(plan.front, 0.016 + 0.25 * plan.front)) * smoothstep(ball - 0.075, ball - 0.03, z)) : Math.min(spring(z) + arch(z), edge(z) - 0.006))
   const place = (out: Float32Array, o: number, c: number, wide: number, y: (z: number) => number) => {
     const { side, t } = way[c]
     const z = t * L

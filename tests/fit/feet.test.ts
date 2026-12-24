@@ -30,7 +30,7 @@ beforeAll(async () => {
 const standing = (): WorldPose => ({ q: rig.rest.slice(), p: BONES.map((name): Vec3 => sub(rig.joints[name], [0, 0.5, 3])) })
 
 describe('a shoe', () => {
-  const plans: ShoePlan[] = [usualShoe(), { ...usualShoe(), toe: 1, front: 0.012, heel: 0.05, block: 1 }, { ...usualShoe(), front: 0.04, heel: 0.1, block: 1, opening: { back: 0.18, side: 0.18, front: 0.18 } }]
+  const plans: ShoePlan[] = [usualShoe(), { ...usualShoe(), step: 0.012 }, { ...usualShoe(), toe: 1, front: 0.012, heel: 0.05, block: 1 }, { ...usualShoe(), front: 0.04, heel: 0.1, block: 1, opening: { back: 0.18, side: 0.18, front: 0.18 } }]
 
   it('stands on the ground and is as long as the foot and a little more', () => {
     const form = formsOf(model, rest, rig, SKIN_VERTS).l!

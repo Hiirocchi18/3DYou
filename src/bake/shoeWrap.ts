@@ -108,6 +108,21 @@ export function wrap(sheet: Float32Array, columns: number, rows: number, foot: F
   }
 }
 
+/** A foot needs room over some centimetres. What a few places alone ask for is a fold in the skin, and would stand out of the leather like a thorn. */
+function withoutThorns(need: Float32Array, columns: number, rows: number): void {
+  const W = columns + 1
+  const size = Float32Array.from({ length: need.length / 3 }, (_, i) => Math.hypot(need[i * 3], need[i * 3 + 1], need[i * 3 + 2]))
+  for (let r = 1; r <= rows; r++)
+    for (let c = 0; c <= columns; c++) {
+      const i = r * W + c
+      if (size[i] < 0.001) continue
+      const near: number[] = []
+      for (let b = Math.max(1, r - 2); b <= Math.min(rows, r + 2); b++) for (let a = c - 2; a <= c + 2; a++) if (a !== c || b !== r) near.push(size[b * W + ((a + columns) % columns)])
+      const most = near.sort((a, b) => b - a)[Math.floor(near.length * 0.4)] + 0.001
+      if (size[i] > most) for (let k = 0; k < 3; k++) need[i * 3 + k] *= most / size[i]
+    }
+}
+
 /** Widens a closed shoe where the leg or the foot needs it. */
 export function makeRoom(sheet: Float32Array, columns: number, rows: number, foot: FootInShoe, boot: boolean): void {
   if (!foot.faces.length) return
@@ -127,6 +142,7 @@ export function makeRoom(sheet: Float32Array, columns: number, rows: number, foo
       const beside = 1 - smoothstep(0.3, 0.65, -out[1])
       if (depth > 0) for (let k = 0; k < 3; k++) need[i + k] = out[k] * Math.min(0.02, depth) * agree * beside
     }
+    withoutThorns(need, columns, rows)
     // the places around go along
     let way: Float32Array = need
     for (let round = 0; round < 12; round++) {

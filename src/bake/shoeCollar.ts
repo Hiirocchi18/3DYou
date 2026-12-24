@@ -148,7 +148,11 @@ export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, 
     return { opening: { front: 0.1, side: 0.092, back: 0.1 }, top, hidden, open, cuff, hem: { front: Math.max(hem, hemOn(seen[0]) ?? 0) + 0.006, side: hem, back: hem + 0.004 } }
   }
   const sock = top > SOCK ? sockFrom(seen) : null
-  if (sock) return { opening: { front: Math.max(0.07, sock.from), side: clamp(sock.from - 0.02, 0.052, usual.side), back: usual.back - 0.015 }, top, hidden, open, sock }
+  if (sock) {
+    // the higher the tongue, the higher the sides, or the collar gets a beak
+    const side = clamp(sock.from - 0.024, 0.052, usual.side + 0.014)
+    return { opening: { front: Math.max(0.07, sock.from), side, back: Math.max(usual.back - 0.015, side + 0.004) }, top, hidden, open, sock }
+  }
   return { opening: { front, side: Math.min(side, front - 0.01, back - 0.005), back }, top, hidden, open, cuff }
 }
 
