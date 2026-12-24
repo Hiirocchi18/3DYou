@@ -8,7 +8,7 @@ import type { FoundGarment } from '@/fit/garments'
 import { ARM_L, ARM_R, FOOT_L, FOOT_R, isLeg, LEG_L, LEG_R, SEAT, TRUNK, type Shell } from '@/fit/shell'
 import type { Crop } from '@/photo/types'
 import { backOf, closeBoots, emptyBack, openArms, usualTones, type Back } from './back'
-import { levelHem } from './borders'
+import { levelHem, seamOf } from './borders'
 import { cutsOf, seatOf } from './cuts'
 import type { Look } from './look'
 import { compose, emptyFill, type Fill } from './quilt'
@@ -57,7 +57,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   })
   if (!unrolled.skirt) {
     const [trunk, left, right] = [TRUNK, LEG_L, LEG_R].map((part) => ({ look: looks[part], back: backs[part] }))
-    levelHem(trunk, [left, right])
+    levelHem(trunk, [left, right], seamOf(input.shell, unrolled), (a, b) => garments[a].layer > garments[b].layer)
   }
   openArms(looks[TRUNK], backs[TRUNK], [backs[ARM_L], backs[ARM_R]])
   backs.forEach((back, part) => {

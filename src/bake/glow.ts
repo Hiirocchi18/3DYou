@@ -5,6 +5,7 @@
  */
 import { rgba, type Rgba } from '@/core/image'
 import { rasterTriangles } from '@/core/raster'
+import type { Back } from './back'
 import type { ClothesBake } from './clothes'
 import { lightByte } from './lit'
 import { blur, type Look } from './look'
@@ -25,8 +26,15 @@ export function usualGlow(looks: Look[], garment: number): [number, number, numb
   }) as [number, number, number]
 }
 
-/** The factor per cell and channel, in logs. On the hidden side it becomes the usual one. */
-export function glowOf({ roll: { columns: W, rows: H }, known, label, lit, drawn, lab, torn }: Look, garment: number, usual: ArrayLike<number> = [0, 0, 0]): [Float32Array, Float32Array, Float32Array] | null {
+/** How far the light at a grazing place may differ from that beside it, in logs. More than that is something else. */
+const TURNS = 0.9
+
+/**
+ * The factor per cell and channel, in logs. On the hidden side it becomes the usual one. Where the photo shows the cloth
+ * at a grazing angle its picture is too smeared to be used, but it still tells how bright the cloth copied to that place
+ * (`back`) has to look.
+ */
+export function glowOf({ roll: { columns: W, rows: H }, known, label, lit, drawn, lab, torn, hint, own: colour }: Look, garment: number, usual: ArrayLike<number> = [0, 0, 0], back?: Back): [Float32Array, Float32Array, Float32Array] | null {
   if (!drawn) return null
   const mask = Float32Array.from(known, (k, i) => (k && (label[i] === garment || torn?.[i] === garment + 1) ? 1 : 0))
   if (!mask.includes(1)) return null
@@ -35,6 +43,8 @@ export function glowOf({ roll: { columns: W, rows: H }, known, label, lit, drawn
   const usualLab = tone.map((list) => list[list.length >> 1])
   const plain = mask.map((m, i) => (m && Math.hypot(0.6 * (lab[i * 3] - usualLab[0]), lab[i * 3 + 1] - usualLab[1], lab[i * 3 + 2] - usualLab[2]) < 14 ? 1 : 0))
   const amounts = REACH.map((radius) => blur(plain, W, H, radius))
+  const grazing = back && hint ? Float32Array.from(hint, (h, i) => (h === garment + 1 && !mask[i] && back.label[i] === garment ? 1 : 0)) : null
+  const seen = grazing?.includes(1) ? blur(grazing, W, H, 2) : null
   return [0, 1, 2].map((k) => {
     const own = mask.map((m, i) => (m ? Math.log(lit[i * 3 + k] / Math.max(0.02, drawn[i * 3 + k])) : 0))
     const sums = REACH.map((radius) => blur(own.map((v, i) => v * plain[i]), W, H, radius))
@@ -50,14 +60,22 @@ export function glowOf({ roll: { columns: W, rows: H }, known, label, lit, drawn
       })
       return sum + left * usual[k]
     })
+    if (grazing && seen && back) {
+      const photo = blur(grazing.map((g, i) => (g ? colour[i * 3 + k] * lit[i * 3 + k] : 0)), W, H, 2)
+      for (let i = 0; i < whole.length; i++) {
+        if (!grazing[i]) continue
+        const wanted = Math.log(Math.max(1e-3, photo[i] / seen[i]) / Math.max(1e-3, back.tone[i * 3 + k] * Math.max(0.02, drawn[i * 3 + k])))
+        whole[i] += Math.min(TURNS, Math.max(-TURNS, wanted - whole[i]))
+      }
+    }
     return blur(whole, W, H, 1)
   }) as [Float32Array, Float32Array, Float32Array]
 }
 
 /** Draws the factors on the texture of the garment. `mine` are the triangles of the shell that it uses. */
-export function lightMap({ shell, unrolled, looks }: Pick<ClothesBake, 'shell' | 'unrolled' | 'looks'>, garment: number, mine: number[], triangles: Uint32Array, uv: Float32Array, wide: number, tall: number): Rgba | null {
+export function lightMap({ shell, unrolled, looks }: Pick<ClothesBake, 'shell' | 'unrolled' | 'looks'>, garment: number, mine: number[], triangles: Uint32Array, uv: Float32Array, wide: number, tall: number, backs: Back[] = []): Rgba | null {
   const usual = usualGlow(looks, garment)
-  const glows = looks.map((look) => glowOf(look, garment, usual))
+  const glows = looks.map((look, part) => glowOf(look, garment, usual, backs[part]))
   if (!glows.some(Boolean)) return null
   const [width, height] = [Math.max(4, Math.ceil(wide / COARSE)), Math.max(4, Math.ceil(tall / COARSE))]
   const { corners } = unrolled

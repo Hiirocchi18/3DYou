@@ -274,7 +274,11 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
       shot.color(at[0], at[1], rgb)
       shade(light, nx, ny, nz, lit)
       out.hint![i] = mine + 1
-      for (let k = 0; k < 3; k++) out.own[i * 3 + k] = Math.min(1, Math.max(0.0015, rgb[k] / Math.max(DARKEST, lit[k])))
+      for (let k = 0; k < 3; k++) {
+        out.drawn![i * 3 + k] = lit[k]
+        out.lit[i * 3 + k] = Math.max(DARKEST, lit[k])
+        out.own[i * 3 + k] = Math.min(1, Math.max(0.0015, rgb[k] / out.lit[i * 3 + k]))
+      }
       out.lab.set(linearToLab(out.own[i * 3], out.own[i * 3 + 1], out.own[i * 3 + 2]), i * 3)
       continue
     }

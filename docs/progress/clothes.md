@@ -12,7 +12,7 @@ thigh no longer turn jeans into a skirt (141 has legs again), a bit of a top tha
 1. 141: the thigh on the left is darker than in the photo. A last check that every dressed limb is
    dressed is still missing.
 2. 058: torn skirt front; red bits of the sleeve stripes on the chest; the right sleeve is cut short; the collar ends too early.
-3. 145: the jacket flap at the side is bleached with a ragged edge, a black slab fills the flank.
+3. 145: the flap on the left is too pale in studio light, the hem should hang a little lower.
 4. 066: pale patches on the raised sleeve, a green one on the other; the dress is darker than in the photo.
 5. 183: a strap shows through the upper arm; a slit where the arm hid the top; stain on the thigh.
 6. 174: a shoulder strap ends in a spike instead of running over the shoulder; stain at the crotch.
@@ -26,4 +26,7 @@ thigh no longer turn jeans into a skirt (141 has legs again), a bit of a top tha
 
 - When `findGarments` sees a skirt over trousers, everything after it goes wrong. `hemOf` decides that; look there first when legs
   look odd.
+- `rename` in `borders.ts` may only take small highlights from a garment: what crossed arms cut off is large.
+- Dark cloth is tinted at its edges by the sky or a wall. That is no stripe: `crispness` in `stripe.ts` tells them apart.
+- Trunk and legs meet at shared points of the mesh; `seamOf` says which column follows which.
 - The garment that hangs too far out hides what lies below it in the wardrobe (`press`), so a wrong skirt makes legs vanish.

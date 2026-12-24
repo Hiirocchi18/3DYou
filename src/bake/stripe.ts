@@ -115,6 +115,26 @@ function steady(inner: Float32Array): Uint8Array {
   return out
 }
 
+/** Share of the difference between stripe and cloth that lies within five cells at the border of a sewn stripe. */
+const CRISP = 0.82
+
+/** The sky or a wall behind somebody tints the edge of dark cloth as well, but without a border. */
+function crispness({ roll: { columns: W }, lab }: Look, side: 1 | -1, inner: Float32Array, sure: Uint8Array): number {
+  const list: number[] = []
+  inner.forEach((c, r) => {
+    if (!sure[r] || Number.isNaN(c)) return
+    const at = (d: number) => {
+      const i = (r * W + mod(Math.round(c) + side * d, W)) * 3
+      return [lab[i + 1], lab[i + 2]]
+    }
+    const apart = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1])
+    const plain = at(-9)
+    const whole = Math.max(...[2, 4, 6, 9, 12, 16].map((d) => apart(at(d), plain)))
+    list.push(apart(at(2), at(-3)) / Math.max(1, whole))
+  })
+  return list.length ? median(list) : 0
+}
+
 function trace(look: Look, garment: number, side: 1 | -1, odd: Uint8Array, colour: [number, number, number]): Stripe | null {
   const { columns: W, rows: H } = look.roll
   const { edge, inner } = rimOf(look, garment, side, odd)
@@ -126,7 +146,7 @@ function trace(look: Look, garment: number, side: 1 | -1, odd: Uint8Array, colou
     last = r
     shown++
   }
-  if (shown < FEWER) return null
+  if (shown < FEWER || crispness(look, side, inner, sure) < CRISP) return null
   // an even line through what is seen
   const line = new Float32Array(H).fill(NaN)
   for (let r = first; r <= last; r++) {

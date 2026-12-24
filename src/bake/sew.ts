@@ -156,7 +156,7 @@ export function sew(input: ClothesBake, garment: FoundGarment, cuts: Cut[], back
 
   const relief = reliefMap(input, cuts, mine, triangles, uv, points, normals, Math.ceil(width / 2), Math.ceil(height / 2), owner)
 
-  const maps: SurfaceMaps = { color, normal: relief, extra: null, light: lightMap(input, garments.indexOf(garment), mine, triangles, uv, width, height) }
+  const maps: SurfaceMaps = { color, normal: relief, extra: null, light: lightMap(input, garments.indexOf(garment), mine, triangles, uv, width, height, backs) }
 
   // leave out what is transparent all over
   const kept: number[] = []

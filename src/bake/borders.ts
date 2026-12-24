@@ -3,8 +3,9 @@
  * another one come from fingers, straps and small errors of the fit. Left alone, each of them would pull the hem on the
  * hidden side after it.
  */
-import { LEG_L, LEG_R, TRUNK } from '@/fit/shell'
+import { isLeg, LEG_L, LEG_R, TRUNK, type Shell } from '@/fit/shell'
 import { blur, type Look } from './look'
+import type { Unrolled } from './unroll'
 
 /** Areas below this share of the largest one of the same garment, and below this many cells, are scraps. */
 const SCRAP = 0.1
@@ -25,9 +26,12 @@ export function withoutIslands({ roll, known, firm, label }: Pick<Look, 'roll' |
   }
 }
 
+/** Largest highlight, as a share of the garment that it looks like. */
+const GLARE = 0.06
+
 /**
  * A highlight on trousers can look like the white top. What seems to be a second piece of a garment, below the first one
- * and below bare skin, belongs to the garment beside it.
+ * and below bare skin, belongs to the garment beside it. Large pieces are what crossed arms cut off.
  */
 export function rename({ roll, known, label }: Pick<Look, 'roll' | 'known' | 'label'>): void {
   const { columns: W, rows: H } = roll
@@ -36,7 +40,7 @@ export function rename({ roll, known, label }: Pick<Look, 'roll' | 'known' | 'la
   areas.forEach(({ label: l, cells, top }, n) => {
     if (l < 0 || cells.length < 60) return
     const main = areas.reduce((a, b) => (b.label === l && b.cells.length > a.cells.length ? b : a), areas[n])
-    if (main === areas[n]) return
+    if (main === areas[n] || cells.length > GLARE * main.cells.length) return
     const last = main.cells.reduce((r, i) => Math.max(r, (i / W) | 0), 0)
     if (top < last + 20) return
     const beside = new Map<number, number>()
@@ -121,17 +125,52 @@ export function evenLabels({ roll: { columns: W, rows: H, triangle }, known, mix
 
 /** Rows that a hem keeps to the lower end of the trunk, where a line can still be cut into it. */
 const ABOVE = 9
+const DEEP = 30
 
 interface Rolled {
   look: Pick<Look, 'roll' | 'known'>
   back: { label: Int8Array; tone: Float32Array }
 }
 
+/** For every column of the trunk the leg that follows below its last row (0 left, 1 right) and the column there. */
+export type Seam = { leg: Uint8Array; column: Int32Array }
+
+/** Reads from the shared points of the mesh how trunk and legs meet. Columns between two points take the nearest one. */
+export function seamOf({ triangles, partOf }: Pick<Shell, 'triangles' | 'partOf'>, { corners, rolls }: Pick<Unrolled, 'corners' | 'rolls'>): Seam {
+  const W = rolls[TRUNK].columns
+  const own = new Map<number, number>()
+  for (let t = 0; t < partOf.length; t++) if (partOf[t] === TRUNK) for (let k = 0; k < 3; k++) own.set(triangles[t * 3 + k], corners[(t * 3 + k) * 2])
+  const leg = new Uint8Array(W)
+  const column = new Int32Array(W).fill(-1)
+  for (let t = 0; t < partOf.length; t++) {
+    if (!isLeg(partOf[t])) continue
+    for (let k = 0; k < 3; k++) {
+      const c = own.get(triangles[t * 3 + k])
+      if (c === undefined) continue
+      const at = ((Math.floor(c) % W) + W) % W
+      const { columns } = rolls[partOf[t]]
+      leg[at] = partOf[t] - LEG_L
+      column[at] = ((Math.floor(corners[(t * 3 + k) * 2]) % columns) + columns) % columns
+    }
+  }
+  const met = column.slice()
+  if (!met.some((c) => c >= 0)) return { leg, column: column.fill(0) }
+  for (let c = 0; c < W; c++)
+    for (let d = 1; met[c] < 0 && column[c] < 0; d++)
+      for (const q of [(c + d) % W, (c + W - (d % W)) % W])
+        if (met[q] >= 0) {
+          leg[c] = leg[q]
+          column[c] = met[q]
+        }
+  return { leg, column }
+}
+
 /**
  * A shirt that ends just where the legs begin would end in the ragged border between two parts of the mesh. Its hem goes
- * around at the height at which the photo shows it, and stays on the trunk. `legs` are the left and the right one.
+ * around at the height at which the photo shows it, and stays on the trunk. `legs` are the left and the right one, and
+ * `over` tells which garment lies over which.
  */
-export function levelHem({ look: { roll, known }, back: { label, tone } }: Rolled, legs: [Rolled, Rolled]): void {
+export function levelHem({ look: { roll, known }, back: { label, tone } }: Rolled, legs: [Rolled, Rolled], seam: Seam, over: (upper: number, lower: number) => boolean): void {
   const { columns: W, rows: H, triangle } = roll
   const end = Array.from({ length: W }, (_, c) => {
     for (let r = H - 1; r > 0; r--) if (triangle[r * W + c] >= 0) return r
@@ -139,18 +178,17 @@ export function levelHem({ look: { roll, known }, back: { label, tone } }: Rolle
   })
   // what begins on the leg below every column
   const below = Array.from({ length: W }, (_, c) => {
-    const { look: { roll: leg }, back } = legs[c >= W / 2 ? 0 : 1]
-    const across = Math.min(leg.columns - 1, Math.floor(((c + 0.5) / W) * leg.columns))
-    for (let r = 0; r < Math.min(30, leg.rows); r++) if (back.label[r * leg.columns + across] > -2) return r * leg.columns + across
+    const { look: { roll: leg }, back } = legs[seam.leg[c]]
+    for (let r = 0; r < Math.min(30, leg.rows); r++) if (back.label[r * leg.columns + seam.column[c]] > -2) return r * leg.columns + seam.column[c]
     return -1
   })
-  const legLabel = (c: number) => (below[c] < 0 ? -2 : legs[c >= W / 2 ? 0 : 1].back.label[below[c]])
+  const legLabel = (c: number) => (below[c] < 0 ? -2 : legs[seam.leg[c]].back.label[below[c]])
   const cut: number[] = []
   const seen: (number | null)[] = new Array<null>(W).fill(null)
   for (let c = 0; c < W; c++) {
     const last = label[end[c] * W + c]
     const leg = legLabel(c)
-    if (last >= 0 && leg >= 0 && last !== leg) cut.push(c)
+    if (last >= 0 && leg >= 0 && last !== leg && over(last, leg)) cut.push(c)
     else if (leg >= 0 && last === leg) {
       for (let r = end[c]; r > end[c] - 60 && r > 0; r--) {
         const i = (r - 1) * W + c
@@ -174,10 +212,11 @@ export function levelHem({ look: { roll, known }, back: { label, tone } }: Rolle
         weight += 1 / d
         break
       }
-    hem[c] = Math.min(end[c] - ABOVE, weight ? sum / weight : end[c])
+    // no further up than a line needs, or an open jacket would be cut off where it shows the shirt
+    hem[c] = Math.max(end[c] - DEEP, Math.min(end[c] - ABOVE, weight ? sum / weight : end[c]))
   }
   for (const c of cut) {
-    const { back, look } = legs[c >= W / 2 ? 0 : 1]
+    const { back, look } = legs[seam.leg[c]]
     // the ends of the visible hem and the hidden one meet without a step
     let sum = 0
     let n = 0
