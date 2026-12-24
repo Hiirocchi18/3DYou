@@ -160,7 +160,7 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
       enough[BOTTOM] = false
     }
   }
-  tidy(best, pixels, at, size)
+  tidy(best, pixels, at, size, high)
   const label = new Int8Array(count).fill(-1)
   pixels.forEach((i, k) => (label[i] = best[k]))
   let { hem } = hemOf(view, label, part, high, size, crotch)
@@ -186,7 +186,7 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
     })
     if (upper) levelWaist(best, pixels, high, part, size)
     if (dress && enough[BOTTOM] && !legwear && crotch - hem < DRESS) dress = false
-    tidy(best, pixels, at, size)
+    tidy(best, pixels, at, size, high)
   }
 
   const names: Piece[] = [...(dress ? (['dress'] as const) : (['top', 'bottom'] as const)), 'shoes', ...(legwear ? (['legs'] as const) : [])]
@@ -273,11 +273,16 @@ function divide(must: number[], most: number, groups: Uint8Array, pixels: number
   return out
 }
 
-/** Small islands (a red stripe on black trousers below a red top) go to the piece around them. */
-function tidy(best: Uint8Array, pixels: number[], at: Int32Array, size: number): void {
+/**
+ * Small islands (a red stripe on black trousers below a red top) go to the piece around them. `high` is the height of
+ * each pixel at rest: a bit of the top that an arm cuts off is still the top, as long as it lies no lower than the rest.
+ */
+export function tidy(best: Uint8Array, pixels: number[], at: Int32Array, size: number, high: Float32Array): void {
   const n = pixels.length
   const total = [0, 0, 0, 0]
   for (let k = 0; k < n; k++) total[best[k]]++
+  const heights = pixels.flatMap((i, k) => (best[k] === TOP && high[i] > 0 ? [high[i]] : [])).sort((a, b) => a - b)
+  const hem = heights[Math.floor(heights.length * 0.04)] ?? 0
   const seen = new Uint8Array(n)
   for (let k = 0; k < n; k++) {
     if (seen[k]) continue
@@ -296,7 +301,8 @@ function tidy(best: Uint8Array, pixels: number[], at: Int32Array, size: number):
         }
       }
     const most = beside.indexOf(Math.max(...beside))
-    if (beside[most] > 0 && island.length < 0.12 * total[own]) for (const j of island) best[j] = most
+    const cutOff = own === TOP && island.length > 30 && island.every((j) => high[pixels[j]] > hem - 0.02)
+    if (beside[most] > 0 && !cutOff && island.length < 0.12 * total[own]) for (const j of island) best[j] = most
   }
 }
 
@@ -354,13 +360,22 @@ function lowestOf(part: Int8Array, high: Float32Array, cloth: Uint8Array, crotch
  * How far down cloth hangs across both legs, as a height at rest. Along a row of the picture the surface of a skirt
  * turns steadily from one side to the other, while trousers turn back at the crease between the legs.
  */
-function hemOf(view: View, label: Int8Array, part: Int8Array, high: Float32Array, size: number, crotch: number): { hem: number } {
+export function hemOf(view: Pick<View, 'size' | 'normals'>, label: Int8Array, part: Int8Array, high: Float32Array, size: number, crotch: number): { hem: number } {
   const turn = new Float32Array(size)
   const calm = new Float32Array(size)
   const worn = (i: number) => label[i] === TOP || label[i] === BOTTOM
   let hem = crotch
   let missed = 0
+  // hands in front of one thigh leave a single trouser leg to be seen, which turns as steadily as a skirt
+  const both = (y: number) => {
+    const seen = [0, 0]
+    for (let i = y * size; i < (y + 1) * size; i++) if (worn(i) && (part[i] === 3 || part[i] === 4)) seen[part[i] - 3]++
+    return Math.min(seen[0], seen[1]) > Math.max(3, 0.15 * Math.max(seen[0], seen[1]))
+  }
+  const sides = Uint8Array.from({ length: size }, (_, y) => (both(y) ? 1 : 0))
+  const frontal = sides.includes(1)
   for (let y = 0; y < size && missed < 0.025; y++) {
+    if (frontal && !sides[y]) continue
     let left = size
     let right = -1
     let level = 0

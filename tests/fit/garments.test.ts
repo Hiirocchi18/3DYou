@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest'
+import { hemOf, tidy } from '@/fit/garments'
+
+const SIZE = 60
+const CROTCH = 0.8
+
+/** Two thighs side by side: part, height at rest and a surface that turns once per leg (trousers) or once in all (skirt). */
+function legs(skirt: boolean, hidden: (x: number, y: number) => boolean) {
+  const part = new Int8Array(SIZE * SIZE).fill(-1)
+  const label = new Int8Array(SIZE * SIZE).fill(-1)
+  const high = new Float32Array(SIZE * SIZE)
+  const normals = { width: SIZE * 2, height: SIZE * 2, data: new Float32Array(SIZE * SIZE * 12) }
+  for (let y = 10; y < SIZE; y++)
+    for (let x = 10; x < 50; x++) {
+      const i = y * SIZE + x
+      high[i] = CROTCH - (y - 10) * 0.005
+      if (hidden(x, y)) continue
+      part[i] = x < 30 ? 4 : 3
+      label[i] = 1
+      const across = skirt ? (x - 30) / 20 : ((x - 10) % 20) / 10 - 1
+      normals.data[(y * 2 * SIZE * 2 + x * 2) * 3] = Math.max(-1, Math.min(1, across))
+    }
+  return hemOf({ size: SIZE * 2, normals }, label, part, high, SIZE, CROTCH).hem
+}
+
+describe('cloth below the crotch', () => {
+  it('is a skirt when it hangs across both legs', () => {
+    expect(legs(true, () => false)).toBeLessThan(CROTCH - 0.2)
+    expect(legs(false, () => false)).toBe(CROTCH)
+  })
+  it('stays a pair of trousers when hands hide one thigh', () => {
+    expect(legs(false, (x, y) => x < 30 && y < 40)).toBe(CROTCH)
+  })
+})
+
+describe('islands of a garment', () => {
+  /** A top above trousers, and four rows of the top's colour within the trousers from row `at` on. */
+  const picture = (at: number) => {
+    const best = new Uint8Array(40 * 60)
+    const pixels = Array.from(best, (_, i) => i)
+    const high = Float32Array.from(best, (_, i) => 1.5 - ((i / 40) | 0) * 0.02)
+    for (let i = 0; i < best.length; i++) {
+      const [x, y] = [i % 40, (i / 40) | 0]
+      best[i] = y < (x < 20 ? 30 : 10) || (x > 25 && x < 38 && y >= at && y < at + 4) ? 0 : 1
+    }
+    tidy(best, pixels, Int32Array.from(pixels), 40, high)
+    return best[(at + 1) * 40 + 30]
+  }
+  it('belong to the top beside its hem and to the trousers further down', () => {
+    expect(picture(20)).toBe(0)
+    expect(picture(45)).toBe(1)
+  })
+})
