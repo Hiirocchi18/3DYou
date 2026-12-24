@@ -148,14 +148,18 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
 const SH = [0.282095, 0.488603, 0.488603, 0.488603, 1.092548, 1.092548, 0.315392, 1.092548, 0.546274]
 const BAND = [1, 2 / 3, 2 / 3, 2 / 3, 0.25, 0.25, 0.25, 0.25, 0.25]
 
+/** Light of the photo on a surface that faces a direction, per channel. */
+export function lightAt(light: ArrayLike<number>, x: number, y: number, z: number): Vec3 {
+  const basis = [1, y, z, x, x * y, y * z, 3 * z * z - 1, x * z, x * x - y * y]
+  const out: Vec3 = [0, 0, 0]
+  for (let c = 0; c < 3; c++) for (let i = 0; i < 9; i++) out[c] += light[i * 3 + c] * basis[i] * SH[i] * BAND[i]
+  return out
+}
+
 /** Divides the light of the photo out of a colour. The normal and the shade are those of the hair material. */
 function unlight(light: Float32Array, x: number, y: number, z: number, shade: number, color: Float32Array): void {
-  const basis = [1, y, z, x, x * y, y * z, 3 * z * z - 1, x * z, x * x - y * y]
-  for (let c = 0; c < 3; c++) {
-    let s = 0
-    for (let i = 0; i < 9; i++) s += light[i * 3 + c] * basis[i] * SH[i] * BAND[i]
-    color[c] = Math.min(0.9, color[c] / clamp(s * shade, 0.2, 4))
-  }
+  const s = lightAt(light, x, y, z)
+  for (let c = 0; c < 3; c++) color[c] = Math.min(0.9, color[c] / clamp(s[c] * shade, 0.2, 4))
 }
 
 /** Pulls odd hues, which are reflections of the sky or of clothes, towards the usual hue at the same height. */

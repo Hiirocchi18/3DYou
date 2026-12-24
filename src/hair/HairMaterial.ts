@@ -17,6 +17,8 @@ export interface FibreInputs {
   /** Random numbers of the strand and of the lock it hangs in. */
   own: Node<'float'>
   lock: Node<'float'>
+  /** 1 for beards and brows: hairs as short as that hardly shade each other. */
+  short: Node<'float'>
   /** 1 when only the light measured in the photo is shown. */
   photo: Node<'float'>
 }
@@ -65,11 +67,11 @@ class FibreModel extends LightingModel {
   }
 
   override indirect(builder: NodeBuilder): void {
-    const { sky, shine, photo } = this.f
+    const { sky, shine, short, photo } = this.f
     const { irradiance, iblIrradiance, radiance, reflectedLight } = builder.context as unknown as Record<'irradiance' | 'iblIrradiance' | 'radiance', Node<'vec3'>> & { reflectedLight: { indirectDiffuse: Node<'vec3'> } }
     const color = diffuseColor.rgb as Node<'vec3'>
     // in the light of the photo a visible strand has to look as it was photographed
-    const shade = mix(pow(max(sky, 0.001), 1.6).mul(1.3).add(0.05), smoothSky(sky), photo)
+    const shade = mix(pow(max(sky, 0.001), mix(float(1.6), float(0.75), short)).mul(1.3).add(0.05), smoothSky(sky), photo)
     const gleam = float(1).sub(photo).mul(shine.mul(0.006).add(0.008)).mul(sky)
     reflectedLight.indirectDiffuse.addAssign(irradiance.add(iblIrradiance).mul(1 / Math.PI).mul(color.mul(clamp(shade, 0, 1))).add(radiance.mul(gleam)))
   }

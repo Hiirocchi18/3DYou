@@ -4,14 +4,17 @@
  * nothing is grown: light stubble stays in the skin texture.
  */
 import type { Strands } from '@/avatar/types'
+import { BONE } from '@/body/skeleton'
 import { byteToLinear, linearToLab, percentile } from '@/core/image'
-import { clamp, lerp, smoothstep } from '@/core/linalg'
+import { lerp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import { growBeard } from './beard'
+import { paintBeard } from './beardColor'
 import { Face, type BeardPlace } from './face'
 import { BodyField } from './field'
 import type { Scene } from './fromPhoto'
 import { headNormals, random } from './scalp'
+import { orderStrands, shorten } from './strands'
 
 interface Spot {
   vertex: number
@@ -37,7 +40,7 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
     if (!(u > 8 && w > 8 && u < size - 8 && w < size - 8)) continue
     const facing = -(normals[vertex * 3] * x + normals[vertex * 3 + 1] * y + normals[vertex * 3 + 2] * z) / Math.hypot(x, y, z)
     const i = Math.floor(w) * size + Math.floor(u)
-    const skin = view.classes.faceSkin.data[i] + view.classes.bodySkin.data[i] + 0.5 * view.classes.hair.data[i]
+    const skin = view.classes.faceSkin.data[i] + view.classes.bodySkin.data[i] + (scalp.average[vertex * 3 + 1] < marks[2 * 3 + 1] ? 1 : 0.5) * view.classes.hair.data[i]
     if (facing < 0.3 || skin < 0.6) continue
     const rgb: Vec3 = [0, 0, 0]
     for (let dy = -4; dy <= 4; dy += 2) for (let dx = -4; dx <= 4; dx += 2) for (let c = 0; c < 3; c++) rgb[c] += byteToLinear(view.image.data[(i + dy * size + dx) * 4 + c]) / 25
@@ -62,8 +65,10 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
   const dark = Math.min(chin ? chin.light / light : 1, lip ? lip.light / light + 0.1 : 1)
   const full = smoothstep(-0.45, -0.2, -dark)
 
+  // where the sun shines on a full beard it is only a little darker than the cheeks
+  const hairy = (l: number, r: number) => Math.max(looks(l, r), 0.8 * full * smoothstep(-0.68, -0.42, -l / light))
   const seen = new Map<number, number>()
-  for (const s of spots) if (s.place.moustache + s.place.chin + s.place.cheeks + s.place.neck > 0.05) seen.set(s.vertex, looks(s.light, s.red))
+  for (const s of spots) if (s.place.moustache + s.place.chin + s.place.cheeks + s.place.neck > 0.05) seen.set(s.vertex, hairy(s.light, s.red))
   const cells = [...seen].map(([v, k]) => ({ x: scalp.average[v * 3], y: scalp.average[v * 3 + 1], z: scalp.average[v * 3 + 2], k }))
   const where = (_: Vec3, p: Vec3) => {
     // where the photo shows nothing the beard fades out
@@ -78,35 +83,63 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
       if (c.x * p[0] >= 0) own += w
     }
     // the skin of the far side was not photographed, so a thick beard would stand on bare skin there
-    return smoothstep(0.3, 0.75, sum / weight) * lerp(0.6, 1, full) * lerp(0.3, 1, smoothstep(0.1, 0.8, own / weight))
+    // a full beard goes on where the light makes it bright, such as below the lip
+    return smoothstep(lerp(0.3, 0.15, full), lerp(0.75, 0.55, full), sum / weight) * lerp(0.6, 1, full) * lerp(0.3, 1, smoothstep(0.1, 0.8, own / weight))
   }
   const rest = BodyField.build(input.model, input.rest, { below: 0.4, step: 0.006 })
   // the skin already shows the beard, the hairs only give it depth and an outline
   const length = lerp(0.002, 0.0068, full)
-  const beard = growBeard(scalp, face, input.rest, rest, {
+  const grown = growBeard(scalp, face, input.rest, rest, {
     parts: { moustache: onLip, chin: 1, cheeks: 1, neck: 0.8 },
-    lengths: { moustache: Math.min(length, 0.009), chin: length * 1.25, cheeks: length * 0.8, neck: length * 0.5 },
-    count: Math.round(lerp(8000, 14000, full)),
+    lengths: { moustache: Math.min(length, 0.009), chin: length * 1.1, cheeks: length * 0.8, neck: length * 0.5 },
+    count: Math.round(lerp(8000, 17000, full)),
     curl: 0.3 + 0.4 * full,
-    radius: 0.00006,
+    radius: lerp(0.00005, 0.00008, full),
     stand: 0.6,
   }, seed + 11, where)
-  if (!beard) return null
+  if (!grown) return null
 
-  // colours of the darker pixels, since the camera mixes hair and skin
-  const hair = spots.filter((s) => (seen.get(s.vertex) ?? 0) > 0.6).sort((a, b) => a.light - b.light)
-  const rand = random(seed + 3)
-  const byVertex = new Map(spots.map((s) => [s.vertex, s]))
+  const bearded = (r: number, g: number, b: number) => hairy(0.2126 * r + 0.7152 * g + 0.0722 * b, linearToLab(r, g, b)[1])
+  const beard = full > 0.3 ? cutToOutline(scene, grown, bearded) : grown
+  paintBeard(scene, beard, rest, full, (s) => Math.max(...[0, 1, 2].map((k) => seen.get(beard.roots[s * 3 + k]) ?? 0)), random(seed + 3))
+  return beard
+}
+
+/** Metres that ends may pass the outline of the beard in the photo. */
+const PAST = 0.0012
+
+/** The outline of a beard is trimmed, so hairs end where the photo shows the neck or the background again. */
+function cutToOutline({ input }: Scene, beard: Strands, bearded: (r: number, g: number, b: number) => number): Strands {
+  const { view, camera } = input.head
+  const { size, image } = view
+  const m = input.matrices
+  const h = BONE.head * 16
+  const { positions, points } = beard
+  const p: Vec3 = [0, 0, 0]
+  const at = (i: number): number => {
+    for (let r = 0; r < 3; r++) p[r] = m[h + r] * positions[i * 3] + m[h + 4 + r] * positions[i * 3 + 1] + m[h + 8 + r] * positions[i * 3 + 2] + m[h + 12 + r]
+    const [u, v] = [Math.floor(camera.cx - (camera.focal * p[0]) / p[2]), Math.floor(camera.cy + (camera.focal * p[1]) / p[2])]
+    if (u < 1 || v < 1 || u >= size - 1 || v >= size - 1) return 1
+    const k = (v * size + u) * 4
+    // against the background any colour can follow, so the outline of the person counts there
+    if (view.matte.data[k / 4] < 0.4) return 0
+    return bearded(byteToLinear(image.data[k]), byteToLinear(image.data[k + 1]), byteToLinear(image.data[k + 2]))
+  }
+  const kept: number[] = []
   for (let s = 0; s < beard.count; s++) {
-    const any = hair[Math.floor((0.1 + 0.6 * rand()) * hair.length)] ?? reference[0]
-    const own = byVertex.get(beard.roots[s * 3])
-    const k = own && (seen.get(own.vertex) ?? 0) > 0.6 ? 0.6 : 0
-    for (let i = 0; i < beard.points; i++) {
-      for (let c = 0; c < 3; c++) {
-        const v = any.rgb[c] * (1 - k) + (own?.rgb[c] ?? 0) * k
-        beard.colors[(s * beard.points + i) * 3 + c] = Math.round(255 * clamp(v * (0.75 + (0.35 * i) / beard.points), 0.004, 1))
-      }
+    const o = s * points
+    const root = at(o)
+    if (root < 0.12) continue
+    kept.push(s)
+    if (root < 0.4) continue
+    const step = Math.hypot(...[0, 1, 2].map((c) => positions[(o + 1) * 3 + c] - positions[o * 3 + c]))
+    let bare = 0
+    for (let i = 1; i < points; i++) {
+      bare = at(o + i) < 0.3 ? bare + step : 0
+      if (bare <= PAST) continue
+      shorten(positions, points, Math.max(0.35, (i - bare / step + PAST / step / 2) / (points - 1)), o * 3)
+      break
     }
   }
-  return beard
+  return orderStrands(beard, kept)
 }

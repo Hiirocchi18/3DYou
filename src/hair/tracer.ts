@@ -256,7 +256,8 @@ export class Tracer {
         const rise = Math.max(0.05, this.shoulder + 0.09 - p[1])
         const side = nape[0] + Math.sign(p[0] - nape[0]) * Math.min(0.045, Math.abs(p[0] - nape[0]))
         t[0] += clamp((side - p[0]) / rise, -1, 1)
-        t[2] += clamp((nape[2] - p[2]) / rise, -1, 1)
+        // first of all out from under the arm
+        t[2] += clamp((nape[2] - p[2]) / Math.min(rise, 0.05), -1.5, 1)
       }
 
       // 2. what the photo shows
@@ -318,7 +319,7 @@ export class Tracer {
             } else if (e < -3) break
           }
           if (way > 0 && e < -4 && !cut.long && travelled > length * 0.3) break
-          if (way < 0 && e < -5) break
+          if (way < 0 && e < -5 && !(cut.long && p[1] < this.shoulder && samplePlane(view.screen, u, w) * s * 384 > -14)) break
         } else inside = 1
       }
 
@@ -354,7 +355,7 @@ export class Tracer {
       }
       // room for clothes opens step by step, a strand that jumps aside would fold
       const room = Math.max(0.0015, field.at(point[0], point[1], point[2]) + step * 0.6)
-      field.push(point, 0, Math.min(margin, room, 0.0004 + travelled * 0.2))
+      field[way < 0 && cut.long && point[1] < this.shoulder ? 'pushBack' : 'push'](point, 0, Math.min(margin, room, 0.0004 + travelled * 0.2))
       for (let c = 0; c < 3; c++) p[c] = point[c]
       travelled += step
       // the ends lie down on the shoulders, they do not climb over them

@@ -101,7 +101,7 @@ export class HairView {
     const tint = tintOf(spec)
     const own: Tint = { ...tint, tips: null, highlights: 0 }
     this.layers.hair.mesh.setTint(tint, spec.thickness, spec.shine)
-    this.layers.beard.mesh.setTint(own, spec.thickness * 0.5, spec.shine - 0.3)
+    this.layers.beard.mesh.setTint(own, spec.thickness * 0.5, spec.shine - 0.7)
     this.layers.brows.mesh.setTint(own, 0, -0.4)
     const { length, volume, curl, frizz, style, beard, brows } = spec
     this.want('hair', style, scan?.hair ?? null, { length, volume, curl, frizz }, spec.kind)

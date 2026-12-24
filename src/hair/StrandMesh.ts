@@ -61,6 +61,7 @@ export class StrandMesh {
     tipped: uniform(0),
     light: uniform(0),
     grey: uniform(0),
+    short: uniform(0),
   }
   private readonly shadowCount = { now: 0 }
   private readonly target = new Vector2()
@@ -84,6 +85,7 @@ export class StrandMesh {
     geometry.boundingSphere = new Sphere(new Vector3(0, 1.5, 0), 1)
     this.mesh = new Mesh(geometry, this.build(light))
     this.mesh.name = name
+    this.u.short.value = name === 'hair' ? 0 : 1
     this.mesh.castShadow = true
     this.mesh.receiveShadow = true
     this.mesh.frustumCulled = false
@@ -234,6 +236,7 @@ export class StrandMesh {
       shine: u.shine,
       own: vBehind.w,
       lock: vLock,
+      short: u.short,
       photo: light.photo,
     }
     return material
