@@ -92,30 +92,41 @@ export interface MouthInput {
   look: MouthLook | null
   /** The vertex at the base of the nose. */
   nose: number
+  /** How steeply the camera looks up at the mouth, as a tangent: what lies further back looks lower by this much per metre. */
+  tilt?: number
 }
 
 /** Returns the expression of the photo, which looks the same as before, but leaves a face with closed lips when it goes. */
-export function settleMouth({ model, rest, residual, expression, look, nose }: MouthInput): Expression {
+export function settleMouth({ model, rest, residual, expression, look, nose, ...input }: MouthInput): Expression {
   const { columns } = lipsOf(model)
   const next: Expression = { ...expression }
   const sum = (a: Float32Array, b: Float32Array) => a.map((v, i) => v + b[i])
   const plus = (offsets: Float32Array) => sum(rest, offsets)
   if (!look) close(model, residual, (offsets) => model.express(plus(offsets), expression))
   const photo = model.express(sum(rest, residual), expression)
-  const [upperLip, lowerLip] = middleOf(model, photo)
+  // Teeth stand a centimetre behind the lips, so a camera below the mouth sees more of the upper ones than their height
+  // tells. What is compared with the photo is therefore how high things look, against the lower lip
+  const tilt = look ? (input.tilt ?? 0) : 0
+  const front = photo[columns[columns.length >> 1].lower[2] * 3 + 2]
+  const lift = (z: number) => tilt * (z - front)
+  const [upperLip, lowerLip] = middleOf(model, photo.map((p, i) => (i % 3 === 1 ? p + lift(photo[i + 1]) : p)))
   const gap = Math.max(0, upperLip - lowerLip)
 
   // --- teeth ---
   const size = toothSize(rest)
   const usual = teethAt(rest)
-  const wanted = look ? upperLip - (look.upper ? look.upper * gap : Math.min(HIDDEN, 0.25 * gap)) : (upperLip + lowerLip) / 2 - SHOWN * size
+  const depth = residual[BACK * 3 + 2] + FORWARD
+  const [upperLift, lowerLift] = [UPPER_ROW, LOWER_ROW].map(({ edge }) => lift(rest[edge * 3 + 2] + depth))
+  const wanted = (look ? upperLip - (look.upper ? look.upper * gap : Math.min(HIDDEN, 0.25 * gap)) : (upperLip + lowerLip) / 2 - SHOWN * size) - upperLift
   const held = residual[nose * 3 + 1]
   const upperShift = clamp(wanted - usual.upper, held - LOOSE, held + LOOSE)
   const upperEdge = usual.upper + upperShift
   const closedLower = upperEdge + SHOWN * size
-  const drop = height(rest, LOWER_ROW.edge) - height(model.express(rest.slice(), { jawOpen: 1 }), LOWER_ROW.edge)
+  const wide = model.express(rest.slice(), { jawOpen: 1 })
+  /** How far an open jaw takes the lower teeth down, as it looks. */
+  const drop = height(rest, LOWER_ROW.edge) - height(wide, LOWER_ROW.edge) + tilt * (rest[LOWER_ROW.edge * 3 + 2] - wide[LOWER_ROW.edge * 3 + 2])
   // lower teeth tell how far the jaw is open. Otherwise the lips do
-  const jaw = look?.lower ? clamp((closedLower - (lowerLip + look.lower * gap)) / drop, 0, 1) : null
+  const jaw = look?.lower ? clamp((closedLower + lowerLift - (lowerLip + look.lower * gap)) / drop, 0, 1) : null
 
   // --- a face at rest with closed lips ---
   const amounts = Float64Array.from(UNITS, ([unit]) => expression[unit] ?? 0)
@@ -156,16 +167,14 @@ export function settleMouth({ model, rest, residual, expression, look, nose }: M
   close(model, residual, plus, look ? 0.002 : 0.003)
 
   // --- where the teeth go ---
-  const away = -drop * (next.jawOpen ?? 0)
   let lowerShift = closedLower - usual.lower
   if (look && !look.lower) {
     // they were not seen: the lower lip hides them, or the upper teeth
-    const edge = closedLower + away
+    const edge = closedLower + lowerLift - drop * (next.jawOpen ?? 0)
     const lip = lowerLip - 0.0005
-    if (edge > lip && edge < upperEdge) lowerShift += Math.max(-LOOSE, lip - edge)
+    if (edge > lip && edge < upperEdge + upperLift) lowerShift += Math.max(-LOOSE, lip - edge)
   }
-  const depth = residual[BACK * 3 + 2] + FORWARD
   const aside = residual[nose * 3]
-  for (const [{ from, to }, shift] of [[TONGUE, Math.min(lowerShift, held)], [LOWER_ROW, lowerShift], [UPPER_ROW, upperShift]] as const) for (let v = from; v < to; v++) residual.set([aside, shift, depth], v * 3)
+  for (const [{ from, to }, shift] of [[TONGUE, Math.min(lowerShift, held)], [LOWER_ROW, lowerShift], [UPPER_ROW, upperShift]] as const) for (let v = from; v < to; v++) residual.set([aside, shift, residual[BACK * 3 + 2] + FORWARD], v * 3)
   return next
 }

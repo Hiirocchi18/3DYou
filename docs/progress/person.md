@@ -5,9 +5,9 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 
 **Still gives the avatar away (Dec 24):**
 
-1. *(in work)* First pictures through WebGPU (Chromium has a software adapter: `--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader`).
-2. Hands in pockets (017, 000) lie outside; 145's lower hand belongs under the other arm.
-3. 014: a mask over the face is taken for skin; a clear message is missing.
+1. *(in work)* All twelve faces looked at once more with the newest code, in both lights.
+2. Hands in pockets (017, 000) lie outside; 145's lower hand belongs under the other arm (`hands.md`).
+3. 014: a mask over the face is taken for skin. The message is there (`remarks.ts`), the mask should not become skin.
 4. 303 (half-turned head): the far half of the face is poor.
 5. 141: small red dots on nose and brow, and one half of the beard is thinner than in the photo.
 
@@ -48,3 +48,7 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   dark arc at 017's eyes. Before: 6 to 90 folded pieces per head, now none on all eight people tried. `tools/lab/allfold.ts` counts them.
 - Dec 24, 08:20 UTC — Eyes of 174 (squint in the shade) and 207 (closed) checked in both lights: good. The teeth had a vertex attribute of
   single bytes that WebGPU does not accept; it is stored as floats now, and `tests/render/formats.test.ts` checks every mesh of the avatar.
+- Dec 24, 08:35 UTC — WebGPU draws a whole scan (face of 174 in the photo's light) without a warning; `tools/lab/pictures/rungpu.cjs` has the
+  flags for Chromium's software adapter. Teeth are set along the camera's line of sight (`tilt` in `src/fit/mouth.ts`): they stand a
+  centimetre behind the lips, so a camera below the mouth (161) showed twice as much of them as the photo. Bright red cloth no longer
+  turns salmon in studio light: the film curve washes out by perceived brightness instead of the largest channel (`Stage.ts`).

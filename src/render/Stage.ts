@@ -38,8 +38,9 @@ function filmCurve(c: Node<'vec3'>): Node<'vec3'> {
   const over = max(peak.sub(knee), 0)
   const rolled = min(peak, knee).add(over.div(over.div(float(1).sub(knee)).add(1)))
   const kept = c.mul(rolled.div(peak))
-  // very bright light burns out towards white
-  const wash = over.div(over.add(2.6))
+  // very bright light burns out towards white. How bright it looks decides, or a red coat would turn pink in the lamp light
+  const glow = max(dot(c, vec3(0.2126, 0.7152, 0.0722)).sub(knee), 0)
+  const wash = glow.div(glow.add(2.6))
   return mix(kept, vec3(rolled), wash)
 }
 

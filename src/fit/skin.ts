@@ -7,7 +7,7 @@ import { SKIN_VERTS, type BodyModel, type Expression } from '@/body/BodyModel'
 import { eyeOf } from '@/body/eyes'
 import { BONES } from '@/body/skeleton'
 import { gaussianBlur, type Plane } from '@/core/image'
-import { smoothstep } from '@/core/linalg'
+import { clamp, smoothstep } from '@/core/linalg'
 import { rasterTriangles, type PhotoCamera } from '@/core/raster'
 import { vertexNormals } from '@/core/mesh'
 import type { MouthLook } from '@/photo/teeth'
@@ -151,7 +151,14 @@ export function fitSkin({ model, rest, posed, expression, matrices, triangles, c
   const corners = { l: [rimOf(model, 362), rimOf(model, 263)], r: [rimOf(model, 133), rimOf(model, 33)] } satisfies SeatInput['corners']
   const nose = rimOf(model, 2)
   seat({ model, rest, residual, expression, iris: face && irisOf(face, camera, model, posed), corners, nose, lip: rimOf(model, 13) })
-  return { seen, residual, expression: face ? settleMouth({ model, rest, residual, expression, look: mouth, nose }) : expression }
+  return { seen, residual, expression: face ? settleMouth({ model, rest, residual, expression, look: mouth, nose, tilt: tiltAt(posed, rimOf(model, 14), matrices) }) : expression }
+}
+
+/** How steeply the camera looks up at a place on the head: the height that its line of sight gains per metre on its way into the head. */
+function tiltAt(posed: Float32Array, vertex: number, matrices: Float32Array): number {
+  const m = BONES.indexOf('head') * 16
+  const [up, ahead] = [1, 2].map((axis) => [0, 1, 2].reduce((sum, c) => sum + matrices[m + axis * 4 + c] * posed[vertex * 3 + c], 0))
+  return clamp(-up / ahead, -1, 1)
 }
 
 /** Radius of the irises in metres. A turned eye shows a narrower iris, but not a lower one. */

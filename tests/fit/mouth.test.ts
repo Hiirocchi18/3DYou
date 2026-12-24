@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { averageShape, SKIN_VERTS, VERTS, type BodyModel, type Expression } from '@/body/BodyModel'
-import { lipGaps, lipsOf, teethAt, toothSize } from '@/body/mouth'
+import { lipGaps, lipsOf, LOWER_ROW, teethAt, toothSize, UPPER_ROW } from '@/body/mouth'
 import { settleMouth } from '@/fit/mouth'
 import type { MouthLook } from '@/photo/teeth'
 import { loadBody } from '../render/setup'
@@ -15,9 +15,9 @@ beforeAll(async () => {
 })
 
 const plus = (a: Float32Array, b: Float32Array) => a.map((v, i) => v + b[i])
-const settle = (residual: Float32Array, expression: Expression, look: MouthLook | null) => {
+const settle = (residual: Float32Array, expression: Expression, look: MouthLook | null, tilt = 0) => {
   const before = model.express(plus(rest, residual), expression)
-  const next = settleMouth({ model, rest, residual, expression, look, nose })
+  const next = settleMouth({ model, rest, residual, expression, look, nose, tilt })
   const neutral = plus(rest, residual)
   return { before, next, neutral, photo: model.express(neutral.slice(), next) }
 }
@@ -72,5 +72,24 @@ describe('a mouth from a photo', () => {
     expect((teeth.lower - bottom) / (top - bottom)).toBeGreaterThan(0.15)
     expect((teeth.lower - bottom) / (top - bottom)).toBeLessThan(0.45)
     expect(teeth.upper).toBeGreaterThan(teeth.lower)
+  })
+
+  it('has them where they were seen from below and from above as well', () => {
+    const { upper, lower } = lipsOf(model).columns[7]
+    for (const tilt of [-0.2, 0.2]) {
+      const { photo } = settle(parted(0.004), { jawOpen: 0.25 }, seen(0.5, 0.3), tilt)
+      const look = (v: number) => photo[v * 3 + 1] + tilt * photo[v * 3 + 2]
+      const [top, bottom] = [Math.min(...upper.map(look)), Math.max(...lower.map(look))]
+      const edges = teethAt(photo, toothSize(rest))
+      const [above, below] = [edges.upper + tilt * photo[UPPER_ROW.edge * 3 + 2], edges.lower + tilt * photo[LOWER_ROW.edge * 3 + 2]]
+      expect(Math.abs((top - above) / (top - bottom) - 0.5)).toBeLessThan(0.15)
+      expect(Math.abs((below - bottom) / (top - bottom) - 0.3)).toBeLessThan(0.15)
+    }
+  })
+
+  it('that is closed keeps its teeth in the same place however the camera looks at it', () => {
+    const at = [-0.2, 0, 0.2].map((tilt) => teethAt(settle(parted(0.002), { jawOpen: 0.04 }, null, tilt).neutral, toothSize(rest)).upper)
+    expect(at[1]).toBeCloseTo(at[0], 6)
+    expect(at[1]).toBeCloseTo(at[2], 6)
   })
 })

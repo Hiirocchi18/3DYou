@@ -3,7 +3,7 @@ const { chromium } = require('playwright')
 const { writeFileSync } = require('fs')
 ;(async () => {
   const [what, prefix, looks] = [process.argv[2], process.argv[3], JSON.parse(process.argv[4])]
-  const b = await chromium.launch({ args: process.env.GPU ? ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader'] : [] })
+  const b = await chromium.launch({ args: process.env.GPU ? ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--use-angle=swiftshader'] : [] })
   const p = await b.newPage({ viewport: { width: 700, height: 900 } })
   p.setDefaultTimeout(900000)
   p.on('console', (m) => { if (m.type() !== 'debug') console.log(m.type(), m.text().slice(0, 400)) })
