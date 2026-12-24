@@ -34,6 +34,8 @@ export interface SurfaceMaps {
   extra: Rgba | null
   /** Clothes of a photo: what its light did at each place beyond the smooth light, per channel, see src/bake/lit.ts. */
   light?: Rgba | null
+  /** Glasses of a photo: what it shows on them, as the colour that would look so in its smooth light. Halved, see `MOST_SEEN`. */
+  seen?: Rgba | null
 }
 
 export type GarmentSlot = 'top' | 'bottom' | 'dress' | 'outer' | 'shoes' | 'socks' | 'hat' | 'glasses' | 'accessory'
@@ -112,6 +114,8 @@ export interface ScanGarment {
   weights: Float32Array
   maps: SurfaceMaps
   roughness: number
+  /** Glasses: their triangles from the index `from` on are lenses, which hide so much of what is behind them. Their directions at rest are exact. */
+  glass?: { from: number; normals: Float32Array; opacity: number; metal: boolean }
   /** Share of the photo's light that shows the cloth as the photo does, 1 if left out. White cloth in the sun is brighter than any picture. */
   exposed?: number
 }

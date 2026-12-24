@@ -5,7 +5,8 @@ import { buildGarment, layerOf } from './build'
 import { Form, type FormPlan } from './form'
 import { press, reliefOf, trimCovered } from './layers'
 import { RECIPE } from './recipes'
-import { buildScan, type ScanShape } from './scan'
+import { fitScan } from './eyewear'
+import type { ScanShape } from './scan'
 
 export interface OutfitJob {
   /** Changes whenever the body does. */
@@ -75,7 +76,7 @@ export class Workshop {
       remember(this.cuts, key, known)
       return known
     }
-    const garment = scan ? buildScan(scan, bare, item.ease) : await buildGarment(item, below ? new Form(this.plan, bare.base, below) : bare)
+    const garment = scan ? fitScan(scan, bare, item.ease) : await buildGarment(item, below ? new Form(this.plan, bare.base, below) : bare)
     const made = { garment, relief: reliefOf(bare, garment) }
     remember(this.cuts, key, made)
     return made
@@ -141,6 +142,6 @@ export class Workshop {
       if (below) for (let i = 0; i < relief.length; i++) below[i] = Math.max(below[i], relief[i])
       else below = relief
     }
-    return job.scan ? buildScan(job.scan, bare, job.item.ease) : buildGarment(job.item, below ? new Form(this.plan, bare.base, below) : bare)
+    return job.scan ? fitScan(job.scan, bare, job.item.ease) : buildGarment(job.item, below ? new Form(this.plan, bare.base, below) : bare)
   }
 }

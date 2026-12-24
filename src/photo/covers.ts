@@ -13,6 +13,8 @@ export interface Covers {
   mask: Plane | null
   /** The lenses are too dark to see the eyes behind them. */
   dark: boolean
+  /** Pixels of the head view to a millimetre of the face. */
+  unit: number
 }
 
 /** Outer and inner corner of either eye, the right one first. */
@@ -31,7 +33,9 @@ const MASKED = 0.6
 /** Skin behind lenses darker than this against the skin beside them belongs to eyes that cannot be seen. */
 const DARK = 0.45
 
-const NONE: Covers = { glasses: null, mask: null, dark: false }
+const NONE: Covers = { glasses: null, mask: null, dark: false, unit: 1 }
+/** From the bridge of the nose to the chin, in millimetres. */
+const TALL = 106
 
 /** How much something covers the skin at a pixel, 0 to 1. */
 export type Cover = (x: number, y: number) => number
@@ -100,7 +104,7 @@ export function coversOf({ classes, crop, size, image }: View, face: FaceResult 
     const [behind, beside] = [light(BEHIND, false), light(BESIDE, true)]
     dark = behind !== null && beside !== null && behind < DARK * beside
   }
-  return { glasses, mask, dark }
+  return { glasses, mask, dark, unit: tall / TALL }
 }
 
 /** The face as far as it can be seen: what a mask or dark glasses hide is taken to be at rest, whatever the network guesses. */
@@ -110,15 +114,30 @@ export function visibleFace(face: FaceResult, { mask, dark }: Covers): FaceResul
   return { ...face, expression: Object.fromEntries(Object.entries(face.expression).filter(([unit]) => !hidden(unit))) as Expression }
 }
 
-/** How much something covers each pixel of the detail image, a little beyond the edge of the thing: its shadow and its blur are no skin either. */
-export function coverOn({ glasses, mask }: Covers, { head: { crop, size }, detail }: { head: Pick<View, 'crop' | 'size'>; detail: Omit<Detail, 'image'> }, beyond = 0.012): Cover | null {
+/**
+ * How much something covers each pixel of the detail image, so many millimetres beyond the edge of the thing: its outline
+ * is not exact, and its blur is no skin either. The shadow that it throws is, and belongs to the light of the photo.
+ */
+export function coverOn({ glasses, mask, unit }: Covers, { head: { crop, size }, detail }: { head: Pick<View, 'crop' | 'size'>; detail: Omit<Detail, 'image'> }, beyond = 2.2): Cover | null {
   if (!glasses && !mask) return null
   const both = plane(size, size)
   for (let i = 0; i < both.data.length; i++) both.data[i] = smoothstep(0.15, 0.5, Math.max(glasses?.data[i] ?? 0, mask?.data[i] ?? 0))
-  const soft = gaussianBlur(morph(both, size * beyond), size * beyond * 0.4)
+  const soft = beyond > 0 ? gaussianBlur(morph(both, Math.max(1, unit * beyond)), Math.max(0.7, unit * beyond * 0.4)) : both
   const k = size / (2 * crop.half)
   return (x, y) => {
     const [u, v] = [(x / detail.scale + detail.x - crop.cx + crop.half) * k, (y / detail.scale + detail.y - crop.cy + crop.half) * k]
     return u < 0 || v < 0 || u > size || v > size ? 0 : samplePlane(soft, u, v)
+  }
+}
+
+/** Glasses and the hair around them, at each pixel of the detail image. Null without glasses. */
+export function eyewearOn({ glasses }: Covers, { head: { crop, size, classes }, detail }: { head: View; detail: Omit<Detail, 'image'> }): ((x: number, y: number, out: { glasses: number; hair: number }) => void) | null {
+  if (!glasses) return null
+  const k = size / (2 * crop.half)
+  return (x, y, out) => {
+    const [u, v] = [(x / detail.scale + detail.x - crop.cx + crop.half) * k, (y / detail.scale + detail.y - crop.cy + crop.half) * k]
+    const inside = u >= 0 && v >= 0 && u <= size && v <= size
+    out.glasses = inside ? samplePlane(glasses, u, v) : 0
+    out.hair = inside ? samplePlane(classes.hair, u, v) : 0
   }
 }

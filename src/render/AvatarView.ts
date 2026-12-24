@@ -6,7 +6,7 @@ import { sight } from '@/body/eyes'
 import { BONE, makeRig, restPose, skinMatrices, solvePose, type Joints, type Rig } from '@/body/skeleton'
 import type { FaceUnit } from '@/body/sliders'
 import type { Vec3 } from '@/core/vec'
-import { garmentMaterial } from '@/wardrobe/material'
+import { partMaterial } from '@/wardrobe/glass'
 import { loadSkin } from './assets'
 import { BaseLayer } from './BaseLayer'
 import { BodySurface } from './BodySurface'
@@ -225,11 +225,12 @@ export class AvatarView {
         if (!mesh) {
           const geometry = rigGeometry(part.mesh)
           this.shade.attach(geometry)
-          mesh = rigged(geometry, garmentMaterial(part, { photo: this.stage.light.photo, reach: this.shade.node }), this.skeleton, `${garment.id} ${part.id}`)
+          mesh = rigged(geometry, partMaterial(part, { photo: this.stage.light.photo, reach: this.shade.node }), this.skeleton, `${garment.id} ${part.id}`)
           this.garments.set(part, mesh)
           this.root.add(mesh)
         }
-        mesh.renderOrder = garment.layer * 0.01
+        // the shade of the lids and what shines on the eyes lie behind lenses
+        mesh.renderOrder = part.fabric.weave === 'glass' ? 9 + garment.layer * 0.01 : garment.layer * 0.01
       }
     }
     const under = this.base.cover(covers, hides)

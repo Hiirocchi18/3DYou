@@ -6,6 +6,9 @@
 /** Largest factor that the map holds. */
 export const MOST_LIGHT = 8
 
+/** `SurfaceMaps.seen` holds colours up to this one, as sRGB. */
+export const MOST_SEEN = 2
+
 export const lightByte = (factor: number): number => Math.round(255 * Math.sqrt(Math.min(1, Math.max(0, factor / MOST_LIGHT))))
 
 /** Alpha of the holes in torn cloth: too little to be drawn, but the mesh goes on there for the threads that cross it. */

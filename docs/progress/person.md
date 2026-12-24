@@ -5,8 +5,8 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 
 **Still gives the avatar away (Dec 24):**
 
-1. *(in work)* Glasses. `src/photo/covers.ts` finds glasses and masks; they are left out of the skin. Next: the person's own glasses as a
-   3D object, traced from the photo (`src/scan/glasses.ts`), instead of a face without them.
+1. *(in work)* Glasses are a 3D object traced from the photo now (`src/fit/glasses.ts`, `src/bake/glasses.ts`). Still to do: arms go under
+   hair that hangs over them, catalogue glasses with the new lenses, a fallback when tracing fails, tests, wire frames.
 2. Hands in pockets (017, 000) lie outside; 145's lower hand belongs under the other arm (`hands.md`).
 3. Dark brown eyes look light olive in studio light (125, 058, 145, 183).
 4. 303 (half-turned head): the far half of the face is poor.
@@ -58,3 +58,9 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   whether the lenses are too dark to see the eyes. Skin, shadows, brows, lips, eyes, gaze and expression leave out what is covered, and
   there is a message for dark glasses too. Checked on five people with glasses (401 to 405, CC0 photos from freestocks.org and
   negativespace.co), 014 with a mask and four bare faces: all right. Tests: `tests/photo/covers.test.ts`.
+- Dec 24, 09:30 UTC — The person's own glasses in 3D. `src/fit/glasses.ts` unrolls the photo onto a slightly bent sheet in front of the
+  eyes of the resting head and moves, turns and bends it until its left half looks like its right one; the half that the camera sees well
+  tells what the other one is like. Lens edges are the smooth closed line along which the picture changes most. `src/bake/glasses.ts` turns
+  outline, lenses and arms into a mesh with its own colours (tint and gradient of the lenses) and a picture of what the photo shows on it
+  (reflections), which the photo's light uses. Traced on 401 to 405: outlines within about a millimetre of the photo on both sides, 3 s per
+  person. Looked at on 402: in the photo's light hardly to be told from the photo. `tools/lab/glasslab.ts` traces stored people.

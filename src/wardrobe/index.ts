@@ -8,7 +8,8 @@ import { isCloth } from './cloth-mesh'
 import { fittedMaps } from './fitted'
 import { Form, formPlan } from './form'
 import { RECIPE } from './recipes'
-import { buildScan, shapeOfScan, styleScan } from './scan'
+import { fitScan, styleEyewear } from './eyewear'
+import { shapeOfScan, styleScan } from './scan'
 import type { WardrobeHandlers } from './wardrobe.worker'
 import { Workshop, type GarmentJob, type Made, type OutfitJob } from './workshop'
 
@@ -75,7 +76,7 @@ const fittedTo = new WeakMap<FittedGarment, Float32Array>()
 
 async function finish(garment: FittedGarment, item: OutfitItem, positions: Float32Array, scan: ScanGarment | undefined): Promise<FittedGarment> {
   const source = RECIPE.get(item.garment)?.source
-  const out = scan ? styleScan(garment, item, scan.maps) : style(garment, item, source?.kind === 'fitted' ? await fittedMaps(source.piece) : null)
+  const out = scan ? (scan.glass ? styleEyewear : styleScan)(garment, item, scan.maps) : style(garment, item, source?.kind === 'fitted' ? await fittedMaps(source.piece) : null)
   fittedTo.set(out, positions)
   return out
 }
@@ -135,7 +136,7 @@ export async function fitGarment(item: OutfitItem, body: Wearer, inner: FittedGa
 
 /** Puts clothes measured in the photo on a body. */
 export function fitScanGarment(item: OutfitItem, source: ScanGarment, body: Wearer): FittedGarment {
-  const out = styleScan(buildScan(shapeOfScan(source), new Form(formPlan(body.model), body.positions), item.ease), item, source.maps)
+  const out = (source.glass ? styleEyewear : styleScan)(fitScan(shapeOfScan(source), new Form(formPlan(body.model), body.positions), item.ease), item, source.maps)
   fittedTo.set(out, body.positions.slice())
   return out
 }

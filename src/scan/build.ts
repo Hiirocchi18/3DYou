@@ -4,12 +4,13 @@
  */
 import type { Glint, PhotoHairInput, Scan, ScanGarment, Strands } from '@/avatar/types'
 import { bakeClothes } from '@/bake/clothes'
-import { lightOn, turnLight, type MeasuredLight } from '@/bake/light'
+import { least, lightOn, shade, turnLight, type MeasuredLight } from '@/bake/light'
 import { underLight } from '@/bake/whites'
 import { readLook } from '@/bake/look'
 import { Shot } from '@/bake/shot'
 import type { SkinPhoto } from '@/bake/seen'
 import { castShadows } from '@/bake/shadows'
+import { bakeGlasses } from '@/bake/glasses'
 import { behindHairline } from '@/bake/roots'
 import { bakeSkin, beardShare } from '@/bake/skin'
 import { unroll } from '@/bake/unroll'
@@ -26,6 +27,7 @@ import { fitCloth, type ClothFit } from '@/fit/cloth'
 import { fitFace, fitGaze, sightOf } from '@/fit/face'
 import { groundOf, placeFeet, type FeetFit } from '@/fit/feet'
 import { findGarments } from '@/fit/garments'
+import { traceGlasses } from '@/fit/glasses'
 import { distinctHands, fitHands } from '@/fit/hands'
 import type { HumanState } from '@/fit/human'
 import { unpose } from '@/fit/patch'
@@ -41,7 +43,7 @@ import { loose, steadyEars, unfold } from '@/fit/unfold'
 import { readWorn, type Worn } from '@/fit/worn'
 import { strandsFromPhoto } from '@/hair/fromPhoto'
 import { strandLength } from '@/hair/strands'
-import { coverOn, coversOf, visibleFace, type Cover, type Covers } from '@/photo/covers'
+import { coverOn, coversOf, eyewearOn, visibleFace, type Cover, type Covers } from '@/photo/covers'
 import { pixelsPerMetre } from '@/photo/scale'
 import { readMouth, type MouthLook } from '@/photo/teeth'
 import type { Detail, FaceResult, Reading } from '@/photo/types'
@@ -279,6 +281,7 @@ export class ScanBuilder {
     const { rig, world } = b.state
     const seen = (id: number) => reading.pose[id].visibility
     const placement = placeInWorld(rig, world, uprightOf(b.state), Math.min(1, Math.max(seen(27), seen(28)) * 1.3), b.points)
+    const glasses = this.glasses(shot)
     const { gaze, eyes, shade, lips, brows } = this.features(shot, tone, cast.brows, near, placement.turn)
     const hair = strands.hair ? meanColour(strands.hair) : null
     const scale = photo.width / reading.width
@@ -296,11 +299,44 @@ export class ScanBuilder {
       eyes,
       ...(shade && { shade }),
       tones: { skin: tone, lips: lips ?? [tone[0] * 0.8, tone[1] * 0.55, tone[2] * 0.58], hair: hair ?? brows ?? DARK, brows: brows ?? hair ?? DARK },
-      garments: this.garments,
+      garments: [...this.garments, ...(glasses ? [glasses] : [])],
       hair: strands.hair,
       beard: strands.beard,
       notes: remarksOn(reading, turnOf(rig, world, 'spine_03'), !!b.closeUp, this.covers),
     }
+  }
+
+  /** The person's own glasses, if the photo shows them well enough to copy them. */
+  private glasses(shot: Shot): ScanGarment | null {
+    const { assets: { model }, body: b, covers, light: { light }, reading, triangles } = this
+    const shown = eyewearOn(covers, reading)
+    if (!shown) return null
+    const { rest } = b.own
+    // what sits on the head moves as the head does
+    const m = b.state.matrices.subarray(BONE.head * 16, BONE.head * 16 + 16)
+    const place = new Float64Array(3)
+    const sight = ([x, y, z]: Vec3, out: { x: number; y: number }) => {
+      shot.place(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14], place)
+      ;[out.x, out.y] = place
+      return shot.visible(place[0], place[1], place[2])
+    }
+    const eyes = { l: eyeOf(model, rest, 'l').centre, r: eyeOf(model, rest, 'r').centre }
+    const at = (v: number) => Array.from(rest.subarray(v * 3, v * 3 + 3)) as Vec3
+    const middle = [0, 1, 2].map((c) => (eyes.l[c] + eyes.r[c]) / 2)
+    // the camera is where its own space begins
+    const centre = [0, 1, 2].map((r) => m[r] * middle[0] + m[4 + r] * middle[1] + m[8 + r] * middle[2] + m[12 + r])
+    const far = Math.hypot(...centre)
+    const towards = [0, 1, 2].map((c) => -(m[c * 4] * centre[0] + m[c * 4 + 1] * centre[1] + m[c * 4 + 2] * centre[2]) / far) as Vec3
+    const color = (x: number, y: number, out: number[]) => shot.color(x, y, out)
+    const input = { sight, towards, shown, color, dark: covers.dark }
+    const glasses = traceGlasses({ ...input, rest, triangles, eyes, ears: { l: at(BESIDE_EAR.l), r: at(BESIDE_EAR.r) } })
+    if (!glasses) return null
+    const weakest = least(light)
+    const lamp = ([x, y, z]: Vec3, out: number[]) => {
+      shade(light, m[0] * x + m[4] * y + m[8] * z, m[1] * x + m[5] * y + m[9] * z, m[2] * x + m[6] * y + m[10] * z, out)
+      for (let c = 0; c < 3; c++) out[c] = Math.max(weakest, out[c])
+    }
+    return bakeGlasses({ ...input, glasses, rest, bridge: BRIDGE, ears: BESIDE_EAR, lamp })
   }
 
   /** Eyes, lips and brows: their colours, where the eyes look, and how the light of the photo lies on them. `turn` leads from the camera to the world. */
@@ -407,6 +443,9 @@ export class ScanBuilder {
 const offsetsOf = ({ residual, share }: CloseUp) => residual.map((v, i) => v * share[(i / 3) | 0])
 
 const DARK: Vec3 = [0.03, 0.02, 0.014]
+/** Base vertices that carry glasses: on the bridge of the nose, and on the head beside the tops of the ears. */
+const BRIDGE = 132
+const BESIDE_EAR = { l: 12161, r: 5564 }
 const DEFAULT_EYES: Scan['eyes'] = { iris: [0.105, 0.047, 0.02], rim: [0.023, 0.01, 0.005], white: [0.56, 0.52, 0.49] }
 
 function joined(a: Float32Array, b: Float32Array): Float32Array {

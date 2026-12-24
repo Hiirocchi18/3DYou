@@ -35,7 +35,7 @@ const detail = { x: 0, y: 0, scale: 1 }
 describe('what covers a face', () => {
   it('is nothing on a bare face, whatever lies below it', () => {
     const covers = coversOf(view(() => false, (_, y) => y > 134), face())
-    expect(covers).toEqual({ glasses: null, mask: null, dark: false })
+    expect(covers).toMatchObject({ glasses: null, mask: null, dark: false })
     expect(coverOn(covers, { head: view(() => false), detail })).toBeNull()
     expect(coversOf(view(frame), null).glasses).toBeNull()
   })

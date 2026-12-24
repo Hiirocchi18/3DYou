@@ -64,6 +64,7 @@ async function putMaps(maps: SurfaceMaps, key: string, arrays: Arrays, raw?: boo
     normal: maps.normal && (await putPicture(maps.normal, `${key}.normal`, 'fine', arrays, raw)),
     extra: maps.extra && (await putPicture(maps.extra, `${key}.extra`, 'fine', arrays, raw)),
     ...(maps.light && { light: await putPicture(maps.light, `${key}.light`, 'fine', arrays, raw) }),
+    ...(maps.seen && { seen: await putPicture(maps.seen, `${key}.seen`, 'photo', arrays, raw) }),
   }
   return out
 }
@@ -75,6 +76,7 @@ async function getMaps(info: unknown, key: string, arrays: Packed, budget: Pixel
     normal: isFields(from.normal) ? await getPicture(from.normal, `${key}.normal`, arrays, budget) : null,
     extra: isFields(from.extra) ? await getPicture(from.extra, `${key}.extra`, arrays, budget) : null,
     ...(isFields(from.light) && { light: await getPicture(from.light, `${key}.light`, arrays, budget) }),
+    ...(isFields(from.seen) && { seen: await getPicture(from.seen, `${key}.seen`, arrays, budget) }),
   }
 }
 
@@ -95,7 +97,8 @@ export async function packScan(scan: Scan, { raw }: PackScanOptions = {}): Promi
     arrays[`${key}.indices`] = g.indices
     arrays[`${key}.bones`] = g.bones
     arrays[`${key}.weights`] = g.weights
-    garments.push({ id: g.id, label: g.label, slot: g.slot, layer: g.layer, roughness: g.roughness, exposed: g.exposed ?? 1, vertices: g.offsets.length / 3, triangles: g.indices.length / 3, maps: await putMaps(g.maps, key, arrays, raw) })
+    if (g.glass) arrays[`${key}.normals`] = g.glass.normals
+    garments.push({ ...(g.glass && { glass: { from: g.glass.from, opacity: g.glass.opacity, metal: g.glass.metal } }), id: g.id, label: g.label, slot: g.slot, layer: g.layer, roughness: g.roughness, exposed: g.exposed ?? 1, vertices: g.offsets.length / 3, triangles: g.indices.length / 3, maps: await putMaps(g.maps, key, arrays, raw) })
   }
   arrays.residual = packMetres(scan.residual, FINE)
   arrays.light = scan.light
@@ -145,7 +148,9 @@ async function getGarment(v: unknown, key: string, arrays: Packed, budget: Pixel
   const slot = SLOTS.find((s) => s === from.slot)
   if (!slot || !isName(from.id)) throw damaged('A garment has no name or place')
   const floats = (part: string, size: number, limit: number) => finite(take(arrays[`${key}.${part}`], Float32Array, n * size, 'A garment'), n * size, limit, 'A garment')
+  const glass = isFields(from.glass) ? fields(from.glass) : null
   return {
+    ...(glass && { glass: { from: count(glass.from, 0, triangles * 3, 'The lenses of glasses'), normals: floats('normals', 3, 1.01), opacity: number(glass.opacity, 0, 1, 0.05), metal: glass.metal === true } }),
     id: from.id,
     label: text(from.label, 80, 'Photo garment'),
     slot,
