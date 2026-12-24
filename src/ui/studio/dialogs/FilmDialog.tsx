@@ -83,7 +83,7 @@ function Film({ open, onClose }: { open: boolean; onClose: () => void }) {
       {film && <div className={dialogs.previewBox}><video className={dialogs.preview} src={film.url} autoPlay loop muted playsInline controls /></div>}
       {share !== null ? (
         <>
-          <p className={dialogs.lead}>Recording what plays on the stage. Keep this tab in front.</p>
+          <p className={dialogs.lead} role="status">Recording what plays on the stage. Keep this tab in front.</p>
           <TapeProgress value={share} label="Recording" />
         </>
       ) : (

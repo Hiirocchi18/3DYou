@@ -2,9 +2,11 @@
 import { create } from 'zustand'
 import type { StoreApi } from 'zustand'
 import type { AvatarState } from '@/avatar/store'
+import { newId } from './documents'
 import { services } from './services'
 import type { StudioSession } from './session'
 import { useSettings } from './settings'
+import { useStudio } from './state'
 
 export type SaveState = { state: 'never' } | { state: 'dirty' } | { state: 'saving' } | { state: 'saved'; at: number } | { state: 'failed'; message: string }
 
@@ -26,6 +28,9 @@ export function deletedFromBrowser(id: string): void {
 }
 
 const initial = (id: string): SaveState => (opened?.id === id ? { state: 'saved', at: opened.at } : { state: 'never' })
+
+/** Whether closing the page now would lose something a person made or waited for. An untouched example is neither. */
+export const losesWork = (save: SaveState, fromPhoto: boolean): boolean => (save.state === 'never' ? fromPhoto : save.state !== 'saved')
 
 /** Rest after the last change before anything is written, in milliseconds. */
 const QUIET = 1800
@@ -55,6 +60,11 @@ export class Saver {
         if (!now.autosave) clearTimeout(this.timer)
       }),
     )
+  }
+
+  /** Call when the avatar is on the stage. One made from a photo took minutes, so it is kept without waiting for a change. */
+  first(): void {
+    if (this.store.getState().scan && useSaving.getState().save.state === 'never') this.plan()
   }
 
   private plan(): void {
@@ -88,10 +98,12 @@ export class Saver {
   }
 
   private async write(fresh: boolean): Promise<boolean> {
-    const { spec } = this.store.getState()
     useSaving.setState({ save: { state: 'saving' } })
     try {
-      const { saveLocal } = await services.project()
+      const { saveLocal, lastSaved } = await services.project()
+      const { id } = this.store.getState()
+      if (opened?.id === id && ((await lastSaved(id)) ?? 0) > opened.at) this.part()
+      const { spec } = this.store.getState()
       const { saved } = await saveLocal(await this.project(fresh))
       opened = { id: this.store.getState().id, at: saved }
       useSaving.setState({ save: this.store.getState().spec === spec ? { state: 'saved', at: saved } : { state: 'dirty' } })
@@ -100,6 +112,15 @@ export class Saver {
       useSaving.setState({ save: { state: 'failed', message: error instanceof Error ? error.message : 'The project could not be saved in this browser.' } })
       return false
     }
+  }
+
+  /** The same project was changed in another tab. Neither version may erase the other, so this one goes on under its own name. */
+  private part(): void {
+    const { spec } = this.store.getState()
+    const name = `${spec.name.slice(0, 56)} 2`
+    this.store.setState({ id: newId(), spec: { ...spec, name } })
+    useSaving.setState({ save: { state: 'saving' } })
+    useStudio.getState().say(`This project was changed in another tab too. This version is now saved as “${name}”.`, 'warn')
   }
 
   dispose(): void {

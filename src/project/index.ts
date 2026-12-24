@@ -5,5 +5,5 @@
 export { ProjectError, type ProjectFailure } from './errors'
 export { packProject, readProject, type Project } from './file'
 export { packScan, packStrands, unpackScan, unpackStrands, type PackScanOptions } from './scan'
-export { deleteLocal, listLocal, openLocal, saveLocal, type ProjectInfo } from './store'
+export { deleteLocal, lastSaved, listLocal, openLocal, saveLocal, type ProjectInfo } from './store'
 export { startWorker } from './worker'

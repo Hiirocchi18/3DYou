@@ -77,10 +77,13 @@ function SaveButton({ ready, onClick }: { ready: boolean; onClick: () => void })
   const text = { never: 'Save', dirty: 'Save', saving: 'Saving', saved: 'Saved', failed: 'Not saved' }[save.state]
   const Icon: LucideIcon = save.state === 'saved' ? Check : save.state === 'failed' ? TriangleAlert : Save
   return (
-    <button type="button" className={css.save} data-state={save.state} disabled={!ready} onClick={onClick} aria-label={`${text}. Saving and projects`} title="Saving and projects">
-      {save.state === 'saving' ? <Spinner /> : <Icon aria-hidden />}
-      <span>{text}</span>
-    </button>
+    <>
+      <button type="button" className={css.save} data-state={save.state} disabled={!ready} onClick={onClick} aria-label={`${text}. Saving and projects`} title="Saving and projects">
+        {save.state === 'saving' ? <Spinner /> : <Icon aria-hidden />}
+        <span>{text}</span>
+      </button>
+      <span className="visually-hidden" role="status">{save.state === 'failed' ? `Not saved. ${save.message}` : ''}</span>
+    </>
   )
 }
 

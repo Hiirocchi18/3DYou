@@ -8,6 +8,11 @@ Start page, measuring, studio, dialogs, saving, export, and the build.
   together by a small module that `vite.config.ts` writes. The library's own files stay as they are. Checked in the
   browser with helper threads.
 
+- Movements in a GLB stand in high heels, as on the stage (`stance` goes from the session to `src/export/motion.ts`).
+- An avatar from a photo is saved in this browser by itself as soon as it is on the stage, unless that is switched off.
+- Closing the page during measuring, or with unsaved work, makes the browser ask first.
+- Two tabs with the same project: the later one is saved as a project of its own instead of erasing the other.
+
 ## In the middle of
 
 - Walking through the built app: every control, every width, keyboard, bad photos, export files.

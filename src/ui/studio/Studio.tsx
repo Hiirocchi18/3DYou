@@ -2,7 +2,7 @@
 import { Activity, Lamp, Scissors, Shirt, Smile, Sparkles, Ruler } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useAvatar } from '@/avatar/store'
-import { Saver } from '@/studio/autosave'
+import { losesWork, Saver, useSaving } from '@/studio/autosave'
 import { openProject } from '@/studio/documents'
 import { services } from '@/studio/services'
 import { StudioSession } from '@/studio/session'
@@ -11,6 +11,7 @@ import type { Shot } from '@/render'
 import { Button } from '@/ui/kit'
 import { Credits } from '@/ui/dialogs/Credits'
 import { Projects } from '@/ui/dialogs/Projects'
+import { useLeaveWarning } from '@/ui/leave'
 import { ExportDialog } from './dialogs/ExportDialog'
 import { FilmDialog } from './dialogs/FilmDialog'
 import { HelpDialog } from './dialogs/HelpDialog'
@@ -90,6 +91,12 @@ export default function Studio({ onLeave }: { onLeave: () => void }) {
       setSaver(null)
     }
   }, [])
+
+  useEffect(() => {
+    if (phase === 'ready') saver?.first()
+  }, [phase, saver])
+  const fromPhoto = useAvatar((s) => s.scan !== null)
+  useLeaveWarning(useSaving((s) => losesWork(s.save, fromPhoto)))
 
   // a lost graphics device usually comes back at once; after a second loss the person decides
   const [recovered, setRecovered] = useState(false)

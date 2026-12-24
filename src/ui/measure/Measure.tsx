@@ -8,6 +8,7 @@ import { services } from '@/studio/services'
 import { changeSettings, useSettings } from '@/studio/settings'
 import { bytesText, heightText, readHeight } from '@/ui/format'
 import { Button, IconButton, Notice, Segmented, SwingTag, TapeProgress, TextField } from '@/ui/kit'
+import { useLeaveWarning } from '@/ui/leave'
 import { Marks } from './Marks'
 import css from './Measure.module.css'
 
@@ -75,6 +76,7 @@ export function Measure({ file, onScan, onBack, onPhoto }: { file: File; onScan:
   const wrong = height.trim() !== '' && (metres === null || metres < 1.2 || metres > 2.3)
 
   useEffect(() => () => running.current?.abort(), [])
+  useLeaveWarning(stage.is === 'running' || stage.is === 'people')
   // the heading tells screen readers which step came up
   useEffect(() => title.current?.focus(), [stage.is])
 

@@ -6,7 +6,7 @@ import type { Engine } from './engine'
 
 export interface Services {
   scan: () => Promise<Pick<typeof import('@/scan'), 'scanPhoto' | 'specFromScan'>>
-  project: () => Promise<Pick<typeof import('@/project'), 'saveLocal' | 'listLocal' | 'openLocal' | 'deleteLocal' | 'packProject' | 'readProject'>>
+  project: () => Promise<Pick<typeof import('@/project'), 'saveLocal' | 'lastSaved' | 'listLocal' | 'openLocal' | 'deleteLocal' | 'packProject' | 'readProject'>>
   exporter: () => Promise<Pick<typeof import('@/export'), 'FORMATS' | 'download'>>
   engine: () => Promise<Engine>
 }

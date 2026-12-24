@@ -162,6 +162,12 @@ export async function saveLocal(project: Project): Promise<ProjectInfo> {
   return infoOf(row)
 }
 
+/** When a project was last written here, by this tab or another one. Null when it is not in this browser. */
+export async function lastSaved(id: string): Promise<number | null> {
+  const row = await transact('readonly', async (store) => (await done(store('projects').get(id))) as Row | undefined)
+  return row?.saved ?? null
+}
+
 /** Newest first. */
 export async function listLocal(): Promise<ProjectInfo[]> {
   const rows = await transact('readonly', async (store) => (await done(store('projects').getAll())) as Row[])
