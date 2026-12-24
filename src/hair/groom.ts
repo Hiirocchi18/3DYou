@@ -251,8 +251,8 @@ export interface GroomJob {
 /** Metres along the strands whose colours are compared with each other. */
 const REACH = 0.03
 /** Shares of the contrast of the photo that belong to the hair itself, from strand to strand and across the head. The rest was light. */
-const OWN = 0.75
-const BROAD = 0.12
+const OWN = 0.7
+const BROAD = 0.1
 /** Strength of the usual hue. The surface of hair mirrors white light, which takes some of the hue away again in the studio. */
 const RICH = 1.3
 /** Metres over which light changes across the hair. */

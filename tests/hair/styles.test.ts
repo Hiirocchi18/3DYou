@@ -2,6 +2,7 @@ import { existsSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { BodyField } from '@/hair/field'
 import { groom, PLAIN } from '@/hair/groom'
+import { hairLevels, ON_TOP } from '@/hair/skin'
 import { POINTS, strandLength } from '@/hair/strands'
 import { tintStrands } from '@/hair/tint'
 import { bed, BODIES, bodyOf, buried, HAIR_STYLES, model, rooted, scalp, styleStrands } from './setup'
@@ -46,7 +47,12 @@ describe('grooming', () => {
       const positions = new Float32Array(hair.count * POINTS * 3)
       for (let i = 0; i < hair.count * POINTS; i++) positions.set(hair.points.subarray(i * 4, i * 4 + 3), i * 3)
       expect(rooted({ count: hair.count, points: POINTS, positions }, field), id).toBeGreaterThan(0.97)
-      expect(buried(positions, field, 0.003), id).toBeLessThan(0.01)
+      // loose hair may sink a centimetre into the shoulders, because the view draws it further than that towards the camera
+      const { head } = hairLevels(model, body)
+      const above = positions.filter((_, i) => positions[i - (i % 3) + 1] > head)
+      expect(buried(above, field, 0.003), id).toBeLessThan(0.01)
+      expect(buried(positions, field, 0.012), id).toBeLessThan(0.01)
+      expect(ON_TOP).toBeGreaterThan(0.012)
     }
   })
 

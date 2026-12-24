@@ -50,14 +50,22 @@ before, 183 had a thin patch of it on arm and chest.
 shoulders that stand differently there, and came out beside the photo's hair when posed again.
 
 - `outline.ts` poses every strand (and every braid) once more, looks at it with the photo's camera, and takes what comes out back
-  into the hair or behind the body, or cuts it there.
+  into the hair or behind the body. Only an end that stays outside is cut: cutting at the first place outside threw away hair that
+  comes back further down, and left lanes on the back (183) and a hole beside the neck.
+- `closeBack` spreads the hair on the back after that, because every later step opened new lanes.
 - Colours are painted last, at the place where the strands end up, with the shade that the view will give them there.
 - Loose hair below the chin is drawn 2.5 cm nearer to the camera along its line of sight (`ON_TOP` in `skin.ts`). That changes no
   outline, and hair no longer sinks into sweaters and collars. So it is pushed less out of body and cloth and keeps its shape.
 - Hair before the top of the shoulders is never pushed backwards (`ridge`).
 - The white reflection of `HairMaterial.ts` is half as strong, a third for beards: it made black hair grey and red beards colourless.
 
-**In the middle of:** checking these in the browser for all people, then hairlines (014), tips (066), the other people (302 to 405).
+- Short and medium hair grows down to where the photo shows it (`trust` in `hairline.ts`): that filled the temple of 014.
+- Fewer and shorter flyaways, and tufts that close less at their tips.
+- Studio light: the usual hue is 1.3 times as strong (`RICH`), since white reflections take hue away; more of the photo's contrast
+  from strand to strand stays (`OWN`). The test about even colour in `cloth.test.ts` limits how far that may go.
+
+**Left:** 303 has a thin patch on the far side of the head, where the avatar's skull is wider than the hair in the photo and strands
+are cut short (`trim` in `tracer.ts`, `bareFrom` in `finish.ts`). 302 has lost its long loose lock. 401 to 405 were not looked at.
 
 **Still gives the avatar away (Dec 24):**
 
