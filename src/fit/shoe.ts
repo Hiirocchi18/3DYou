@@ -373,7 +373,7 @@ export function shapeShoe(plan: ShoePlan, bare: FootForm, { columns: N, upper: V
   smooth(upper, N, V)
 
   const sheets: Sheet[] = [{ id: 'upper', columns: N, rows: V, points: upper }]
-  sheets.push(...soleOf(plan, { L, N, ball, way, soleX, middle, edge, spring }))
+  sheets.push(...soleOf(plan, { L, N, ball, way, soleX, middle, edge, spring }, upper.subarray(0, (N + 1) * 3)))
   return { stand, sheets }
 }
 
@@ -408,7 +408,8 @@ interface SoleInput {
 /** Where the block of a heel ends, as a share of the length. */
 const BREAST = 0.27
 
-function soleOf(plan: ShoePlan, { L, N, ball, way, soleX, middle, edge, spring }: SoleInput): Sheet[] {
+/** `seam` is the lowest row of the upper. All sheets meet exactly, so that the shoe has no open edge but its collar. */
+function soleOf(plan: ShoePlan, { L, N, ball, way, soleX, middle, edge, spring }: SoleInput, seam: Float32Array): Sheet[] {
   const e = plan.welt
   const high = plan.block > 0.5
   /** Lower face: on the ground, except at the toe and, with a heel of its own, below the arch. */
@@ -425,7 +426,7 @@ function soleOf(plan: ShoePlan, { L, N, ball, way, soleX, middle, edge, spring }
   }
   // a small step where the upper meets the sole, a crisp edge, the wall, and the edge on the ground
   const rows: [wide: number, y: (z: number) => number][] = [
-    [-0.012, (z) => edge(z) + 0.0015],
+    [0, edge],
     [e - 0.001, (z) => edge(z) + 0.0015],
     [e, (z) => edge(z) + 0.0002],
     [e + 0.0006, (z) => lerp(edge(z), under(z), 0.33)],
@@ -437,19 +438,28 @@ function soleOf(plan: ShoePlan, { L, N, ball, way, soleX, middle, edge, spring }
   rows.forEach(([wide, y], r) => {
     for (let c = 0; c <= N; c++) place(wall, (r * (N + 1) + c) * 3, c, wide, y)
   })
-  const ground = new Float32Array(4 * (N + 1) * 3)
-  for (let r = 0; r < 4; r++)
-    for (let c = 0; c <= N; c++) {
-      const o = (r * (N + 1) + c) * 3
-      place(ground, o, c, e - 0.003, under)
-      ground[o] = lerp(ground[o], middle(way[c].t * L), r / 3)
-    }
+  wall.set(seam)
+  const rim = wall.subarray((rows.length - 1) * (N + 1) * 3)
+  const ground = closing(rim, N, 3, (t) => [middle(t * L), under(t * L), t * L], under)
   const sheets: Sheet[] = [
     { id: 'wall', columns: N, rows: rows.length - 1, points: wall },
     { id: 'ground', columns: N, rows: 3, points: ground },
   ]
   if (high) sheets.push(...blockOf(plan, N < 50 ? 16 : 40, L, e, soleX, middle, edge, under))
   return sheets
+}
+
+/** Rows from a ring around the foot to a line along its middle, where both sides meet. */
+export function closing(ring: ArrayLike<number>, N: number, rows: number, line: (t: number) => Vec3, height: (z: number) => number): Float32Array {
+  const out = new Float32Array((rows + 1) * (N + 1) * 3)
+  for (let r = 0; r <= rows; r++)
+    for (let c = 0; c <= N; c++) {
+      const to = line(Math.min(c, N - c) / (N / 2))
+      const o = (r * (N + 1) + c) * 3
+      for (let k = 0; k < 3; k++) out[o + k] = r ? lerp(ring[c * 3 + k], to[k], r / rows) : ring[c * 3 + k]
+      if (r) out[o + 1] = height(out[o + 2])
+    }
+  return out
 }
 
 /** The heel: its outline is the back of the sole, cut off straight. */
@@ -463,18 +473,20 @@ function blockOf(plan: ShoePlan, M: number, L: number, e: number, soleX: SoleInp
     outline.push([Math.abs(s) < 0.86 ? soleX(z, s > 0 ? 1 : -1) : lerp(soleX(end, s > 0 ? 1 : -1), middle(end), (Math.abs(s) - 0.86) / 0.14), z])
   }
   const rows = M < 40 ? 1 : 6
+  // a lid on both ends
   const points = new Float32Array((rows + 3) * (M + 1) * 3)
-  for (let r = 0; r <= rows + 2; r++) {
-    const v = Math.min(1, r / rows)
+  for (let r = -1; r <= rows + 1; r++) {
+    const v = clamp(r / rows, 0, 1)
+    const lid = r < 0 || r > rows
     // blocks taper towards the ground, and the higher they are the more
-    const taper = 1 - (0.05 + 1.2 * Math.min(0.1, plan.heel)) * v - (r > rows ? (r - rows) * 0.45 : 0)
+    const taper = 1 - (0.05 + 1.2 * Math.min(0.1, plan.heel)) * v
     outline.forEach(([x, z], c) => {
-      const o = (r * (M + 1) + c) * 3
+      const o = ((r + 1) * (M + 1) + c) * 3
       const m = middle(z)
       const from = under(z) + 0.001
-      points[o] = m + (x - m) * taper + Math.sign(x - m) * (r > rows ? 0 : e * 0.6)
+      points[o] = lid ? m : m + (x - m) * taper + Math.sign(x - m) * e * 0.6
       points[o + 1] = lerp(Math.min(from, edge(z)), 0, v)
-      points[o + 2] = end * 0.5 + (z - end * 0.5) * taper - (r > rows ? 0 : z < 0.002 ? e * 0.6 : 0)
+      points[o + 2] = end * 0.5 + (z - end * 0.5) * taper - (z < 0.002 ? e * 0.6 : 0)
     })
   }
   return [{ id: 'block', columns: M, rows: rows + 2, points }]

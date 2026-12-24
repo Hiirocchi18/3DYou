@@ -36,8 +36,8 @@ const TEXEL = 0.0007
 const WIDE = 896
 const GAP = 6
 const LINING = 40
-/** Rows of the lining: height below the edge of the collar in rows of the upper, and distance from it. */
-const INNER = [[0, 0.0012], [0, 0.0028], [1, 0.0036], [3, 0.0038], [6, 0.0038], [10, 0.0038]]
+/** Rows of the lining: height below the edge of the collar in rows of the upper, and distance from it. It ends on the upper. */
+const INNER = [[0, 0.0012], [0, 0.0026], [1, 0.0032], [3, 0.0033], [6, 0.0033], [10, 0.003], [13, 0]]
 
 type Id = Sheet['id']
 interface Slot {
