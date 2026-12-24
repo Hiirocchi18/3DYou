@@ -16,6 +16,10 @@ Start page, measuring, studio, dialogs, saving, export, and the build.
 - The start page says at once when a browser cannot draw in 3D, before anybody waits for a photo.
 - The waiting page says that it can take minutes and goes on in the background.
 
+- Outlines of fields and the credits link have enough contrast in light and dark.
+- The small picture that saving makes stops the page for seconds without a graphics card, so it is made rarely there.
+- `tests/e2e/studio.mjs` waits for each picture to be drawn, which makes it many times faster on a busy machine.
+
 ## In the middle of
 
 - Walking through the built app: every control, every width, keyboard, bad photos, export files.

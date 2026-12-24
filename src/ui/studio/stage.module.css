@@ -102,13 +102,13 @@
 .scrub::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 2px;
-  background: var(--paper-3);
+  background: var(--edge);
 }
 
 .scrub::-moz-range-track {
   height: 4px;
   border-radius: 2px;
-  background: var(--paper-3);
+  background: var(--edge);
 }
 
 .scrub::-webkit-slider-thumb {
@@ -408,5 +408,18 @@
   .shots button {
     height: clamp(34px, calc((50dvh - 70px) / 6), 44px);
     min-height: 0;
+  }
+}
+
+/* zoomed in or on tiny screens: the bar at the top compares as well, and the views scroll */
+@container stage (max-height: 260px) {
+  .print {
+    display: none;
+  }
+
+  .shots {
+    max-height: calc(100% - 68px);
+    overflow: hidden auto;
+    scrollbar-width: thin;
   }
 }

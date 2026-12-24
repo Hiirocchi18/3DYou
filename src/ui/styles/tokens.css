@@ -12,6 +12,8 @@
   --paper-2: #f1f3f5;
   --paper-3: #e4e8ec;
   --line: #d8dde2;
+  /* outlines of controls, 3:1 or better on paper */
+  --edge: #82898f;
   --ok: #1d7a4c;
   --warn: #9a4d00;
   --shadow: 0 10px 30px rgb(22 19 15 / 0.14);
@@ -46,6 +48,7 @@
     --paper-2: #21272d;
     --paper-3: #303841;
     --line: #333c45;
+    --edge: #76818b;
     --ok: #69c999;
     --warn: #ffb45e;
     --shadow: 0 10px 30px rgb(0 0 0 / 0.4);
@@ -64,6 +67,7 @@
   --paper-2: #21272d;
   --paper-3: #303841;
   --line: #333c45;
+  --edge: #76818b;
   --ok: #69c999;
   --warn: #ffb45e;
   --shadow: 0 10px 30px rgb(0 0 0 / 0.4);

@@ -57,7 +57,7 @@
 .lead p {
   max-width: 26em;
   font-size: 21px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.35;
 }
 
@@ -74,9 +74,10 @@
 
 .credits {
   margin-top: 16px;
-  padding: 6px 0;
+  padding: 6px 12px;
   border: 0;
-  background: none;
+  border-radius: var(--radius-small);
+  background: var(--curtain-deep);
   color: #fff;
   font-size: 15px;
   font-weight: 600;
