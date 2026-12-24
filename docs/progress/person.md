@@ -80,3 +80,6 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   far too light (161 orange). `UPPER_SHADE`/`LOWER_SHADE` in `src/body/eyes.ts` follow the measured profile now, dark eyes know their usual
   brown (`src/scan/colours.ts`), and very dark skin gets no grey irises. Measured after a new eye fit of 14 people: 161 and 145 as in the
   photo, whites right everywhere. `tools/lab/eyeall.sh`, `irisp.ts` and `pictures/eyemeasure.py` repeat this.
+- Dec 24, 13:45 UTC — Black fingers on left hands are gone. The skin's map has a corner that belongs to the inside of the mouth and is kept
+  dark; the rectangle also held the tips of the left hand's fingers. `MOUTH_MAP` in `src/render/mouthLight.ts` now has a step that leaves
+  them out, and a test looks at every vertex (`tests/render/mouth.test.ts`).

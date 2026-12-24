@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { averageShape, type BodyModel, type Expression } from '@/body/BodyModel'
 import { lipsOf, teethOf, TONGUE } from '@/body/mouth'
-import { MouthOpening } from '@/render/mouthLight'
+import { BONES } from '@/body/skeleton'
+import { inMouthMap, MouthOpening } from '@/render/mouthLight'
 import { loadBody } from './setup'
 
 let model: BodyModel
@@ -31,6 +32,22 @@ function light(expression: Expression) {
 }
 
 describe('the light in the mouth', () => {
+  it('falls on nothing else that lies in that corner of the map', () => {
+    const bones = new Set<string>()
+    const spare = { inside: Infinity, outside: Infinity }
+    model.quads.forEach((v, i) => {
+      if (v >= 13380) return
+      const [u, w] = [model.uvs[model.uvQuads[i] * 2], model.uvs[model.uvQuads[i] * 2 + 1]]
+      const inside = inMouthMap(u, w)
+      if (inside) bones.add(BONES[model.skinBones[v * 4]])
+      // a few pixels of a map with 2048 of them lie between the mouth and the fingers beside it
+      if (w < 0.14 && u > 0.69 && u < 0.8) spare[inside ? 'inside' : 'outside'] = Math.min(spare[inside ? 'inside' : 'outside'], Math.abs(u - (w < 0.11 ? 0.7545 : 0.768)) * 2048)
+    })
+    expect([...bones]).toEqual(['head'])
+    expect(spare.inside).toBeGreaterThan(4)
+    expect(spare.outside).toBeGreaterThan(4)
+  })
+
   it('stays out behind closed lips', () => {
     const { tooth, tongue } = light({})
     expect(tooth).toBeLessThan(0.25)

@@ -14,9 +14,9 @@ const ENAMEL: Vec3 = [0.57, 0.5, 0.39]
 const FLESH: Vec3 = [0.45, 0.19, 0.17]
 const BESIDE = 0.88
 export const HOLLOW = 0.6
-/** The skin inside the mouth has a place of its own in the skin's map. */
-export const MOUTH_MAP = { left: 0.7, top: 0.146 }
-export const inMouthMap = (u: number, v: number) => u > MOUTH_MAP.left && v < MOUTH_MAP.top
+/** The skin inside the mouth has a place of its own in the skin's map. The fingers of the left hand lie close beside it, closer below `bend` than above. */
+export const MOUTH_MAP = { left: 0.7545, bend: 0.11, above: 0.768, top: 0.146 }
+export const inMouthMap = (u: number, v: number) => v < MOUTH_MAP.top && u > (v < MOUTH_MAP.bend ? MOUTH_MAP.left : MOUTH_MAP.above)
 /** Nothing is closer behind the lips than this, in metres. */
 const NEAR = 0.0012
 /** The tongue lies this far behind the edges of the teeth. */

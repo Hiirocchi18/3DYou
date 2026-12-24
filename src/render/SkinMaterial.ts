@@ -206,7 +206,8 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     this.extraNodes.push(extra)
     // hollows are lit by light that has bounced off skin, so they turn red rather than grey
     // light gets into the mouth between the lips alone, however dark its walls are when it is closed
-    const inMouth = at.x.greaterThan(MOUTH_MAP.left).and(at.y.lessThan(MOUTH_MAP.top)).select(float(1), float(0))
+    const beside = at.y.lessThan(MOUTH_MAP.bend).select(float(MOUTH_MAP.left), float(MOUTH_MAP.above))
+    const inMouth = at.x.greaterThan(beside).and(at.y.lessThan(MOUTH_MAP.top)).select(float(1), float(0))
     const sheltering = mix(min(zone.g, reach), attribute<'float'>('inside', 'float'), inMouth)
     const bounced = (open: Node<'float'>) => pow(vec3(open), vec3(0.82, 1.02, 1.08))
     // in its own light, the photo shows where its shadows lie. They stay out of the colours, so that they vanish in other light.
