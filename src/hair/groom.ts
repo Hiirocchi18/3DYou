@@ -279,11 +279,11 @@ function ownColors(points: Float32Array, colors: Uint8Array, behind: Uint8Array,
   const middle = lights.length ? percentile(lights, 0.5) : 0.05
   // light hair in the shade takes the colour of what is around it, while the brightest parts of dark hair mirror the sky
   const blond = smoothstep(0.04, 0.14, middle)
-  const sure = middle * blond
+  const sure = middle * 0.6 * blond
   const hue = shares.map((list) => (list.length ? percentile(list.filter((_, i) => lights[i] >= sure), 0.5) : 1)) as Vec3
   let last = 0
   // thin bins at the longest tips follow the hair before them
-  const usual = Array.from(lists, (list) => (last = list && (list.length > 60 || !last) ? percentile(list, 0.5 + 0.15 * blond) : last))
+  const usual = Array.from(lists, (list) => (last = list && (list.length > 60 || !last) ? percentile(list, 0.5 + 0.06 * blond) : last))
   const goals = new Float32Array(total)
   const around = photo ? broadLight(points, total, (i) => Math.log(Math.max(0.0008, light(i)))) : goals
   for (let i = 0; i < total; i++) {
@@ -514,7 +514,10 @@ export function groom(model: BodyModel, job: GroomJob): Groomed {
   const clear = new Float32Array(job.strands.count * POINTS)
   for (let s = 0; s < job.strands.count; s++) for (let i = 0; i < POINTS; i++) clear[s * POINTS + i] = Math.min(0.0015, 0.0002 + i * 0.0003)
   shapeStrands(fitted, job.strands.count, field, job.shape, clear)
-  if (job.cloth) layOnCloth(fitted, job.strands.count, job.cloth, field, hairLevels(model, job.to).neck)
+  if (job.cloth) {
+    const pieces = pieceStarts(job.strands.roots, fitted, job.strands.count, job.to)
+    layOnCloth(fitted, job.strands.count, job.cloth, field, hairLevels(model, job.to).neck, pieces.some((v) => v > 0) ? { roots: job.strands.roots, starts: pieces } : null)
+  }
   const { strands, every } = job.coat ? undercoat({ ...job.strands, positions: fitted }, job.to, field) : { strands: { ...job.strands, positions: fitted }, every: 0 }
   const { count } = strands
   const positions = strands.positions as Float32Array<ArrayBuffer>

@@ -28,8 +28,14 @@ export function clothPoints(garments: ScanGarment[], body: ArrayLike<number>, ne
   return Float32Array.from(out)
 }
 
+/** Braids are laid from short pieces: the scalp triangle of the braid that each belongs to, and how far along it begins. */
+export interface Braids {
+  roots: ArrayLike<number>
+  starts: Float32Array
+}
+
 /** Lifts strands that would run through the clothes. */
-export function layOnCloth(positions: Float32Array, count: number, points: Float32Array, field: BodyField, neck: number): void {
+export function layOnCloth(positions: Float32Array, count: number, points: Float32Array, field: BodyField, neck: number, braids: Braids | null = null): void {
   if (!points.length) return
   const [lo, hi]: [Vec3, Vec3] = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]]
   for (let i = 0; i < points.length; i++) {
@@ -76,6 +82,7 @@ export function layOnCloth(positions: Float32Array, count: number, points: Float
     for (let k = 0; k < 8; k++) sum += thick[a + (k & 1) + nx * (b + ((k >> 1) & 1)) + slab * (c + (k >> 2))] * (k & 1 ? f[0] - a : 1 - f[0] + a) * (k & 2 ? f[1] - b : 1 - f[1] + b) * (k & 4 ? f[2] - c : 1 - f[2] + c)
     return sum
   }
+  if (braids) return liftBraids(positions, count, braids, field, neck, at)
   const move = new Float32Array(POINTS * 3)
   const p = new Float32Array(3)
   for (let s = 0; s < count; s++) {
@@ -110,5 +117,48 @@ export function layOnCloth(positions: Float32Array, count: number, points: Float
           if (there > here) for (let c = 0; c < 3; c++) move[a + c] += (move[b + c] * 0.72 - move[a + c]) * 0.6
         }
     for (let i = 3; i < POINTS * 3; i++) positions[o + i] += move[i]
+  }
+}
+
+/** Metres along a braid that move together. */
+const STIFF = 0.035
+
+/** A braid moves as one, otherwise its pieces would come apart. */
+function liftBraids(positions: Float32Array, count: number, { roots, starts }: Braids, field: BodyField, neck: number, cloth: (x: number, y: number, z: number) => number): void {
+  const ropes = new Map<string, number[]>()
+  for (let s = 0; s < count; s++) {
+    const key = `${roots[s * 3]} ${roots[s * 3 + 1]} ${roots[s * 3 + 2]}`
+    const list = ropes.get(key)
+    if (list) list.push(s)
+    else ropes.set(key, [s])
+  }
+  const n: Vec3 = [0, 0, 0]
+  for (const list of ropes.values()) {
+    list.sort((a, b) => starts[a] - starts[b])
+    const bins = Math.ceil((starts[list[list.length - 1]] + 0.001) / STIFF) + 2
+    const sums = new Float32Array(bins * 4)
+    for (const s of list) {
+      const m = (s * POINTS + (POINTS >> 1)) * 3
+      const [x, y, z] = [positions[m], positions[m + 1], positions[m + 2]]
+      const thick = cloth(x, y, z)
+      const far = thick * (1 - smoothstep(thick * 0.6, thick * 1.8 + 0.01, field.at(x, y, z)))
+      field.away(x, y, z, n)
+      // on the back it goes straight backwards, so that it does not come out beside the shoulder
+      if (y < neck && n[2] < 0.1) n[0] = n[1] = 0
+      const at = Math.round(starts[s] / STIFF) * 4
+      for (let c = 0; c < 3; c++) sums[at + c] += n[c] * far
+      sums[at + 3]++
+    }
+    const way = new Float32Array(bins * 3)
+    for (let b = 1; b < bins; b++) for (let c = 0; c < 3; c++) way[b * 3 + c] = sums[b * 4 + 3] ? sums[b * 4 + c] / sums[b * 4 + 3] : way[b * 3 - 3 + c]
+    for (let round = 0; round < 2; round++) for (let b = 1; b < bins; b++) for (let c = 0; c < 3; c++) way[b * 3 + c] = (way[b * 3 - 3 + c] + 2 * way[b * 3 + c] + way[Math.min(bins - 1, b + 1) * 3 + c]) / 4
+    for (const s of list) {
+      const f = starts[s] / STIFF
+      const b = Math.floor(f)
+      for (let c = 0; c < 3; c++) {
+        const by = way[b * 3 + c] + (way[b * 3 + 3 + c] - way[b * 3 + c]) * (f - b)
+        for (let i = 0; i < POINTS; i++) positions[(s * POINTS + i) * 3 + c] += by
+      }
+    }
   }
 }

@@ -19,7 +19,10 @@ light hair passes light on into its depth (`HairMaterial.ts`). 125 and 000 are e
 Between two locks the inside of the hair gets the light of the side it is seen from (`StrandMesh.ts`), and only strands near
 the outside count as cover (`DEEP` in `finish.ts`): the dark holes of 066 and the dots of 207 are gone.
 
-**In the middle of:** all twelve people again in both lights, with numbers.
+Photo light was measured for all twelve on the hair of the photo: usual brightness (L*) within 4 and hue within 2 of the photo.
+Braids are lifted onto clothes as a whole (`liftBraids`).
+
+**In the middle of:** regrown kinds (straight, wavy, curly, coily, braids, locs) on 066, 017 and 183.
 
 **Still gives the avatar away (Dec 24):**
 
@@ -27,7 +30,8 @@ the outside count as cover (`DEEP` in `finish.ts`): the dark holes of 066 and th
    photo and hide them. The outline of the clothes seems to include the hair (not our part).
 2. Skin below thin parts of a beard is blotchy in studio light (`src/bake/even.ts`, the lead works on it).
 3. 174: a few dots near the outline on one side.
-4. Numbers for photo light, regrown kinds and 302/303 are not checked yet.
+4. 302 and 303 are not checked yet. 014: light skin shows between the hairs at the hairline in studio light, it comes from the skin
+   texture. 058: the end of one braid curls up on the shoulder.
 5. Hair stands on the clothes of the scan even when another outfit is worn: the view is not told what is worn.
 
 **Good to know**
