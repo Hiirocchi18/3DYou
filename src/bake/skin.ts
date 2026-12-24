@@ -7,7 +7,6 @@
  */
 import type { SurfaceMaps } from '@/avatar/types'
 import { averageShape, SKIN_VERTS, type BodyModel } from '@/body/BodyModel'
-import { eyeOf, SIDES } from '@/body/eyes'
 import { BONE } from '@/body/skeleton'
 import type { RenderSurface } from '@/body/surface'
 import { gaussianBlur, luminance, rgba, type Rgba } from '@/core/image'
@@ -19,10 +18,10 @@ import { edgesOf } from '@/fit/edges'
 import { spreadValues } from '@/fit/register'
 import { Face } from '@/hair/face'
 import { aboveHairline, Scalp, skullOf } from '@/hair/scalp'
-import { reachOfLight } from '@/render/reach'
 import { lightBeyond } from './beyond'
 import { evenOut, headShare } from './even'
 import { layOver } from './layers'
+import { lidsOf } from './lids'
 import { neutralFace } from './neutral'
 import { coverOf, covers, grows } from './roots'
 import { seeSkin, type SeenSkin, type SkinMap, type SkinPhoto } from './seen'
@@ -77,41 +76,6 @@ export function beardShare(model: BodyModel): Float32Array {
   })
 }
 
-/**
- * Millimetres from the middle of an eyeball between which make-up fades out: beside the eye, above it and below it. Below, the
- * upper lashes hang over the skin more often than it is painted, so only `BELOW` of it counts at the edge of that lid.
- */
-const ASIDE = [18, 13]
-const ABOVE = [19, 12]
-const UNDER = [10.5, 4.5]
-const BELOW = 0.65
-
-/** How much each skin vertex can be painted together with an eye, 0 to 1. */
-function aroundEyes(model: BodyModel): Float32Array {
-  const plain = model.shape(averageShape())
-  const eyes = SIDES.map((side) => eyeOf(model, plain, side))
-  return Float32Array.from({ length: SKIN_VERTS }, (_, v) =>
-    Math.max(...eyes.map(({ centre }) => {
-      const [x, y, z] = [0, 1, 2].map((c) => 1000 * (plain[v * 3 + c] - centre[c]))
-      if (z < 0) return 0
-      const height = y > 0 ? smoothstep(ABOVE[0], ABOVE[1], y) : smoothstep(UNDER[0], UNDER[1], -y) * (1 - (1 - BELOW) * smoothstep(0, 4, -y))
-      return height * smoothstep(ASIDE[0], ASIDE[1], Math.abs(x))
-    })))
-}
-
-/** Share of the photo's light that the face itself lets through to each point of the head, against the usual place on it. */
-function openTo(light: Float32Array, { pointTris }: RenderSurface, points: Float32Array, head: Float32Array): Float32Array {
-  const triangles: number[] = []
-  for (let t = 0; t < pointTris.length; t += 3) if (head[pointTris[t]] > 0.5) triangles.push(pointTris[t], pointTris[t + 1], pointTris[t + 2])
-  // everything else would only make the pictures of the head coarser
-  const place = new Int32Array(head.length).fill(-1)
-  const own = Uint32Array.from(new Set(triangles))
-  own.forEach((p, i) => (place[p] = i))
-  const reach = reachOfLight({ points: Float32Array.from({ length: own.length * 3 }, (_, i) => points[own[(i / 3) | 0] * 3 + (i % 3)]), triangles: triangles.map((p) => place[p]), hair: null, light })
-  const usual = Math.max(0.05, reach.slice().sort()[Math.floor(reach.length * 0.7)])
-  return Float32Array.from(place, (i) => (i < 0 ? 1 : Math.min(1, reach[i] / usual)))
-}
-
 export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, shortHair, behind, hair }: SkinBake): SurfaceMaps {
   const { tris, pointTris, uvs } = surface
   const { bones, weights } = surface.skin
@@ -147,7 +111,7 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
 
   const bearded = applyStencil(surface.stencil, beardShare(model), 1)
   const twin = twinTexels(map, model, head)
-  const makeUp = evenOut(map, seenSkin, { points, head, beard: bearded, lids: { near: applyStencil(surface.stencil, aroundEyes(model), 1), open: openTo(photo.light, surface, points, head), twin } })
+  const makeUp = evenOut(map, seenSkin, { points, head, beard: bearded, lids: lidsOf(model, map, seenSkin, photo.light, points, head, twin) })
   alikeHalves(map, seenSkin, twin)
 
   // how much lighter or darker than the CC0 skin this person is, everywhere on the body

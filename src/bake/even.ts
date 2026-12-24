@@ -7,6 +7,7 @@ import { components, gaussianBlur, morph, plane, pullPush, type Plane } from '@/
 import { clamp, smoothstep } from '@/core/linalg'
 import { rasterTriangles } from '@/core/raster'
 import type { Vec3 } from '@/core/vec'
+import type { Lids } from './lids'
 import type { SeenSkin, SkinMap } from './seen'
 import { channelsOf, ofBytes, USUAL } from './shadows'
 import { EPS, linear, lookup, toByte } from './texels'
@@ -77,14 +78,6 @@ export interface HeadPoints {
   head: Float32Array
   beard: Float32Array
   lids?: Lids
-}
-
-export interface Lids {
-  /** How near each point is to an eye, and the share of the light that brow, nose and cheeks let through to it, against calm skin. */
-  near: Float32Array
-  open: Float32Array
-  /** For every texel the one on the other half of the face, or -1. */
-  twin: Int32Array
 }
 
 /** Changes the colours in `seen`. Returns how far each texel shows make-up, 0 to 255. */

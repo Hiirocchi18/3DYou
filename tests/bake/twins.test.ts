@@ -51,11 +51,12 @@ describe('the two halves of a face', () => {
     const base = rgba(SIZE, SIZE)
     base.data.fill(150)
     const none = new Uint8Array(SIZE * SIZE)
+    const cover = new Uint8Array(SIZE * SIZE).fill(255)
     const paint = (seen: (x: number) => number) => {
       const color = rgba(SIZE, SIZE)
       // the left half is darker and greener
       for (const i of face) color.data.set(place(i)[0] > 0 ? [110, 118, 100, seen(1) * 255] : [150, 130, 115, seen(-1) * 255], i * 4)
-      alikeHalves({ surface, xy, size: SIZE, base }, { color, brows: none, lipped: none, mixed: none }, twin)
+      alikeHalves({ surface, xy, size: SIZE, base }, { color, brows: none, lipped: none, mixed: none, cover }, twin)
       const middle = (side: number) => [0, 1, 2].map((k) => {
         const of = face.filter((i) => place(i)[0] * side > 0.02 && place(i)[0] * side < 0.05).map((i) => color.data[i * 4 + k])
         return of.reduce((s, v) => s + v, 0) / of.length
@@ -68,6 +69,11 @@ describe('the two halves of a face', () => {
     const [shown, hidden] = paint((side) => (side > 0 ? 1 : 0))
     expect(shown[0]).toBeCloseTo(110, 0)
     expect(hidden[0]).toBeCloseTo(150, 0)
+    // what differs because hair grows there on one side is left alone
+    for (const i of face) if (place(i)[0] > 0) cover[i] = 140
+    const [hair, skin] = paint(() => 1)
+    expect(hair[0]).toBeCloseTo(110, 0)
+    expect(skin[0]).toBeCloseTo(150, 0)
   })
 
   it('draws usual brows when both are hidden', () => {

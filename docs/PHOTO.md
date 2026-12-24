@@ -148,8 +148,10 @@ has them, closes the lips at rest, and sets the rows of teeth, solid pieces of n
 keep of their brightness in any other light is `Scan.shade.enamel`.
 
 Lids are dark for three reasons: brow and nose keep the light away, lids are darker than other skin, or they are painted. How
-much the shape of the face explains is known (`render/reach.ts`). Of the rest, what lies around both eyes alike stays an own
-colour (`makeUp` in `bake/even.ts`), and an eye that the photo hides gets the make-up of the other one. In studio light the
+much the shape of the face shades them is known (`reachOfLight`), but the sun also makes hard shadows that a smooth light does
+not have. Those are as deep on the lids as beside them, so the darkest tenth of the skin within 4 cm of an eye tells what a
+shadow can be in this photo (`bake/lids.ts`). What is darker than both, on both halves of the face, is the person's own colour
+(`makeUp` in `bake/even.ts`), and an eye that the photo hides gets the make-up of the other one. In studio light the
 cornea mirrors the main light, and eyes behind narrow lids or thick lashes stay a little darker (`render/eyes.ts`).
 
 ## Hairline

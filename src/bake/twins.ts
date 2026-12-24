@@ -81,7 +81,7 @@ const CELL = 4
 const SOFT = 3
 
 /** Gives the skin of both halves of a face the same tone where the photo shows both. Changes `seen.color`. */
-export function alikeHalves({ size, base }: SkinMap, { color, brows, lipped, mixed }: Pick<SeenSkin, 'color' | 'brows' | 'lipped' | 'mixed'>, twin: Int32Array): void {
+export function alikeHalves({ size, base }: SkinMap, { color, brows, lipped, mixed, cover }: Pick<SeenSkin, 'color' | 'brows' | 'lipped' | 'mixed' | 'cover'>, twin: Int32Array): void {
   const step = Math.max(1, Math.round((CELL * size) / 2048))
   const n = Math.ceil(size / step)
   const from = lookup(base, size)
@@ -96,7 +96,8 @@ export function alikeHalves({ size, base }: SkinMap, { color, brows, lipped, mix
     count[cell]++
     atX[cell] += other % size
     atY[cell] += Math.floor(other / size)
-    const w = (color.data[pixel * 4 + 3] / 255) * (1 - Math.max(brows[pixel], lipped[pixel], mixed[pixel]) / 255)
+    // hair that begins on one side only is no tone of the skin
+    const w = (color.data[pixel * 4 + 3] / 255) * (1 - Math.max(brows[pixel], lipped[pixel], mixed[pixel]) / 255) * smoothstep(0.85, 0.98, cover[pixel] / 255)
     if (!w) continue
     const q = from(pixel)
     for (let k = 0; k < 3; k++) off[k] = Math.log((linear[color.data[pixel * 4 + k]] + EPS) / (linear[base.data[q + k]] + EPS))

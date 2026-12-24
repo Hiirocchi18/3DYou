@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { evenOut, type Lids } from '@/bake/even'
+import { evenOut } from '@/bake/even'
+import type { Lids } from '@/bake/lids'
 import type { SkinMap } from '@/bake/seen'
 import { USUAL, WHITE } from '@/bake/shadows'
 import { linear, toByte } from '@/bake/texels'
