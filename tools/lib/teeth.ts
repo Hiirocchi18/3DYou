@@ -4,7 +4,7 @@
  */
 import { BufferAttribute, BufferGeometry, DoubleSide, Ray, Vector3 } from 'three/webgpu'
 import { MeshBVH } from 'three-mesh-bvh'
-import { smoothstep } from '@/core/linalg'
+import { clamp, smoothstep } from '@/core/linalg'
 import { applyStencil, subdivideQuads, vertexNormals } from '@/core/mesh'
 
 export interface Teeth {
@@ -46,6 +46,15 @@ const NECK = [0.56, 0.45, 0.31]
 const EDGE = [0.55, 0.51, 0.46]
 /** Canines are the darkest and most yellow, the teeth behind them less so. */
 const DEEPER = [[1, 1, 1], [0.985, 0.97, 0.95], [0.95, 0.89, 0.79], [0.97, 0.93, 0.86]]
+/**
+ * The library's teeth stand in a narrow U with a flat front, half a centimetre behind the lips. A natural arch is a parabola: its
+ * incisors touch the lips, canines stand 7 mm further back, and molars 5 cm apart. Millimetres of the way forward in the middle,
+ * and how fast it gets less towards the sides; and of the way outwards for places so far behind the incisors.
+ */
+const AHEAD = { upper: 4.1, lower: 3.3, less: 0.0145 }
+const OUTWARDS: [number, number][] = [[0, 0.2], [6, 0.8], [12, 2.3], [18, 3.3], [26, 4.2], [36, 4.6]]
+/** The gum below the lower teeth stays behind by this much, where a laugh presses lip and chin against it. */
+const BELOW = { from: 8, to: 14, less: 3.2 }
 /** Height of the visible crown in metres. */
 const CROWN = { upper: 0.0095, lower: 0.0075 }
 const RAYS = 96
@@ -83,6 +92,24 @@ function sorted(points: Float64Array, faces: number[][]): { gums: number[]; teet
     })
   }
   return { gums, teeth }
+}
+
+/** Bends both rows of teeth, and the gums with them. What touches stays in touch, since the way depends on nothing but the place. */
+function arch(points: Float64Array, { gums, teeth }: { gums: number[]; teeth: Tooth[] }): void {
+  const front = Math.max(...teeth.map((t) => t.front))
+  const middle = teeth.reduce((sum, t) => sum + (t.upper ? t.low : t.high), 0) / teeth.length
+  const bend = (v: number, upper: boolean) => {
+    const [x, back] = [Math.abs(points[v * 3]) * 1000, clamp((front - points[v * 3 + 2]) * 1000, 0, 36)]
+    const k = Math.max(1, OUTWARDS.findIndex(([d]) => d >= back))
+    const [a, b] = [OUTWARDS[k - 1], OUTWARDS[k]]
+    const out = a[1] + ((b[1] - a[1]) * (back - a[0])) / (b[0] - a[0])
+    const below = upper ? 0 : BELOW.less * smoothstep(BELOW.from, BELOW.to, (middle - points[v * 3 + 1]) * 1000)
+    // the middle of the palate stays in the middle
+    points[v * 3] += (Math.sign(points[v * 3]) * out * smoothstep(0, 12, x)) / 1000
+    points[v * 3 + 2] += ((upper ? AHEAD.upper : AHEAD.lower) - AHEAD.less * x * x - below) / 1000
+  }
+  for (const t of teeth) for (const v of t.list) bend(v, t.upper)
+  for (const v of gums) bend(v, points[v * 3 + 1] > middle)
 }
 
 /**
@@ -143,6 +170,7 @@ function outline(u: number[], e: number[]): (at: number) => number {
 
 export function naturalTeeth(source: Float64Array, faces: number[][]): Teeth {
   const old = source.slice()
+  arch(old, sorted(source, faces))
   const rows = sorted(old, faces)
   const { gums, teeth } = rows
   grow(old, rows)

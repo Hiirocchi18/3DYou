@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { averageShape, type BodyModel, type Expression } from '@/body/BodyModel'
-import { lipsOf, teethAt, TONGUE, UPPER_ROW } from '@/body/mouth'
+import { lipsOf, teethOf, TONGUE } from '@/body/mouth'
 import { MouthOpening } from '@/render/mouthLight'
 import { loadBody } from './setup'
 
@@ -18,11 +18,11 @@ function light(expression: Expression) {
   opening.setBody(rest)
   opening.read(live)
   const middle = lipsOf(model).columns[lipsOf(model).columns.length >> 1]
-  const front = live[UPPER_ROW.edge * 3 + 2]
+  const { upper } = teethOf(rest)
   const tongue = live.slice(TONGUE.from * 3, TONGUE.to * 3)
   const on = opening.light(tongue, new Float32Array(tongue.length / 3), { behind: true })
   return {
-    tooth: opening.light([0, teethAt(live).upper + 0.001, front], new Float32Array(1))[0],
+    tooth: opening.light([0, upper.edge + 0.001, upper.front], new Float32Array(1))[0],
     tongue: on.reduce((most, v) => Math.max(most, v), 0),
     deepest: on.reduce((least, v) => Math.min(least, v), 1),
     before: opening.light([0, live[middle.upper[0] * 3 + 1], live[middle.upper[0] * 3 + 2] + 0.02], new Float32Array(1))[0],

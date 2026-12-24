@@ -5,6 +5,7 @@ import type { AvatarSpec } from '@/avatar/spec'
 import type { Scan } from '@/avatar/types'
 import type { BodyModel } from '@/body/BodyModel'
 import { eyeOf, SIDES } from '@/body/eyes'
+import { LOWER_ROW, teethOf } from '@/body/mouth'
 import type { Pack } from '@/core/pack'
 import type { Vec3 } from '@/core/vec'
 import type { BodySurface } from './BodySurface'
@@ -16,6 +17,7 @@ import { LidCurves } from './lids'
 import { LidShade } from './LidShade'
 import type { LightUniforms } from './lightUniforms'
 import { HOLLOW, INNER, inMouthMap, MouthOpening } from './mouthLight'
+import { Teeth } from './Teeth'
 
 export interface HeadAssets {
   pack: Pack<HeadPackData>
@@ -40,7 +42,7 @@ export class HeadParts {
   readonly group = new Group()
   /** Brows drawn as cards. Hidden when the skin texture has brows of its own. */
   readonly brows = new Group()
-  private readonly teeth: BoundMesh
+  private readonly teeth: Teeth
   private readonly tongue: BoundMesh
   private readonly browMeshes: { bound: BoundMesh; mesh: Mesh }[] = []
   private readonly eyes: { mesh: Mesh; material: EyeMaterial; centre: Vec3; radius: number }[] = []
@@ -72,7 +74,7 @@ export class HeadParts {
     this.group.name = 'Head parts'
 
     // --- mouth ---
-    this.teeth = new BoundMesh(pack, 'teeth', true)
+    this.teeth = new Teeth(pack, model)
     this.tongue = new BoundMesh(pack, 'tongue', true)
     this.opening = new MouthOpening(model)
     const { uvs } = surface.topology
@@ -247,7 +249,8 @@ export class HeadParts {
   /** The body changed: sizes and eye sockets. */
   setBody(rest: Float32Array): void {
     this.teeth.setBody(rest)
-    this.tongue.setBody(rest)
+    // the tongue lies behind the lower teeth
+    this.tongue.setBody(rest, teethOf(rest).lower.front - rest[LOWER_ROW.edge * 3 + 2] - LOWER_ROW.ahead)
     for (const { bound } of this.browMeshes) bound.setBody(rest)
     SIDES.forEach((side, s) => {
       const { centre, radius } = eyeOf(this.model, rest, side)

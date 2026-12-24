@@ -6,10 +6,10 @@ import type { AxisScaleData, HeadPackData } from './headPack'
 /** An accessory from the MakeHuman library, placed by its three base vertices and a scaled offset per vertex. */
 export class BoundMesh {
   readonly geometry = new BufferGeometry()
-  private readonly ids: Uint16Array
-  private readonly weights: Float32Array
+  protected readonly ids: Uint16Array
+  protected readonly weights: Float32Array
   private readonly offsets: Float32Array
-  private readonly scaled: Float32Array
+  protected readonly scaled: Float32Array
   private readonly scale: (AxisScaleData | null)[]
   readonly positions: Float32Array
   private readonly normals: Float32Array
@@ -41,10 +41,10 @@ export class BoundMesh {
     if (lit) this.geometry.setAttribute('light', new BufferAttribute(this.light, 1).setUsage(DynamicDrawUsage))
   }
 
-  /** The size follows the resting body alone: an open jaw must not inflate the teeth. */
-  setBody(rest: Float32Array): void {
+  /** The size follows the resting body alone, whatever it does. `ahead` moves everything forward. */
+  setBody(rest: Float32Array, ahead = 0): void {
     const s = this.scale.map((axis, c) => (axis ? Math.abs(rest[axis.a * 3 + c] - rest[axis.b * 3 + c]) / axis.size : 1))
-    for (let i = 0; i < this.offsets.length; i++) this.scaled[i] = this.offsets[i] * s[i % 3]
+    for (let i = 0; i < this.offsets.length; i++) this.scaled[i] = this.offsets[i] * s[i % 3] + (i % 3 === 2 ? ahead : 0)
   }
 
   place(live: Float32Array): void {

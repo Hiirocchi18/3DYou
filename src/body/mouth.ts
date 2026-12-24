@@ -2,20 +2,31 @@
  * The mouth of the base mesh. Lines of vertices over the edge of either lip, from one corner to the other, tell how far
  * the lips are apart, and what moves when they close. Two rows of helper vertices tell where the teeth are.
  */
-import { smoothstep } from '@/core/linalg'
+import { clamp, smoothstep } from '@/core/linalg'
 import { averageShape, SKIN_VERTS, type BodyModel } from './BodyModel'
 
 /** Lines of vertices over the edge of either lip in the middle of the face, from the red of the lip to its back. */
 const OVER_UPPER = [468, 474, 520, 537, 554]
 const OVER_LOWER = [494, 493, 523, 540, 557]
-/** First and last vertex (exclusive) of the tongue and of both rows of teeth, and the middle of their edges. */
+/**
+ * First and last vertex (exclusive) of the tongue and of both rows of teeth, and one near the edge of the incisors. In the average
+ * body the edge is so far `above` it, and the front of the incisors so far `ahead`.
+ */
 export const TONGUE = { from: 13380, to: 13606 }
-export const LOWER_ROW = { from: 14998, to: 15060, edge: 15010, above: 0.0002 }
-export const UPPER_ROW = { from: 15060, to: 15128, edge: 15069, above: -0.005 }
-/** Two vertices whose distance in height, 31.32 mm, tells the size of the teeth. */
-const TALL = { a: 14993, b: 15061, size: 0.03132 }
+export const LOWER_ROW = { from: 14998, to: 15060, edge: 15010, above: 0.0002, ahead: 0.002 }
+export const UPPER_ROW = { from: 15060, to: 15128, edge: 15069, above: -0.0055, ahead: 0.005 }
+/** Vertices of the upper row on both sides, and one behind the other, and how far they are apart in the average body. */
+const WIDE = { a: 15077, b: 15111, size: 0.0622 }
+const DEEP = { a: 15061, b: 15068, size: 0.0466 }
+/** Teeth differ less in size than the jaws of the base mesh do. */
+const SIZES = { least: 0.94, most: 1.08 }
+/** The back of the upper lip in the middle. The incisors are this far behind it, which is where a lip rests. */
+const BACK = 554
+const TOUCHING = 0.0008
 /** From which heights closed lips have to look closed: tangents of the angle to the horizon. */
 const TILTS = [-0.45, -0.2, 0, 0.2, 0.45]
+/** The lower incisors stand this far behind the upper ones. */
+const OVERJET = 0.0024
 /** Metres along the skin over which the lips give way when they are closed, and around the corners that hold them. */
 const SOFT = 0.009
 const CORNER = 0.003
@@ -143,10 +154,26 @@ export function lipGaps(model: BodyModel, positions: ArrayLike<number>, tilts = 
   })
 }
 
-/** Size of the teeth against those of the average body. */
-export const toothSize = (positions: ArrayLike<number>) => Math.abs(height(positions, TALL.a) - height(positions, TALL.b)) / TALL.size
+/** Both rows of teeth of a body at rest, as solid pieces that only move with their jaws. */
+export interface Rows {
+  /** Size against the teeth of the average body. */
+  size: number
+  /** Middle of the face. */
+  x: number
+  /** Heights of the biting edges, and how far forward the incisors stand. */
+  upper: { edge: number; front: number }
+  lower: { edge: number; front: number }
+}
 
-/** Heights of the edges of upper and lower teeth in the middle. */
-export function teethAt(positions: ArrayLike<number>, size = toothSize(positions)): { upper: number; lower: number } {
-  return { upper: height(positions, UPPER_ROW.edge) + UPPER_ROW.above * size, lower: height(positions, LOWER_ROW.edge) + LOWER_ROW.above * size }
+/** Where the teeth are at rest. Their heights are those of the base mesh, but they always stand right behind the lips. */
+export function teethOf(rest: ArrayLike<number>): Rows {
+  const apart = ({ a, b, size }: typeof WIDE, c: number) => Math.abs(rest[a * 3 + c] - rest[b * 3 + c]) / size
+  const size = clamp(Math.sqrt(apart(WIDE, 0) * apart(DEEP, 2)), SIZES.least, SIZES.most)
+  const front = rest[BACK * 3 + 2] - TOUCHING
+  return {
+    size,
+    x: (rest[WIDE.a * 3] + rest[WIDE.b * 3]) / 2,
+    upper: { edge: height(rest, UPPER_ROW.edge) + UPPER_ROW.above * size, front },
+    lower: { edge: height(rest, LOWER_ROW.edge) + LOWER_ROW.above * size, front: front - OVERJET * size },
+  }
 }

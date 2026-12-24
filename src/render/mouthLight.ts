@@ -3,7 +3,7 @@
  * the tongue behind it as bright as what is left between both rows of teeth. Free of three.js, so that scans can use it.
  */
 import type { BodyModel } from '@/body/BodyModel'
-import { lipsOf, teethAt, toothSize, UPPER_ROW } from '@/body/mouth'
+import { lipsOf, LOWER_ROW, teethOf, UPPER_ROW, type Rows } from '@/body/mouth'
 import type { Vec3 } from '@/core/vec'
 import type { MouthLook } from '@/photo/teeth'
 
@@ -37,14 +37,17 @@ export class MouthOpening {
   /** Heights and depths of the edges of both lips, from the right corner to the left one. */
   private readonly lines: { x: number; top: number; topAt: number; bottom: number; bottomAt: number }[]
   private rows = { upper: 0, lower: 0, front: 0 }
-  private size = 1
+  /** The teeth at rest, against the points of the base mesh that move them. */
+  private teeth: Rows | null = null
 
   constructor(private readonly model: BodyModel) {
     this.lines = lipsOf(model).columns.map(() => ({ x: 0, top: 0, topAt: 0, bottom: 0, bottomAt: 0 }))
   }
 
   setBody(rest: Float32Array): void {
-    this.size = toothSize(rest)
+    const { upper, lower, ...others } = teethOf(rest)
+    const against = (edge: number, row: Rows['upper']) => ({ edge: row.edge - rest[edge * 3 + 1], front: row.front - rest[edge * 3 + 2] })
+    this.teeth = { ...others, upper: against(UPPER_ROW.edge, upper), lower: against(LOWER_ROW.edge, lower) }
   }
 
   /** Looks at the lips and the teeth of the base mesh as they are now. */
@@ -57,7 +60,9 @@ export class MouthOpening {
       ;[line.top, line.topAt] = [live[top * 3 + 1], live[top * 3 + 2]]
       ;[line.bottom, line.bottomAt] = [live[bottom * 3 + 1], live[bottom * 3 + 2]]
     })
-    this.rows = { ...teethAt(live, this.size), front: live[UPPER_ROW.edge * 3 + 2] }
+    if (!this.teeth) throw new Error('The body has to be known first')
+    const { upper, lower } = this.teeth
+    this.rows = { upper: live[UPPER_ROW.edge * 3 + 1] + upper.edge, lower: live[LOWER_ROW.edge * 3 + 1] + lower.edge, front: live[UPPER_ROW.edge * 3 + 2] + upper.front }
   }
 
   /**

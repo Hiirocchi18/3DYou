@@ -7,9 +7,9 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 
 1. *(in work)* Glasses are a 3D object traced from the photo now (`src/fit/glasses.ts`, `src/bake/glasses.ts`). Still to do: arms go under
    hair that hangs over them, catalogue glasses with the new lenses, a fallback when tracing fails, wire frames.
-2. Hands in pockets (017, 000) lie outside; 145's lower hand belongs under the other arm (`hands.md`).
-3. Dark brown eyes look light olive in studio light (125, 058, 145, 183).
-4. 303 (half-turned head): the far half of the face is poor.
+2. The half of a turned face that the camera did not see is crumpled (303, 404, 405, 402).
+3. *(in work)* Dark brown eyes look light olive in studio light (125, 058, 145, 183), and whites too grey against the skin.
+4. *(in work)* Teeth of a smile were grey-brown (404); see the step of 13:05.
 5. 141: small red dots on nose and brow, and one half of the beard is thinner than in the photo.
 
 **Steps**
@@ -71,3 +71,8 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 - Dec 24, 10:00 UTC — Frames look made, not cut out: the lens edge and the width of the rim are smooth closed curves (`waves` in
   `src/fit/glasses.ts`), the bridge is a band between two arcs (`bridgeOf`), and the piece at the hinge grows out of the rim softly. An arm
   ends where its shadow on the skin begins (`shadeBelow`): 405's was 14 mm tall and is 8.4 mm now. All five outlines lie on the photo.
+- Dec 24, 13:05 UTC — Teeth stand where teeth stand. They were half a centimetre too far behind the lips, in a flat, narrow row, and up to
+  1.5 times too tall, because moving a row for the photo also stretched it: hardly any light reached them, so a white smile came out
+  grey-brown. Now the arch is a natural parabola (`arch` in `tools/lib/teeth.ts`), and each row is one solid piece of a natural size right
+  behind the lips (`src/render/Teeth.ts`, `teethOf` in `src/body/mouth.ts`). They do not come through the skin in eleven strong expressions
+  of five bodies and four scans (`tools/lab/teethpoke.ts`). Heels: shoes with heels raise the feet in every pose (`src/fit/shoeStance.ts`).

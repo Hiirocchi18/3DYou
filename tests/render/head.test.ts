@@ -1,11 +1,12 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { BodyModel } from '@/body/BodyModel'
+import { lipsOf } from '@/body/mouth'
 import type { Pack } from '@/core/pack'
 import type { Vec3 } from '@/core/vec'
 import { BodySurface } from '@/render/BodySurface'
-import { BoundMesh } from '@/render/BoundMesh'
 import type { HeadPackData } from '@/render/headPack'
 import { LidCurves } from '@/render/lids'
+import { Teeth } from '@/render/Teeth'
 import { BODIES, loadBody, loadHead } from './setup'
 
 let model: BodyModel
@@ -71,9 +72,27 @@ describe('eyelids', () => {
 })
 
 describe('teeth', () => {
+  it('stand right behind the lips, and never come through the skin', () => {
+    const teeth = new Teeth(head, model)
+    const positions = teeth.geometry.attributes.position.array
+    const crown = head.arrays['teeth.tint'] as Uint8Array
+    const middle = lipsOf(model).columns[7].upper
+    for (const shape of Object.values(BODIES)) {
+      const rest = model.shape(shape).slice()
+      teeth.setBody(rest)
+      teeth.place(rest)
+      let front = -Infinity
+      for (let i = 0; i < positions.length; i += 3) if (crown[(i / 3) * 4 + 3]) front = Math.max(front, positions[i + 2])
+      const [face, back] = [Math.max(...middle.map((v) => rest[v * 3 + 2])), rest[middle[4] * 3 + 2]]
+      expect(back - front).toBeGreaterThan(0)
+      expect(back - front).toBeLessThan(0.002)
+      expect(face - front).toBeGreaterThan(0.004)
+    }
+  })
+
   it('keep their size when the jaw opens and grow with the head only', () => {
     const s = new BodySurface(model)
-    const teeth = new BoundMesh(head, 'teeth')
+    const teeth = new Teeth(head, model)
     const positions = teeth.geometry.attributes.position.array
     const widths: number[] = []
     for (const shape of Object.values(BODIES)) {
