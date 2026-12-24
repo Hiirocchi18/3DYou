@@ -418,8 +418,19 @@ function shrink(photo: Source, side: number): OffscreenCanvas {
 
 /** People in the photo, largest first. */
 export async function listPeople(photo: Source): Promise<PersonBox[]> {
+  const { width, height } = photo
   const { landmarks } = await findPeople(shrink(photo, 1280), 5)
-  return landmarks.map((l) => boxOf(l, photo.width, photo.height)).sort((a, b) => b.height * b.width - a.height * a.width)
+  if (landmarks.length) return landmarks.map((l) => boxOf(l, width, height)).sort((a, b) => b.height * b.width - a.height * a.width)
+  // the network looks for whole people and misses a face that fills the photo, unless it is seen from further away
+  for (const zoom of [0.9, 1.5]) {
+    const far: Crop = { cx: width / 2, cy: height / 2, half: zoom * Math.max(width, height) }
+    const { landmarks: [found] } = await findPeople(cut(photo, far, 1024).canvas, 1)
+    if (!found) continue
+    const { x, y, width: w, height: h } = boxOf(found, 1, 1)
+    const [left, top] = placeIn(far, x, y)
+    return [{ x: left, y: top, width: w * 2 * far.half, height: h * 2 * far.half }]
+  }
+  return []
 }
 
 export class PhotoError extends Error {
@@ -445,9 +456,11 @@ export async function readPhoto(photo: Source, { person, focal = null, onStep = 
   if (!box) throw new PhotoError('nobody', 'We could not find a person in this photo.')
   if (box.height < 160) throw new PhotoError('small', 'The person in this photo is too small to work from.')
   check()
-  const rough: Crop = { cx: box.x + box.width / 2, cy: box.y + box.height * 0.45, half: Math.max(box.height * 0.68, box.width * 0.62) }
+  let rough: Crop = { cx: box.x + box.width / 2, cy: box.y + box.height * 0.45, half: Math.max(box.height * 0.68, box.width * 0.62) }
   onStep('person', 0.5)
-  const seen = await poseIn(photo, rough)
+  let seen = await poseIn(photo, rough)
+  // as in `listPeople`: what is too close for the network is looked at from further away
+  for (const zoom of [0.9, 1.5]) if (!seen) seen = await poseIn(photo, (rough = { cx: width / 2, cy: height / 2, half: zoom * Math.max(width, height) }))
   if (!seen) throw new PhotoError('nobody', 'We could not read the pose in this photo.')
   check()
   const { pose, hands: rest } = await armsOf(photo, seen, rough, check)

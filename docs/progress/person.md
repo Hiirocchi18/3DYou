@@ -98,3 +98,9 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 - Dec 24, 14:17 UTC — Things held in a hand are no longer painted on the fingers (`src/bake/held.ts`): every hand is compared with its own middle
   colour. Black without red, or green, is a thing, unless it lies on a nail. Shown on 161 (strap and grip) with `tools/lab/handdump.ts` and
   `handstat.py`; still to be seen in finished avatars.
+- Dec 24, 14:30 UTC — A face that fills the whole photo is found as well: when nobody is seen, the search looks at the photo from further away
+  (`listPeople`, `readPhoto` in `src/photo/vision.ts`). Seen in pictures: 161 rebuilt with the newest code has clean fingers (the grip of the
+  skipping rope is gone), even shoes and arms on their outline.
+- In work: the surface step (`fitSkin`) harms faces that look aside (404, 405, 402): crumpled far cheeks, a nose that is pressed flat. The fitted
+  face before that step is smooth (`tools/lab/farface.ts` shows both). Being tried: smaller depth steps count as edges in the close view
+  (`jumpMap`), and marks on hidden skin pull less. Hats have their own helper and page (`hats.md`).
