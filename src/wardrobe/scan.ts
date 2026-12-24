@@ -1,6 +1,7 @@
 /** Clothes measured in the photo, worn like any other garment. */
 import type { FittedGarment, ScanGarment } from '@/avatar/types'
 import type { OutfitItem } from '@/avatar/spec'
+import { finer, samePoints } from '@/bake/finer'
 import { TORN } from '@/bake/lit'
 import { SKIN_VERTS } from '@/body/BodyModel'
 import { BONE } from '@/body/skeleton'
@@ -22,9 +23,16 @@ export interface ScanShape extends Omit<ScanGarment, 'maps'> {
   cover: Float32Array
   /** 1 for vertices at holes in torn cloth: the mesh goes on there for the sake of threads, but hides no skin. */
   torn: Uint8Array
+  /** Vertices after those of `offsets` lie in the middle between two others, given here in pairs. */
+  halves: Uint32Array
   /** Tells apart garments that share an id. */
   stamp: number
 }
+
+/** Where the picture ends the cloth. A little inside its border, so that the border itself never shows. */
+const EDGE = 0.58
+/** Longest side in texels of a triangle at the edge of the cloth. */
+const FINE = 7
 
 const shapes = new WeakMap<ScanGarment, ScanShape>()
 let stamps = 0
@@ -35,15 +43,23 @@ export function shapeOfScan(source: ScanGarment): ScanShape {
   if (known) return known
   const { maps, ...rest } = source
   const { width, height, data } = maps.color
-  const n = source.uvs.length / 2
-  const cover = new Float32Array(n)
-  const torn = new Uint8Array(n)
   const alpha = (x: number, y: number) => data[(Math.min(height - 1, Math.max(0, y)) * width + Math.min(width - 1, Math.max(0, x))) * 4 + 3]
-  for (let v = 0; v < n; v++) {
-    const [x, y] = [source.uvs[v * 2] * width - 0.5, (1 - source.uvs[v * 2 + 1]) * height - 0.5]
+  const coverAt = (u: number, v: number) => {
+    const [x, y] = [u * width - 0.5, (1 - v) * height - 0.5]
     const [i, j] = [Math.floor(x), Math.floor(y)]
     const [s, t] = [x - i, y - j]
-    cover[v] = ((alpha(i, j) * (1 - s) + alpha(i + 1, j) * s) * (1 - t) + (alpha(i, j + 1) * (1 - s) + alpha(i + 1, j + 1) * s) * t) / 255
+    return ((alpha(i, j) * (1 - s) + alpha(i + 1, j) * s) * (1 - t) + (alpha(i, j + 1) * (1 - s) + alpha(i + 1, j + 1) * s) * t) / 255
+  }
+  // glasses have shapes of their own
+  const whole = source.glass || source.slot === 'shoes'
+  const points = whole ? [] : samePoints(source.uvs.length / 2, [{ data: source.bindIds, size: 3 }, { data: source.bindWeights, size: 3 }, { data: source.offsets, size: 3 }])
+  const mesh = whole ? { uvs: source.uvs, indices: source.indices, bones: source.bones, weights: source.weights, halves: new Uint32Array(0) } : finer(source, points, coverAt, EDGE, [FINE / width, FINE / height])
+  const n = mesh.uvs.length / 2
+  const cover = new Float32Array(n)
+  const torn = new Uint8Array(n)
+  for (let v = 0; v < n; v++) {
+    const [i, j] = [Math.floor(mesh.uvs[v * 2] * width - 0.5), Math.floor((1 - mesh.uvs[v * 2 + 1]) * height - 0.5)]
+    cover[v] = coverAt(mesh.uvs[v * 2], mesh.uvs[v * 2 + 1])
     // a hole has one even value over many texels, the edge of a hem rises from texel to texel
     let [even, all] = [0, 0]
     for (let b = -3; b <= 4; b++)
@@ -55,13 +71,11 @@ export function shapeOfScan(source: ScanGarment): ScanShape {
     // straps of shoes fall off slowly at their edges, and are never ripped
     if (source.slot !== 'shoes' && even > 10 && all > 50) cover[v] = torn[v] = 1
   }
-  const shape: ScanShape = { ...rest, cover, torn, stamp: ++stamps }
+  const shape: ScanShape = { ...rest, ...mesh, cover, torn, stamp: ++stamps }
   shapes.set(source, shape)
   return shape
 }
 
-/** Where the picture ends the cloth. A little inside its border, so that the border itself never shows. */
-const EDGE = 0.58
 
 /**
  * Cuts the mesh where its picture ends and turns the edge in, like a hem. A picture alone would end the cloth
@@ -87,7 +101,7 @@ function hemmed(mesh: ClothMesh, cover: Float32Array, torn: Uint8Array, form: Fo
       bones[v * 4 + k] = mesh.bones[from * 4 + k]
       weights[v * 4 + k] = mesh.weights[from * 4 + k]
     }
-    if (a !== b) return
+    if (a !== b || a >= mesh.bindIds.length / 3) return
     for (let k = 0; k < 3; k++) {
       ids[v * 3 + k] = mesh.bindIds[a * 3 + k]
       bindWeights[v * 3 + k] = mesh.bindWeights[a * 3 + k]
@@ -147,23 +161,32 @@ export function betweenLegs({ positions, indices }: Pick<ClothMesh, 'positions' 
   return near > 0.25 * all
 }
 
+/** The same points with those in the middle between two others behind them. */
+function withHalves(points: Float32Array, halves: Uint32Array): Float32Array {
+  const out = new Float32Array(points.length + (halves.length / 2) * 3)
+  out.set(points)
+  for (let n = 0; n < halves.length; n += 2) for (let k = 0; k < 3; k++) out[points.length + (n / 2) * 3 + k] = (out[halves[n] * 3 + k] + out[halves[n + 1] * 3 + k]) / 2
+  return out
+}
+
 /** Skin this far outside of the cloth still belongs under it, in metres: the body was measured without its clothes. */
 const POKE = 0.012
 
 export function buildScan(source: ScanShape, form: Form, ease = 0): FittedGarment {
-  const { bindIds, bindWeights, offsets, indices } = source
-  const positions = new Float32Array(offsets.length)
+  const { bindIds, bindWeights, offsets, indices, halves } = source
+  const own = new Float32Array(offsets.length)
   // tighter or looser moves the measured offset, never through the body
   const spread = 1 + 0.35 * Math.max(-1, Math.min(1, ease))
-  for (let i = 0; i < positions.length; i += 3)
+  for (let i = 0; i < own.length; i += 3)
     for (let c = 0; c < 3; c++) {
       let x = offsets[i + c] * spread
       for (let k = 0; k < 3; k++) x += bindWeights[i + k] * form.base[bindIds[i + k] * 3 + c]
-      positions[i + c] = x
+      own[i + c] = x
     }
   // where a shirt and the trousers below it both lie close to the body, the shirt is the outer one
-  pushOut(positions, form.restTree, source.slot === 'top' || source.slot === 'dress' ? 0.0045 : 0.002)
-  if (source.slot === 'top' || source.slot === 'dress') lowerStraps(positions, source, form)
+  pushOut(own, form.restTree, source.slot === 'top' || source.slot === 'dress' ? 0.0045 : 0.002)
+  if (source.slot === 'top' || source.slot === 'dress') lowerStraps(own, source, form)
+  const positions = withHalves(own, halves)
   const whole: ClothMesh = { positions, normals: clothNormals(positions, indices), uvs: source.uvs, indices, bones: source.bones, weights: source.weights, shade: new Float32Array(positions.length / 3), bindIds, bindWeights }
   const { mesh, torn } = hemmed(whole, source.cover, source.torn, form)
   const cloth = clothOf(source.slot === 'shoes' ? 'leather' : source.slot === 'bottom' ? 'twill' : 'jersey')

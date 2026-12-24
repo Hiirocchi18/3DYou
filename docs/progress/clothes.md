@@ -21,8 +21,12 @@ Edges are cut along a distance (`edge.ts`) and not along a soft mask, which the 
 and `sortBorder` gives a bulge of the jumper back that was taken for skirt (both in `borders.ts`). A jacket that the photo shows on the legs ends at one height all around (`dropHem`).
 Trousers no longer come out through a shirt: a top lies 4.5 mm off the body and trousers 2 mm (`wardrobe/scan.ts`), and trousers go on below the front edges
 of an open jacket (`cutsOf`). Badges and other marks take the light of the cloth around them (`marks.ts`), so that studio light keeps their colour.
-Still open: the dark strap with its buckle on the dark shirt of 014 (following the strap as a straight band did not help, because it is not named as a thing of its own); the pocket square of 145 lies so close to the sleeve that it counts as sleeve and is missing in studio light; small shards of the top
-at the armpit of 183; both straps of 174 are uneven on the shoulder, and one is too dark where hair hangs over it.
+Borders are cut on a mesh that is halved three times where the border runs (`finer.ts`), so necklines, hems and armholes are smooth lines.
+The straps of a top get a drawn edge on the shoulder (`strapEdge.ts`), because one row of the picture is centimetres long there.
+The shirt in an open jacket is told from the jacket by its place in the middle of the chest (`inner.ts`): the shirt of 145 is white and its jacket one beige in studio light.
+An open jacket is no scarf (`LONG` in `scarf.ts`), so 161 has a closed red collar. An arm that the photo hides wears the sleeve of the other one, mirrored (`sleeves.ts`: 404, 405).
+Still open: the dark strap with its buckle on the dark shirt of 014 (following the strap as a straight band did not help, because it is not named as a thing of its own); the pocket square of 145 lies so close to the sleeve that it counts as sleeve and is missing in studio light; one strap of
+174 is too dark in the photo's light where hair hangs over it.
 
 **In the middle of:** poses in the browser (first round of six people looked good), then dressing up and speed.
 

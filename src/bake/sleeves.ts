@@ -1,0 +1,92 @@
+/**
+ * Coats have two sleeves. When one arm lies outside the photo or behind the person, nothing tells that it is dressed, and it
+ * would stay bare. It gets the sleeve of the other arm, mirrored.
+ */
+import { ARM_L, ARM_R, normalsOf } from '@/fit/shell'
+import type { Back } from './back'
+import type { ClothesBake } from './clothes'
+import type { Look } from './look'
+
+/** Share of the arm from the shoulder on that tells whether it is bare, and what share of it the photo has to show as skin for that. */
+const UPPER = 0.45
+const SKIN = 0.04
+/** Share of the upper arm that a garment has to cover on the other side. */
+const DRESSED = 0.7
+const FEW = 500
+/** Rows of a sleeve that are looked at together, and those over which its width begins at the shoulder. */
+const RING = 10
+const BEGIN = 14
+/** How far a sleeve stands off at the hand and at most, in metres. */
+const CUFF = 0.012
+const SLEEVE = 0.045
+
+type Seen = Pick<Look, 'roll' | 'known' | 'firm' | 'label'>
+type Dressed = Pick<Back, 'label' | 'tone'>
+
+/** The arm (0 left, 1 right) that has to be dressed like the other one, or -1. `tops` are the garments that have sleeves. */
+export function lostSleeve(looks: Pick<Seen, 'roll' | 'known' | 'label'>[], backs: Pick<Back, 'label'>[], tops: ReadonlySet<number>): number {
+  const arms = [ARM_L, ARM_R].map((part) => {
+    const { roll: { triangle, columns, rows }, known, label } = looks[part]
+    let [all, skin, cloth, dressed] = [0, 0, 0, 0]
+    for (let i = 0; i < columns * Math.floor(rows * UPPER); i++) {
+      if (triangle[i] < 0) continue
+      all++
+      if (tops.has(backs[part].label[i])) dressed++
+      if (!known[i]) continue
+      if (label[i] < 0) skin++
+      else cloth++
+    }
+    return { all, skin, cloth, dressed }
+  })
+  return arms.findIndex((own, n) => {
+    const other = arms[1 - n]
+    return own.all > 0 && own.dressed < 0.3 * own.all && own.skin < SKIN * own.all && other.cloth > FEW && other.dressed > DRESSED * other.all
+  })
+}
+
+/** The cell of the other arm that lies opposite to a cell. */
+const opposite = (from: Look['roll'], to: Look['roll'], i: number) => {
+  const [r, c] = [Math.floor(i / from.columns), i % from.columns]
+  return Math.min(to.rows - 1, Math.floor(((r + 0.5) / from.rows) * to.rows)) * to.columns + Math.min(to.columns - 1, Math.floor((1 - (c + 0.5) / from.columns) * to.columns))
+}
+
+/** Dresses one arm like the other. Changes its look and its back. */
+export function mirrorSleeve(looks: Seen[], backs: Dressed[], lost: number, tops: ReadonlySet<number>): void {
+  const [part, twin] = lost ? [ARM_R, ARM_L] : [ARM_L, ARM_R]
+  const { roll, known, firm, label: seen } = looks[part]
+  const { label, tone } = backs[part]
+  for (let i = 0; i < label.length; i++) {
+    if (roll.triangle[i] < 0) continue
+    const j = opposite(roll, looks[twin].roll, i)
+    const garment = backs[twin].label[j]
+    // a hand that the photo shows stays as it is
+    if (!tops.has(garment) || (known[i] && seen[i] < 0 && i > label.length * UPPER)) continue
+    label[i] = garment
+    tone.set(backs[twin].tone.subarray(j * 3, j * 3 + 3), i * 3)
+    known[i] = firm[i] = 0
+  }
+}
+
+/** Lets the mirrored sleeve stand off as far as the one in the photo. Returns new points. */
+export function widenSleeve({ shell, unrolled, looks, body }: Pick<ClothesBake, 'shell' | 'unrolled' | 'looks' | 'body'>, outer: Float32Array, lost: number): Float32Array {
+  const [part, twin] = lost ? [ARM_R, ARM_L] : [ARM_L, ARM_R]
+  const { rows } = looks[part].roll
+  const rings: number[][] = Array.from({ length: Math.ceil(looks[twin].roll.rows / RING) }, () => [])
+  const each = (of: number, visit: (v: number, r: number) => void) => shell.partOf.forEach((p, t) => {
+    if (p === of) for (let k = 0; k < 3; k++) visit(shell.triangles[t * 3 + k], unrolled.corners[(t * 3 + k) * 2 + 1])
+  })
+  each(twin, (v, r) => rings[Math.min(rings.length - 1, Math.max(0, Math.floor(r / RING)))].push(Math.hypot(...[0, 1, 2].map((k) => outer[v * 3 + k] - body[v * 3 + k]))))
+  const wide = rings.map((list) => (list.length ? list.sort((a, b) => a - b)[list.length >> 1] : 0))
+  // a cuff lies closer than the sleeve above it: beside a bag or a book the photo makes a funnel of it
+  for (let n = 1; n < wide.length; n++) if (n > wide.length * 0.4) wide[n] = Math.min(wide[n], wide[n - 1], CUFF + (SLEEVE - CUFF) * (1 - n / (wide.length - 1)))
+  const normals = normalsOf(shell, body)
+  const out = outer.slice()
+  each(part, (v, r) => {
+    const at = Math.min(wide.length - 1, Math.max(0, (r / rows) * wide.length - 0.5))
+    const n = Math.floor(at)
+    const off = wide[n] + (wide[Math.min(wide.length - 1, n + 1)] - wide[n]) * (at - n)
+    const s = Math.min(1, Math.max(0, r / BEGIN))
+    for (let k = 0; k < 3; k++) out[v * 3 + k] = outer[v * 3 + k] * (1 - s) + (body[v * 3 + k] + normals[v * 3 + k] * off) * s
+  })
+  return out
+}

@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest'
+import { innerAreas } from '@/bake/inner'
+import { lostSleeve, mirrorSleeve } from '@/bake/sleeves'
+import { ARM_L, ARM_R } from '@/fit/shell'
+
+const [W, H] = [40, 60]
+
+/** Rolls of both arms. `skin` tells whether the photo shows the right one bare. */
+function arms(skin: boolean) {
+  const looks = Array.from({ length: 8 }, () => ({ roll: { columns: W, rows: H, triangle: new Int32Array(W * H) } as never as { columns: number; rows: number; triangle: Int32Array }, known: new Uint8Array(W * H), firm: new Uint8Array(W * H), label: new Int8Array(W * H).fill(-1) }))
+  const backs = looks.map(() => ({ label: new Int8Array(W * H).fill(-1), tone: new Float32Array(W * H * 3) }))
+  for (let i = 0; i < W * H; i++) {
+    looks[ARM_L].known[i] = i % W < W / 2 ? 1 : 0
+    // the sleeve ends before the hand
+    if (i < W * 50) {
+      looks[ARM_L].label[i] = backs[ARM_L].label[i] = 1
+      backs[ARM_L].tone.set([(i % W) / W, 0.2, 0.1], i * 3)
+    }
+    if (skin) looks[ARM_R].known[i] = i % W < W / 2 ? 1 : 0
+  }
+  return { looks: looks as never as Parameters<typeof mirrorSleeve>[0], backs }
+}
+
+describe('sleeves', () => {
+  it('dress the arm that the photo does not show like the other one', () => {
+    const { looks, backs } = arms(false)
+    expect(lostSleeve(looks, backs, new Set([1]))).toBe(1)
+    mirrorSleeve(looks, backs, 1, new Set([1]))
+    const { label, tone } = backs[ARM_R]
+    expect(label[10 * W + 5]).toBe(1)
+    expect(label[55 * W + 5]).toBe(-1)
+    // left and right change places
+    expect(tone[(10 * W + 5) * 3]).toBeCloseTo((W - 1 - 5) / W, 1)
+  })
+
+  it('leave an arm alone that the photo shows bare', () => {
+    const { looks, backs } = arms(true)
+    expect(lostSleeve(looks, backs, new Set([1]))).toBe(-1)
+  })
+
+  it('are not made up for tops without any', () => {
+    const { looks, backs } = arms(false)
+    expect(lostSleeve(looks, backs, new Set([0]))).toBe(-1)
+  })
+})
+
+describe('the shirt in an open jacket', () => {
+  /** Areas: 1 and 3 jacket, 2 what lies between them. */
+  const ids = (from: number, to: number) => Uint16Array.from({ length: W * H }, (_, i) => (i % W < 4 || i % W >= W - 4 ? 0 : i % W < from ? 1 : i % W < to ? 2 : 3))
+  const size = [0, 600, 800, 600]
+  const same = (a: number, b: number) => a !== 2 && b !== 2
+  const stands = (a: number, b: number) => a === 2 && b !== 2
+
+  it('lies in the middle between two halves of one cloth', () => {
+    expect([...innerAreas({ ids: ids(15, 25), size, same, stands }, W)]).toEqual([2])
+  })
+
+  it('goes on below an arm, where a lamp bleaches the jacket beside it', () => {
+    const parts = ids(15, 25).map((a, i) => (a === 2 && i > 30 * W ? 4 : a))
+    const beside = (a: number, b: number) => a === 2 && b !== 2 && b !== 4
+    const input = { ids: parts, size: [0, 600, 300, 600, 290], same, stands: beside }
+    expect([...innerAreas({ ...input, like: (a, b) => a === 4 && b === 2 }, W)]).toEqual([2, 4])
+    expect([...innerAreas(input, W)]).toEqual([2])
+  })
+
+  it('is not the half of a jacket that a lamp lights', () => {
+    expect(innerAreas({ ids: ids(24, 36), size, same, stands }, W).size).toBe(0)
+    expect(innerAreas({ ids: ids(15, 25), size, same: () => false, stands }, W).size).toBe(0)
+    expect(innerAreas({ ids: ids(15, 25), size, same, stands: () => false }, W).size).toBe(0)
+  })
+})

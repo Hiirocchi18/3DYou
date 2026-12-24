@@ -19,6 +19,8 @@ export interface Back {
   tone: Float32Array
   /** 1 where the tone is that of a stripe and has to be met, however far it is from the copied cloth. */
   painted?: Uint8Array
+  /** Edge of a garment where it was drawn and not seen: how far inside each cell lies (a half on the edge), and how much that counts. */
+  edge?: { garment: number; inside: Float32Array; sure: Float32Array }
 }
 
 /** Cells over which tones are averaged: far around the body, little along it. */

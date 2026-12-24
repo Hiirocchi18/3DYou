@@ -14,6 +14,8 @@ const LINE = 15
 const SOFT = 3
 /** A scarf looks this much different from the jumper below it (Lab, lightness counts less). */
 const ODD = 16
+/** Rows from the throat down that a scarf covers at most. What goes on further is the shirt in an open jacket, whose collar is the jacket's. */
+const LONG = 85
 
 /** Row in which the armholes begin, or 0. */
 export function armholes(triangle: Int32Array, W: number, H: number): number {
@@ -50,6 +52,16 @@ export function aroundNeck({ roll, known, own, lab }: Pick<Look, 'roll' | 'known
     if (own > 9 && first < shoulder + SOFT) cloth++
   }
   if (columns < W * 0.12 || cloth < 0.6 * columns) return null
+  const down: number[] = []
+  for (let c = Math.round(W * 0.46); c < W * 0.54; c++) {
+    let r = 0
+    while (r < NECK && !(known[r * W + c] && label[r * W + c] >= 0)) r++
+    const first = r
+    // a button or a fold does not end it
+    for (let miss = 0; r < H && miss < 6; r++) miss = odd(r * W + c) ? 0 : miss + 1
+    down.push(r - first)
+  }
+  if (down.sort((a, b) => a - b)[down.length >> 1] > LONG) return null
   const colour = [0, 1, 2].map((k) => Float64Array.from(cells, (i) => own[i * 3 + k]).sort()[cells.length >> 1])
   const painted = new Uint8Array(W * H)
   for (let i = 0; i < (line + SOFT) * W; i++) {

@@ -19,8 +19,10 @@ import { shoesOn } from './last'
 import { bakeShoes, type ShoesInput } from './shoe'
 import { besideShoes, shaftsSeen } from './shoeShaft'
 import { closed, slim } from './shape'
+import { lostSleeve, mirrorSleeve, widenSleeve } from './sleeves'
 import { pairShoes } from './shoes'
 import type { Shot } from './shot'
+import { strapEdges } from './strapEdge'
 import { straps } from './straps'
 import type { Roll, Unrolled } from './unroll'
 
@@ -69,11 +71,17 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
     const dropped = dropHem(trunk, [left, right], seam, over, usual)
     levelHem(trunk, [left, right], seam, over, dropped)
   }
-  const bare = bareArms([backs[ARM_L], backs[ARM_R]])
   const tops = new Set(garments.flatMap((g, index) => (g.slot === 'top' || g.slot === 'dress' ? [index] : [])))
+  const lost = lostSleeve(looks, backs, tops)
+  if (lost >= 0) mirrorSleeve(looks, backs, lost, tops)
+  const bare = bareArms([backs[ARM_L], backs[ARM_R]])
   bare.forEach((yes, n) => yes && withoutCuffs(looks[ARM_L + n], backs[ARM_L + n], tops))
   openArms(looks[TRUNK], backs[TRUNK], bare)
-  if (bare[0] || bare[1]) straps(looks[TRUNK], backs[TRUNK], usual, placesOf(looks[TRUNK].roll, input, input.body, 0).map(Math.abs), placesOf(looks[TRUNK].roll, input, input.body, 1), bare)
+  if (bare[0] || bare[1]) {
+    const aside = placesOf(looks[TRUNK].roll, input, input.body, 0).map(Math.abs)
+    straps(looks[TRUNK], backs[TRUNK], usual, aside, placesOf(looks[TRUNK].roll, input, input.body, 1), bare)
+    strapEdges(looks[TRUNK], backs[TRUNK], aside, bare)
+  }
   for (const pair of [[ARM_L, ARM_R], [LEG_L, LEG_R]]) garments.forEach((g, index) => g.slot !== 'shoes' && runBands(pair.map((p) => looks[p]), pair.map((p) => backs[p]), index))
   for (const g of tops) runBands([looks[TRUNK]], [backs[TRUNK]], g, true)
   withoutPeeps(looks[TRUNK], backs[TRUNK], usual)
@@ -95,7 +103,8 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   backs[SEAT] = seat.back
   fills[SEAT] = seat.fill
   borrow(looks, backs, fills)
-  const folded = hang(input, closed({ ...input, outer: slim(input, backs, tights, bare) }, backs, fills), backs, fills, tops)
+  const slender = slim(input, backs, tights, bare)
+  const folded = hang(input, closed({ ...input, outer: lost < 0 ? slender : widenSleeve(input, slender, lost) }, backs, fills), backs, fills, tops)
   const points = shoe < 0 ? folded : shoesOn(input, folded)
   const cuts = garments.map((g, index) => cutsOf(index, g, garments, backs, fills, unrolled, looks, input.shell.crotch))
   const { shoes, light } = input

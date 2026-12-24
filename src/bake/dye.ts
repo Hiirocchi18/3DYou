@@ -6,6 +6,7 @@
  */
 import { linearToLab } from '@/core/image'
 import { isLeg, LEG_L, TRUNK } from '@/fit/shell'
+import { innerAreas } from './inner'
 import { cluster } from './light'
 import { blur, type Look } from './look'
 
@@ -286,8 +287,31 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
     const [big, small] = size[g] >= size[h] ? [g, h] : [h, g]
     root[small] = big
   }
+  // the shirt in an open jacket is no part of it that a lamp lights
+  const inner = new Set<number>()
+  const jumps = (a: number, b: number) => {
+    const [n, jump] = met.get(Math.min(a, b) * N + Math.max(a, b)) ?? [0, 0]
+    return n > 25 ? jump / n / Math.hypot(...apart(a, b)) : 0
+  }
+  looks.forEach(({ roll: { part, columns } }, p) => {
+    const ids = areas.ids[p]
+    if (part !== TRUNK || !ids) return
+    const same = (a: number, b: number) => sameDye(toneOf(a), toneOf(b), 1.2, 0.35)
+    const stands = (a: number, b: number) => jumps(a, b) > SHARP && isLamp(toneOf(b), toneOf(a)) && !sameDye(toneOf(a), toneOf(b), 2, 0.2)
+    const like = (a: number, b: number) => sameDye(toneOf(a), toneOf(b), 0.8, 0.25)
+    for (const a of innerAreas({ ids, size, same, stands, like }, columns)) inner.add(a)
+  })
+  // folds and shade divide the shirt too, and only its largest pieces lie in the middle
+  for (const a of inner)
+    for (let b = 1; b < N; b++) {
+      const [n] = met.get(Math.min(a, b) * N + Math.max(a, b)) ?? [0]
+      if (n && size[b] < size[a] && sameDye(toneOf(a), toneOf(b), 0.6, 0.12)) inner.add(b)
+    }
+  for (const a of inner) for (const b of inner) if (a < b && sameDye(toneOf(a), toneOf(b), 1.1, 0.45)) join(a, b)
+  const parted = (a: number, b: number) => inner.has(a) !== inner.has(b)
   for (const [q, [n, jump]] of [...met].sort((a, b) => b[1][0] - a[1][0])) {
     const [a, b] = [Math.floor(q / N), q % N]
+    if (parted(a, b)) continue
     const far = Math.hypot(...apart(a, b))
     if (n <= 25 || !alike(a, b) || (far > CLOSE && jump / n > SHARP * far)) continue
     const [g, h] = [toneOf(find(a)), toneOf(find(b))]
@@ -298,7 +322,7 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
   for (const [q, [n, jump]] of met) {
     const [a, b] = [Math.floor(q / N), q % N]
     const [dim, lit] = tone[a * 3] + tone[a * 3 + 1] + tone[a * 3 + 2] < tone[b * 3] + tone[b * 3 + 1] + tone[b * 3 + 2] ? [a, b] : [b, a]
-    if (n < 25 || !alike(a, b)) {
+    if (n < 25 || !alike(a, b) || parted(a, b)) {
       if (n >= 25) touching.add(q)
       continue
     }
@@ -309,7 +333,7 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
     else {
       // the lamp left only a corner in the shade: the cloth of that corner lies elsewhere too
       const far = areas.side[lit] > 12 && thick(size[lit], areas.rim[lit]) > NARROW && size[dim] > 2 * AREA && n > size[dim] && isLamp(low, high)
-      const more = far ? size.reduce((best, s, g) => (g && s > size[lit] && s > size[best] && alike(g, dim) && sameDye(toneOf(g), low, 0.95) ? g : best), 0) : 0
+      const more = far ? size.reduce((best, s, g) => (g && s > size[lit] && s > size[best] && alike(g, dim) && !parted(g, dim) && sameDye(toneOf(g), low, 0.95) ? g : best), 0) : 0
       if (more) {
         join(more, dim)
         join(more, lit)
@@ -333,6 +357,7 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
   heads.forEach((g, n) => {
     for (const h of heads.slice(0, n)) {
       // the lit corner of a jacket may lie on another limb, where nothing else of it shows
+      if (parted(g, h)) continue
       const corner = areas.side[g] > 8 && total[g * 2] < 0.15 * total[h * 2] && isLamp(toneOf(h), toneOf(g))
       // bright light washes the weave out
       const close = alike(g, h) || (corner && areas.rough[g] < areas.rough[h])
@@ -346,13 +371,21 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
       break
     }
   })
+  // what lies beside and below the shirt is all the one jacket, however differently its sides are lit
+  if (inner.size) {
+    const [jacket, ...others] = heads.filter((g) => find(g) === g && !inner.has(g) && size[g] >= AREA)
+    for (const g of others) {
+      const [low, high] = [toneOf(g), toneOf(jacket)]
+      if (sameDye(low, high, 1.5, 0.45) || isShade(low, high) || isShade(high, low) || isLamp(low, high) || isLamp(high, low)) root[g] = jacket
+    }
+  }
   // a lamp may bleach one side of an open jacket until it looks like the shirt, but both sides are of one cloth
   looks.forEach(({ roll: { part, columns: W } }, p) => {
     const ids = areas.ids[p]
     if (part !== TRUNK || !ids) return
     const facing = new Map<number, Map<number, number>>()
     ids.forEach((a, i) => {
-      if (!a || size[a] < AREA) return
+      if (!a || size[a] < AREA || inner.has(a)) return
       const c = i % W
       const h = ids[i - c + W - 1 - c]
       // the middle of the chest is the shirt
@@ -365,7 +398,7 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
       const [low, high, now] = [toneOf(h), toneOf(a), toneOf(find(a))]
       const seen = size[a] - (list.get(0) ?? 0)
       const far = (tone: ArrayLike<number>) => Math.hypot(...high.map((v, k) => v - tone[k]))
-      if (!(h && h !== find(a) && n > MIRRORED * seen && seen > 0.15 * size[a] && size[h] > size[a] && (low.every((v, k) => high[k] > v + 0.1) || far(low) < far(now)))) continue
+      if (!(h && h !== find(a) && !inner.has(h) && n > MIRRORED * seen && seen > 0.15 * size[a] && size[h] > size[a] && (low.every((v, k) => high[k] > v + 0.1) || far(low) < far(now)))) continue
       // the shirt that was thought to be the same goes on without it
       const others = root.map((_, g) => g).filter((g) => g !== a && find(g) === a)
       const heir = others.reduce((best, g) => (size[g] > size[best] ? g : best), others[0] ?? a)
@@ -377,7 +410,7 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
   // folds and the soft borders of shadows are narrow, and still the same cloth
   for (const g of heads.slice().reverse()) {
     if (find(g) !== g || thick(total[g * 2], total[g * 2 + 1]) >= NARROW) continue
-    const near = heads.find((h) => h !== g && find(h) === h && thick(total[h * 2], total[h * 2 + 1]) >= NARROW && sameDye(toneOf(g), toneOf(h), 0.95))
+    const near = heads.find((h) => h !== g && find(h) === h && !parted(g, h) && thick(total[h * 2], total[h * 2 + 1]) >= NARROW && sameDye(toneOf(g), toneOf(h), 0.95))
     if (near) root[g] = near
   }
   sumUp()
@@ -388,7 +421,7 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
   const striped = narrow.reduce((s, g) => s + total[g * 2], 0) > 0.6 * all
   // where nearly everything is one cloth, what is darker or brighter in the same hue is that cloth in other light
   const [main] = heads.filter((g) => find(g) === g)
-  if (!striped && main && total[main * 2] > PLAIN * all) for (let g = 1; g < N; g++) if (find(g) !== main && size[g] && sameDye(toneOf(g), toneOf(main), 1, 0.3)) root[g] = main
+  if (!striped && main && total[main * 2] > PLAIN * all) for (let g = 1; g < N; g++) if (find(g) !== main && size[g] && !parted(g, main) && sameDye(toneOf(g), toneOf(main), 1, 0.3)) root[g] = main
   const out = Uint16Array.from(root, (_, g) => (striped && g ? 1 : g && find(g) === main ? main : narrow.includes(find(g)) ? 0 : find(g)))
   return areas.ids.map((ids) => ids && ids.map((g) => out[g]))
 }

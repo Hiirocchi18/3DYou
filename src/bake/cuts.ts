@@ -81,7 +81,7 @@ export function cutsOf(index: number, garment: FoundGarment, all: FoundGarment[]
   if (garment.slot === 'bottom' && (unrolled.skirt?.garment ?? index) === index) raise(index, above, cuts, backs, fills, looks, crotch)
   for (const [part, i, from] of tones) cuts[part].as[i] = from
   cuts.forEach((cut, part) => {
-    finish(cut, looks[part], fills[part], index)
+    finish(cut, looks[part], fills[part], index, backs[part].edge)
     if (garment.slot !== 'shoes') tear(cut, looks[part], backs[part].label, index)
   })
   return cuts
@@ -118,7 +118,7 @@ const ANOTHER = 14
  * The edge of a garment as an even line, and clean cloth up to it and beyond: right at the edge the picture mixes
  * cloth with skin and background, so these cells take what lies as far inside.
  */
-function finish(cut: Cut, { roll, mixed, soft: calm, known, label }: Look, own: Fill, index: number): void {
+function finish(cut: Cut, { roll, mixed, soft: calm, known, label }: Look, own: Fill, index: number, drawn?: Back['edge']): void {
   const { columns: W, rows: H, triangle } = roll
   if (triangle.length < 2) {
     cut.mask = new Float32Array(1)
@@ -127,6 +127,7 @@ function finish(cut: Cut, { roll, mixed, soft: calm, known, label }: Look, own: 
   const there = blur(Float32Array.from(triangle, (t) => (t < 0 ? 0 : 1)), W, H, EVEN)
   const soft = blur(Float32Array.from(cut.cover, (v) => (v ? 1 : 0)), W, H, EVEN).map((v, i) => v / Math.max(1e-3, there[i]))
   cut.mask = evenEdge(soft, (i) => triangle[i] >= 0, W, H)
+  if (drawn?.garment === index) cut.mask = cut.mask.map((m, i) => m + (drawn.inside[i] - m) * drawn.sure[i])
   // beside another garment or skin the measured border may lie a few cells off, and would show the colour of that
   const { steps: beside } = ringsFrom(known.map((k, i) => (k && label[i] !== index ? 1 : 0)), (i) => known[i] > 0 && label[i] === index, W, H, OFF)
   // below the garment above, a cell is as good as the one that it was copied from
