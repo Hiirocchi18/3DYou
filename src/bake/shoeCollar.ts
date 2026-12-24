@@ -48,7 +48,7 @@ const TALL = 0.3
 const COLUMNS = 48
 const ROWS = 40
 /** Low shoes do not reach this far. What is shoe up to here has a sock in it. */
-const SOCK = 0.116
+const SOCK = 0.1
 /** From this height on it is a boot. */
 export const BOOT = 0.15
 /** Boots that reach beyond this height get a shaft with the folds of the photo. */
@@ -97,7 +97,7 @@ export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, 
       const shoe = shareAt(photo, at[0], at[1])
       const height = rest[i * 3 + 1]
       shot.color(at[0], at[1], rgb)
-      const bare = around.skin && (kinds[SKIN] > 0.1 || height > 0.055) ? 1 - likeness(rgb, around.shoe, around.skin) : kinds[SKIN]
+      const bare = around.skin && telling && (kinds[SKIN] > 0.1 || height > 0.055) ? 1 - likeness(rgb, around.shoe, around.skin) : kinds[SKIN]
       if (height < 0.075) {
         show.all++
         if (kinds[SKIN] > 0.5 && (!telling || bare > 0.4)) show.skin++

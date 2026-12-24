@@ -5,7 +5,9 @@
 - **Toe and heel** (`fit/shoe.ts`): the upper rises from the sole as steeply as the side view, so no more turned-up lip; the sole stands
   out less. Low heels (`step`): `findStep` in `shoeSeam.ts` looks for the ground between heel and ball a centimetre above the floor.
 - Thorns in the leather (017) came from folds in the pressed skin; `withoutThorns` in `shoeWrap.ts` ignores what few places ask for.
-- Socks go on by whole pieces of their pattern (`goOn`), not mirrored. Highlights on brown leather belong to the light (`shineOf`).
+- Socks go on by whole pieces of their pattern (`goOn`), not mirrored. Networks take half of a sock for trousers: `giveBack` returns what has
+  another colour than they do, so 145 has its bricks and 017 its stripes. Brown leather no longer votes against itself in `readCollar`.
+  Highlights on brown leather belong to the light (`shineOf`).
 
 - **Open or closed** (`showsToes` in `shoeCollar.ts`): a shoe is open only when the network itself sees skin on at least 15 % of both
   shoes below the ankle, and the colour agrees. Before, the colour alone decided above 55 mm, and the brown shoes of 145 became sandals.

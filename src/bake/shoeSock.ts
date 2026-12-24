@@ -4,7 +4,7 @@
  */
 import type { ScanGarment } from '@/avatar/types'
 import { SIDES } from '@/body/skeleton'
-import { gaussianBlur, rgba } from '@/core/image'
+import { gaussianBlur, rgba, type Plane } from '@/core/image'
 import { clamp, lerp, smoothstep } from '@/core/linalg'
 import { closestOnTriangle, skinPositions, vertexNormals } from '@/core/mesh'
 import type { FoundGarment } from '@/fit/garments'
@@ -48,6 +48,38 @@ function tubeOf(last: Last, plan: ShoePlan, side: 'l' | 'r', { rest, triangles, 
   return { id: 'upper', ...size, ...own, shape: own.points, posed, normals, faces }
 }
 
+/** How far from the trousers a colour must be, in hue and in lightness, both as logs, to be sock, and over which distance in metres that counts. */
+const STRANGE = [0.55, 1.1] as const
+const AROUND = 0.006
+
+/** Networks take the upper half of a sock for trousers, however bright it is. What has another colour than they do is given back to it. */
+function giveBack(photo: ShoePhoto, cloth: Plane, depth: number): { share: Plane; cloth: Plane } {
+  const { shot, share, crop } = photo
+  const [left, up] = shot.toPhoto(0, 0)
+  const scale = 1 / (shot.toPhoto(1, 0)[0] - left)
+  const cell = (2 * crop.half) / share.width
+  const colors: ([number, number, number] | null)[] = []
+  const rgb = [0, 0, 0]
+  for (let i = 0; i < share.data.length; i++) {
+    const x = (crop.cx - crop.half + ((i % share.width) + 0.5) * cell - left) * scale
+    const y = (crop.cy - crop.half + (Math.floor(i / share.width) + 0.5) * cell - up) * scale
+    if (cloth.data[i] < 0.05 || x < 0 || y < 0 || x >= shot.image.width || y >= shot.image.height) colors.push(null)
+    else {
+      shot.color(x, y, rgb)
+      const [r, g, b] = rgb.map((v) => Math.log(v + EPS))
+      colors.push([r - g, b - g, g])
+    }
+  }
+  const sure = colors.filter((c, i): c is [number, number, number] => c !== null && cloth.data[i] > 0.95)
+  if (sure.length < 30) return { share, cloth }
+  const usual = [0, 1, 2].map((k) => sure.map((c) => c[k]).sort((a, b) => a - b)[sure.length >> 1])
+  const strange = colors.map((c) => (c && Math.hypot(c[0] - usual[0], c[1] - usual[1]) / STRANGE[0] + Math.abs(c[2] - usual[2]) / STRANGE[1] > 1 ? 1 : 0))
+  // dark threads in between are sock as well
+  const near = gaussianBlur({ ...share, data: Float32Array.from(strange) }, Math.max(1, (AROUND * shot.camera.focal) / depth / scale / cell)).data
+  const back = near.map((v) => smoothstep(0.2, 0.4, v))
+  return { share: { ...share, data: share.data.map((v, i) => Math.max(v, back[i] * Math.min(1, v + cloth.data[i]))) }, cloth: { ...cloth, data: cloth.data.map((v, i) => v * (1 - back[i])) } }
+}
+
 /** Forgets the leather of the other shoe, which hides a sock when feet are crossed. */
 function withoutLeather({ width, height, color, weight }: Panel, leather: number[]): void {
   const hue = (r: number, g: number, b: number) => [Math.log((r + EPS) / (g + EPS)), Math.log((b + EPS) / (g + EPS))]
@@ -60,8 +92,11 @@ function withoutLeather({ width, height, color, weight }: Panel, leather: number
   // a sock may have the colour here and there
   const much = gaussianBlur({ width, height, data: like }, 14).data
   const some = gaussianBlur({ width, height, data: weight }, 14).data
-  for (let i = 0; i < weight.length; i++) weight[i] *= 1 - smoothstep(0.5, 0.7, much[i] / Math.max(0.05, some[i]))
+  for (let i = 0; i < weight.length; i++) weight[i] *= 1 - smoothstep(0.65, 0.85, much[i] / Math.max(0.05, some[i]))
 }
+
+/** Least size of a piece of a pattern that goes on around the leg, as a share of the way around it. */
+const LEAST_PIECE = 0.03
 
 interface Piece {
   x: number
@@ -110,7 +145,8 @@ function stepOf(color: Float32Array, w: number, { x, y, width, height }: Piece, 
 /** Goes on with a pattern around the leg, by whole pieces of it side by side. A mirror would turn every brick into a butterfly. */
 export function goOn({ width: w, height: h, color, weight }: Picture, usual: number[]): void {
   const piece = wholePiece(weight, w, h)
-  if (!piece || piece.width < 4 || piece.height < 4) {
+  // a scrap of a pattern repeated is worse than plain cloth
+  if (!piece || piece.width < LEAST_PIECE * w || piece.height < LEAST_PIECE * w) {
     for (let i = 0; i < weight.length; i++) if (weight[i] < 0.5) for (let k = 0; k < 3; k++) color[i * 3 + k] = usual[k]
     return
   }
@@ -202,7 +238,8 @@ export function bakeSocks(garment: FoundGarment, made: (Made | null | undefined)
   const panels = tubes.map((t, n) => (t && fit.feet[SIDES[n]] ? panelOf(t.sheets[0] as Built & { id: 'upper' }, slot) : null))
   const seen = panels.filter((p): p is Panel => p !== null)
   const hiding = made.flatMap((m, n) => (m && fit.feet[SIDES[n]] ? m.sheets.filter((s) => s.id === 'upper').map((s) => panelOf(s as Built & { id: 'upper' }, slot)) : []))
-  shootPanels([...seen, ...hiding], photo, { ...around, sock: undefined, cuff: undefined, shaft: undefined, skin: null, floor: [], top: Infinity }, false)
+  const own = giveBack(photo, around.cloth, -some.sheets[0].posed[2])
+  shootPanels([...seen, ...hiding], { ...photo, share: own.share }, { ...around, cloth: own.cloth, sock: undefined, cuff: undefined, shaft: undefined, skin: null, ground: null, floor: [], top: Infinity }, false)
   for (const panel of seen) withoutLeather(panel, leather)
   if (seen.every(({ weight }) => weight.reduce((sum, w) => sum + (w > 0.5 ? 1 : 0), 0) < LEAST * weight.length)) return null
   const heights = tubes.map((t) => t && heightsIn(t.sheets[0], slot))
@@ -225,14 +262,14 @@ export function bakeSocks(garment: FoundGarment, made: (Made | null | undefined)
   for (let i = 3; i < color.data.length; i += 4) color.data[i] = 255
   tubes.forEach((t, n) => {
     if (!t) return
-    const own = new Float32Array(slot.width * slot.height * 3)
+    const sheet = new Float32Array(slot.width * slot.height * 3)
     heights[n]?.forEach((y, i) => {
       const at = clamp((high + 0.01 - y) / STEP, 0, rows - 1.001)
       const j = Math.floor(at) * slot.width + (i % slot.width)
-      for (let k = 0; k < 3; k++) own[i * 3 + k] = lerp(pictures[n].color[j * 3 + k], pictures[n].color[(j + slot.width) * 3 + k], at % 1)
+      for (let k = 0; k < 3; k++) sheet[i * 3 + k] = lerp(pictures[n].color[j * 3 + k], pictures[n].color[(j + slot.width) * 3 + k], at % 1)
     })
-    paste(color, n * WIDE, slot, (i, out) => copy(own, i, out, 1))
-    relief(normal, n * WIDE, slot, own, slot.width)
+    paste(color, n * WIDE, slot, (i, out) => copy(sheet, i, out, 1))
+    relief(normal, n * WIDE, slot, sheet, slot.width)
   })
   const slots = { lining: slot, upper: slot, wall: slot, block: slot, ground: slot } satisfies Record<Id, Slot>
   bleed(color, slots)
