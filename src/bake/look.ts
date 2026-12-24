@@ -110,7 +110,7 @@ const SCRAP = 0.12
  * Scraps of another colour at the edge of what is seen look like stains, so the plain cloth goes on instead. Stripes
  * that are drawn there already stay.
  */
-function withoutScraps({ roll, known, firm, label, lab, paint }: Look): void {
+function withoutScraps({ roll, known, firm, label, own, lab: fine, paint }: Look): void {
   const limb = isArm(roll.part) || isLeg(roll.part)
   if (!limb && roll.part !== TRUNK) return
   const { columns: W, rows: H } = roll
@@ -118,6 +118,12 @@ function withoutScraps({ roll, known, firm, label, lab, paint }: Look): void {
     const mine: number[] = []
     for (let i = 0; i < known.length; i++) if (known[i] && label[i] === g) mine.push(i)
     if (g < 0 || mine.length < 500) continue
+    // the threads of melange differ as much as a stain does, but not over half a centimetre
+    const mask = Float32Array.from(known, (k, i) => (k && label[i] === g ? 1 : 0))
+    const amount = blur(mask, W, H, 1)
+    const calm = [0, 1, 2].map((k) => blur(mask.map((m, i) => m * own[i * 3 + k]), W, H, 1))
+    const lab = fine.slice()
+    for (const i of mine) lab.set(linearToLab(calm[0][i] / amount[i], calm[1][i] / amount[i], calm[2][i] / amount[i]), i * 3)
     const usual = [0, 1, 2].map((k) => mine.map((i) => lab[i * 3 + k]).sort((a, b) => a - b)[mine.length >> 1])
     const odd = new Uint8Array(known.length)
     // worn denim turns white, and that is no stain

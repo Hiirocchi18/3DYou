@@ -52,7 +52,8 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
           around,
           along,
         )
-        for (let i = 0; i < cells; i++) if (mask[i]) into[i * 3 + k] = sum[i] / amount[i]
+        // a lonely cell drowns in the rounding of the sums
+        for (let i = 0; i < cells; i++) if (mask[i]) into[i * 3 + k] = amount[i] > 1e-4 ? sum[i] / amount[i] : own[i * 3 + k]
       }
     }
   }
