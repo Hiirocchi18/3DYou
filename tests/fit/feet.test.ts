@@ -145,7 +145,7 @@ describe('the foot in a shoe', () => {
     const stand: Standing = { turn: [0, 0, 0, 1], at: [0, 0, 0], bend: 0 }
     const plan = { ...usualShoe(), room: 0.004, width: 0.08, box: 0.02 }
     const residual = new Float32Array(rest.length).fill(0.004)
-    shodFeet(model, rig, rest, residual, { plan, bare: false, miss: [0, 0], feet: { l: { ...stand, form: forms.l! }, r: null } }, SKIN_VERTS)
+    shodFeet(model, rig, rest, residual, { plan, up: [0, 1, 0], bare: false, miss: [0, 0], feet: { l: { ...stand, form: forms.l! }, r: null } }, SKIN_VERTS)
     let [most, high] = [0, 0]
     for (let v = 0; v < SKIN_VERTS; v++) {
       if (rest[v * 3 + 1] > 0.25) high = Math.max(high, Math.abs(residual[v * 3] - 0.004))

@@ -225,6 +225,9 @@ export function likeness(rgb: ArrayLike<number>, shoe: number[], other: number[]
   return far < least ? 1 : along / far
 }
 
+/** Whether two colours are far enough apart for `likeness` to tell them. */
+export const likenessKnown = (shoe: number[], other: number[], least = 0.3): boolean => shoe.reduce((sum, v, k) => sum + (Math.log(v + EPS) - Math.log(other[k] + EPS)) ** 2, 0) >= least
+
 export type Picture = Pick<Panel, 'width' | 'height' | 'color' | 'cover' | 'weight' | 'told'>
 
 /** The same sheet seen from the other side of the foot. */

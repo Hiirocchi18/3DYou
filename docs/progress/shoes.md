@@ -1,5 +1,12 @@
 # Shoes and feet
 
+## Last round (Dec 24, from 13:20 UTC)
+
+- **Open or closed** (`showsToes` in `shoeCollar.ts`): a shoe is open only when the network itself sees skin on at least 15 % of both
+  shoes below the ankle, and the colour agrees. Before, the colour alone decided above 55 mm, and the brown shoes of 145 became sandals.
+- Shoes skip the test for ripped cloth (`wardrobe/scan.ts`), which had made saw teeth of the straps of 125, and have no drawn leather
+  grain any more (reptile skin at 145, white dots at 125, 066 and 141).
+
 **Works:** feet are moved to their place in the photo (`src/fit/feet.ts`), shoes are built on a last with sole, heel, toe box and
 collar (`src/bake/shoe*.ts`, `src/fit/shoe.ts`), both shoes share what one of them shows.
 

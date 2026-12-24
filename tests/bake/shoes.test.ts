@@ -2,15 +2,21 @@ import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { averageShape, BodyModel, SKIN_VERTS } from '@/body/BodyModel'
 import type { BodyPackData } from '@/body/pack'
-import { BONE, BONES, makeRig, skinMatrices, type Rig } from '@/body/skeleton'
+import { BONE, BONES, makeRig, SIDES, skinMatrices, type Rig } from '@/body/skeleton'
+import { bakeShoes } from '@/bake/shoe'
+import { showsToes } from '@/bake/shoeCollar'
 import { evenLight, mainOf } from '@/bake/shoeLight'
 import { goOn } from '@/bake/shoeSock'
 import { cutStraps } from '@/bake/shoeStraps'
 import { footIn, makeRoom, moveAlong, wrap } from '@/bake/shoeWrap'
+import { Shot } from '@/bake/shot'
+import { plane, rgba } from '@/core/image'
 import { skinPositions, triangulate, vertexNormals } from '@/core/mesh'
 import { readPack } from '@/core/pack'
-import { add, qAxis, qMul, rotate, type Vec3 } from '@/core/vec'
-import { formsOf } from '@/fit/feet'
+import { projectPoints, renderDepth } from '@/core/raster'
+import { add, qAxis, qMul, rotate, sub, type Vec3 } from '@/core/vec'
+import { formsOf, type FeetFit } from '@/fit/feet'
+import type { FoundGarment } from '@/fit/garments'
 import { facesOf, shapeShoe, usualShoe } from '@/fit/shoe'
 import { shodFeet } from '@/fit/shoeFoot'
 import { lastOf, shoeSkin, toRest } from '@/fit/shoePose'
@@ -116,7 +122,7 @@ describe('a foot in motion', () => {
     const plan = open ? usualShoe() : { ...usualShoe(), width: 0.088, box: 0.024, room: 0.01, opening: { back: 0.15, side: 0.15, front: 0.15 } }
     const form = formsOf(model, rest, rig, SKIN_VERTS).l!
     const residual = new Float32Array(rest.length)
-    if (!open) shodFeet(model, rig, rest, residual, { plan, bare: false, miss: [0, 0], feet: { l: { turn: [0, 0, 0, 1], at: [0, 0, 0], bend: 0, form }, r: null } }, SKIN_VERTS)
+    if (!open) shodFeet(model, rig, rest, residual, { plan, up: [0, 1, 0], bare: false, miss: [0, 0], feet: { l: { turn: [0, 0, 0, 1], at: [0, 0, 0], bend: 0, form }, r: null } }, SKIN_VERTS)
     const body = rest.map((v, i) => v + residual[i])
     const last = lastOf(rig, plan, form)
     const { columns, rows, points } = shapeShoe(plan, form, { columns: 64, upper: 24 }).sheets[0]
@@ -173,4 +179,85 @@ describe('a foot in motion', () => {
     }
     expect(far / (upper.length / 3)).toBeLessThan(0.05)
   })
+})
+
+describe('open and closed shoes', () => {
+  it('are told by the skin that both of them show', () => {
+    expect(showsToes([{ skin: 60, all: 200 }, { skin: 80, all: 200 }])).toBe(true)
+    expect(showsToes([{ skin: 0, all: 200 }, { skin: 80, all: 200 }])).toBe(false)
+    // too little of a shoe to say anything
+    expect(showsToes([{ skin: 5, all: 8 }])).toBe(false)
+    expect(showsToes([])).toBe(false)
+  })
+})
+
+/** Photos of shoes that were never made, 240 pixels wide. */
+describe('shoes in a photo', () => {
+  const SIZE = 240
+  const skinTone = [0.39, 0.14, 0.06]
+  const brown = [0.22, 0.093, 0.043]
+  let model: BodyModel
+  let rest: Float32Array
+  let rig: Rig
+  let triangles: Uint32Array
+
+  beforeAll(async () => {
+    model = new BodyModel(await readPack<BodyPackData>(new Uint8Array(readFileSync('public/assets/body.pack'))))
+    rest = model.shape(averageShape())
+    rig = makeRig(model.joints(rest))
+    triangles = Uint32Array.from(triangulate(model.quads)).filter((_, i, all) => all[i - (i % 3)] < SKIN_VERTS && all[i - (i % 3) + 1] < SKIN_VERTS && all[i - (i % 3) + 2] < SKIN_VERTS)
+  })
+
+  /** Someone in shoes seen from the front and above. `leather` says what lies at a place of a shoe, in the frame of the shoe: a colour, or bare skin. */
+  const shoot = (leather: (x: number, y: number, z: number) => number[] | null) => {
+    const plan = { ...usualShoe(), welt: 0.004 }
+    const forms = formsOf(model, rest, rig, SKIN_VERTS)
+    const matrices = skinMatrices(rig, { q: rig.rest.slice(), p: BONES.map((name): Vec3 => sub(rig.joints[name], [0, 1.2, 1.6])) })
+    const points = skinPositions(rest.slice(0, SKIN_VERTS * 3), model.skinBones, model.skinWeights, matrices)
+    const camera = { width: SIZE, height: SIZE, focal: 480, cx: SIZE / 2, cy: -230 }
+    const [all, faces, places]: number[][] = [[...points], [...triangles], []]
+    for (const side of SIDES) {
+      const last = lastOf(rig, plan, forms[side]!)
+      for (const sheet of shapeShoe(plan, forms[side]!, { columns: 96, upper: 40 }).sheets) {
+        const skin = shoeSkin(last, sheet.points)
+        const first = all.length / 3
+        for (const v of skinPositions(toRest(last, sheet.points, skin), skin.bones, skin.weights, matrices)) all.push(v)
+        for (const v of sheet.points) places.push(v)
+        for (const f of facesOf(sheet)) faces.push(first + f)
+      }
+    }
+    const { triangle } = renderDepth(projectPoints(camera, Float32Array.from(all)), faces, SIZE, SIZE)
+    const image = rgba(SIZE, SIZE)
+    const classes = { background: plane(SIZE, SIZE), hair: plane(SIZE, SIZE), bodySkin: plane(SIZE, SIZE), faceSkin: plane(SIZE, SIZE), clothes: plane(SIZE, SIZE), other: plane(SIZE, SIZE) }
+    const [matte, share] = [plane(SIZE, SIZE), plane(SIZE, SIZE)]
+    triangle.forEach((t, i) => {
+      const v = t < 0 ? 0 : faces[t * 3] - SKIN_VERTS
+      const seen = t < 0 ? [0.35, 0.37, 0.4] : v < 0 ? null : leather(places[v * 3], places[v * 3 + 1], places[v * 3 + 2])
+      ;(seen ?? skinTone).forEach((c, k) => (image.data[i * 4 + k] = Math.round(255 * (1.055 * c ** (1 / 2.4) - 0.055))))
+      image.data[i * 4 + 3] = 255
+      matte.data[i] = t < 0 ? 0 : 1
+      share.data[i] = t >= 0 && seen ? 1 : 0
+      const of = t < 0 ? classes.background : seen ? classes.clothes : classes.bodySkin
+      of.data[i] = 1
+    })
+    const crop = { cx: SIZE / 2, cy: SIZE / 2, half: SIZE / 2 }
+    const view = { image, matte, classes, crop, size: SIZE } as unknown as ConstructorParameters<typeof Shot>[2]['body']
+    const shot = new Shot({ x: 0, y: 0, scale: 1, image }, camera, { head: view, body: view }, points, triangles)
+    const fit: FeetFit = { plan, up: [0, 1, 0], bare: false, miss: [0, 0], feet: { l: { turn: [0, 0, 0, 1], at: [0, 0, 0], bend: 0, form: forms.l! }, r: { turn: [0, 0, 0, 1], at: [0, 0, 0], bend: 0, form: forms.r! } } }
+    const garment = { id: 'photo:shoes', label: 'Shoes', slot: 'shoes', layer: 0, share } as unknown as FoundGarment
+    const light = Float32Array.from({ length: 27 }, (_, i) => (i < 3 ? 1 : 0))
+    return bakeShoes(garment, [garment], { fit, rig, matrices, rest, model, skinVertices: SKIN_VERTS, points, triangles }, { shot, light, share, crop })!
+  }
+
+  it('stay closed when brown leather shines in the colour of skin', () => {
+    const { shoes, collar } = shoot((x, y) => (y > 0.05 ? skinTone : y < 0.02 ? [0.03, 0.02, 0.015] : brown.map((v) => v * (1 + 0.3 * Math.sin(x * 400)))))
+    expect(collar.open).toBe(false)
+    // a closed shoe has no holes
+    expect(shoes.maps.color.data.every((v, i) => i % 4 < 3 || v === 255)).toBe(true)
+  }, 60000)
+
+  it('open up when toes and instep are seen between straps', () => {
+    const { collar } = shoot((_, y, z) => (y < 0.022 || (z > 0.17 && z < 0.21) || y > 0.088 ? [0.03, 0.012, 0.008] : null))
+    expect(collar.open).toBe(true)
+  }, 60000)
 })

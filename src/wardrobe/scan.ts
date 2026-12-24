@@ -51,7 +51,8 @@ export function shapeOfScan(source: ScanGarment): ScanShape {
         if (Math.abs(value - TORN) < 7) even++
         if (value > TORN - 7) all++
       }
-    if (even > 10 && all > 50) cover[v] = torn[v] = 1
+    // straps of shoes fall off slowly at their edges, and are never ripped
+    if (source.slot !== 'shoes' && even > 10 && all > 50) cover[v] = torn[v] = 1
   }
   const shape: ScanShape = { ...rest, cover, torn, stamp: ++stamps }
   shapes.set(source, shape)
@@ -147,8 +148,8 @@ export function buildScan(source: ScanShape, form: Form, ease = 0): FittedGarmen
   const whole: ClothMesh = { positions, normals: clothNormals(positions, indices), uvs: source.uvs, indices, bones: source.bones, weights: source.weights, shade: new Float32Array(positions.length / 3), bindIds, bindWeights }
   const { mesh, torn } = hemmed(whole, source.cover, source.torn, form)
   const cloth = clothOf(source.slot === 'shoes' ? 'leather' : source.slot === 'bottom' ? 'twill' : 'jersey')
-  // the photo already shows the weave as far as it could be seen
-  const fabric = { ...cloth, roughness: source.roughness, bump: cloth.bump * (source.slot === 'shoes' ? 0.12 : 0.6), sheen: cloth.sheen * 0.5, scale: cloth.scale * metresPerUv(mesh) }
+  // the photo already shows the weave as far as it could be seen, and a drawn grain turns the leather of a shoe into that of a reptile
+  const fabric = { ...cloth, ...(source.slot === 'shoes' ? { weave: 'smooth' as const } : {}), roughness: source.roughness, bump: cloth.bump * 0.6, sheen: cloth.sheen * 0.5, scale: cloth.scale * metresPerUv(mesh) }
   const dress = source.slot === 'dress'
   return {
     id: source.id, slot: source.slot, layer: source.layer,

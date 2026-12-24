@@ -6,7 +6,7 @@ import { projectPoints, renderDepth } from '@/core/raster'
 import type { FeetFit } from '@/fit/feet'
 import { facesOf, shapeShoe, usualShoe, type ShoePlan } from '@/fit/shoe'
 import { lastOf, shoeSkin, toRest } from '@/fit/shoePose'
-import { likeness, onCuff, shareAt, type ShoePhoto, type Surroundings } from './shoeSkin'
+import { likeness, likenessKnown, onCuff, shareAt, type ShoePhoto, type Surroundings } from './shoeSkin'
 import { SKIN, type Shot } from './shot'
 import { EPS } from './texels'
 
@@ -51,6 +51,9 @@ export const BOOT = 0.15
 export const SHAFT = 0.21
 /** The same when tights go into it. */
 const LOW_BOOT = 0.12
+/** Share of a shoe below the ankle that must be skin before it is open, and the least number of places that tell. */
+const BARE = 0.15
+const ENOUGH = 40
 /** Tights end a little inside of a boot. */
 const INTO = 0.008
 
@@ -65,9 +68,13 @@ export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, 
   const { inverse } = renderDepth(projectPoints(camera, photo.legs.points), photo.legs.triangles, w, h)
   // front, sides and back
   const seen: Seen[][] = [[], [], []]
-  let [skin, leather] = [0, 0]
+  const shown: { skin: number; all: number }[] = []
+  // brown leather is close to skin: only where the two differ does the colour have a say
+  const telling = around.skin !== null && likenessKnown(around.shoe, around.skin)
   for (const found of [fit.feet.l, fit.feet.r]) {
     if (!found) continue
+    const show = { skin: 0, all: 0 }
+    shown.push(show)
     const last = lastOf(rig, fit.plan, found.form)
     const { sheets } = shapeShoe({ ...fit.plan, opening: { back: TALL, side: TALL, front: TALL } }, found.form, { columns: COLUMNS, upper: ROWS })
     const [upper] = sheets
@@ -88,8 +95,8 @@ export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, 
       shot.color(at[0], at[1], rgb)
       const bare = around.skin && (kinds[SKIN] > 0.1 || height > 0.055) ? 1 - likeness(rgb, around.shoe, around.skin) : kinds[SKIN]
       if (height < 0.075) {
-        if (bare > 0.5) skin++
-        else leather++
+        show.all++
+        if (kinds[SKIN] > 0.5 && (!telling || bare > 0.4)) show.skin++
       }
       const vote = bare > 0.5 || (around.tights && shareAt({ ...photo, share: around.tights }, at[0], at[1]) > 0.5) ? -1 : shoe > 0.5 ? 1 : 0
       const cloth = shareAt({ ...photo, share: around.cloth }, at[0], at[1])
@@ -114,7 +121,7 @@ export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, 
   const seenTop = Math.max(...ends.map((e) => (e.known ? e.top : 0)))
   const shaft = around.tights ? shaftOf(seen[0], seenTop) : undefined
   const top = shaft ?? seenTop
-  const open = skin > 0.22 * (skin + leather)
+  const open = showsToes(shown)
   const hidden = !ends.some((e) => e.cut)
   if (open) {
     // the highest strap ends the shoe
@@ -136,6 +143,15 @@ export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, 
   const sock = top > SOCK ? sockFrom(seen) : null
   if (sock) return { opening: { front: Math.max(0.07, sock.from), side: clamp(sock.from - 0.02, 0.052, usual.side), back: usual.back - 0.015 }, top, hidden, open, sock }
   return { opening: { front, side: Math.min(side, front - 0.01, back - 0.005), back }, top, hidden, open, cuff }
+}
+
+/**
+ * Whether the shoes leave the foot bare. Shoes come in pairs, so both have to show skin where they are seen: a leg in front of
+ * the other shoe, or a hue near that of skin, does not make a sandal. In case of doubt a shoe is closed.
+ */
+export function showsToes(feet: { skin: number; all: number }[]): boolean {
+  const seen = feet.filter((f) => f.all >= ENOUGH)
+  return seen.length > 0 && seen.every((f) => f.skin > BARE * f.all)
 }
 
 /** Variation of the photo in a square of about a centimetre. */
