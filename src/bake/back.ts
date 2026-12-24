@@ -396,6 +396,8 @@ function sectionAt(plan: Border[], r: number, t: number): number {
 
 /** Rows that a collar at the back rises above the shoulder joint. */
 const COLLAR = 28
+/** Largest distance in rows between skin and cloth that meet. */
+const NEAR = 8
 /** Rows from the top in which the neckline is looked for. */
 const NECK = 90
 
@@ -410,7 +412,19 @@ export function neckline({ roll, known }: Pick<Look, 'roll' | 'known'>, label: I
     for (let r = 0; r < NECK; r++) if (known[r * W + c]) return r
     return -1
   })
-  const gap = widest(Uint8Array.from(top, (t) => (t >= 0 ? 1 : 0)), 0, W)
+  // hair over a shoulder hides where the cloth begins: only skin right above it shows the border
+  const border = top.map((t, c) => {
+    if (t < 0) return -1
+    let skin = -NEAR
+    for (let r = t; r < NECK; r++) {
+      if (!known[r * W + c]) continue
+      if (label[r * W + c] < 0) skin = r
+      else return r - skin < NEAR ? r : -1
+    }
+    return -1
+  })
+  const shown = sleeves !== null && border.filter((r) => r >= 0).length > 20
+  const gap = widest(Uint8Array.from(shown ? border : top, (t) => (t >= 0 ? 1 : 0)), 0, W)
   if (!gap || gap.count < W * 0.25) return
   // a high collar that closes in front is as high behind
   const middle = (gap.start + (gap.count >> 1) + (W >> 1)) % W
@@ -424,7 +438,7 @@ export function neckline({ roll, known }: Pick<Look, 'roll' | 'known'>, label: I
       const c = side < 0 ? (gap.start - 1 - d + W) % W : (gap.start + gap.count + d) % W
       for (let r = 0; r < NECK; r++)
         if (known[r * W + c] && label[r * W + c] >= 0) {
-          rows.push(r)
+          if (!shown || border[c] >= 0) rows.push(r)
           break
         }
     }
@@ -437,10 +451,19 @@ export function neckline({ roll, known }: Pick<Look, 'roll' | 'known'>, label: I
   for (let r = NECK >> 2; r < H && !shoulder; r++) for (let c = 0; c < W; c++) if (triangle[r * W + c] < 0 && triangle[(r >> 1) * W + c] >= 0) shoulder = r
   if (!shoulder) return
   const back = Math.max(0, shoulder - COLLAR)
+  // the seam of the shoulder lies above the armhole, and there the neckline has come to its height at the back
+  const rise = [-1, 1].map((side) => {
+    if (!shown) return 0.16
+    for (let k = 0; k < gap.count >> 1; k++) {
+      const c = side < 0 ? (gap.start + gap.count - 1 - k) % W : (gap.start + k) % W
+      if (triangle[shoulder * W + c] < 0) return Math.max(4, k) / gap.count
+    }
+    return 0.16
+  })
   for (let k = 0; k < gap.count; k++) {
     const t = (k + 1) / (gap.count + 1)
     const between = borders[0] + (borders[1] - borders[0]) * smoothstep(0, 1, t)
-    const line = between + (back - between) * smoothstep(0, 0.16, t) * smoothstep(1, 0.84, t)
+    const line = between + (back - between) * smoothstep(0, rise[1], t) * smoothstep(1, 1 - rise[0], t)
     const c = (gap.start + k) % W
     for (let r = 0; r < line; r++) if (!known[r * W + c] && label[r * W + c] >= 0) label[r * W + c] = -1
     if (sleeves)

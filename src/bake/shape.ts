@@ -1,9 +1,9 @@
 /** The resting shape of the clothes: folds that run on around the back, sleeves that stay slim. */
 import { smoothstep } from '@/core/linalg'
-import { edgesOfShell, isArm, normalsOf } from '@/fit/shell'
+import { ARM_L, ARM_R, edgesOfShell, isArm, isLeg, normalsOf } from '@/fit/shell'
 import type { Back } from './back'
 import type { ClothesBake } from './clothes'
-import { blur } from './look'
+import { blur, type Look } from './look'
 import type { Fill } from './quilt'
 import { cellAt } from './unroll'
 
@@ -59,23 +59,83 @@ export function closed({ shell, unrolled, looks, outer }: ClothesBake, backs: Ba
   })
 }
 
-/** How far sleeves can stand off, in metres. */
+/** How far sleeves and tights can stand off, in metres. */
 const SLEEVE = 0.045
+const TIGHTS = 0.005
+/** Rows of a sleeve that are looked at together, and how much wider than the other sleeve one may be there. */
+const RING = 10
+const WIDER = 1.25
+const LOOSE = 0.003
 
-/** Cloth that hangs from a bent elbow in the photo must not turn into a sack when the arm is straight. */
-export function slim({ shell, body, outer }: ClothesBake): Float32Array {
-  const arm = new Uint8Array(shell.count)
-  for (let t = 0; t < shell.partOf.length; t++) if (isArm(shell.partOf[t])) for (let k = 0; k < 3; k++) arm[shell.triangles[t * 3 + k]] = 1
+/**
+ * Cloth that hangs from a bent elbow in the photo must not turn into a sack when the arm is straight, a bag beside the
+ * forearm must not blow up its sleeve, and tights lie on the leg.
+ */
+export function slim({ shell, body, outer, looks, unrolled }: Pick<ClothesBake, 'shell' | 'body' | 'outer' | 'looks' | 'unrolled'>, backs: Back[], tights: number): Float32Array {
+  const off = (v: number) => Math.hypot(outer[v * 3] - body[v * 3], outer[v * 3 + 1] - body[v * 3 + 1], outer[v * 3 + 2] - body[v * 3 + 2])
+  const most = new Float32Array(shell.count).fill(Infinity)
+  // both sleeves of a garment are cut alike, so the slimmer one tells how wide the other one may be
+  const arms = [ARM_L, ARM_R].map((part) => ringsOf(looks[part], part, shell, unrolled, off))
+  const share = new Float32Array(shell.count).fill(1)
+  const shares = arms.map(({ all }, n) => {
+    const { sure } = arms[1 - n]
+    const at = (k: number) => sure[Math.min(sure.length - 1, Math.floor(((k + 0.5) / all.length) * sure.length))]
+    const raw = all.map((own, k) => Math.min(1, (WIDER * at(k) + LOOSE) / Math.max(1e-4, own)))
+    return raw.map((v, k) => (raw[Math.max(0, k - 1)] + 2 * v + raw[Math.min(raw.length - 1, k + 1)]) / 4)
+  })
+  for (let t = 0; t < shell.partOf.length; t++) {
+    const part = shell.partOf[t]
+    if (!isArm(part) && !(isLeg(part) && tights >= 0)) continue
+    const { roll } = looks[part]
+    if (!roll.rows) continue
+    for (let k = 0; k < 3; k++) {
+      const v = shell.triangles[t * 3 + k]
+      const [c, r] = [unrolled.corners[(t * 3 + k) * 2], unrolled.corners[(t * 3 + k) * 2 + 1]]
+      if (isLeg(part)) {
+        if (backs[part].label[cellAt(roll, c, r)] === tights) most[v] = TIGHTS
+        continue
+      }
+      const own = shares[part === ARM_L ? 0 : 1]
+      const place = Math.min(own.length - 1, Math.max(0, r / RING - 0.5))
+      const n = Math.floor(place)
+      share[v] = own[n] + (own[Math.min(own.length - 1, n + 1)] - own[n]) * (place - n)
+      most[v] = SLEEVE
+    }
+  }
   const out = outer.slice()
   for (let v = 0; v < shell.count; v++) {
-    if (!arm[v]) continue
-    const d = [0, 1, 2].map((c) => outer[v * 3 + c] - body[v * 3 + c])
-    const l = Math.hypot(d[0], d[1], d[2])
-    if (l < 1e-5) continue
-    const k = (SLEEVE * Math.tanh(l / SLEEVE)) / l
-    for (let c = 0; c < 3; c++) out[v * 3 + c] = body[v * 3 + c] + d[c] * k
+    const l = off(v)
+    if (most[v] === Infinity || l < 1e-5) continue
+    const k = (share[v] * most[v] * Math.tanh(l / most[v])) / l
+    for (let c = 0; c < 3; c++) out[v * 3 + c] = body[v * 3 + c] + (outer[v * 3 + c] - body[v * 3 + c]) * k
   }
   return out
+}
+
+/** How far a sleeve stands off per ring of rows, everywhere and only as far as the photo shows it, with gaps filled. */
+function ringsOf({ roll, known, label }: Look, part: number, { triangles, partOf }: Pick<ClothesBake['shell'], 'triangles' | 'partOf'>, { corners }: Pick<ClothesBake['unrolled'], 'corners'>, off: (v: number) => number): { all: number[]; sure: number[] } {
+  const count = Math.max(1, Math.ceil(roll.rows / RING))
+  const lists: number[][] = Array.from({ length: count }, () => [])
+  for (let t = 0; t < partOf.length; t++) if (partOf[t] === part) for (let k = 0; k < 3; k++) lists[Math.min(count - 1, Math.max(0, Math.floor(corners[(t * 3 + k) * 2 + 1] / RING)))].push(off(triangles[t * 3 + k]))
+  const all = lists.map((list) => (list.length ? list.sort((a, b) => a - b)[list.length >> 1] : 0))
+  const rings = lists.map((list, n) => {
+    let [cloth, seen] = [0, 0]
+    for (let i = n * RING * roll.columns; i < Math.min(known.length, (n + 1) * RING * roll.columns); i++) {
+      if (!known[i]) continue
+      seen++
+      if (label[i] >= 0) cloth++
+    }
+    // a fifth of the ring shows whether it is dressed
+    const sure = list.length > 0 && cloth > 0.8 * seen && cloth > 0.2 * RING * roll.columns
+    return sure ? all[n] : Infinity
+  })
+  // gaps and ends follow from what lies beside them
+  const sure = rings.map((w, n) => {
+    if (w < Infinity) return w
+    const [above, below] = [rings.slice(0, n).reverse(), rings.slice(n + 1)].map((list) => list.find((v) => v < Infinity) ?? Infinity)
+    return above === Infinity ? below : below === Infinity ? above : Math.max(above, below)
+  })
+  return { all, sure }
 }
 
 /** Smoothing that keeps the volume. */

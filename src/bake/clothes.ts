@@ -76,7 +76,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   const seat = seatOf(looks[SEAT].roll, [LEG_L, LEG_R].map((part) => ({ part, roll: looks[part].roll, back: backs[part], fill: fills[part] })))
   backs[SEAT] = seat.back
   fills[SEAT] = seat.fill
-  const folded = closed({ ...input, outer: slim(input) }, backs, fills)
+  const folded = closed({ ...input, outer: slim(input, backs, tights) }, backs, fills)
   const points = shoe < 0 ? folded : shoesOn(input, folded)
   const cuts = garments.map((g, index) => cutsOf(index, g, garments, backs, fills, unrolled, looks, input.shell.crotch))
   const { shoes, light } = input

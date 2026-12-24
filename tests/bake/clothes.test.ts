@@ -157,3 +157,18 @@ describe('shoes', () => {
     expect(out.every(Number.isFinite)).toBe(true)
   })
 })
+
+describe('covered shoulders', () => {
+  it('lie under the jacket although hair hides them', () => {
+    const [W, H] = [120, 160]
+    const roll = rollOf(TRUNK, W, H)
+    for (let r = 50; r < 80; r++) for (const c of [30, 31, 32, 88, 89, 90]) roll.triangle[r * W + c] = -1
+    // skin down to row 66 in the middle, hair beside it over the shoulders, cloth from row 80 on
+    const look = lookOf(roll, (_, r) => (r < 66 ? -1 : 0), (c, r) => (c > 45 && c < 75) || (r > 80 && c > 34 && c < 86))
+    const label = look.label.slice()
+    neckline(look, label, { garment: 0, colour: [0.1, 0.1, 0.1], tone: new Float32Array(W * H * 3) })
+    const top = (c: number) => label.findIndex((l, i) => i % W === c && l === 0) / W
+    expect(top(60)).toBeGreaterThan(60)
+    for (const c of [28, 34, 86, 92, 0]) expect(top(c)).toBeLessThan(30)
+  })
+})
