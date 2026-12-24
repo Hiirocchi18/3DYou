@@ -33,6 +33,12 @@ Small heel drops (up to about 2 cm) are all in the sole now (`dropOf` in `fit/sh
 sole rests on the ground in every pose. Only real heels raise the foot. The fit holds on to the length of the foot and to flat
 soles much more firmly: 141 had become a short wedge in whole scans.
 
+Where the networks take a toe or a sole for the ground, everything that lies under the fitted shoe and is nothing else counts as
+shoe (`shoeShare.ts`): without it 141 lost its stripe, laces and white sole. Sandals are left out, because there is skin between the straps.
+
+The straps of 125 are read from the shoe that tells more, not from the mean of both; the edge of the insole under the arch is no
+strap, something always holds the toes, and the leather of the heel closes where the photo does not look (`shoeStraps.ts`).
+
 A shaft lies in the layer above its boot, and the boot goes in to the leg below it (`goUnder`): both had fought for the same place
 and left a black fringe (066, 207).
 

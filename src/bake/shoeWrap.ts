@@ -4,6 +4,7 @@
  */
 import { closestOnTriangle, skinPositions, vertexNormals } from '@/core/mesh'
 import { lerp, smoothstep } from '@/core/linalg'
+import { facesOf } from '@/fit/shoe'
 import { intoShoe, type Last } from '@/fit/shoePose'
 
 /** Straps above the skin, a little more than clothes keep from it anyway. */
@@ -115,11 +116,14 @@ export function makeRoom(sheet: Float32Array, columns: number, rows: number, foo
   const [at, out] = [[0, 0, 0], [0, 0, 0]]
   for (let pass = 0; pass < 2; pass++) {
     const need = new Float32Array(sheet.length)
+    const normals = vertexNormals(sheet, facesOf({ columns, rows }, 0, true))
     for (let i = W * 3; i < sheet.length; i += 3) {
       seek(sheet[i], sheet[i + 1], sheet[i + 2], at, out)
       const up = Math.floor(i / 3 / W) / rows
       const depth = ROOM * smoothstep(0, RISE, up) + (boot ? SHAFT_ROOM * smoothstep(0.4, 0.8, up) : 0) - out.reduce((sum, v, k) => sum + v * (sheet[i + k] - at[k]), 0)
-      if (depth > 0) for (let k = 0; k < 3; k++) need[i + k] = out[k] * Math.min(0.02, depth)
+      // toes that were pressed can be folded, and what faces sideways there would pull a thorn out of the leather
+      const agree = smoothstep(0, 0.3, out.reduce((sum, v, k) => sum + v * normals[i + k], 0))
+      if (depth > 0) for (let k = 0; k < 3; k++) need[i + k] = out[k] * Math.min(0.02, depth) * agree
     }
     // the places around go along
     let way: Float32Array = need

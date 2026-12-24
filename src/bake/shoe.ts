@@ -14,6 +14,7 @@ import { closing, facesOf, shapeShoe, type FootForm, type Sheet } from '@/fit/sh
 import { intoShoe, lastOf, shoeSkin, toRest, type Last } from '@/fit/shoePose'
 import { readCollar, SHAFT, type Collar } from './shoeCollar'
 import { findSeam } from './shoeSeam'
+import { shoeShare } from './shoeShare'
 import { drawLight, evenLight, takeLight } from './shoeLight'
 import { completePair, middleOf, shootPanels, strapsOf, type Panel, type ShoePhoto, type Surroundings } from './shoeSkin'
 import { cutStraps, sideOf } from './shoeStraps'
@@ -43,6 +44,9 @@ const GAP = 6
 const LINING = 40
 /** Rows of the lining: height below the edge of the collar in rows of the upper, and distance from it. It ends turned over on itself, so that no edge stays open. */
 const INNER = [[0, 0.0012], [0, 0.0026], [1, 0.0032], [3, 0.0033], [6, 0.0033], [10, 0.0033], [12, 0.0033], [10, 0.0033]]
+/** Below a shaft nobody looks into the boot, and a deep lining would come through the leather in the hollow of the ankle. */
+const SHALLOW = 2
+
 type Id = Sheet['id']
 interface Slot {
   x: number
@@ -54,9 +58,16 @@ interface Slot {
 /** Shoes, and how high they and any socks reach. */
 export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig, matrices, rest, model, skinVertices, points, triangles }: ShoesInput, seen: Omit<ShoePhoto, 'legs'>): { shoes: ScanGarment; collar: Collar } | null {
   const forms = formsOf(model, rest, rig, skinVertices)
-  const photo: ShoePhoto = { ...seen, legs: { points, triangles: legsOf(rest, triangles) } }
-  const around = lookAround(photo, all.filter((g) => g !== garment))
-  const collar = readCollar(fit, rig, matrices, photo, around)
+  const others = all.filter((g) => g !== garment)
+  const legs = { points, triangles: legsOf(rest, triangles) }
+  const read = (share: Plane) => {
+    const photo: ShoePhoto = { ...seen, legs, share }
+    const around = lookAround(photo, others)
+    return { photo, around, collar: readCollar(fit, rig, matrices, photo, around) }
+  }
+  // between straps there is skin, however little the networks are sure of it
+  const first = read(seen.share)
+  const { photo, around, collar } = first.collar.open ? first : read(shoeShare(seen, legs, fit, rig, matrices, others.map((g) => g.share)))
   around.sock = collar.sock
   around.cuff = collar.cuff
   around.shaft = collar.shaft
@@ -73,7 +84,7 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
   shootPanels(panels.flat(), photo, around, collar.open)
 
   const pick = (id: Id) => panels.map((list) => list.find((p) => p.id === id) ?? null)
-  const covers = collar.open ? strapped(strapsOf(pick('upper')), some.sheets[0], slots.upper) : null
+  const covers = collar.open ? strapped(pick('upper'), some.sheets[0], slots.upper) : null
   if (covers) for (const p of pick('upper')) p?.weight.forEach((w, i) => (p.weight[i] = Math.max(w, covers[i] > 0.9 ? p.told[i] * smoothstep(0.2, 0.6, p.cover[i]) : 0)))
   const glows = { upper: takeLight(pick('upper')), wall: takeLight(pick('wall')), block: takeLight(pick('block')) }
   const known = middleOf(panels.flat()) ?? [0.1, 0.1, 0.1]
@@ -147,10 +158,14 @@ function ankleStrap(cover: Float32Array, { rest, columns, rows }: Built, { width
   return sum < 0.4 * total ? cover : cover.map((v, i) => Math.max(v, near[i]))
 }
 
-function strapped({ cover, told }: ReturnType<typeof strapsOf>, upper: Built, slot: Slot): Float32Array {
+/** The straps of the two shoes never lie alike to the millimetre, so thin ones blur in their mean: the shoe that tells more alone wins. */
+function strapped(pair: (Panel | null)[], upper: Built, slot: Slot): Float32Array {
   const { width, height } = slot
-  const cut = cutStraps({ width, height, cover, told, side: sideOf(upper.shape, upper.columns, upper.rows, width, height) })
-  return cut ?? straps(ankleStrap(cover, upper, slot), width, height)
+  const side = sideOf(upper.shape, upper.columns, upper.rows, width, height)
+  const views = [pair, ...pair.flatMap((p) => (p && pair.every((q) => q) ? [[p]] : []))].map((some) => cutStraps({ width, height, ...strapsOf(some), side }))
+  const most = Math.max(0, ...views.map((v) => v?.wanted ?? 0))
+  const best = views.reduce((a, b) => (b && b.wanted > 0.6 * most && b.explained > (a?.explained ?? 0) ? b : a), null)
+  return best?.cover ?? straps(ankleStrap(strapsOf(pair).cover, upper, slot), width, height)
 }
 
 /** Straps have even edges, and are never small scraps. */
@@ -210,11 +225,12 @@ function shoeOf(side: Side, form: FootForm, last: Last, plan: FeetFit['plan'], m
     if (top > SHAFT) goUnder(upper.points, upper.columns, foot, shaftFrom(plan.opening) + last.stand.foot(last.stand.ankle)[1] - last.stand.ankle[1])
   }
   const along = moveAlong(upper.points, upper.columns, upper.rows, usual.weights, foot)
-  sheets.push(open ? insoleOf(upper) : liningOf(upper))
+  const deepest = top > SHAFT ? SHALLOW : Infinity
+  sheets.push(open ? insoleOf(upper) : liningOf(upper, deepest))
   /** The lining moves with the rows of the upper that it lies in. */
   const inside = (i: number) => {
     const [r, W] = [Math.floor(i / 4 / (upper.columns + 1)), upper.columns + 1]
-    return along[((upper.rows - (r ? INNER[r - 1][0] : 0)) * W + (Math.floor(i / 4) % W)) * 4 + (i % 4)]
+    return along[((upper.rows - (r ? Math.min(deepest, INNER[r - 1][0]) : 0)) * W + (Math.floor(i / 4) % W)) * 4 + (i % 4)]
   }
   return {
     last,
@@ -260,7 +276,7 @@ function insoleOf({ columns, points }: Sheet): Sheet {
 }
 
 /** The inside of the collar, turned over the edge of the upper. */
-function liningOf({ columns, rows, points }: Sheet): Sheet {
+function liningOf({ columns, rows, points }: Sheet, deepest: number): Sheet {
   const normals = vertexNormals(points, facesOf({ columns, rows }, 0, true))
   closeSeam(normals, columns, rows)
   const W = columns + 1
@@ -268,7 +284,7 @@ function liningOf({ columns, rows, points }: Sheet): Sheet {
   out.set(points.subarray(rows * W * 3, (rows + 1) * W * 3))
   INNER.forEach(([down, deep], r) => {
     for (let c = 0; c < W; c++) {
-      const from = ((rows - down) * W + c) * 3
+      const from = ((rows - Math.min(deepest, down)) * W + c) * 3
       for (let k = 0; k < 3; k++) out[((r + 1) * W + c) * 3 + k] = points[from + k] - normals[from + k] * deep + (k === 1 && r === 0 ? 0.0012 : 0)
     }
   })

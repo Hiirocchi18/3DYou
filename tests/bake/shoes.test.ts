@@ -30,8 +30,10 @@ describe('straps', () => {
   const two = (z: number, y: number) => Math.abs(z - 0.17) < 0.02 || Math.abs(y - 0.08) < 0.008
 
   it('come out with clean edges where the photo shows them', () => {
-    const cut = cutStraps(view(two, 0.1))!
-    expect(cut).not.toBeNull()
+    const found = cutStraps(view(two, 0.1))!
+    expect(found).not.toBeNull()
+    expect(found.explained).toBeGreaterThan(0.7)
+    const cut = found.cover
     let wrong = 0
     // the strap at the ankle ends the shoe: nothing stands up above it
     for (let i = 0; i < cut.length; i++) {
@@ -39,6 +41,13 @@ describe('straps', () => {
       if (y < 0.086 && cut[i] > 0.5 !== two(z, y)) wrong++
     }
     expect(wrong / cut.length).toBeLessThan(0.04)
+  })
+
+  it('close behind the heel where the photo does not look', () => {
+    const seen = view((z) => z < 0.05)
+    for (let i = 0; i < seen.told.length; i++) if (i % width < 25) seen.told[i] = 0
+    const { cover } = cutStraps(seen)!
+    expect([5, 40, 90].map((x) => cover[50 * width + x])).toEqual([1, 1, 0])
   })
 
   it('are not made up when no leather was seen', () => {
@@ -118,7 +127,8 @@ describe('a foot in motion', () => {
           if (d < least) [near, least] = [v, d]
         }
         const out = [0, 1, 2].reduce((sum, k) => sum + (leather[i + k] - skin[near + k]) * normals[near + k], 0)
-        if (out < -0.001) through++
+        // pressed toes have folds, whose normals say nothing about leather a centimetre away
+        if (out < -0.001 && least < 0.009 ** 2) through++
         // tights and lining lie in between
         if (out < 0.005) tight++
       }

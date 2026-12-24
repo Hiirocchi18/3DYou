@@ -44,6 +44,7 @@ const dropOf = ({ side, way }: Foot, angle: number) => way[1] - rotate(qAxis(sid
 
 /** Reads the stance off the shoes as they are fitted to the resting body. */
 export function stanceOf(shoes: readonly Sole[], rig: Rig): Stance {
+  if (!shoes.length) return BAREFOOT
   const raise = { l: 0, r: 0 }
   let depth = 0
   for (const side of SIDES) {
