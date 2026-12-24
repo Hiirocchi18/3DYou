@@ -246,7 +246,7 @@ function upwards(stripe: Stripe, trunk: Look, columns: number): Stripe {
   const outer = inner.map((v) => v + side * 2 * wide)
   if (start >= 0)
     for (const [line, from] of [[inner, stripe.inner[start]], [outer, stripe.outer[start]]] as const)
-      for (let r = Math.max(0, H - JOIN); r < H; r++) line[r] += ((from / columns) * W - line[r]) * smoothstep(H - JOIN, H - 1, r)
+      for (let r = Math.max(0, H - JOIN); r < H; r++) line[r] += (seam + from - columns * (0.5 + side * 0.25) - line[r]) * smoothstep(H - JOIN, H - 1, r)
   return { ...stripe, inner, outer }
 }
 

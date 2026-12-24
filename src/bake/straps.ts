@@ -39,6 +39,12 @@ export function straps({ roll: { columns: W, rows: H, triangle }, known, firm, o
     return armhole ? { from, to, armhole, below, neck: neckOf(from, to), strap: seen(from, to, armhole) } : null
   })
   const [one, two] = found.map((f) => f?.strap ?? null)
+  // hair or an arm may hide a strap. But where nobody saw one and the other shoulder is bare, the top has none
+  if (!one && !two) {
+    const thought = found.map((f) => f && guess(f.from, f.to, f.armhole))
+    const some = thought[0] ?? thought[1]
+    if (some && found.some((f) => f && bareAt(some, f.from, f.to, 0.25))) return
+  }
   for (const place of found) {
     if (!place) continue
     // both straps are alike, and an arm in front of the chest hides them more often than there are none
@@ -114,16 +120,18 @@ export function straps({ roll: { columns: W, rows: H, triangle }, known, firm, o
   }
 
   /** Whether the photo shows skin where a strap like this one would lie on the other shoulder. */
-  function bareAt({ row, half, middle }: Strap, from: number, to: number): boolean {
-    let [skin, all] = [0, 0]
+  function bareAt({ row, half, middle }: Strap, from: number, to: number, enough = 0.5): boolean {
+    let [skin, shown, all] = [0, 0, 0]
     for (let r = 0; r < row; r++)
       for (let c = from; c < to; c++) {
         const i = r * W + c
         if (triangle[i] < 0 || Math.abs(c - W / 2) > W / 4 || Math.abs(aside[i] - middle(r)) > half) continue
         all++
+        if (known[i]) shown++
         if (known[i] && label[i] < 0) skin++
       }
-    return skin > 0.8 * all
+    // the ridge of the shoulder itself hardly shows
+    return skin > 0.9 * shown && shown > enough * all
   }
 
   function run({ garment, row, half, middle }: Strap, from: number, to: number, below: number): void {

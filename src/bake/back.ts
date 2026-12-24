@@ -62,7 +62,7 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
   }
   for (let i = 0; i < cells; i++) if (known[i]) label[i] = seen[i]
 
-  bridge(look, label, tone)
+  bridge(look, label, tone, wide, usual)
 
   // the widest hidden stretch of every row and what lies at its two ends
   const gaps = Array.from({ length: H }, (_, r) => widest(known, r * W, W))
@@ -256,8 +256,14 @@ export function closeBoots({ roll: { columns: W, rows: H, triangle } }: Look, { 
 const BRIDGE = 130
 
 /** Behind a hand or a crossed arm the cloth goes on as it does above and below. */
-function bridge({ roll, known }: Look, label: Int8Array, tone: Float32Array): void {
+function bridge({ roll, known }: Look, label: Int8Array, tone: Float32Array, wide: Float32Array, usual: number[][]): void {
   const { columns: W, rows: H, triangle } = roll
+  // beside a badge the wider surroundings tell more about the cloth
+  const calm = (i: number): ArrayLike<number> => {
+    const [near, far] = [tone, wide].map((t) => t.subarray(i * 3, i * 3 + 3))
+    const own = usual[label[i]]
+    return own && apart(near, own) > apart(far, own) + 4 ? (apart(far, own) < 12 ? own : far) : near
+  }
   for (let c = 0; c < W; c++) {
     let last = -1
     for (let r = 0; r < H; r++) {
@@ -279,8 +285,8 @@ function bridge({ roll, known }: Look, label: Int8Array, tone: Float32Array): vo
             }
           }
           label[j] = label[t < 0.5 ? a : b]
-          const same = label[a] === label[b]
-          for (let k = 0; k < 3; k++) tone[j * 3 + k] = same ? tone[a * 3 + k] * (1 - t) + tone[b * 3 + k] * t : tone[(t < 0.5 ? a : b) * 3 + k]
+          const [one, two] = label[a] === label[b] ? [calm(a), calm(b)] : [calm(t < 0.5 ? a : b), calm(t < 0.5 ? a : b)]
+          for (let k = 0; k < 3; k++) tone[j * 3 + k] = one[k] * (1 - t) + two[k] * t
         }
       last = r
     }

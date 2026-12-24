@@ -179,6 +179,7 @@ function withoutScraps({ roll, known, firm, label, own, lab: fine, paint }: Look
       }
       // on the trunk only a narrow strip along the outline cannot belong to the garment
       const strip = end - top > 30 && group.length < 14 * (end - top) && open > 0.35 * group.length
+      if (limb && runsAcross(group, mine, W, top, end)) continue
       if (drawn || !edge || group.length > SCRAP * mine.length || (!limb && !strip)) continue
       for (const i of group)
         for (let dr = -3; dr <= 3; dr++)
@@ -188,6 +189,14 @@ function withoutScraps({ roll, known, firm, label, own, lab: fine, paint }: Look
           }
     }
   }
+}
+
+/** A cuff or a stripe crosses the visible part of a limb from side to side, which a stain does not. */
+function runsAcross(group: number[], mine: number[], W: number, top: number, end: number): boolean {
+  if (end - top > 40) return false
+  const [some, all] = [new Set(group.map((i) => i % W)), new Set<number>()]
+  for (const i of mine) if (i >= top * W && i < (end + 1) * W) all.add(i % W)
+  return some.size > 0.7 * all.size && all.size > 12
 }
 
 function soften({ roll: { columns, rows }, known, label, own, soft }: Look): void {

@@ -8,6 +8,7 @@ import type { FoundGarment } from '@/fit/garments'
 import { ARM_L, ARM_R, FOOT_L, FOOT_R, isLeg, LEG_L, LEG_R, SEAT, TRUNK, type Shell } from '@/fit/shell'
 import type { Crop } from '@/photo/types'
 import { backOf, bareArms, closeBoots, emptyBack, openArms, usualTones, withoutCuffs, withoutPeeps, type Back } from './back'
+import { runBands } from './bands'
 import { levelHem, seamOf } from './borders'
 import { borrow, cutsOf, seatOf } from './cuts'
 import type { Look } from './look'
@@ -67,8 +68,10 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   bare.forEach((yes, n) => yes && withoutCuffs(looks[ARM_L + n], backs[ARM_L + n], tops))
   openArms(looks[TRUNK], backs[TRUNK], bare)
   if (bare[0] || bare[1]) straps(looks[TRUNK], backs[TRUNK], usual, placesOf(looks[TRUNK].roll, input, input.body, 0).map(Math.abs), placesOf(looks[TRUNK].roll, input, input.body, 1), bare)
+  for (const pair of [[ARM_L, ARM_R], [LEG_L, LEG_R]]) garments.forEach((g, index) => g.slot !== 'shoes' && runBands(pair.map((p) => looks[p]), pair.map((p) => backs[p]), index))
+  for (const g of tops) runBands([looks[TRUNK]], [backs[TRUNK]], g, true)
   withoutPeeps(looks[TRUNK], backs[TRUNK], usual)
-  for (const leg of [LEG_L, LEG_R]) if (looks[leg].known.length > 1) withoutPeeps(looks[leg], backs[leg], usual, true)
+  if (tights >= 0) for (const leg of [LEG_L, LEG_R]) if (looks[leg].known.length > 1) withoutPeeps(looks[leg], backs[leg], usual, true)
   backs.forEach((back, part) => {
     const look = looks[part]
     fills[part] = look.known.length > 1 ? compose(look, back) : emptyFill(1)

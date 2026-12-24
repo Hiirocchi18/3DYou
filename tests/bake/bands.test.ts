@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest'
+import type { Back } from '@/bake/back'
+import { edgeRows, runBands } from '@/bake/bands'
+import type { Look } from '@/bake/look'
+import { ARM_L, ARM_R } from '@/fit/shell'
+
+const [W, H] = [60, 120]
+const HEM = (c: number) => 80 + Math.round(6 * Math.sin((c / W) * 2 * Math.PI))
+const cloth = [0.6, 0.6, 0.6]
+const blue = [0.05, 0.1, 0.4]
+
+/** A white sleeve with a blue band between 5 and 10 rows above a slanted hem. */
+function sleeve(part: number, seen: (c: number) => boolean): { look: Look; back: Back } {
+  const at = <T>(f: (c: number, r: number) => T) => Array.from({ length: W * H }, (_, i) => f(i % W, (i / W) | 0))
+  const known = Uint8Array.from(at((c) => (seen(c) ? 1 : 0)))
+  const label = Int8Array.from(at((c, r) => (r <= HEM(c) ? 0 : -1)))
+  const own = Float32Array.from(at((c, r) => (HEM(c) - r >= 5 && HEM(c) - r < 10 ? blue : cloth)).flat())
+  return { look: { roll: { part, columns: W, rows: H, triangle: new Int32Array(W * H) }, known, own, mixed: new Uint8Array(W * H) } as unknown as Look, back: { label, tone: Float32Array.from(at(() => cloth).flat()) } }
+}
+
+describe('bands at the end of sleeves', () => {
+  it('keep their distance from the hem behind the arm, and show on the other one', () => {
+    const [left, right] = [sleeve(ARM_L, (c) => c > 15 && c < 45), sleeve(ARM_R, () => false)]
+    expect(edgeRows(left.back.label, 0, W)[15]).toBe(86)
+    runBands([left.look, right.look], [left.back, right.back], 0)
+    for (const { back } of [left, right]) {
+      const i = (d: number) => ((HEM(3) - d) * W + 3) * 3
+      expect(back.tone[i(7) + 2]).toBeCloseTo(0.4, 2)
+      expect(back.tone[i(7)]).toBeCloseTo(0.05, 2)
+      expect(back.tone[i(14)]).toBeCloseTo(0.6, 2)
+    }
+  })
+})

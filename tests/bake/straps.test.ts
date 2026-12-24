@@ -49,6 +49,20 @@ describe('nothing is missing', () => {
 
 describe('straps', () => {
   it('run over the shoulder at an even distance from the neck', () => {
+    const behind = shoulders(true)
+    expect(behind(28).length).toBeGreaterThan(4)
+    expect(behind(28).length).toBeLessThan(12)
+    expect(Math.abs(behind(28)[3] - 20)).toBeLessThan(6)
+    // further down it is a whole back
+    expect(behind(150).length).toBe(40)
+  })
+
+  it('are not made up where hair hides one shoulder and the other one is bare', () => {
+    expect(shoulders(false)(12).length).toBe(0)
+  })
+
+  /** Columns with cloth at the left half of the back per row, for a top whose straps show, or without any. */
+  function shoulders(worn: boolean): (row: number) => number[] {
     // a flat shoulder: the front is the middle half of the roll, and the ridge lies in the first row
     const [W, H] = [160, 200]
     const triangle = new Int32Array(W * H)
@@ -58,15 +72,11 @@ describe('straps', () => {
     const aside = Float32Array.from(triangle, (_, i) => 0.2 * (front(i % W) ? Math.abs((i % W) + 0.5 - 80) / 40 : Math.min(i % W, W - (i % W)) / 40))
     const strap = (i: number) => Math.abs(aside[i] - 0.1) < 0.015
     const known = Uint8Array.from(triangle, (t, i) => (t >= 0 && front(i % W) ? 1 : 0))
-    const label = Int8Array.from(triangle, (t, i) => (t < 0 ? -2 : (i / W) | 0) < 0 ? -2 : front(i % W) ? (i >= W * 110 || (i >= W * 20 && strap(i)) ? 0 : -1) : i >= W * 30 ? 0 : -1)
+    const label = Int8Array.from(triangle, (t, i) => (t < 0 ? -2 : (i / W) | 0) < 0 ? -2 : front(i % W) ? (i >= W * 110 || (worn && i >= W * 20 && strap(i)) ? 0 : -1) : i >= W * 30 ? 0 : -1)
+    if (!worn) for (let r = 0; r < 110; r++) known.fill(0, r * W + 95, r * W + 120)
     const look = { roll: { part: TRUNK, columns: W, rows: H, triangle }, known, firm: known.slice(), own: new Float32Array(W * H * 3).fill(0.6) } as unknown as Look
     const back = { label, tone: new Float32Array(W * H * 3) }
     straps(look, back, [[0.6, 0.6, 0.6]], aside, new Float32Array(W * H).fill(1.4), [true, true])
-    const behind = (r: number) => Array.from({ length: 40 }, (_, c) => c).filter((c) => label[r * W + c] === 0)
-    expect(behind(28).length).toBeGreaterThan(4)
-    expect(behind(28).length).toBeLessThan(12)
-    expect(Math.abs(behind(28)[3] - 20)).toBeLessThan(6)
-    // further down it is a whole back
-    expect(behind(150).length).toBe(40)
-  })
+    return (r) => Array.from({ length: 40 }, (_, c) => c).filter((c) => label[r * W + c] === 0)
+  }
 })

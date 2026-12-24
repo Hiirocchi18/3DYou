@@ -8,9 +8,13 @@ so in the photo's light clothes look like the photo wherever it shows them. `rim
 from the camera, out of the own colour and blends the seen part into the made up one. `withoutBackground` in `fit/worn.ts`: the network took grey
 leggings (183) for road, so most of the legs was made up although the photo shows them. Above a bare waist is no trouser, below no top.
 
-**In the middle of:** own colours and backs of 145 (pale patches), 141 (blocks on the back of the jeans).
+Bags leave no trace on the cloth they hung over, and a skirt goes on below them (`creep` in `worn.ts`, `covered` in `skirt.ts`). Trousers go on
+below shirts, tops have whole straps, but only if the photo shows some (`straps.ts`). Cuffs, stripes at hems and collars run all around, and on the
+other limb too (`bands.ts`). Badges and tears at one side do not run around the back (`withoutMarks` in `back.ts`).
 
-**Still gives the avatar away:** straps on the shoulder (174, 183), shirt of 058, collar and one cuff of 141, bag of 000 on the skirt, 066, 207, 014, 125, 017 not looked at yet.
+**In the middle of:** looking at all twelve again, then the numbers against the photo, poses and dressing up.
+
+**Still gives the avatar away:** left flap of 145, marks at the fly of 017, small notches at cuffs and collars.
 
 **Good to know**
 
