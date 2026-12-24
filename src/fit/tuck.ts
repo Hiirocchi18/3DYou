@@ -4,12 +4,13 @@
  * the body where the photo shows skin, and below the surface where it shows cloth.
  */
 import { SKIN_VERTS, type BodyModel } from '@/body/BodyModel'
-import { BONE, BONES, PARENT, type Rig, type Side, type WorldPose } from '@/body/skeleton'
+import { BONE, BONES, PARENT, TWISTS, type Rig, type Side, type WorldPose } from '@/body/skeleton'
 import { distanceTo, samplePlane, type Plane } from '@/core/image'
-import { levenbergMarquardt } from '@/core/linalg'
+import { lerp, levenbergMarquardt, smoothstep } from '@/core/linalg'
 import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
 import { across, add, cross, dot, len, mix3, mul, qBasis, qFromVector, qInv, qMul, qToVector, qUnit, rotate, sub, unit, type Quat, type Vec3 } from '@/core/vec'
 import type { Reading } from '@/photo/types'
+import { signedDistance } from './evidence'
 import { fingersOf, looseBends, readHand } from './hands'
 import { project } from './human'
 
@@ -90,10 +91,30 @@ function windowAt(reading: Reading, mask: Plane, camera: PhotoCamera, at: Vec3):
   return { camera: small, scale, shown: { skin: cut(reading.body.classes.bodySkin), cloth: cut(reading.body.classes.clothes), held: cut(reading.body.classes.other), mask: cut(mask) } }
 }
 
+/** The bone that a place of the skin mostly follows. The middle of an arm follows bones that share its twist. */
+const boneAt = ({ skinBones }: BodyModel, v: number) => BONES[skinBones[v * 4]] ?? TWISTS[skinBones[v * 4] - BONES.length][0]
+
+/** Half the width of a limb at some shares of the way between two joints, in metres. */
+function widthsOf(model: BodyModel, posed: Float32Array, from: Vec3, to: Vec3, limb: RegExp, shares: number[]): number[] {
+  const axis = sub(to, from)
+  const sums = shares.map(() => [0, 1e-9])
+  for (let v = 0; v < SKIN_VERTS; v++) {
+    if (!limb.test(boneAt(model, v))) continue
+    const at = sub([posed[v * 3], posed[v * 3 + 1], posed[v * 3 + 2]], from)
+    const t = dot(at, axis) / dot(axis, axis)
+    shares.forEach((share, k) => {
+      if (Math.abs(t - share) > 0.08) return
+      sums[k][0] += len(sub(at, mul(axis, t)))
+      sums[k][1]++
+    })
+  }
+  return sums.map(([sum, count]) => sum / count)
+}
+
 /** Triangles of the skin on both hands and arms, or on neither. Every triangle belongs to the bone of its first corner. */
 function trianglesOf(model: BodyModel, triangles: ArrayLike<number>, wanted: (bone: string) => boolean): Uint32Array {
   const kept: number[] = []
-  const on = Uint8Array.from({ length: SKIN_VERTS }, (_, v) => (wanted(BONES[model.skinBones[v * 4]] ?? 'pelvis') ? 1 : 0))
+  const on = Uint8Array.from({ length: SKIN_VERTS }, (_, v) => (wanted(boneAt(model, v)) ? 1 : 0))
   for (let t = 0; t < triangles.length; t += 3) if (on[triangles[t]]) kept.push(triangles[t], triangles[t + 1], triangles[t + 2])
   return Uint32Array.from(kept)
 }
@@ -278,7 +299,9 @@ export function tuckHand({ model, reading, camera, mask, rig, posed, triangles, 
 }
 
 /** Knobs of an arm whose hand is seen: turn of the upper arm, bend and twist of the elbow, turn of the wrist. */
-const SETTLE = [0.08, 0.15, 0.08, 0.2, 0.4, 0.15, 0.15, 0.15]
+const SETTLE = [0.08, 0.15, 0.08, 0.2, 0.4, 0.35, 0.35, 0.35]
+/** A hand points the other way in depth than the network says when that explains the photo so much better. */
+const OTHER_WAY = 0.6
 /** How far a wrist bends, twists and leans to the side, in radians. */
 const WRIST_RANGE = [0.7, 0.12, 0.28]
 
@@ -294,10 +317,30 @@ export function settleHand({ model, reading, camera, mask, rig, posed, triangles
   const { camera: cam, shown } = view
   const marks = onSkin(found, view, camera)
   const trunk = surfaceOf(cam, posed, trianglesOf(model, triangles, (b) => !ARM.test(b)))
-  const { bends, turn } = readHand(rig, world, camera, marks, side)
+  // a hand that points at the camera and one that points away from it look alike, and the network sometimes mixes them up
+  const away = marks.map((v, i) => (i % 3 === 2 ? -v : v))
+  const ways = [marks, away].map((from) => readHand(rig, world, camera, from, side))
+  let { bends, turn } = ways[0]
   const upper = world.q[shoulder]
   const bend = qMul(qInv(upper), world.q[elbow])
-  const elbowAt = project(camera, world.p[elbow])
+  const [elbowAt, wristAt] = [elbow, wrist].map((bone) => project(camera, world.p[bone]))
+  // the outline of a bare arm has told exactly where it lies, but not where along it the hand begins
+  const fore = [wristAt[0] - elbowAt[0], wristAt[1] - elbowAt[1]]
+  const long = Math.max(1e-6, Math.hypot(...fore))
+  const bareAt = (shares: number[]) => shares.reduce((sum, t) => sum + smoothstep(0.4, 0.8, skinAt(reading, ...inView(reading, elbowAt[0] + fore[0] * t, elbowAt[1] + fore[1] * t))), 0) / shares.length
+  const held = lerp(0.02, 0.003, bareAt([0, 0.12]))
+  const aside = lerp(0.04, 0.003, bareAt([0.2, 0.35, 0.5, 0.65, 0.8]) * smoothstep(0.04, 0.12, long / ppm))
+  // a sleeve does not tell exactly where the arm in it lies, but the arm does not reach beyond its outline
+  const limbs = [
+    { from: shoulder, to: elbow, shares: [0.5, 0.75, 1], name: new RegExp(`^upperarm.*_${side}$`) },
+    { from: elbow, to: wrist, shares: [0.15, 0.4, 0.65, 0.9], name: new RegExp(`^lowerarm.*_${side}$`) },
+  ].map((limb) => ({
+    ...limb,
+    widths: widthsOf(model, posed, world.p[limb.from], world.p[limb.to], limb.name, limb.shares),
+    sleeve: limb.shares.map((t) => 1 - smoothstep(0.4, 0.8, skinAt(reading, ...inView(reading, ...project(camera, mix3(world.p[limb.from], world.p[limb.to], t)))))),
+  }))
+  const outside = limbs.some(({ sleeve }) => sleeve.some((s) => s > 0)) ? signedDistance(mask) : null
+  const pixel = (2 * reading.body.crop.half) / reading.body.size / ppm
   const scratch: WorldPose = { q: [...world.q], p: [...world.p] }
   const place = (x: ArrayLike<number>): Vec3[] => {
     scratch.q[shoulder] = qMul(upper, qFromVector([x[0], x[1], x[2]]))
@@ -313,8 +356,22 @@ export function settleHand({ model, reading, camera, mask, rig, posed, triangles
     let n = 0
     for (let i = 0; i < SETTLE.length; i++) out[n++] = x[i] / SETTLE[i]
     const [eu, ev] = project(camera, scratch.p[elbow])
-    out[n++] = (eu - elbowAt[0]) / ppm / 0.02
-    out[n++] = (ev - elbowAt[1]) / ppm / 0.02
+    out[n++] = (eu - elbowAt[0]) / ppm / held
+    out[n++] = (ev - elbowAt[1]) / ppm / held
+    const [wu, wv] = project(camera, scratch.p[wrist])
+    out[n++] = ((wu - wristAt[0]) * fore[1] - (wv - wristAt[1]) * fore[0]) / long / ppm / aside
+    for (const { from, to, shares, widths, sleeve } of limbs) {
+      const [a, b] = [scratch.p[from], scratch.p[to]]
+      const [[au, av], [bu, bv]] = [project(camera, a), project(camera, b)]
+      const l = Math.max(1e-6, Math.hypot(bu - au, bv - av))
+      shares.forEach((share, k) => {
+        const [u, v] = project(camera, mix3(a, b, share))
+        for (const way of [-1, 1]) {
+          const r = way * widths[k] * ppm
+          out[n++] = !outside ? 0 : (sleeve[k] * Math.max(0, samplePlane(outside, ...inView(reading, u - ((bv - av) / l) * r, v + ((bu - au) / l) * r)) * pixel)) / 0.004
+        }
+      })
+    }
     const local = qToVector(qMul(qInv(qMul(scratch.q[elbow], rig.restLocal[wrist])), scratch.q[wrist]))
     for (let c = 0; c < 3; c++) out[n++] = local[c] / WRIST_RANGE[c]
     points.forEach((at, i) => {
@@ -328,8 +385,13 @@ export function settleHand({ model, reading, camera, mask, rig, posed, triangles
     })
   }
   const limit = Float64Array.from(SETTLE, (s) => 4 * s)
-  const { x } = levenbergMarquardt(residuals, new Float64Array(SETTLE.length), SETTLE.length + 5 + 21 * 3, { steps: new Float64Array(SETTLE.length).fill(3e-3), lower: limit.map((v) => -v), upper: limit, maxIterations: 40, damping: 1e-2, tolerance: 1e-4 })
-  place(x)
+  const tries = ways.map((way) => {
+    ;({ bends, turn } = way)
+    return { way, ...levenbergMarquardt(residuals, new Float64Array(SETTLE.length), SETTLE.length + 6 + 2 * 7 + 21 * 3, { steps: new Float64Array(SETTLE.length).fill(3e-3), lower: limit.map((v) => -v), upper: limit, maxIterations: 40, damping: 1e-2, tolerance: 1e-4 }) }
+  })
+  const best = tries[1].cost < OTHER_WAY * tries[0].cost ? tries[1] : tries[0]
+  ;({ bends, turn } = best.way)
+  place(best.x)
   for (let i = 0; i < BONES.length; i++)
     if (i === shoulder || hangsOn(i, shoulder)) {
       world.q[i] = qUnit(scratch.q[i])

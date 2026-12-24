@@ -17,3 +17,8 @@ close by, as bare meshes.
 - A photo hardly tells whether an elbow is in front of the shoulder or behind it. `armsThrough` tries both; the pocket decides.
 - `fitBody` sets the fingers of hidden hands itself, `fitHands` leaves fingers alone that are not at rest.
 - The hand network makes up fingers that it cannot see, and puts them where the cloth is.
+- Dec 24, 14:05 UTC, by the lead: `settleHand` moved bare arms up to 3 cm off the outline that the body fit had matched to within 5 mm (174,
+  183), and the skin was then pulled back into fins. Now the elbow and the line of a bare forearm hold their place (`held`, `aside`), an arm
+  in a sleeve stays within the outline of the person (`sleeve`), the hand may tilt more instead, and both ways of pointing in depth are
+  tried (`OTHER_WAY`). The middle of the arms follows twist bones, which counted as trunk before (`boneAt`). Measured: 174 26 to 5 mm at the
+  left forearm, the marks of the hands as close as before. `tools/lab/{bodyonly,settleonly,armfit,handshow}.ts` repeat it.

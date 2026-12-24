@@ -1,16 +1,20 @@
 /**
  * What the photo shows can push skin further than the skin beside it, until it folds over itself: in the creases of the
- * eyelids and beside the wings of the nose. There the shift is spread evenly over the skin around, until every piece of it
- * faces its usual way again. Ears are thin, so they move as a whole: front and back of one place get the same shift.
+ * eyelids and beside the wings of the nose, or at an elbow that stands out further than expected. There the shift is spread
+ * evenly over the skin around, until every piece of it faces its usual way again. Ears are thin, so they move as a whole:
+ * front and back of one place get the same shift.
  */
 import { averageShape, SKIN_VERTS, type BodyModel, type Expression } from '@/body/BodyModel'
 import { SIDES, socketsOf } from '@/body/eyes'
 import { lipsOf } from '@/body/mouth'
+import { BONES } from '@/body/skeleton'
 import { smoothstep, solveSPD } from '@/core/linalg'
 import { buildAdjacency } from '@/core/mesh'
 
 /** Skin counts as folded over when it is turned further away from its usual direction than this, as a cosine. */
 const TURNED = 0.15
+/** The same below the neck, where skin has no creases. */
+const TURNED_BODY = 0.45
 const ROUNDS = 14
 /** Steps of smoothing in the first round. Later ones reach further and need more of them. */
 const STEPS = 30
@@ -65,12 +69,20 @@ export function steadyEars(model: BodyModel, rest: Float32Array, residual: Float
   }
 }
 
-/** The skin of the head, except the edges of the lids and the lips, whose places are known better. */
+const STILL = /^(thumb|index|middle|ring|pinky|foot|ball)/
+
+/** All skin except fingers and feet, and except the edges of the lids and the lips, whose places are known better. */
 export function loose(model: BodyModel, rest: Float32Array): Float32Array {
   const { neck_01: neck } = model.joints(rest)
   const { share } = lipsOf(model)
   const free = new Float32Array(SKIN_VERTS)
-  for (let v = 0; v < SKIN_VERTS; v++) if (rest[v * 3 + 1] > neck[1]) free[v] = 1 - smoothstep(0, 0.5, share[v])
+  for (let v = 0; v < SKIN_VERTS; v++)
+    if (rest[v * 3 + 1] > neck[1]) free[v] = 1 - smoothstep(0, 0.5, share[v])
+    else {
+      free[v] = 1
+      for (let j = 0; j < 4; j++) if (STILL.test(BONES[model.skinBones[v * 4 + j]] ?? '')) free[v] -= model.skinWeights[v * 4 + j]
+      if (free[v] < 0.05) free[v] = 0
+    }
   const sockets = socketsOf(model)
   for (const side of SIDES) sockets[side].vertices.forEach((v, i) => sockets[side].height[i] < TOUCHING && (free[v] = 0))
   return free
@@ -94,6 +106,8 @@ export function unfold({ model, rest, residual, expression, free }: Folded): num
   const near = buildAdjacency(quads, SKIN_VERTS, 4)
   const faces: number[] = []
   for (let q = 0; q < quads.length; q += 4) if (free[quads[q]] + free[quads[q + 1]] + free[quads[q + 2]] + free[quads[q + 3]] > 0) faces.push(q)
+  const chin = model.joints(rest).neck_01[1]
+  const turnedAt = faces.map((q) => (rest[quads[q] * 3 + 1] > chin ? TURNED : TURNED_BODY))
   const looks: Expression[] = [{}, expression]
   const usual = looks.map((look) => directions(quads, faces, model.express(rest.slice(), look)))
   // each edge takes its share of a shift by its length. Lids end in very short ones
@@ -117,7 +131,7 @@ export function unfold({ model, rest, residual, expression, free }: Folded): num
       const now = directions(quads, faces, model.express(moved.slice(), look))
       faces.forEach((q, f) => {
         const [a, b] = [f * 3, usual[k]]
-        if (now[a] * b[a] + now[a + 1] * b[a + 1] + now[a + 2] * b[a + 2] >= TURNED) return
+        if (now[a] * b[a] + now[a + 1] * b[a + 1] + now[a + 2] * b[a + 2] >= turnedAt[f]) return
         turned++
         for (let c = 0; c < 4; c++) marked[quads[q + c]] = 1
       })
