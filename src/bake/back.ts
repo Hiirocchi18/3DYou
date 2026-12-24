@@ -9,6 +9,7 @@ import { evenLabels } from './borders'
 import { isLamp, sameDye } from './dye'
 import { blur, type Look } from './look'
 import { isArm, isLeg, TRUNK } from '@/fit/shell'
+import { aroundNeck } from './scarf'
 import { CELL } from './unroll'
 
 export interface Back {
@@ -159,8 +160,9 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
   retone(look, before, label, tone)
   settle(look, label, tone)
   const { paint } = look
-  if (!paint) return { label, tone }
-  const painted = new Uint8Array(cells)
+  const scarf = aroundNeck(look, label, tone, usual)
+  if (!paint) return scarf ? { label, tone, painted: scarf } : { label, tone }
+  const painted = scarf ?? new Uint8Array(cells)
   for (let i = 0; i < cells; i++) {
     const s = paint[i * 4 + 3]
     if (!s || label[i] !== look.painted || known[i]) continue

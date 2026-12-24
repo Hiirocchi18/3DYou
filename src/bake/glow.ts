@@ -11,14 +11,12 @@ import { lightByte } from './lit'
 import { blur, type Look } from './look'
 import { between } from './sample'
 import { grow } from './skin'
+import { plainCells, spreadLight, usualLab } from './spread'
 
 /** Side of a texel in texels of the colours. */
 const COARSE = 4
-/** Radii in cells within which the light of what is seen goes on. */
-const REACH = [3, 12, 40]
-
-/** Radii in cells within which the difference to the photo fades out. */
-const BESIDE = [2, 9]
+/** Radii in cells within which the difference to the photo fades out: of anything, and of plain cloth. */
+const BESIDE = [2, 7]
 
 /** What the light does to most of a garment, in logs per channel. The hidden side takes it, or it would stand out. */
 export function usualGlow(looks: Look[], garment: number): [number, number, number] {
@@ -30,51 +28,35 @@ export function usualGlow(looks: Look[], garment: number): [number, number, numb
 }
 
 /**
- * The factor per cell and channel, in logs. On the hidden side it becomes the usual one. Wherever the photo shows the
- * finished garment (`shown`), however little of its cloth could be used there, it leads to the colour in the photo.
+ * The factor per cell and channel, in logs. Wherever the photo shows the finished garment (`shown`), however little of
+ * its cloth could be used there, it leads to the colour in the photo. Elsewhere it is the light that spread there (`wide`).
  */
-export function glowOf({ roll: { columns: W, rows: H }, known, label, lit, drawn, lab, torn }: Look, garment: number, usual: ArrayLike<number> = [0, 0, 0], shown: Shown | null = null): [Float32Array, Float32Array, Float32Array] | null {
-  if (!drawn) return null
+export function glowOf({ roll: { columns: W, rows: H }, known, label, lit, drawn, lab, torn }: Look, garment: number, usual: number[], shown: Shown | null, wide: Float32Array): [Float32Array, Float32Array, Float32Array] | null {
+  if (!drawn || known.length < 2) return null
   const mask = Float32Array.from(known, (k, i) => (k && (label[i] === garment || torn?.[i] === garment + 1) ? 1 : 0))
-  if (!mask.includes(1) && !shown) return null
+  const whole = [0, 1, 2].map((k) => mask.map((m, i) => (m ? Math.log(lit[i * 3 + k] / Math.max(0.02, drawn[i * 3 + k])) : wide[i * 3 + k])))
+  if (!shown) return whole.map((map) => blur(map, W, H, 1)) as [Float32Array, Float32Array, Float32Array]
   // a scarf on a jumper has light of its own, which says nothing about the jumper beside it
-  const tone = [0, 1, 2].map((k) => Float64Array.from(lab.filter((_, o) => o % 3 === k && mask[(o - k) / 3] > 0)).sort())
-  const usualLab = tone.map((list) => list[list.length >> 1])
-  const plain = mask.map((m, i) => (m && Math.hypot(0.6 * (lab[i * 3] - usualLab[0]), lab[i * 3 + 1] - usualLab[1], lab[i * 3 + 2] - usualLab[2]) < 14 ? 1 : 0))
-  const amounts = REACH.map((radius) => blur(plain, W, H, radius))
-  const beside = shown && BESIDE.map((radius) => blur(shown.sure, W, H, radius))
-  return [0, 1, 2].map((k) => {
-    const own = mask.map((m, i) => (m ? Math.log(lit[i * 3 + k] / Math.max(0.02, drawn[i * 3 + k])) : 0))
-    const sums = REACH.map((radius) => blur(own.map((v, i) => v * plain[i]), W, H, radius))
-    const whole = own.map((v, i) => {
-      if (mask[i]) return v
-      let left = 1
-      let sum = 0
-      // what lies nearest counts most, and where nothing is near the light is the usual one
-      REACH.forEach((_, n) => {
-        const share = left * Math.min(1, amounts[n][i] * (n ? 6 : 3))
-        if (share > 0) sum += (share * sums[n][i]) / amounts[n][i]
-        left -= share
-      })
-      return sum + left * usual[k]
-    })
-    if (!shown || !beside) return blur(whole, W, H, 1)
-    // the difference fades out beside the places that show it
-    const off = whole.map((v, i) => (shown.sure[i] ? shown.light[i * 3 + k] - v : 0))
-    const more = BESIDE.map((radius) => blur(off, W, H, radius))
-    return whole.map((v, i) => {
+  const plain = plainCells({ lab, known, label }, garment, usual)
+  const sides = [shown.sure, plain.map((p, i) => p * shown.sure[i])].map((cells, n) => ({ cells, radius: BESIDE[n], amount: blur(cells, W, H, BESIDE[n]) }))
+  return whole.map((map, k) => {
+    const more = sides.map(({ cells, radius }) => blur(map.map((v, i) => (cells[i] ? shown.light[i * 3 + k] - v : 0)), W, H, radius))
+    return map.map((v, i) => {
       if (shown.sure[i]) return shown.light[i * 3 + k]
-      const [near, wide] = [Math.min(1, 3 * beside[0][i]), Math.min(1, 2 * beside[1][i])]
-      return v + (near ? (near * more[0][i]) / beside[0][i] : 0) + (wide ? ((1 - near) * wide * more[1][i]) / beside[1][i] : 0)
+      const [near, far] = [Math.min(1, 3 * sides[0].amount[i]), Math.min(1, 2 * sides[1].amount[i])]
+      return v + (near ? (near * more[0][i]) / sides[0].amount[i] : 0) + (far ? ((1 - near) * far * more[1][i]) / sides[1].amount[i] : 0)
     })
   }) as [Float32Array, Float32Array, Float32Array]
 }
 
 /** Draws the factors on the texture of the garment. `mine` are the triangles of the shell that it uses. */
-export function lightMap({ shell, unrolled, looks }: Pick<ClothesBake, 'shell' | 'unrolled' | 'looks'>, garment: number, mine: number[], triangles: Uint32Array, uv: Float32Array, wide: number, tall: number, shown: (Shown | null)[] = []): Rgba | null {
+export function lightMap(input: Pick<ClothesBake, 'shell' | 'unrolled' | 'looks' | 'body'>, garment: number, mine: number[], triangles: Uint32Array, uv: Float32Array, wide: number, tall: number, shown: (Shown | null)[] = []): Rgba | null {
+  const { shell, unrolled, looks } = input
+  if (!looks.some(({ drawn }) => drawn)) return null
   const usual = usualGlow(looks, garment)
-  const glows = looks.map((look, part) => glowOf(look, garment, usual, shown[part]))
-  if (!glows.some(Boolean)) return null
+  const colour = usualLab(looks, garment)
+  const spread = spreadLight(input, garment, usual, shown)
+  const glows = looks.map((look, part) => glowOf(look, garment, colour, shown[part] ?? null, spread[part]))
   const [width, height] = [Math.max(4, Math.ceil(wide / COARSE)), Math.max(4, Math.ceil(tall / COARSE))]
   const { corners } = unrolled
   const out = rgba(width, height)

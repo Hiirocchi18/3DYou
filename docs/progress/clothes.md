@@ -15,6 +15,9 @@ other limb too (`bands.ts`). Badges and tears at one side do not run around the 
 Shirts and jackets span the hollow of the seat, and no cloth lies inside the skin any more (`hang.ts`): narrow straps used to vanish in the
 collarbones. Cloth of the photo that belongs to no garment goes to the one beside it (`adopt` in `look.ts`).
 
+Light of the photo spreads over the surface itself (`spread.ts`), so sleeve and trunk agree where a bag's strap hid their seam (207), and the light of a scarf
+does not stain the jumper beside it. A scarf goes on around the neck (`scarf.ts`).
+
 **In the middle of:** poses in the browser (first round of six people looked good), then dressing up and speed.
 
 **Still gives the avatar away:** pale patches of 145 where the arms hid the jacket, marks at the fly of 017, small notches at cuffs and collars.

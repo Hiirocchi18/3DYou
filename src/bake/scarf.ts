@@ -1,0 +1,62 @@
+/**
+ * A scarf lies on the jumper like a part of it, and only its front can be seen. Left alone, the jumper would rise behind
+ * and beside it up to the ears. Instead the scarf goes on around the neck, and the jumper ends in a plain round neckline.
+ */
+import { linearToLab } from '@/core/image'
+import { smoothstep } from '@/core/linalg'
+import { TRUNK } from '@/fit/shell'
+import type { Look } from './look'
+
+/** Rows from the top within which a scarf lies, and those above the armholes where the neckline runs beside the neck. */
+const NECK = 90
+const LINE = 15
+/** Half the width of the soft border between scarf and jumper, in cells. */
+const SOFT = 3
+/** A scarf looks this much different from the jumper below it (Lab, lightness counts less). */
+const ODD = 16
+
+/** Row in which the armholes begin, or 0. */
+export function armholes(triangle: Int32Array, W: number, H: number): number {
+  for (let r = NECK >> 2; r < H; r++) for (let c = 0; c < W; c++) if (triangle[r * W + c] < 0 && triangle[(r >> 1) * W + c] >= 0) return r
+  return 0
+}
+
+/**
+ * Colours the hidden cells of the neck like the scarf in front of it. `usual` holds the colours of the garments, linear.
+ * Returns 1 for the cells whose tone has to be met, or null when nothing but the garment itself is seen at the throat.
+ */
+export function aroundNeck({ roll, known, own, lab }: Pick<Look, 'roll' | 'known' | 'own' | 'lab'>, label: Int8Array, tone: Float32Array, usual: number[][]): Uint8Array | null {
+  const { part, columns: W, rows: H, triangle } = roll
+  if (part !== TRUNK || H <= NECK) return null
+  const labs = usual.map((c) => linearToLab(c[0], c[1], c[2]))
+  const odd = (i: number) => known[i] && label[i] >= 0 && Math.hypot(0.6 * (lab[i * 3] - labs[label[i]][0]), lab[i * 3 + 1] - labs[label[i]][1], lab[i * 3 + 2] - labs[label[i]][2]) > ODD
+  const shoulder = armholes(triangle, W, H)
+  if (!shoulder) return null
+  const line = Math.max(8, shoulder - LINE)
+  const cells: number[] = []
+  let [cloth, columns] = [0, 0]
+  for (let c = Math.round(W * 0.38); c < W * 0.62; c++) {
+    let first = 0
+    while (first < NECK && !(known[first * W + c] && label[first * W + c] >= 0)) first++
+    if (first >= NECK) continue
+    columns++
+    let own = 0
+    for (let r = first; r < first + 16; r++)
+      if (odd(r * W + c)) {
+        own++
+        cells.push(r * W + c)
+      }
+    // a high collar, a shirt or a jacket begins in the colour of the garment somewhere, a scarf is something else throughout
+    if (own > 9 && first < line) cloth++
+  }
+  if (columns < W * 0.12 || cloth < 0.7 * columns) return null
+  const colour = [0, 1, 2].map((k) => Float64Array.from(cells, (i) => own[i * 3 + k]).sort()[cells.length >> 1])
+  const painted = new Uint8Array(W * H)
+  for (let i = 0; i < (line + SOFT) * W; i++) {
+    if (known[i] || label[i] < 0 || triangle[i] < 0) continue
+    const s = 1 - smoothstep(-SOFT, SOFT, ((i / W) | 0) - line)
+    for (let k = 0; k < 3; k++) tone[i * 3 + k] += (colour[k] - tone[i * 3 + k]) * s
+    painted[i] = 1
+  }
+  return painted
+}
