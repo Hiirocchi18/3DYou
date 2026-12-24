@@ -88,6 +88,9 @@ shoulders that stand differently there, and came out beside the photo's hair whe
   by that of one direction. A side without red in its measured light had made the blond hair of 402 copper. In a very warm light, hair
   between blond and red counts as blond (`withoutSun`); clearly red hair stays red. The others keep their hue to a hundredth.
 
+- The same division had made hair orange where the photo does not show it. `Unlit` in `photoColor.ts` works with the hue of all light
+  and turns only the finished colours to the light of their side, so what the photo shows still looks exactly as photographed.
+
 **Left:** 303 has a thin patch on the far side of the head, where the avatar's skull is wider than the hair in the photo and strands
 are cut short (`trim` in `tracer.ts`, `bareFrom` in `finish.ts`). 302 has lost its long loose lock. 401 to 405 were not looked at.
 

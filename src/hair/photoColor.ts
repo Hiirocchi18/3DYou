@@ -108,10 +108,13 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
   const plain = new Float32Array(count * points)
   /** Share of the light that reaches a point. */
   const shades = new Float32Array(count * points).fill(1)
+  /** Factors from the hue in the light of all sides together to that in the light that arrives, see `Unlit`. */
+  const turns = new Float32Array(count * points * 3).fill(1)
   const samples: number[][] = Array.from({ length: BINS }, () => [])
   const color = new Float32Array(3)
   const normal: Vec3 = [0, 0, 1]
   const { light: sun } = scene.input
+  const unlit = sun ? new Unlit(sun) : null
   // the light that the view will let through, so that hair in the light of the photo looks as it was photographed
   const { before, behind } = rest ? lightTable(rest.positions, count, hair.radii, rest.field, count * points) : lightTable(positions, count, hair.radii, scene.field, count * points)
   const weights = [1, 0, 0]
@@ -119,6 +122,15 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
   for (let i = 0; i < count * points; i++) {
     const [x, y, z] = [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]]
     along[i] = i % points ? along[i - 1] + Math.hypot(x - positions[i * 3 - 3], y - positions[i * 3 - 2], z - positions[i * 3 - 1]) : 0
+    if (unlit) {
+      const o = i * 4
+      let open: Vec3 = [before[o] - behind[o], before[o + 1] - behind[o + 1] + 5, before[o + 2] - behind[o + 2]]
+      if (rest) open = carry(scene.input.matrices, hairWeights(rest.levels, rest.positions[i * 3 + 1], along[i], weights), open)
+      const l = Math.hypot(open[0], open[1], open[2]) || 1
+      // hair that the photo shows in shade is not dark itself, but the deepest strands were not what it showed
+      unlit.look(open[0] / l, open[1] / l, open[2] / l, Math.max(0.42, hairShade(before[o + 3] / 255)))
+      turns.set(unlit.turn, i * 3)
+    }
     let view: PhotoHair | null = null
     let d = 0
     for (const v of scene.views) {
@@ -145,15 +157,9 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
     looks[which](px[0], px[1], color)
     raw.set(color, i * 3)
     from[i] = which + 1
-    if (sun) {
-      const o = i * 4
-      let open: Vec3 = [before[o] - behind[o], before[o + 1] - behind[o + 1] + 5, before[o + 2] - behind[o + 2]]
-      if (rest) open = carry(scene.input.matrices, hairWeights(rest.levels, rest.positions[i * 3 + 1], along[i], weights), open)
-      const l = Math.hypot(open[0], open[1], open[2]) || 1
-      // hair that the photo shows in shade is not dark itself, but the deepest strands were not what it showed
-      const shade = Math.max(0.42, hairShade(before[o + 3] / 255))
-      unlight(sun, open[0] / l, open[1] / l, open[2] / l, shade, color)
-      shades[i] = shade
+    if (unlit) {
+      unlit.take(color)
+      shades[i] = unlit.shade
     }
     // the pixels of thin locks are half skin or background
     const pure = smoothstep(1, 5, samplePlane(view.edge, px[0], px[1]))
@@ -213,7 +219,7 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
         const shown = rgb[i * 3 + c] * (0.92 + 0.16 * own)
         if (w > 0.5) shift[c] = shown - guess
         // dark hair has only a few steps of eight bits, so neighbours round differently
-        colors[i * 3 + c] = Math.floor(255 * clamp(guess * dim + (shown - guess * dim) * w, 0.002, 0.995) + rand())
+        colors[i * 3 + c] = Math.floor(255 * clamp((guess * dim + (shown - guess * dim) * w) * turns[i * 3 + c], 0.002, 0.995) + rand())
       }
       if (w > 0.5) carry = 1
     }
@@ -290,16 +296,42 @@ export function lightAt(light: ArrayLike<number>, x: number, y: number, z: numbe
   return out
 }
 
-/** Divides the light of the photo out of a colour. The normal and the shade are those of the hair material. */
-function unlight(light: Float32Array, x: number, y: number, z: number, shade: number, color: Float32Array): void {
-  const s = lightAt(light, x, y, z)
-  // a very dark side of the light is brightened as a whole, or its weakest colour would be missing in the hair
-  const usual = Math.max(1e-3, 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2]) * shade
-  const raise = (clamp(usual, 0.16, 4) / usual) * shade
-  for (let c = 0; c < 3; c++) color[c] /= Math.max(0.05, s[c] * raise)
-  // a highlight that no hair colour can explain gets darker, but keeps its gold
-  const most = Math.max(color[0], color[1], color[2])
-  if (most > 0.95) for (let c = 0; c < 3; c++) color[c] *= 0.95 / most
+/**
+ * Divides the light of the photo out of colours, first with the hue of the light of all sides together: divided by a side that has no
+ * red in the measured light blond hair would be copper, and with it all hair that the photo does not show. `turn` takes the finished
+ * colour to the hue that looks right in the light of its own side.
+ */
+class Unlit {
+  readonly turn: Vec3 = [1, 1, 1]
+  shade = 1
+  private readonly parts: Vec3 = [1, 1, 1]
+  private readonly even: Vec3
+
+  constructor(private readonly light: Float32Array) {
+    const all = [0, 1, 2].map((c) => Math.max(0.01, light[c]))
+    const bright = 0.2126 * all[0] + 0.7152 * all[1] + 0.0722 * all[2]
+    this.even = all.map((v) => v / bright) as Vec3
+  }
+
+  /** Turns to a direction. The normal and the shade are those of the hair material. */
+  look(x: number, y: number, z: number, shade: number): void {
+    const s = lightAt(this.light, x, y, z)
+    // a very dark side of the light is brightened as a whole, or its weakest colour would be missing in the hair
+    const bright = Math.max(1e-3, 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2])
+    const raise = (clamp(bright * shade, 0.16, 4) / (bright * shade)) * shade
+    this.shade = shade
+    for (let c = 0; c < 3; c++) {
+      this.parts[c] = Math.max(0.05, bright * raise * this.even[c])
+      this.turn[c] = clamp(this.parts[c] / Math.max(0.05, s[c] * raise), 0.25, 4)
+    }
+  }
+
+  take(color: Float32Array): void {
+    for (let c = 0; c < 3; c++) color[c] /= this.parts[c]
+    // a highlight that no hair colour can explain gets darker, but keeps its gold
+    const most = Math.max(color[0] * this.turn[0], color[1] * this.turn[1], color[2] * this.turn[2])
+    if (most > 0.95) for (let c = 0; c < 3; c++) color[c] *= 0.95 / most
+  }
 }
 
 /** Pulls odd hues, which are reflections of the sky or of clothes, towards the usual hue at the same height. */
