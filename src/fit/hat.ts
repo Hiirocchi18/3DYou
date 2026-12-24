@@ -121,7 +121,9 @@ export function skullMap({ rest, triangles, middle }: HatHead): (dir: Vec3) => n
         let [sum, n] = [0, 0]
         for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
           const v = before[clamp(j + y, 0, UP - 1) * ACROSS + ((i + x + ACROSS) % ACROSS)]
-          if (v) (sum += v, n++)
+          if (!v) continue
+          sum += v
+          n++
         }
         if (n) map[j * ACROSS + i] = sum / n
       }
@@ -174,9 +176,10 @@ function outlineOf({ mask, person }: HatSight, cx: number, cy: number): Outline 
       if (samplePlane(mask, x, y) > 0.5) last = r
       if (samplePlane(person, x, y) > 0.5) body = r
     }
-    if (last > edge - 3) (reach[b] = last, ends[b] = 0)
-    else if (!last) (reach[b] = body < edge - 3 ? body : 0, ends[b] = body < edge - 3 ? 3 : 0)
-    else {
+    if (last > edge - 3) reach[b] = last
+    else if (!last) {
+      if (body < edge - 3) [reach[b], ends[b]] = [body, 3]
+    } else {
       // just beyond the hat: background, or hair, a shoulder, a hand
       let beside = 0
       for (let r = 3; r <= 8; r++) beside += samplePlane(person, cx + dx * (last + r), cy + dy * (last + r)) > 0.5 ? 1 : 0
@@ -391,8 +394,10 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
         if (facing < 0.12) continue
         point(dir, radius(a, e, dir), q)
         if (q[0] < 1 || q[1] < 1 || q[0] > mask.width - 1 || q[1] > mask.height - 1) break
-        if (samplePlane(mask, q[0], q[1]) > 0.5) (inside++, (out = 0))
-        else if (inside > 5) {
+        if (samplePlane(mask, q[0], q[1]) > 0.5) {
+          inside++
+          out = 0
+        } else if (inside > 5) {
           if (!out++) start = e
           if (out > 4) {
             seen[i] = start
@@ -407,7 +412,10 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
     const usual = kind === 'knit' ? [2 * DEG, 10 * DEG, 0, 0, 0] : [6 * DEG, 4 * DEG, 0, 0, 0]
     const trust = [0.4, 1.5, 2, 12, 12]
     const [A, B] = [new Float64Array(25), new Float64Array(5)]
-    for (let k = 0; k < 5; k++) (A[k * 6] += trust[k], (B[k] += trust[k] * usual[k]))
+    for (let k = 0; k < 5; k++) {
+      A[k * 6] += trust[k]
+      B[k] += trust[k] * usual[k]
+    }
     for (let i = 0; i < AROUND; i++) {
       const t = terms((i / AROUND) * 2 * Math.PI)
       for (let r = 0; r < 5; r++) {
@@ -425,10 +433,16 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
       const behind = smoothstep(95 * DEG, 145 * DEG, Math.min(i, AROUND - i) / AROUND * 2 * Math.PI) * (1 - Math.min(1, weight[i] * 2))
       return lerp(edge, clamp(edge, NAPE[0], NAPE[1]), behind)
     })
+    // beside and behind the ears the photo tells little, and hems do not run in waves
+    const calm = around(low, new Float32Array(AROUND).fill(1), 6, 0, 0)
+    low = low.map((v, i) => lerp(v, calm[i], smoothstep(55 * DEG, 85 * DEG, (Math.min(i, AROUND - i) / AROUND) * 2 * Math.PI)))
   }
 
   if (kind === 'brim') follow(5)
-  else for (let round = 0; round < 3; round++) (follow(3), findEdge())
+  else for (let round = 0; round < 3; round++) {
+    follow(3)
+    findEdge()
+  }
 
   const sheets: HatSheet[] = [crownSheet()]
   if (brim) sheets.push(...flapSheets(brim))
@@ -502,7 +516,10 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
     const q = [0, 0]
     for (let round = 0; round < 6; round++) {
       const [rim, foot]: number[][] = [[], []]
-      for (let i = 0; i <= AROUND; i++) (point(spotAt(i, 1, 0), 1, rim, i * 2), point(spotAt(i, 0, 0), 1, foot, i * 2))
+      for (let i = 0; i <= AROUND; i++) {
+        point(spotAt(i, 1, 0), 1, rim, i * 2)
+        point(spotAt(i, 0, 0), 1, foot, i * 2)
+      }
       reachOf([...rings(frame, radius, edgeAt, 16, 96), ...withRibs([foot, rim])], cx, cy, now)
       const [want, weight] = [new Float32Array(AROUND), new Float32Array(AROUND)]
       for (let i = 0; i < AROUND; i++) {
@@ -574,8 +591,10 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
       const x = cx + ((i / (COLUMNS - 1)) * 2 - 1) * 0.062 * pixel
       let [inside, last] = [0, 0]
       for (let y = 2; y < mask.height - 2; y++) {
-        if (samplePlane(mask, x, y) > 0.5) (inside++, (last = y))
-        else if (inside > 4 && y - last > 4) break
+        if (samplePlane(mask, x, y) > 0.5) {
+          inside++
+          last = y
+        } else if (inside > 4 && y - last > 4) break
       }
       return { x, y: inside > 4 && last < mask.height - 6 ? last : NaN }
     })

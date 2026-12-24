@@ -16,6 +16,8 @@ export interface Hat {
   view: Pick<View, 'crop' | 'size'>
   /** Pixels of the head view to a millimetre of the head. */
   unit: number
+  /** Something is worn on the head, but the photo does not show enough of its outline to copy it: `mask` is only roughly right. */
+  rough?: true
 }
 
 /** The head in the picture: the root of the nose, the way down to the chin, and the distance of both. */
@@ -26,7 +28,7 @@ export interface HeadFrame {
   tall: number
 }
 
-const [BRIDGE, CHIN] = [168, 152]
+const [BRIDGE, CHIN, FOREHEAD] = [168, 152, 10]
 /** From the bridge of the nose to the chin, in millimetres, and the same against the way from the eyes to the mouth. */
 const TALL = 106
 const DEEP = 1.62
@@ -39,6 +41,8 @@ const LEAST_AREA = 0.28
 const LEAST_WIDTH = 0.8
 /** A beanie pulled up from the forehead leaves only a narrow arch: then it is enough that it takes this share of the head just above the forehead. Nobody without a hat has more than a tenth. */
 const LEAST_ARCH = 0.4
+/** Share of the strip above the forehead, and of the top of a head without a face, that is neither hair nor skin when something covers it. Bare heads: 0.11 and 0.07. */
+const [COVERED, TOPPED] = [0.25, 0.35]
 /** Share of the places beside the cheeks that a hood covers. */
 const HOODED = 0.55
 
@@ -81,10 +85,67 @@ export function headFrame({ crop, size }: Pick<View, 'crop' | 'size'>, face: Fac
     low = [eyes[0] + (mouth[0] - eyes[0]) * DEEP, eyes[1] + (mouth[1] - eyes[1]) * DEEP]
   }
   const tall = Math.hypot(low[0] - top[0], low[1] - top[1])
+  // without a face there is nothing to check the pose with: a head that seems to lie on its side is more likely a mistake
+  if (!face && low[1] - top[1] < 0.3 * tall) return null
   return tall > 12 ? { x: top[0], y: top[1], down: [(low[0] - top[0]) / tall, (low[1] - top[1]) / tall], tall } : null
 }
 
-export function findHat(view: View, face: FaceResult | null, pose: PosePoint[]): Hat | null {
+/** What is worn on the head, measured where possible, otherwise at least that there is something. */
+export const findHat = (view: View, face: FaceResult | null, pose: PosePoint[]): Hat | null => measured(view, face, pose) ?? guessed(view, face, headFrame(view, face, pose))
+
+/** Judges only the place where every bare head has skin or hair, because the outline of the person is wrong there or the pose is. */
+function guessed(view: View, face: FaceResult | null, frame: HeadFrame | null): Hat | null {
+  if (frame && hooded(view, frame)) return null
+  const { crop, size, classes, matte } = view
+  const rest = (i: number) => 1 - classes.hair.data[i] - classes.faceSkin.data[i] - classes.bodySkin.data[i]
+  const mask = plane(size, size)
+  let [sum, n] = [0, 0]
+  let unit: number
+  if (face) {
+    const k = size / (2 * crop.half)
+    const at = (id: number) => [(face.points[id * 3] - crop.cx + crop.half) * k, (face.points[id * 3 + 1] - crop.cy + crop.half) * k]
+    const [top, chin] = [at(FOREHEAD), at(CHIN)]
+    const up = [top[0] - chin[0], top[1] - chin[1]]
+    const tall = Math.hypot(...up)
+    for (let d = 0; d <= 0.15; d += 0.02)
+      for (let a = -0.15; a <= 0.151; a += 0.03) {
+        const [x, y] = [Math.round(top[0] + up[0] * d - up[1] * a), Math.round(top[1] + up[1] * d + up[0] * a)]
+        if (x < 0 || y < 0 || x >= size || y >= size) continue
+        n++
+        sum += rest(y * size + x)
+      }
+    if (!n || sum / n < COVERED) return null
+    // a dome over the head, as far down as there is no skin
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++) {
+        const d = ((x - top[0]) * up[0] + (y - top[1]) * up[1]) / (tall * tall)
+        const a = ((x - top[0]) * up[1] - (y - top[1]) * up[0]) / (tall * tall)
+        const i = y * size + x
+        if (Math.hypot(a / 0.5, (d + 0.2) / 0.62) < 1 && d > -0.35 && classes.faceSkin.data[i] < 0.6) mask.data[i] = 1
+      }
+    unit = tall / 180
+  } else {
+    // from the outline downwards, half the way to the middle of the head
+    for (let x = 0; x < size; x++) {
+      let y = size >> 1
+      while (y > 0 && matte.data[y * size + x] > 0.5) y--
+      const to = y + ((size >> 1) - y) * 0.45
+      for (let q = y + 8; q < to; q++) {
+        const i = q * size + x
+        if (rest(i) > 0.5) mask.data[i] = 1
+        if (Math.abs(x - size / 2) < size * 0.1) {
+          sum += rest(i)
+          n++
+        }
+      }
+    }
+    if (!n || sum / n < TOPPED) return null
+    unit = size / 480
+  }
+  return { mask: gaussianBlur(mask, Math.max(1, unit * 1.5)), view: { crop, size }, unit, rough: true }
+}
+
+function measured(view: View, face: FaceResult | null, pose: PosePoint[]): Hat | null {
   const { classes, matte, size } = view
   const frame = headFrame(view, face, pose)
   if (!frame) return null
@@ -184,7 +245,11 @@ function whole(mask: Plane, { matte, classes, size }: View, { down, tall, x: fx,
         const i = y * size + x
         if (labels[i] !== id) continue
         if (((x - fx) * down[0] + (y - fy) * down[1]) / tall > -0.3) low++
-        for (const j of [i - 1, i + 1, i - size, i + size]) if (labels[j] !== id) (edge++, (hat += filled[j]))
+        for (const j of [i - 1, i + 1, i - size, i + size]) {
+          if (labels[j] === id) continue
+          edge++
+          hat += filled[j]
+        }
       }
     if (low < 0.2 * area && hat > 0.55 * edge) for (let i = 0; i < labels.length; i++) if (labels[i] === id) filled[i] = 1
   }

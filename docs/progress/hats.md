@@ -13,7 +13,14 @@ with short hair where the scalp below it is, and `pressHair` keeps all strands u
 **New:** a beanie that sits high and leaves only a narrow arch is found too (506). The square around the head grows when what is worn on it does not fit
 (`withRoom`: 501 by a fifth, 505 to the most allowed; all people without a hat keep theirs). The stored readings are older than that.
 
-**In the middle of:** pictures of the finished avatars of 506 and 501, then 503, then the fallback from the wardrobe for 502 and 505.
+**Beanies** (506) lie on the skin at their edge, end at the nape, and what the photo does not show is the same cloth in ribs (`weave` in `src/bake/hat.ts`).
+
+**What cannot be copied** (502, 505): `findHat` returns a `rough` hat, `spareHat` picks beanie, cap or fedora of the wardrobe in the measured colour, and the scan
+carries it as `spare` until `firstOutfit` puts it on. `spare` is not saved with the scan (that needs `src/avatar/types.ts` and `src/project/scan.ts`), only with the outfit.
+
+**Hands behind a hat** (501): `src/fit/hatArms.ts` turns forearms away from the camera when the hat hides their hands.
+
+**In the middle of:** pictures of 501, 503, 502, 505 with all this; people without a hat once more.
 
 **Good to know**
 

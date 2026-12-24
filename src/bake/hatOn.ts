@@ -3,6 +3,7 @@
  * photo does not show that hair, so it grows as usual on the scalp in the colour of the hair that can be seen, and lies
  * pressed under the hat; whatever reaches out below the edge is the hair of the photo. Without the hat nobody is bald.
  */
+import { wear, type Hex, type OutfitItem } from '@/avatar/spec'
 import type { PhotoHairInput, ScanGarment, Strands } from '@/avatar/types'
 import type { BodyModel } from '@/body/BodyModel'
 import { SKIN_VERTS } from '@/body/BodyModel'
@@ -10,7 +11,7 @@ import { BONE } from '@/body/skeleton'
 import { luminance, sampleLinear, samplePlane, srgbToLinear, linearToSrgb, type Plane } from '@/core/image'
 import { clamp, smoothstep } from '@/core/linalg'
 import type { DepthBuffer, PhotoCamera } from '@/core/raster'
-import { fitHat, type HatShape } from '@/fit/hat'
+import { fitHat, type HatKind, type HatShape } from '@/fit/hat'
 import { viewCamera } from '@/fit/surface'
 import { aboveHairline, hash, skullOf } from '@/hair/scalp'
 import { hatCover, type Hat } from '@/photo/hat'
@@ -23,6 +24,9 @@ const PRESSED = 0.005
 const BESIDE = 0.004
 /** Room between the hair and the outside of the hat. */
 const ROOM = 0.005
+
+/** Millimetres between the outline of the shape and that of the photo from which on it is another hat. */
+const MOST_MISS = 12
 
 export interface HatPlace {
   hat: Hat
@@ -38,7 +42,9 @@ export interface HatPlace {
 const headOf = (matrices: Float32Array) => matrices.subarray(BONE.head * 16, BONE.head * 16 + 16)
 
 export function shapeOfHat({ hat, view, camera, rest, triangles, matrices }: HatPlace): HatShape | null {
-  return fitHat({ rest, triangles, middle: skullOf(rest).center }, { mask: hat.mask, person: view.matte, camera: viewCamera(camera, view.crop, view.size), matrix: headOf(matrices) })
+  if (hat.rough) return null
+  const shape = fitHat({ rest, triangles, middle: skullOf(rest).center }, { mask: hat.mask, person: view.matte, camera: viewCamera(camera, view.crop, view.size), matrix: headOf(matrices) })
+  return shape && shape.miss < MOST_MISS ? shape : null
 }
 
 export interface HatShown {
@@ -65,6 +71,33 @@ export function garmentOfHat(place: HatPlace, shape: HatShape, { shot, detail, l
       for (let c = 0; c < 3; c++) out[c] = Math.max(weakest, out[c])
     },
   })
+}
+
+/** The hat of the wardrobe that comes closest to one that cannot be copied, in the colour that the photo shows. */
+export function spareHat({ hat, matrices }: HatPlace, kind: HatKind | null, face: boolean, { shot, detail, light }: Pick<HatShown, 'shot' | 'detail' | 'light'>): OutfitItem {
+  const inside = hatCover(hat, detail, -4)
+  const list: number[][] = []
+  const { width, height } = detail.image
+  const step = Math.max(1, Math.round(Math.max(width, height) / 700))
+  for (let y = 0; y < height; y += step)
+    for (let x = 0; x < width; x += step) {
+      if (inside(x, y) < 0.9) continue
+      const rgb = [0, 0, 0]
+      shot.color(x, y, rgb)
+      list.push(rgb)
+    }
+  list.sort((a, b) => luminance(a[0], a[1], a[2]) - luminance(b[0], b[1], b[2]))
+  // the shaded half tells little about a colour
+  const part = list.slice(Math.floor(list.length * 0.5), Math.ceil(list.length * 0.85))
+  const m = headOf(matrices)
+  const lit = [0, 0, 0]
+  shade(light, m[4] * 0.6 + m[8] * 0.8, m[5] * 0.6 + m[9] * 0.8, m[6] * 0.6 + m[10] * 0.8, lit)
+  const weakest = least(light)
+  const color = [0, 1, 2].map((c) => (part.length ? part.reduce((sum, v) => sum + v[c], 0) / part.length : 0.02) / Math.max(weakest, lit[c]))
+  const hex: Hex = `#${color.map((v) => Math.round(255 * linearToSrgb(clamp(v, 0.008, 0.8))).toString(16).padStart(2, '0')).join('')}`
+  // a face that nobody finds is one that looks aside, and what sits flat on such a head is a cap more often than a beanie
+  const garment = kind === 'brim' ? 'fedora' : kind === 'cap' || (!kind && !face) ? 'cap' : 'beanie'
+  return wear(garment, { colors: garment === 'cap' ? { main: hex, peak: hex } : { main: hex } })
 }
 
 type Measured = PhotoHairInput['head'] & { model?: DepthBuffer }
@@ -119,7 +152,11 @@ export function hairUnderHat(input: PhotoHairInput, hat: Hat, triangles: ArrayLi
 /** Inverse distance of the person in the middle. */
 function middleOf(inverse: Float32Array): number {
   let [sum, n] = [0, 0]
-  for (let i = 0; i < inverse.length; i += 7) if (inverse[i] > 0) (sum += inverse[i], n++)
+  for (let i = 0; i < inverse.length; i += 7) {
+    if (!(inverse[i] > 0)) continue
+    sum += inverse[i]
+    n++
+  }
   return n ? sum / n : 1
 }
 
