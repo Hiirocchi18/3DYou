@@ -186,10 +186,11 @@ export class HairView {
       // a slider or a new body: show a thinner answer first, it is ready several times sooner
       const share = known && !again && state.draft !== make && top && !!state.hair ? DRAFT : 1
       // hair of the photo knows the pose of the photo, any other hair does not
-      const photoSkin = top && !style && !kind && this.rig && this.scan ? skinMatrices(this.rig, solvePose(this.rig, this.scan.pose)) : null
+      const scanSkin = !style && this.rig && this.scan ? skinMatrices(this.rig, solvePose(this.rig, this.scan.pose)) : null
+      const photoSkin = top && !kind ? scanSkin : null
       let result
       try {
-        result = await this.call('dress', { layer, style, key, kind, body: this.body, shape, share, again, ...(top ? { cloth: this.clothes(this.body), sight: photoSkin && sightOf(photoSkin, this.scan!.camera.position) } : {}), ...(style || known ? {} : { strands: strands ?? undefined, from: this.scanBody ?? undefined }) })
+        result = await this.call('dress', { layer, style, key, kind, body: this.body, shape, share, again, sun: scanSkin && { light: this.scan!.light, skin: scanSkin }, ...(top ? { cloth: this.clothes(this.body), sight: photoSkin && sightOf(photoSkin, this.scan!.camera.position) } : {}), ...(style || known ? {} : { strands: strands ?? undefined, from: this.scanBody ?? undefined }) })
       } catch (error) {
         state.sent = ''
         throw error
@@ -259,7 +260,7 @@ export class HairView {
       for (let i = 0; i < POINTS; i++)
         for (let c = 0; c < 3; c++) {
           out.positions[(at * POINTS + i) * 3 + c] = points[(s * POINTS + i) * 4 + c]
-          out.colors[(at * POINTS + i) * 3 + c] = Math.min(255, Math.round((colors[(s * POINTS + i) * 8 + c] / 255) ** 2 * ownFactor(behind[(s * POINTS + i) * 4 + 3]) * 255))
+          out.colors[(at * POINTS + i) * 3 + c] = Math.min(255, Math.round((colors[(s * POINTS + i) * 8 + c] / 255) ** 2 * ownFactor(behind[(s * POINTS + i) * 4 + 3]) * hair.cast[c] * 255))
         }
     })
     const tint = tintOf(this.spec)

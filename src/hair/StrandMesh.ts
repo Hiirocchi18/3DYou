@@ -61,6 +61,7 @@ export class StrandMesh {
     moves: uniform(0),
     mean: uniform(0.1),
     hue: uniform(new Vector3(1, 1, 1)),
+    cast: uniform(new Vector3(1, 1, 1)),
     paint: uniform(0),
     color: uniform(new Color()),
     tips: uniform(new Color()),
@@ -225,7 +226,7 @@ export class StrandMesh {
         const raw = textureLoad(maps.colors, ivec2(spot.x.mul(2).add(int(half.mul(2))), row)).toVar()
         const measured = raw.xyz.mul(raw.xyz).toVar()
         // the photo has its own light in its colours; other light finds the hair as it is by itself
-        const plain = measured.mul(exp2(behind.w.mul(255).sub(128).div(32))).toVar()
+        const plain = measured.mul(exp2(behind.w.mul(255).sub(128).div(32))).mul(u.cast).toVar()
         const base = mix(mix(plain, u.hue.mul(dot(plain, vec3(0.2126, 0.7152, 0.0722))), 0.6), measured, light.photo).toVar()
         const lum = dot(base, vec3(0.2126, 0.7152, 0.0722))
         const vary = pow(max(lum.div(u.mean), 0.02), 0.75).clamp(0.25, 3)
@@ -299,6 +300,7 @@ export class StrandMesh {
     u.levels.value.set(hair.levels.head, hair.levels.neck, hair.levels.back)
     u.mean.value = Math.max(0.002, hair.mean)
     u.hue.value.set(...hair.hue)
+    u.cast.value.set(...hair.cast)
     this.count = hair.count
     let sum = 0
     for (let i = 0; i < hair.count; i++) sum += hair.info[i * 4]

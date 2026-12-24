@@ -4,7 +4,7 @@ import { BONE, makeRig, restPose, skinMatrices, solvePose } from '@/body/skeleto
 import { readPack } from '@/core/pack'
 import { qAxis } from '@/core/vec'
 import { HairSim } from '@/hair/sim'
-import { HAIR_BONES, hairLevels, hairWeights } from '@/hair/skin'
+import { HAIR_BONES, hairLevels, hairWeights, poseStrands } from '@/hair/skin'
 import { POINTS } from '@/hair/strands'
 import { decodeClip, sampleClip, type ClipData } from '@/motion/clip'
 import { bed, model, scalp, styleStrands } from './setup'
@@ -113,5 +113,33 @@ describe('hair in motion', () => {
     const skin = skinMatrices(rig, solvePose(rig, pose))
     for (let f = 0; f < 120; f++) hair.update(1 / 60, skin)
     expect(inside(guides, hair.offsets, skin)).toBeLessThan(0.02)
+  })
+
+  it('lies in the pose of the photo where the photo showed it', async () => {
+    const guides = await guidesOf('sleek-long')
+    const hair = new HairSim(guides, levels, bed.field)
+    const pose = restPose(rig)
+    pose.q[BONE.head] = qAxis([0, 0, 1], 0.35)
+    pose.q[BONE.spine_03] = qAxis([1, 0, 0], 0.2)
+    const skin = skinMatrices(rig, solvePose(rig, pose))
+    const seen = poseStrands(levels, guides, POINTS, skin)
+    const furthest = (): number => {
+      const w = [1, 0, 0]
+      let along = 0
+      let far = 0
+      for (let i = 0; i < guides.length / 3; i++) {
+        const p = [0, 1, 2].map((c) => guides[i * 3 + c])
+        along = i % POINTS ? along + Math.hypot(...p.map((v, c) => v - guides[i * 3 - 3 + c])) : 0
+        hairWeights(levels, p[1], along, w)
+        const off = [0, 1, 2].map((r) => hair.offsets[i * 4 + r] - seen[i * 3 + r] + HAIR_BONES.reduce((sum, bone, b) => sum + w[b] * (skin[bone * 16 + r] * p[0] + skin[bone * 16 + 4 + r] * p[1] + skin[bone * 16 + 8 + r] * p[2] + skin[bone * 16 + 12 + r]), 0))
+        far = Math.max(far, Math.hypot(...off))
+      }
+      return far
+    }
+    hair.hold(skin)
+    expect(furthest()).toBeGreaterThan(0.005)
+    hair.know(skin)
+    hair.hold(skin)
+    expect(furthest()).toBeLessThan(0.001)
   })
 })

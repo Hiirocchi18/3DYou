@@ -10,8 +10,9 @@ import type { Vec3 } from '@/core/vec'
 import { type ClothLayer, layOnCloth } from './cloth'
 import { BodyField } from './field'
 import { lightTable } from './openness'
+import { lightAt } from './photoColor'
 import { hash, skullOf } from './scalp'
-import { clearance, hairLevels, type HairLevels } from './skin'
+import { carry, clearance, hairLevels, type HairLevels } from './skin'
 import { coarse, FINE, POINTS, shuffled, strandLength } from './strands'
 
 /** The sliders that change the geometry, each -1 to 1. */
@@ -60,6 +61,8 @@ export interface Groomed {
   tone: Vec3
   /** Usual colour of the hair at brightness 1. */
   hue: Vec3
+  /** Factors that take the colours to that hue in other light than that of the photo. */
+  cast: Vec3
   center: Vec3
   reach: number
 }
@@ -248,6 +251,13 @@ export interface GroomJob {
   cloth?: ClothLayer | null
   /** Direction from the upper back at rest to the camera of the photo, for hair from a photo. */
   sight?: Vec3 | null
+  /** Light of the photo and the bones in its pose. */
+  sun?: Sun | null
+}
+
+export interface Sun {
+  light: Float32Array
+  skin: Float32Array
 }
 
 /** Metres along the strands whose colours are compared with each other. */
@@ -266,28 +276,47 @@ export const ownFactor = (byte: number): number => 2 ** ((byte - 128) / 32)
 /**
  * A photo shows black hair with white highlights and blond hair with black gaps. In other light those would be stains, so
  * every point also gets the factor that takes it to the brightness that is usual at this distance from the roots.
+ *
+ * Returns the usual hue, once as the colours have it and once freed from errors of the measured light: a side without red in its
+ * light makes blond hair copper when it is divided out. Divided by the colour of all light together hair keeps its hue.
  */
-function ownColors(points: Float32Array, colors: Uint8Array, behind: Uint8Array, count: number, photo: boolean): Vec3 {
+function ownColors(points: Float32Array, colors: Uint8Array, behind: Uint8Array, count: number, photo: boolean, before: Uint8Array, sun: Sun | null): { hue: Vec3; cast: Vec3 } {
   const total = count * POINTS
   const light = (i: number) => 0.2126 * (colors[i * 8] / 255) ** 2 + 0.7152 * (colors[i * 8 + 1] / 255) ** 2 + 0.0722 * (colors[i * 8 + 2] / 255) ** 2
   const lists: number[][] = []
   const shares: [number[], number[], number[]] = [[], [], []]
   const lights: number[] = []
+  const even: [number[], number[], number[]] = [[], [], []]
+  const all = sun?.light ?? [1, 1, 1]
   const stride = Math.max(1, Math.floor(total / 40000)) | 1
   for (let i = 0; i < total; i += stride) {
     const l = Math.max(0.001, light(i))
     ;(lists[Math.floor(points[i * 4 + 3] / REACH)] ??= []).push(l)
     lights.push(l)
     for (let c = 0; c < 3; c++) shares[c].push((colors[i * 8 + c] / 255) ** 2 / l)
+    if (!sun) continue
+    const o = i * 4
+    const open = carry(sun.skin, [1, 0, 0], [before[o] - behind[o], before[o + 1] - behind[o + 1] + 5, before[o + 2] - behind[o + 2]])
+    const far = Math.hypot(...open) || 1
+    const lit = lightAt(sun.light, open[0] / far, open[1] / far, open[2] / far)
+    const seen = lit.map((v, c) => (((colors[i * 8 + c] / 255) ** 2) * Math.max(0.05, v)) / Math.max(0.05, all[c]))
+    const sum = Math.max(1e-6, 0.2126 * seen[0] + 0.7152 * seen[1] + 0.0722 * seen[2])
+    for (let c = 0; c < 3; c++) even[c].push(seen[c] / sum)
   }
   const middle = lights.length ? percentile(lights, 0.5) : 0.05
   // light hair in the shade takes the colour of what is around it, while the brightest parts of dark hair mirror the sky
   const blond = smoothstep(0.04, 0.14, middle)
   const sure = middle * 0.6 * blond
   const rich = photo ? lerp(RICH, 1, blond) : 1
-  const hue = shares.map((list) => (list.length ? percentile(list.filter((_, i) => lights[i] >= sure), 0.5) ** rich : 1)) as Vec3
-  const bright = 0.2126 * hue[0] + 0.7152 * hue[1] + 0.0722 * hue[2]
-  for (let c = 0; c < 3; c++) hue[c] /= bright
+  const usualHue = (from: number[][], power: number): Vec3 => {
+    const out = from.map((list) => (list.length ? Math.max(0.01, percentile(list.filter((_, i) => lights[i] >= sure), 0.5)) ** power : 1)) as Vec3
+    const bright = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2]
+    return out.map((v) => v / bright) as Vec3
+  }
+  const had = usualHue(shares, 1)
+  const doubt = blond * (sun ? smoothstep(1.1, 1.2, all[0] / Math.max(0.05, all[1])) : 0)
+  const cast = sun ? (withoutSun(usualHue(even, 1), doubt).map((v, c) => clamp(v / had[c], 0.4, 2.5)) as Vec3) : ([1, 1, 1] as Vec3)
+  const hue = withoutSun(usualHue(sun ? even : shares, rich), doubt)
   let last = 0
   // thin bins at the longest tips follow the hair before them
   const usual = Array.from(lists, (list) => (last = list && (list.length > 60 || !last) ? percentile(list, 0.5 - 0.06 * blond) : last))
@@ -305,7 +334,20 @@ function ownColors(points: Float32Array, colors: Uint8Array, behind: Uint8Array,
     const own = goal + clamp((around[i] - goal) * BROAD + (l - around[i]) * OWN, -0.7, 0.6)
     behind[i * 4 + 3] = clamp(128 + (32 * (own - l)) / Math.LN2, 0, 255)
   }
-  return hue
+  return { hue, cast }
+}
+
+/**
+ * The low sun is warmer than the measured light says, and turns blond hair pink. In such a light (`doubt` 1) light hair between
+ * blond and red counts as blond. Hair that is clearly red stays red.
+ */
+function withoutSun(hue: Vec3, doubt: number): Vec3 {
+  const red = hue[0] / hue[1]
+  const pull = 0.85 * doubt * smoothstep(1.45, 1.8, red) * (1 - smoothstep(2.4, 3, red))
+  if (!pull) return hue
+  const out: Vec3 = [lerp(red, 1.5, pull), 1, lerp(hue[2] / hue[1], 0.52, pull)]
+  const bright = 0.2126 * out[0] + 0.7152 + 0.0722 * out[2]
+  return out.map((v) => v / bright) as Vec3
 }
 
 /** Mean of a value of the points around each point, from a coarse grid. */
@@ -587,7 +629,7 @@ export function groom(model: BodyModel, job: GroomJob): Groomed {
   // the undercoat lies in the shade of the hair and throws none itself
   const thick = every ? strands.radii.map((r, s) => (s % every < every - 1 ? r : 0)) : strands.radii
   const { before, behind } = lightTable(lit, count, thick, field, texels)
-  const hue = ownColors(points, colors, behind, count, job.photo ?? false)
+  const { hue, cast } = ownColors(points, colors, behind, count, job.photo ?? false, before, (job.photo && job.sun) || null)
   // neighbours stay neighbours while volume, curl or the body change, so the search is done once
   const known = plans.get(given)
   const plan = known?.length === job.shape.length ? known : { length: job.shape.length, ...linkGuides(positions, lengths, starts, count, rows, job.moves) }
@@ -605,7 +647,7 @@ export function groom(model: BodyModel, job: GroomJob): Groomed {
     count, every, rows, points, colors, before, behind, info, links, guides, tone, center, roots: strands.roots,
     levels: hairLevels(model, job.to),
     mean: mean / 255 / Math.max(1, count * POINTS),
-    hue,
+    hue, cast,
     reach: count ? Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 : 0.01,
   }
 }

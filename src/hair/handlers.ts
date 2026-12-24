@@ -6,7 +6,7 @@ import { transfer, type CallContext } from '@/core/rpc'
 import { ClothLayer, sameFor } from './cloth'
 import { BodyField } from './field'
 import type { HairPiece } from './fromMesh'
-import { groom, type Groomed, type HairShape } from './groom'
+import { groom, type Groomed, type HairShape, type Sun } from './groom'
 import type { HairKind } from './kind'
 import { loadStyle } from './library'
 import { regrow } from './regrow'
@@ -32,6 +32,7 @@ export interface DressJob {
   cloth?: Float32Array
   /** From where the photo was taken, see `GroomJob`. */
   sight?: Vec3 | null
+  sun?: Sun | null
   /** Nothing but the clothes has changed since the last whole answer. */
   again?: boolean
   /** Share of the strands to work on: fewer give a quick answer while a slider moves. */
@@ -100,7 +101,7 @@ export const hairHandlers = {
     const cloth = job.cloth ? ClothLayer.build(job.cloth, field) : null
     const top = job.layer === 'hair'
     if (top && job.again && laid && sameFor(laid.points, laid.cloth, cloth)) return { hair: null, field: null, cloth: null }
-    const hair = groom(model, { strands, from: source.from, to: job.body, shape: job.shape, field, moves: top, coat: top, photo: !job.style, cloth, sight: job.sight })
+    const hair = groom(model, { strands, from: source.from, to: job.body, shape: job.shape, field, moves: top, coat: top, photo: !job.style, cloth, sight: job.sight, sun: job.sun })
     if (top) laid = job.share < 1 ? null : { cloth, points: somePoints(hair) }
     const { points, colors, before, behind, info, links, guides } = hair
     return transfer({ hair, field: top ? field : null, cloth }, [points, colors, before, behind, info, links, guides].map((a) => a.buffer))

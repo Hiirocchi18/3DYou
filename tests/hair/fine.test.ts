@@ -18,8 +18,8 @@ describe('colours halfway between the points of a strand', () => {
     const fine = refine(hair, new Uint8Array(hair.colors.length).fill(222))
     expect(fine.points).toBe(FINE)
     expect(fine.colors.length).toBe(fine.positions.length)
-    // halfway down the first piece of the second strand
-    expect(fine.positions[(FINE + 1) * 3 + 1]).toBeCloseTo(-0.005, 3)
+    // halfway down the first pieces of the second strand, on a curve that is a little shorter at the root
+    expect(fine.positions[(FINE + 1) * 3 + 1]).toBeCloseTo(-0.0044, 3)
     expect(fine.positions[(FINE + 3) * 3 + 1]).toBeCloseTo(-0.015, 5)
     expect(fine.colors[(FINE + 1) * 3]).toBe(222)
     const back = coarse(fine)

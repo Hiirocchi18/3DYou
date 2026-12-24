@@ -84,6 +84,10 @@ shoulders that stand differently there, and came out beside the photo's hair whe
 - Clothes lift hair towards the camera of the photo (`sightOf`, `pushTowards`), so a thick scarf no longer pushes a lock out of its outline.
 - Behind a shoulder that the avatar lacks hair shows only within 3 cm of the photo's hair, 1 cm above clothes.
 
+- Own hue in studio light (`ownColors`, `cast` in `groom.ts`): it is what the photo shows divided by the colour of all light together, not
+  by that of one direction. A side without red in its measured light had made the blond hair of 402 copper. In a very warm light, hair
+  between blond and red counts as blond (`withoutSun`); clearly red hair stays red. The others keep their hue to a hundredth.
+
 **Left:** 303 has a thin patch on the far side of the head, where the avatar's skull is wider than the hair in the photo and strands
 are cut short (`trim` in `tracer.ts`, `bareFrom` in `finish.ts`). 302 has lost its long loose lock. 401 to 405 were not looked at.
 

@@ -1,0 +1,23 @@
+import { describe, expect, it } from 'vitest'
+import { groom, PLAIN } from '@/hair/groom'
+import { bed, model, scalp, styleStrands } from './setup'
+
+const skin = Float32Array.from({ length: 56 * 16 }, (_, i) => (i % 16 % 5 ? 0 : 1))
+const lightOf = (r: number, g: number, b: number) => Float32Array.from({ length: 27 }, (_, i) => (i < 3 ? [r, g, b][i] * 3.5 : 0))
+
+describe('own hue of photographed hair', () => {
+  it('stays, except that a low sun does not make blond hair pink', async () => {
+    const style = await styleStrands('french-bob')
+    const hueOf = (color: number[], light: Float32Array) => {
+      const strands = { ...style, colors: Uint8Array.from(style.colors, (_, i) => color[i % 3]) }
+      const { hue } = groom(model, { strands, from: scalp.average, to: scalp.average, shape: PLAIN, field: bed.field, moves: false, coat: false, photo: true, sun: { light, skin } })
+      return hue[0] / hue[1]
+    }
+    const pink = [140, 70, 38]
+    expect(hueOf(pink, lightOf(1, 1, 1))).toBeCloseTo(2, 1)
+    expect(hueOf(pink, lightOf(1.25, 1, 1))).toBeLessThan(1.7)
+    // red hair is red in any light
+    const red = [200, 50, 30]
+    expect(hueOf(red, lightOf(1.25, 1, 1))).toBeCloseTo(4, 1)
+  })
+})

@@ -137,6 +137,7 @@ export class HairSim {
       for (let c = 0; c < 3; c++) right[i * 4 + c] = exact[i * 3 + c] - at[c] - offsets[i * 4 + c]
     }
     this.fresh = true
+    this.seen.fill(NaN)
   }
 
   /** Puts the hair back into its groomed shape at the next update. */
