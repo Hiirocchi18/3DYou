@@ -4,6 +4,9 @@
 
 - **Toe and heel** (`fit/shoe.ts`): the upper rises from the sole as steeply as the side view, so no more turned-up lip; the sole stands
   out less. Low heels (`step`): `findStep` in `shoeSeam.ts` looks for the ground between heel and ball a centimetre above the floor.
+- Cuffs reach further up into the trousers, which closed the bare gap at 141.
+- Open: white laces of 141 are a fan without a bow; 145's sole is a dark slab without welt and heel; ends of trousers and boot shafts
+  still show a step (066). 125 (straps) was only checked in the numbers, 000 and 017 only in quick pictures.
 - Thorns in the leather (017) came from folds in the pressed skin; `withoutThorns` in `shoeWrap.ts` ignores what few places ask for.
 - Socks go on by whole pieces of their pattern (`goOn`), not mirrored. Networks take half of a sock for trousers: `giveBack` returns what has
   another colour than they do, so 145 has its bricks and 017 its stripes. Brown leather no longer votes against itself in `readCollar`.

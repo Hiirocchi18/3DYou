@@ -142,10 +142,10 @@ export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, 
     const plain = [usual.front, usual.side, usual.back][i]
     return cut ? Math.min(plain + 0.03, Math.max(plain - 0.025, top)) : plain
   })
-  // the cuff hides the collar and was taken from the trousers with the shoe: it stays a part of the shoe, in its own cloth
+  // the cuff hides the collar and was taken from the trousers with the shoe: it stays a part of the shoe, in its own cloth, and reaches up into the trousers
   if (cuff && seen.flat().some((v) => v.cuff)) {
     const hem = hemOn(seen[1]) ?? hemOn(seen[0]) ?? 0.07
-    return { opening: { front: 0.1, side: 0.092, back: 0.1 }, top, hidden, open, cuff, hem: { front: Math.max(hem, hemOn(seen[0]) ?? 0) + 0.006, side: hem, back: hem + 0.004 } }
+    return { opening: { front: 0.116, side: 0.112, back: 0.12 }, top, hidden, open, cuff, hem: { front: Math.max(hem, hemOn(seen[0]) ?? 0) + 0.006, side: hem, back: hem + 0.004 } }
   }
   const sock = top > SOCK ? sockFrom(seen) : null
   if (sock) {
