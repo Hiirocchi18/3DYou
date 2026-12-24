@@ -253,7 +253,7 @@ const REACH = 0.03
 /** Shares of the contrast of the photo that belong to the hair itself, from strand to strand and across the head. The rest was light. */
 const OWN = 0.7
 const BROAD = 0.1
-/** Strength of the usual hue. The surface of hair mirrors white light, which takes some of the hue away again in the studio. */
+/** Strength of the usual hue of dark hair. Its surface mirrors white light, which takes hue away in the studio; light hair hardly shows that. */
 const RICH = 1.3
 /** Metres over which light changes across the hair. */
 const WIDTH = 0.03
@@ -282,7 +282,8 @@ function ownColors(points: Float32Array, colors: Uint8Array, behind: Uint8Array,
   // light hair in the shade takes the colour of what is around it, while the brightest parts of dark hair mirror the sky
   const blond = smoothstep(0.04, 0.14, middle)
   const sure = middle * 0.6 * blond
-  const hue = shares.map((list) => (list.length ? percentile(list.filter((_, i) => lights[i] >= sure), 0.5) ** (photo ? RICH : 1) : 1)) as Vec3
+  const rich = photo ? lerp(RICH, 1, blond) : 1
+  const hue = shares.map((list) => (list.length ? percentile(list.filter((_, i) => lights[i] >= sure), 0.5) ** rich : 1)) as Vec3
   const bright = 0.2126 * hue[0] + 0.7152 * hue[1] + 0.0722 * hue[2]
   for (let c = 0; c < 3; c++) hue[c] /= bright
   let last = 0
