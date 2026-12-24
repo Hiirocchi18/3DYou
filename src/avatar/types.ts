@@ -197,7 +197,7 @@ export interface Scan {
   notes: ScanNote[]
 }
 
-export type ScanNote = 'feet-hidden' | 'legs-hidden' | 'hands-hidden' | 'face-small' | 'face-hidden' | 'side-view' | 'back-view' | 'low-resolution' | 'hat' | 'mask' | 'close-up-unused'
+export type ScanNote = 'feet-hidden' | 'legs-hidden' | 'hands-hidden' | 'face-small' | 'face-hidden' | 'side-view' | 'back-view' | 'low-resolution' | 'hat' | 'mask' | 'dark-glasses' | 'close-up-unused'
 
 /** What the motion module returns for every frame. */
 export interface Performance {

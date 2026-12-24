@@ -2,6 +2,7 @@
 import type { ScanNote } from '@/avatar/types'
 import type { Quat } from '@/core/vec'
 import { rotate } from '@/core/vec'
+import type { Covers } from '@/photo/covers'
 import type { Reading, View } from '@/photo/types'
 
 /** Pixels from chin to forehead below which a likeness is a matter of luck, and of the whole person. */
@@ -26,7 +27,7 @@ function covered({ classes, crop, size }: View, x: number, y: number, radius: nu
   return { skin: sum.skin / (count || 1), hair: sum.hair / (count || 1), things: sum.things / (count || 1) }
 }
 
-export function remarksOn(reading: Reading, trunkTurn: Quat, closeUp: boolean): ScanNote[] {
+export function remarksOn(reading: Reading, trunkTurn: Quat, closeUp: boolean, covers: Pick<Covers, 'mask' | 'dark'>): ScanNote[] {
   const { pose, face, height, width, head } = reading
   const notes: ScanNote[] = []
   const shown = (id: number) => pose[id].visibility > 0.4 && pose[id].y < height * 0.995 && pose[id].x > 0 && pose[id].x < width
@@ -49,8 +50,8 @@ export function remarksOn(reading: Reading, trunkTurn: Quat, closeUp: boolean): 
     // from chin to forehead, once more as far above it
     const above = covered(head, p[10 * 3] + (p[10 * 3] - p[152 * 3]) * 0.22, p[10 * 3 + 1] + (p[10 * 3 + 1] - p[152 * 3 + 1]) * 0.22, tall * 0.1)
     if (above.things > 0.6) notes.push('hat')
-    const mouth = covered(head, p[13 * 3], p[13 * 3 + 1], tall * 0.1)
-    if (mouth.things > 0.6) notes.push('mask')
+    if (covers.mask) notes.push('mask')
+    if (covers.dark && !closeUp) notes.push('dark-glasses')
   }
   // the reader leaves null behind when it cannot find a face in the second photo
   if (reading.portrait !== undefined && !closeUp) notes.push('close-up-unused')

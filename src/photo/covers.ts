@@ -1,0 +1,124 @@
+/**
+ * What lies over the face in a photo: glasses before the eyes, a mask over mouth and nose. Neither is skin, and what they
+ * hide has to be guessed instead of read. The networks report both as things or clothes, so the landmarks tell which is which.
+ */
+import { components, gaussianBlur, luminance, morph, plane, sampleLinear, samplePlane, type Plane } from '@/core/image'
+import { smoothstep } from '@/core/linalg'
+import type { Expression } from '@/body/BodyModel'
+import type { Detail, FaceResult, View } from './types'
+
+export interface Covers {
+  /** How surely each pixel of the head view shows glasses, and how surely a mask, 0 to 1. Null when there are none. */
+  glasses: Plane | null
+  mask: Plane | null
+  /** The lenses are too dark to see the eyes behind them. */
+  dark: boolean
+}
+
+/** Outer and inner corner of either eye, the right one first. */
+const EYES = [[33, 133], [263, 362]] as const
+/** Middle of the nose between the eyes, and halfway to its tip: a mask ends between them, glasses above. */
+const BRIDGE = 168
+const NOSE = 5
+const [CHIN, MOUTH] = [152, 13]
+/** Skin close below the eyes, that lenses lie over, and skin of the cheeks and the forehead, that stays free. */
+const BEHIND = [230, 231, 450, 451]
+const BESIDE = [50, 280, 205, 425, 151]
+/** Share of the surroundings above an eye that even thin frames cover, and that no face without glasses reaches. */
+const FRAMED = 0.1
+/** Share of the surroundings of the mouth that a mask covers. */
+const MASKED = 0.6
+/** Skin behind lenses darker than this against the skin beside them belongs to eyes that cannot be seen. */
+const DARK = 0.45
+
+const NONE: Covers = { glasses: null, mask: null, dark: false }
+
+/** How much something covers the skin at a pixel, 0 to 1. */
+export type Cover = (x: number, y: number) => number
+
+export function coversOf({ classes, crop, size, image }: View, face: FaceResult | null): Covers {
+  if (!face) return NONE
+  const k = size / (2 * crop.half)
+  const at = (id: number): [number, number] => [(face.points[id * 3] - crop.cx + crop.half) * k, (face.points[id * 3 + 1] - crop.cy + crop.half) * k]
+  const middle = (a: number, b: number) => [0, 1].map((c) => (at(a)[c] + at(b)[c]) / 2) as [number, number]
+  const eyes = EYES.map(([a, b]) => middle(a, b))
+  const [nose, chin] = [at(NOSE), at(CHIN)]
+  const bridge = at(BRIDGE)
+  // a face that looks aside has its eyes close to each other, but not its brow to its chin
+  const tall = Math.hypot(chin[0] - bridge[0], chin[1] - bridge[1])
+  const apart = Math.max(Math.hypot(eyes[0][0] - eyes[1][0], eyes[0][1] - eyes[1][1]), 0.6 * tall)
+  if (!(tall > 4)) return NONE
+  const down = [(chin[0] - bridge[0]) / tall, (chin[1] - bridge[1]) / tall]
+  /** How far down the face a pixel lies: 0 at the bridge of the nose, 1 at the chin. */
+  const depth = (x: number, y: number) => ((x - bridge[0]) * down[0] + (y - bridge[1]) * down[1]) / tall
+  const aside = (x: number, y: number) => Math.abs((x - bridge[0]) * down[1] - (y - bridge[1]) * down[0])
+
+  /** Mean of a plane in a disc, or in the half of it that lies further up the face. */
+  const around = (p: Plane, [x, y]: readonly [number, number], r: number, upper = false) => {
+    let [sum, n] = [0, 0]
+    const least = depth(x, y)
+    for (let j = Math.floor(y - r); j <= y + r; j++)
+      for (let i = Math.floor(x - r); i <= x + r; i++) {
+        if (i < 0 || j < 0 || i >= size || j >= size || Math.hypot(i - x, j - y) > r || (upper && depth(i, j) > least)) continue
+        sum += p.data[j * size + i]
+        n++
+      }
+    return n ? sum / n : 0
+  }
+  /** What the plane shows around the seeds, and all that hangs together with it, inside a part of the face. */
+  const pieces = (from: Plane, inside: (x: number, y: number) => boolean, seeds: readonly (readonly [number, number])[], r: number): Plane | null => {
+    const part = plane(size, size)
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (from.data[y * size + x] > 0.02 && inside(x, y)) part.data[y * size + x] = from.data[y * size + x]
+    const { labels } = components(part, 0.35)
+    const wanted = new Set<number>()
+    for (const [x, y] of seeds) for (let j = Math.floor(y - r); j <= y + r; j++) for (let i = Math.floor(x - r); i <= x + r; i++) if (i >= 0 && j >= 0 && i < size && j < size && part.data[j * size + i] > 0.35) wanted.add(labels[j * size + i])
+    if (!wanted.size) return null
+    // soft edges belong to the piece beside them
+    const near = morph({ width: size, height: size, data: Float32Array.from(labels, (l, i) => (part.data[i] > 0.35 && wanted.has(l) ? 1 : 0)) }, Math.max(2, size / 200))
+    return { width: size, height: size, data: part.data.map((v, i) => v * near.data[i]) }
+  }
+
+  const things = { width: size, height: size, data: classes.other.data.map((v, i) => Math.min(1, v + classes.clothes.data[i])) }
+  const mouth = at(MOUTH)
+  const masked = around(things, mouth, 0.16 * tall) > MASKED && around(things, nose, 0.05 * tall) > 0.3
+  const border = depth(...nose) * 0.6
+  const mask = masked ? pieces(things, (x, y) => depth(x, y) > border && depth(x, y) < 1.25 && aside(x, y) < 1.1 * tall, [mouth, nose], 0.16 * tall) : null
+
+  const free = mask ? { ...classes.other, data: classes.other.data.map((v, i) => v * (1 - Math.min(1, mask.data[i] * 2))) } : classes.other
+  // the upper corners of a mask reach the eyes, but not above them
+  const framed = eyes.map((eye) => around(free, eye, 0.42 * apart, true))
+  const worn = Math.max(...framed) > FRAMED && Math.min(...framed) > FRAMED * 0.3
+  const glasses = worn ? pieces(free, (x, y) => depth(x, y) > -0.55 && depth(x, y) < 0.62 && aside(x, y) < 1.6 * apart, eyes, 0.5 * apart) : null
+
+  let dark = false
+  if (glasses) {
+    const rgb = [0, 0, 0]
+    const light = (ids: number[], free: boolean) => {
+      const list = ids.map(at).filter(([x, y]) => samplePlane(glasses, x, y) > 0.5 !== free && (free ? samplePlane(classes.faceSkin, x, y) > 0.5 : true)).map(([x, y]) => (sampleLinear(image, x, y, rgb), luminance(rgb[0], rgb[1], rgb[2])))
+      return list.length ? list.sort((a, b) => a - b)[list.length >> 1] : null
+    }
+    const [behind, beside] = [light(BEHIND, false), light(BESIDE, true)]
+    dark = behind !== null && beside !== null && behind < DARK * beside
+  }
+  return { glasses, mask, dark }
+}
+
+/** The face as far as it can be seen: what a mask or dark glasses hide is taken to be at rest, whatever the network guesses. */
+export function visibleFace(face: FaceResult, { mask, dark }: Covers): FaceResult {
+  if (!mask && !dark) return face
+  const hidden = (unit: string) => (mask && /^(jaw|mouth|cheek|nose|tongue)/.test(unit)) || (dark && /^eye/.test(unit))
+  return { ...face, expression: Object.fromEntries(Object.entries(face.expression).filter(([unit]) => !hidden(unit))) as Expression }
+}
+
+/** How much something covers each pixel of the detail image, a little beyond the edge of the thing: its shadow and its blur are no skin either. */
+export function coverOn({ glasses, mask }: Covers, { head: { crop, size }, detail }: { head: Pick<View, 'crop' | 'size'>; detail: Omit<Detail, 'image'> }, beyond = 0.012): Cover | null {
+  if (!glasses && !mask) return null
+  const both = plane(size, size)
+  for (let i = 0; i < both.data.length; i++) both.data[i] = smoothstep(0.15, 0.5, Math.max(glasses?.data[i] ?? 0, mask?.data[i] ?? 0))
+  const soft = gaussianBlur(morph(both, size * beyond), size * beyond * 0.4)
+  const k = size / (2 * crop.half)
+  return (x, y) => {
+    const [u, v] = [(x / detail.scale + detail.x - crop.cx + crop.half) * k, (y / detail.scale + detail.y - crop.cy + crop.half) * k]
+    return u < 0 || v < 0 || u > size || v > size ? 0 : samplePlane(soft, u, v)
+  }
+}

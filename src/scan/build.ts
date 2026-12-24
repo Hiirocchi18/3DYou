@@ -41,9 +41,10 @@ import { loose, steadyEars, unfold } from '@/fit/unfold'
 import { readWorn, type Worn } from '@/fit/worn'
 import { strandsFromPhoto } from '@/hair/fromPhoto'
 import { strandLength } from '@/hair/strands'
+import { coverOn, coversOf, visibleFace, type Cover, type Covers } from '@/photo/covers'
 import { pixelsPerMetre } from '@/photo/scale'
 import { readMouth, type MouthLook } from '@/photo/teeth'
-import type { Reading } from '@/photo/types'
+import type { Detail, FaceResult, Reading } from '@/photo/types'
 import { measureBody } from '@/body/measure'
 import type { ScanAnswers } from '.'
 import { MouthOpening } from '@/render/mouthLight'
@@ -95,7 +96,7 @@ interface Body extends Fit {
   residual: Float32Array
 }
 
-type PortraitSkin = SkinPhoto & { share: Float32Array }
+type PortraitSkin = SkinPhoto & { share: Float32Array; covers: Covers }
 
 export class ScanBuilder {
   private body!: Body
@@ -109,6 +110,9 @@ export class ScanBuilder {
   private readonly reading: Reading
   /** What the photo shows between the lips. */
   private readonly mouth: MouthLook | null
+  /** Glasses and a mask over the face, and how much they cover a pixel of the detail image. */
+  private readonly covers: Covers
+  private readonly covered: Cover | null
 
   constructor(
     private readonly assets: BuildAssets,
@@ -119,8 +123,11 @@ export class ScanBuilder {
   ) {
     this.triangles = triangulate(assets.model.quads)
     const { face, detail, portrait } = reading
-    this.reading = { ...reading, face: face && settleLips(face, detail), portrait: portrait && { ...portrait, face: settleLips(portrait.face, portrait.detail) } }
-    this.mouth = this.reading.face && readMouth(this.reading.face, detail)
+    this.covers = coversOf(reading.head, face)
+    this.covered = coverOn(this.covers, reading)
+    const lips = (face: FaceResult, detail: Detail, covers: Covers) => (covers.mask ? visibleFace(face, covers) : settleLips(visibleFace(face, covers), detail))
+    this.reading = { ...reading, face: face && lips(face, detail, this.covers), portrait: portrait && { ...portrait, face: lips(portrait.face, portrait.detail, coversOf(portrait.head, portrait.face)) } }
+    this.mouth = this.covers.mask ? null : this.reading.face && readMouth(this.reading.face, detail)
   }
 
   /** Camera, pose, build, face and the surface of the skin. Returns the tapes with their lengths. */
@@ -262,8 +269,9 @@ export class ScanBuilder {
     report(0.3)
     const surface = new RenderSurface(model.quads, SKIN_VERTS, { bones: model.skinBones, weights: model.skinWeights }, { quads: model.uvQuads, uvs: model.uvs })
     const beard = strands.beard && beardShare(model)
-    const cast = castShadows({ shot, detail, light: light.light, tone, face, points: b.points, triangles: this.triangles, beard })
-    const photoSkin: SkinPhoto = { points: b.points, shot, detail, light: light.light, face, tone, cast, beard }
+    const { covered } = this
+    const cast = castShadows({ shot, detail, light: light.light, tone, face, points: b.points, triangles: this.triangles, beard, covered })
+    const photoSkin: SkinPhoto = { points: b.points, shot, detail, light: light.light, face, tone, cast, beard, covered }
     const near = b.closeUp && this.portraitSkin(b.closeUp, beard)
     const body = bakeSkin({ model, surface, photo: photoSkin, closeUp: near, base, size: SKIN_MAP, shortHair: lengthOf(strands.hair) < CROPPED, behind: behindHairline(b.own.rest, strands.hair) })
     report(0.9)
@@ -291,7 +299,7 @@ export class ScanBuilder {
       garments: this.garments,
       hair: strands.hair,
       beard: strands.beard,
-      notes: remarksOn(reading, turnOf(rig, world, 'spine_03'), !!b.closeUp),
+      notes: remarksOn(reading, turnOf(rig, world, 'spine_03'), !!b.closeUp, this.covers),
     }
   }
 
@@ -299,8 +307,9 @@ export class ScanBuilder {
   private features(shot: Shot, tone: Vec3, browAt: (x: number, y: number) => number, near: PortraitSkin | null, turn: Quat): { gaze: Scan['gaze']; eyes: Scan['eyes']; shade?: Scan['shade']; lips: Vec3 | null; brows: Vec3 | null } {
     const { body: b, light: { light }, reading: { face, detail } } = this
     const { model } = this.assets
-    const colours = face && faceColours(face, detail, shot, light, tone, browAt, this.betweenLips())
-    const closer = near && faceColours(near.face!, near.detail, near.shot, near.light, tone, near.cast.brows, null)
+    const { covers } = this
+    const colours = face && faceColours(face, detail, shot, light, tone, browAt, this.betweenLips(), covers)
+    const closer = near && faceColours(near.face!, near.detail, near.shot, near.light, tone, near.cast.brows, null, near.covers)
     const best = closer && closer.sharpness > (colours?.sharpness ?? 0) ? closer : colours
     const eyes = best?.eyes ?? DEFAULT_EYES
     const known = { eyes, lips: best?.lips ?? null, brows: best?.brows ?? null }
@@ -314,7 +323,7 @@ export class ScanBuilder {
       const at = colours.parts[k]?.at
       if (at) irises.set([at[0] / detail.scale + detail.x, at[1] / detail.scale + detail.y], id * 3)
     }
-    const gaze = fitGaze(irises, b.camera, { l: left.centre, r: right.centre }, left.radius, headTurn)
+    const gaze = covers.dark ? { yaw: 0, pitch: 0 } : fitGaze(irises, b.camera, { l: left.centre, r: right.centre }, left.radius, headTurn)
     const sight = sightOf(gaze, headTurn)
     // the photo shows on large eyes what shape a reflection has, so it belongs to the picture of their light
     const spots = colours.glints.map((spot) => (colours.sharpness < LARGE ? spot : null))
@@ -347,10 +356,12 @@ export class ScanBuilder {
   private portraitSkin({ camera, points, share }: CloseUp, beard: Float32Array | null): PortraitSkin {
     const { triangles } = this
     const { head, detail, face } = this.reading.portrait!
+    const covers = coversOf(head, face)
+    const covered = coverOn(covers, { head, detail })
     const { light, albedo } = lightOn(head, head.matte)
     const [tone] = albedo
     const shot = new Shot(detail, camera, { head, body: head }, points, triangles)
-    return { points, shot, detail, light, face, tone, share, beard, cast: castShadows({ shot, detail, light, tone, face, points, triangles, beard }) }
+    return { points, shot, detail, light, face, tone, share, beard, covers, covered, cast: castShadows({ shot, detail, light, tone, face, points, triangles, beard, covered }) }
   }
 
   /** Pixels of the detail image within 3 cm of a hand. */

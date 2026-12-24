@@ -5,9 +5,10 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 
 **Still gives the avatar away (Dec 24):**
 
-1. *(in work)* All twelve faces looked at once more with the newest code, in both lights.
+1. *(in work)* Glasses. `src/photo/covers.ts` finds glasses and masks; they are left out of the skin. Next: the person's own glasses as a
+   3D object, traced from the photo (`src/scan/glasses.ts`), instead of a face without them.
 2. Hands in pockets (017, 000) lie outside; 145's lower hand belongs under the other arm (`hands.md`).
-3. 014: a mask over the face is taken for skin. The message is there (`remarks.ts`), the mask should not become skin.
+3. Dark brown eyes look light olive in studio light (125, 058, 145, 183).
 4. 303 (half-turned head): the far half of the face is poor.
 5. 141: small red dots on nose and brow, and one half of the beard is thinner than in the photo.
 
@@ -52,3 +53,8 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   flags for Chromium's software adapter. Teeth are set along the camera's line of sight (`tilt` in `src/fit/mouth.ts`): they stand a
   centimetre behind the lips, so a camera below the mouth (161) showed twice as much of them as the photo. Bright red cloth no longer
   turns salmon in studio light: the film curve washes out by perceived brightness instead of the largest channel (`Stage.ts`).
+- Dec 24, 08:52 UTC — All twelve faces looked at in both lights: in the photo's light 174 058 000 207 125 145 183 can hardly be told from
+  their photos. `src/photo/covers.ts` tells from the networks' classes and the landmarks whether glasses or a mask cover the face, and
+  whether the lenses are too dark to see the eyes. Skin, shadows, brows, lips, eyes, gaze and expression leave out what is covered, and
+  there is a message for dark glasses too. Checked on five people with glasses (401 to 405, CC0 photos from freestocks.org and
+  negativespace.co), 014 with a mask and four bare faces: all right. Tests: `tests/photo/covers.test.ts`.

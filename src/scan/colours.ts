@@ -8,6 +8,7 @@ import { BROWS, LIPS } from '@/bake/rings'
 import type { Shot } from '@/bake/shot'
 import { PUPIL } from '@/body/eyes'
 import { OPENINGS } from '@/fit/skin'
+import type { Covers } from '@/photo/covers'
 import type { MouthLook } from '@/photo/teeth'
 import type { Detail, FaceResult } from '@/photo/types'
 import { lightEyes, unmixEye, WHITE, type EyeParts, type Settled } from './unmix'
@@ -107,8 +108,8 @@ export function inMouth(shot: MouthShot | null, lamp: ArrayLike<number>): { mout
   return { mouth: teeth ? against(teeth, usual.teeth) : TEETH, ...(level && { deep: against(dark, usual.flesh).map((v) => clamp(v, 0.65 * level, 1.35 * level)) as Vec3 }) }
 }
 
-/** `tone` is the own colour of the skin. */
-export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light: Float32Array, tone: Vec3, browAt: (x: number, y: number) => number, mouth: MouthShot | null): FaceColours {
+/** `tone` is the own colour of the skin. Nothing is read from eyes behind dark glasses, nor from lips under a mask. */
+export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light: Float32Array, tone: Vec3, browAt: (x: number, y: number) => number, mouth: MouthShot | null, hidden: Pick<Covers, 'mask' | 'dark'> = { mask: null, dark: false }): FaceColours {
   const at = (id: number): [number, number] => [(face.points[id * 3] - detail.x) * detail.scale, (face.points[id * 3 + 1] - detail.y) * detail.scale]
   const each = (ring: Ring, visit: (rgb: Vec3, x: number, y: number) => void) => {
     const xs = ring.map((p) => p[0])
@@ -143,7 +144,7 @@ export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light:
   const areas = places.map((e) => areaOf(e.opening))
   const rgb = [0, 0, 0]
   const looked = places.map((place, k) => {
-    if (areas[k] < 0.5 * Math.max(...areas) || place.radius < BLURRED) return null
+    if (hidden.dark || areas[k] < 0.5 * Math.max(...areas) || place.radius < BLURRED) return null
     // eyes that lie deep in the shade have skin around them that does too
     const around: number[] = []
     const [near, far] = [1.3, 1.8].map((size) => scaled(place.opening, size))
@@ -184,7 +185,7 @@ export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light:
   const lips: Vec3[] = []
   const outer = LIPS.map(at)
   const opened = scaled(OPENINGS[2].map(at), 1.12)
-  each(scaled(outer, 0.92), (rgb, x, y) => {
+  if (!hidden.mask) each(scaled(outer, 0.92), (rgb, x, y) => {
     if (!inside(opened, x, y)) lips.push(own(rgb, x, y))
   })
   const brows: Vec3[] = []

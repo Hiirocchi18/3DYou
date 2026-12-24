@@ -4,6 +4,7 @@
  */
 import { gaussianBlur, luminance, morph, plane, samplePlane, type Plane } from '@/core/image'
 import { clamp, smoothstep } from '@/core/linalg'
+import type { Cover } from '@/photo/covers'
 import type { Detail, FaceResult } from '@/photo/types'
 import { BROWS, fan, OVAL } from './rings'
 import { average } from './texels'
@@ -25,15 +26,15 @@ const THICK = 13
 /** The log of darkness where there is no face. */
 const NIGHT = -6
 
-/** How much a pixel of the detail image shows of a brow, 0 to 1. `unit` is a millimetre in its pixels. */
-export function browsOf(face: FaceResult | null, detail: Detail, unit: number): (x: number, y: number) => number {
+/** How much a pixel of the detail image shows of a brow, 0 to 1. `unit` is a millimetre in its pixels, `covered` tells what glasses hide. */
+export function browsOf(face: FaceResult | null, detail: Detail, unit: number, covered: Cover | null = null): (x: number, y: number) => number {
   if (!face) return () => 0
   const at = (id: number) => [(face.points[id * 3] - detail.x) * detail.scale, (face.points[id * 3 + 1] - detail.y) * detail.scale]
-  const both = BROWS.map((ring) => browOf(ring.map(at), OVAL.map(at), detail.image, unit))
-  return (x, y) => Math.max(both[0](x, y), both[1](x, y))
+  const both = BROWS.map((ring) => browOf(ring.map(at), OVAL.map(at), detail.image, unit, covered))
+  return (x, y) => Math.max(both[0](x, y), both[1](x, y)) * (1 - (covered?.(x, y) ?? 0))
 }
 
-function browOf(ring: number[][], oval: number[][], image: Detail['image'], unit: number): (x: number, y: number) => number {
+function browOf(ring: number[][], oval: number[][], image: Detail['image'], unit: number, covered: Cover | null): (x: number, y: number) => number {
   const step = Math.max(1, unit * 0.35)
   const mm = unit / step
   const margin = (TAIL + SKIN) * unit
@@ -54,7 +55,7 @@ function browOf(ring: number[][], oval: number[][], image: Detail['image'], unit
     for (let x = 0; x < w; x++) {
       const [px, py] = [left + (x + 0.5) * step, top + (y + 0.5) * step]
       const i = y * w + x
-      if (px < 0 || py < 0 || px >= image.width || py >= image.height || !face.data[i]) continue
+      if (px < 0 || py < 0 || px >= image.width || py >= image.height || !face.data[i] || (covered && covered(px, py) > 0.3)) continue
       average(image, px, py, step, rgb)
       level.data[i] = Math.log(luminance(rgb[0], rgb[1], rgb[2]) + 0.004)
       region[i] = core.data[i] || inside(x + 0.5, y + 0.5) ? 2 : 1

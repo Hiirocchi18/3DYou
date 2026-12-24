@@ -20,7 +20,7 @@ const FINE = 1e-6
 const HAIR = 2e-5
 
 const SLOTS: readonly GarmentSlot[] = ['top', 'bottom', 'dress', 'outer', 'shoes', 'socks', 'hat', 'glasses', 'accessory']
-const NOTES: readonly ScanNote[] = ['feet-hidden', 'legs-hidden', 'hands-hidden', 'face-small', 'face-hidden', 'side-view', 'back-view', 'low-resolution', 'hat', 'mask', 'close-up-unused']
+const NOTES: readonly ScanNote[] = ['feet-hidden', 'legs-hidden', 'hands-hidden', 'face-small', 'face-hidden', 'side-view', 'back-view', 'low-resolution', 'hat', 'mask', 'dark-glasses', 'close-up-unused']
 const MOST = { garments: 16, vertices: 400_000, triangles: 800_000, strands: 150_000, points: 64 }
 
 function putStrands(strands: Strands, key: string, arrays: Arrays) {

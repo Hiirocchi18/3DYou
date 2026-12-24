@@ -10,6 +10,7 @@ import { clamp, smoothstep } from '@/core/linalg'
 import { projectPoints, rasterTriangles } from '@/core/raster'
 import type { Vec3 } from '@/core/vec'
 import { OPENINGS } from '@/fit/skin'
+import type { Cover } from '@/photo/covers'
 import type { Detail, FaceResult } from '@/photo/types'
 import { browsOf } from './brows'
 import { least, shade } from './light'
@@ -98,9 +99,11 @@ export interface ShadowInput {
   points: Float32Array
   triangles: ArrayLike<number>
   beard: Float32Array | null
+  /** How much glasses or a mask cover a pixel of the detail image. */
+  covered?: Cover | null
 }
 
-export function castShadows({ shot, detail, light, tone, face, points, triangles, beard }: ShadowInput): CastShadows {
+export function castShadows({ shot, detail, light, tone, face, points, triangles, beard, covered = null }: ShadowInput): CastShadows {
   const { camera, image } = shot
   let depth = 0
   for (let i = 2; i < points.length; i += 3) depth -= (points[i] * 3) / points.length
@@ -126,7 +129,7 @@ export function castShadows({ shot, detail, light, tone, face, points, triangles
       share.fill(0)
       const inside = shot.material(px, py, share)
       if (share[HAIR] > 0.6) hair.data[y * w + x] = 1
-      if (share[SKIN] < 0.5 || share[SKIN] < share[HAIR] + share[CLOTH] + share[OTHER] || inside < 0.3 || !shot.normal(px, py, normal)) continue
+      if (share[SKIN] < 0.5 || share[SKIN] < share[HAIR] + share[CLOTH] + share[OTHER] || inside < 0.3 || (covered && covered(px, py) > 0.3) || !shot.normal(px, py, normal)) continue
       average(image, px, py, step, rgb)
       shade(light, normal[0], normal[1], normal[2], lit)
       const i = y * w + x
@@ -139,7 +142,7 @@ export function castShadows({ shot, detail, light, tone, face, points, triangles
   // brows, lids and beards are dark by themselves, and so are lips, but these are large enough to be compared with the skin
   const drawn = plane(w, h)
   const lips = plane(w, h)
-  const brows = browsOf(face, detail, (0.001 * camera.focal) / depth)
+  const brows = browsOf(face, detail, (0.001 * camera.focal) / depth, covered)
   let step3: Step = [0, 0, 0]
   if (face) {
     const at = (id: number) => [((face.points[id * 3] - detail.x) * detail.scale) / step, ((face.points[id * 3 + 1] - detail.y) * detail.scale) / step]

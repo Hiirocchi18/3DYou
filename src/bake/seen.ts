@@ -6,6 +6,7 @@ import { applyStencil, vertexNormals } from '@/core/mesh'
 import { projectPoints, rasterTriangles } from '@/core/raster'
 import type { Vec3 } from '@/core/vec'
 import { OPENINGS } from '@/fit/skin'
+import type { Cover } from '@/photo/covers'
 import type { Detail, FaceResult } from '@/photo/types'
 import { least, shade } from './light'
 import { pores } from './pores'
@@ -30,6 +31,8 @@ export interface SkinPhoto {
   cast: CastShadows
   /** Where a beard darkens the skin, per skin vertex. */
   beard: Float32Array | null
+  /** How much glasses or a mask cover a pixel of the detail image, 0 to 1. */
+  covered?: Cover | null
 }
 
 export interface SeenSkin {
@@ -100,7 +103,7 @@ function faceParts(face: FaceResult | null, detail: Detail): Uint8Array {
  * Own colour of the lips without light, and where they are in the photo with soft edges. The darker half of their pixels
  * tells it, because the lighter one shines.
  */
-function lipsOf(parts: Uint8Array, { shot, detail, light, cast, tone: skin }: SkinPhoto): { tone: Vec3; share: (x: number, y: number) => number } | null {
+function lipsOf(parts: Uint8Array, { shot, detail, light, cast, tone: skin, covered }: SkinPhoto): { tone: Vec3; share: (x: number, y: number) => number } | null {
   const { width, height } = detail.image
   let [x0, y0, x1, y1] = [width, height, 0, 0]
   for (let i = 0; i < parts.length; i++) {
@@ -116,7 +119,7 @@ function lipsOf(parts: Uint8Array, { shot, detail, light, cast, tone: skin }: Sk
   const step = Math.max(1, Math.round((x1 - x0) / 60))
   for (let y = y0; y <= y1; y += step)
     for (let x = x0; x <= x1; x += step) {
-      if (parts[y * width + x] !== LIP || !shot.normal(x, y, m)) continue
+      if (parts[y * width + x] !== LIP || (covered && covered(x, y) > 0.2) || !shot.normal(x, y, m)) continue
       shot.color(x, y, rgb)
       shade(light, m[0], m[1], m[2], lit)
       for (let k = 0; k < 3; k++) rgb[k] /= Math.max(weakest, lit[k])
@@ -278,7 +281,7 @@ function goOn({ color, lit, trust }: Shown, size: number, steps: number): void {
 }
 
 export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, { scalp, behind: scalpBehind }: Growth): SeenSkin {
-  const { points: base3, shot, detail, light, face, tone, cast, beard } = photo
+  const { points: base3, shot, detail, light, face, tone, cast, beard, covered } = photo
   const points = surface.points(base3)
   const normals = vertexNormals(points, surface.pointTris)
   const { tris, pointTris, uvs } = surface
@@ -344,7 +347,7 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
     const [a, b, c] = [pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2]]
     let w = sight(a, b, c, b0, b1, b2)
     if (w <= 0) return
-    w *= shot.material(at[0], at[1], share)
+    w *= shot.material(at[0], at[1], share) * (covered ? 1 - covered(at[0], at[1]) : 1)
     const onScalp = scalp ? b0 * scalp[a] + b1 * scalp[b] + b2 * scalp[c] : 0
     const pure = shot.pureSkin(at[0], at[1])
     const part = parts[(at[1] | 0) * detail.image.width + (at[0] | 0)]
