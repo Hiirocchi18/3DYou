@@ -27,6 +27,8 @@ const CELL = 0.008
 /** Smallest distance between the legs and the cloth. */
 const ROOM = 0.004
 const TURNS = 72
+/** Length below the seam over which the tube takes the width of the photo, in metres. */
+const BLEND = 0.1
 
 export interface SkirtInput {
   model: BodyModel
@@ -118,7 +120,9 @@ export function fitSkirt(input: SkirtInput): SkirtFit | null {
   }
   const known = sum.map((h, i) => (i < loop.length ? 0 : weight[i] ? h / weight[i] : 0))
   const ease = spreadValues(net, known, weight.map((w, i) => (i < loop.length ? 40 : 6 * w) * net.area[i]), 0.06, 0, 0.004)
-  const eased = start.map((v, i) => v + normals[i] * ease[(i / 3) | 0])
+  // the waist above stays where it is, so the width has to come gently below it, or the cloth folds over the seam
+  const near = ease.map((e, i) => (i < loop.length ? 0 : e * smoothstep(0, BLEND, (Math.floor((i - loop.length) / columns) + 0.6) * CELL)))
+  const eased = start.map((v, i) => v + normals[i] * near[(i / 3) | 0])
   const minimum = (at: Float32Array) => clear(at, points, skin, matrices, loop.length, legs, turnOf, cx, cz)
   const trust: Plane = { ...share, data: share.data.map((s, i) => (worn.carried[i] ? 0 : s * worn.mask.data[i])) }
   const free = net.area.map((a, i) => (i < loop.length ? a * 60 : a * 0.02))
