@@ -36,11 +36,13 @@ export const losesWork = (save: SaveState, fromPhoto: boolean): boolean => (save
 const QUIET = 1800
 /** Pictures for the list of projects are made at most this often. */
 const PICTURE_EVERY = 45_000
+/** Without a graphics card a picture stops the page for seconds. This many times as long passes before the next one. */
+const PICTURE_REST = 60
 
 export class Saver {
   private timer: ReturnType<typeof setTimeout> | undefined
   private running: Promise<boolean> | null = null
-  private picture: { id: string; at: number; blob: Blob | null } | null = null
+  private picture: { id: string; next: number; blob: Blob | null } | null = null
   private readonly stop: (() => void)[] = []
 
   constructor(
@@ -77,9 +79,11 @@ export class Saver {
     const { id, spec, scan, hair } = this.store.getState()
     const old = this.picture
     const session = this.session()
-    if (session && (fresh || old?.id !== id || Date.now() - old.at > PICTURE_EVERY)) {
+    if (session && (fresh || old?.id !== id || Date.now() > old.next)) {
+      const from = Date.now()
       const blob = await session.still({ width: 240, height: 320, exposures: 6 }).catch(() => old?.blob ?? null)
-      this.picture = { id, at: Date.now(), blob }
+      const now = Date.now()
+      this.picture = { id, next: now + Math.max(PICTURE_EVERY, (now - from) * PICTURE_REST), blob }
     }
     return { id, spec, scan, hair: { ...hair }, thumbnail: this.picture?.id === id ? this.picture.blob : null }
   }

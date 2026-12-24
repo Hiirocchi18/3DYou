@@ -5,6 +5,7 @@ import type { Scan } from '@/avatar/types'
 import type { Project } from '@/project'
 import { losesWork, Saver, useSaving } from '@/studio/autosave'
 import { services } from '@/studio/services'
+import type { StudioSession } from '@/studio/session'
 import { useStudio } from '@/studio/state'
 
 /** Stands in for the database that all tabs share. */
@@ -31,10 +32,10 @@ afterEach(() => {
   services.project = project
 })
 
-const open = (id: string, scan: Scan | null = null) => {
+const open = (id: string, scan: Scan | null = null, session: StudioSession | null = null) => {
   const store = createAvatarStore()
   store.getState().load({ id, spec: { ...spec, name: 'Robin' }, home: spec, scan })
-  return { store, saver: new Saver(store, () => null) }
+  return { store, saver: new Saver(store, () => session) }
 }
 const rename = (store: ReturnType<typeof open>['store'], name: string) => store.getState().edit('name', () => ({ name }))
 
@@ -72,6 +73,21 @@ describe('saving by itself', () => {
     expect(kept.size).toBe(2)
     expect(useSaving.getState().save.state).toBe('saved')
     saver.dispose()
+  })
+})
+
+describe('the picture of a project', () => {
+  it('is made rarely where drawing is slow', async () => {
+    for (const [slow, pictures] of [[10, 2], [15_000, 1]]) {
+      const still = vi.fn(() => new Promise((resolve) => setTimeout(() => resolve(new Blob()), slow)))
+      const { store, saver } = open(`p${slow}`, null, { still } as unknown as StudioSession)
+      rename(store, 'One')
+      await vi.advanceTimersByTimeAsync(60_000)
+      rename(store, 'Two')
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(still).toHaveBeenCalledTimes(pictures)
+      saver.dispose()
+    }
   })
 })
 

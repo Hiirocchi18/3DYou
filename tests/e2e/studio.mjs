@@ -1,4 +1,4 @@
-/* global process, URL, window, document, performance, setTimeout, clearTimeout, console */
+/* global process, URL, window, document, performance, setTimeout, console, HTMLCanvasElement, localStorage */
 /**
  * Walks through the built site the way a visitor would. Run after `npm run build`:
  *   node tests/e2e/studio.mjs [folder] [photo]
@@ -47,10 +47,38 @@ const errors = []
 let step = 'start'
 try {
   const context = await browser.newContext({ viewport: { width: 900, height: 620 }, reducedMotion: 'reduce', locale: 'en-GB', acceptDownloads: true })
-  // software drawing needs seconds per picture: a slower clock leaves room for the page itself
+  // Software drawing needs seconds per picture. The next one waits until the last is really done, so that they do
+  // not pile up in front of everything the page asks for, and a breath longer to leave room for the page itself.
   await context.addInitScript(() => {
-    window.requestAnimationFrame = (call) => setTimeout(() => call(performance.now()), 2500)
-    window.cancelAnimationFrame = clearTimeout
+    let drawing = null
+    let fence = null
+    const getContext = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+      const made = getContext.call(this, kind, ...rest)
+      if (kind === 'webgl2' && made) drawing = made
+      return made
+    }
+    const drawn = () => !fence || drawing.isContextLost() || drawing.getSyncParameter(fence, drawing.SYNC_STATUS) === drawing.SIGNALED
+    const waiting = new Set()
+    let last = 0
+    window.requestAnimationFrame = (call) => {
+      const id = ++last
+      waiting.add(id)
+      const next = () => {
+        if (!waiting.has(id)) return
+        if (!drawn()) return void setTimeout(next, 150)
+        waiting.delete(id)
+        call(performance.now())
+        fence = drawing && drawing.fenceSync(drawing.SYNC_GPU_COMMANDS_COMPLETE, 0)
+        drawing?.flush()
+      }
+      setTimeout(next, 500)
+      return id
+    }
+    window.cancelAnimationFrame = (id) => waiting.delete(id)
+    Object.defineProperty(window, 'devicePixelRatio', { get: () => 0.5 })
+    // the small pictures that saving makes hold up everything as well; the photo at the end is saved by itself
+    if (!localStorage.getItem('3dyou-settings')) localStorage.setItem('3dyou-settings', JSON.stringify({ autosave: false }))
   })
   context.on('request', (request) => {
     const url = request.url()
@@ -118,6 +146,10 @@ try {
   await tab('Move')
   await page.getByRole('button', { name: 'Gestures' }).click()
   await page.locator('[data-id="wave"]').click()
+  await page.getByText('Poses', { exact: true }).click()
+  await page.getByRole('group', { name: 'Poses' }).getByRole('button').nth(1).click()
+  await page.getByText('Hands', { exact: true }).first().click()
+  await page.getByRole('group', { name: 'Signals' }).getByRole('button').first().click()
   await tab('Scene')
   await page.getByRole('button', { name: 'Golden evening' }).click()
   await page.waitForFunction(() => /golden evening/i.test(document.querySelector('[aria-roledescription="3D view"]')?.getAttribute('aria-label') ?? ''))
@@ -186,6 +218,7 @@ async function withPhoto({ page, begin, stage }) {
   const { SHOTS } = process.env
   const shot = (name) => SHOTS && page.screenshot({ path: join(SHOTS, `${name}.png`) })
   begin('photo')
+  await page.evaluate(() => localStorage.setItem('3dyou-settings', JSON.stringify({ autosave: true })))
   await page.goto(`${origin}${BASE}?webgl=1`)
   await page.locator('input[type=file]').first().setInputFiles(photo)
   await page.getByLabel('Your height').waitFor()
@@ -198,7 +231,7 @@ async function withPhoto({ page, begin, stage }) {
   for (let before = ''; !(await stage.isVisible()); await page.waitForTimeout(1000)) {
     if (await people.isVisible()) await page.getByRole('button', { name: /^Person 1/ }).last().click()
     assert.equal(await failed.count(), 0, await failed.first().textContent({ timeout: 100 }).catch(() => ''))
-    assert.ok(Date.now() - from < 20 * 60_000, 'Measuring took longer than 20 minutes')
+    assert.ok(Date.now() - from < 30 * 60_000, 'Measuring took longer than 30 minutes')
     const now = (await page.locator('[role=status]').first().textContent({ timeout: 5000 }).catch(() => '')) ?? ''
     if (now !== before) console.log(`  ${Math.round((Date.now() - from) / 1000)} s ${now}`)
     before = now
@@ -207,6 +240,8 @@ async function withPhoto({ page, begin, stage }) {
   await shot('photo-2-studio')
   const label = (await stage.getAttribute('aria-label')) ?? ''
   assert.match(label, /pose of the photo/i)
+  // it took minutes, so it is kept without being asked
+  await page.getByRole('button', { name: /^Saved\./ }).waitFor()
 
   begin('compare')
   await page.getByRole('button', { name: 'Compare with the photo' }).first().click()
