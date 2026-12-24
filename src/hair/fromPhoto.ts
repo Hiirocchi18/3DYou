@@ -20,6 +20,7 @@ import { beardFromPhoto } from './photoBeard'
 import { paintFromPhoto } from './photoColor'
 import { readCut } from './photoCut'
 import { PhotoHead } from './photoHead'
+import { withHairBehind } from './photoReach'
 import { PhotoHair } from './photoView'
 import { coil, lockOf, ropeOf } from './regrow'
 import { random, Scalp, type Random, type Roots } from './scalp'
@@ -50,10 +51,11 @@ export interface Scene {
   grain: number
 }
 
-export function strandsFromPhoto(input: PhotoHairInput, options: PhotoHairOptions = {}): { hair: Strands | null; beard: Strands | null } {
+export function strandsFromPhoto(photo: PhotoHairInput, options: PhotoHairOptions = {}): { hair: Strands | null; beard: Strands | null } {
+  const input = { ...photo, head: withHairBehind(photo, photo.head), body: withHairBehind(photo, photo.body) }
   const scalp = new Scalp(input.model)
   const field = BodyField.build(input.model, input.posed)
-  const views = [new PhotoHair(input.head, 384), new PhotoHair(input.body, 512)]
+  const views = [new PhotoHair(input.head, 384), new PhotoHair(input.body, 512, 0.005)]
   const head = new PhotoHead(input)
   const at = input.posed[881 * 3 + 2]
   const scene: Scene = { input, views, head, field, scalp, grain: -at / views[0].camera.focal }
@@ -110,7 +112,8 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
   hair.positions = restStrands(hairLevels(input.model, input.rest), hair.positions, POINTS, input.matrices)
   despike(hair.positions, POINTS)
   const settled = BodyField.build(input.model, input.rest)
-  for (let i = 0; i < hair.positions.length; i += 3) if ((i / 3) % POINTS) settled.push(hair.positions, i, head.cropped ? 0.0004 : 0.0015)
+  const nape = input.model.joints(input.rest).neck_01[1]
+  for (let i = 0; i < hair.positions.length; i += 3) if ((i / 3) % POINTS) settled[hair.positions[i + 1] < nape ? 'pushBack' : 'push'](hair.positions, i, head.cropped ? 0.0004 : 0.0015)
   return orderStrands(hair, shuffled(count))
 }
 

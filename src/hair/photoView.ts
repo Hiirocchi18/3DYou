@@ -29,6 +29,11 @@ export class PhotoHair {
     return (this.toSkin ??= signedDistance({ ...this.mask, data: this.mask.data.map((m, i) => Math.max(m, 1 - this.bare.data[i])) }))
   }
   private toSkin?: Plane
+  /** Pixels to where the photo shows neither hair nor anything that could hide it, positive inside. */
+  get screen(): Plane {
+    return (this.toScreen ??= signedDistance({ ...this.mask, data: this.mask.data.map((m, i) => (this.front.data[i] > 0 ? 1 : m)) }))
+  }
+  private toScreen?: Plane
   /** Distance along the view axis to whatever is visible, 0 for background. */
   readonly front: Plane
   /** The same for hair only, continued smoothly beyond its edge. */
@@ -44,7 +49,8 @@ export class PhotoHair {
   /** Mean strength of the fine lines, for telling smooth from textured hair. */
   readonly texture: number
 
-  constructor(surface: PhotoSurface, size: number) {
+  /** Patches of hair that are smaller than `speck` times the largest one are left out. */
+  constructor(surface: PhotoSurface, size: number, speck = 0.015) {
     const { view, camera, depth } = surface
     this.source = view
     this.size = size
@@ -72,7 +78,7 @@ export class PhotoHair {
         for (let c = 0; c < 3; c++) linear.data[i * 3 + c] /= weight
         this.front.data[i] = depth.data[Math.min(view.size - 1, Math.floor((y + 0.5) / s)) * view.size + Math.min(view.size - 1, Math.floor((x + 0.5) / s))]
       }
-    this.keepLargeParts()
+    this.keepLargeParts(speck)
     this.edge = signedDistance(this.mask)
     // Edge pixels mix hair with what is behind it, so their colour comes from further inside.
     const sure = plane(size, size)
@@ -152,7 +158,7 @@ export class PhotoHair {
   }
 
   /** Drops specks that are not connected to a sizeable patch of hair. */
-  private keepLargeParts(): void {
+  private keepLargeParts(speck: number): void {
     const { size, mask } = this
     const label = new Int32Array(size * size).fill(-1)
     const areas: number[] = []
@@ -174,7 +180,7 @@ export class PhotoHair {
       }
       areas.push(area)
     }
-    const least = Math.max(20, Math.max(0, ...areas) * 0.015)
+    const least = Math.max(12, Math.max(0, ...areas) * speck)
     for (let i = 0; i < label.length; i++) if (label[i] < 0 ? mask.data[i] < 0.08 : areas[label[i]] < least) mask.data[i] = 0
   }
 

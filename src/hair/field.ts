@@ -113,6 +113,24 @@ export class BodyField {
     return out
   }
 
+  /**
+   * The same for hair that hangs on the back: it moves straight backwards, so that it does not come out beside the body when
+   * the body stands differently.
+   */
+  pushBack(p: Float32Array, i: number, margin: number): void {
+    if (this.at(p[i], p[i + 1], p[i + 2]) >= margin) return
+    this.away(p[i], p[i + 1], p[i + 2], SCRATCH)
+    if (SCRATCH[2] < 0.1) {
+      const z = p[i + 2]
+      for (let k = 0; k < 14; k++) {
+        p[i + 2] -= Math.max(0.001, margin - this.at(p[i], p[i + 1], p[i + 2]))
+        if (this.at(p[i], p[i + 1], p[i + 2]) >= margin && z - p[i + 2] < 0.12) return
+      }
+      p[i + 2] = z
+    }
+    this.push(p, i, margin)
+  }
+
   /** Moves a point out until it is at least `margin` away from the skin. Returns how far it moved. */
   push(p: Float32Array, i: number, margin: number): number {
     let moved = 0

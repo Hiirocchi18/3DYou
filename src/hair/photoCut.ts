@@ -57,10 +57,13 @@ export function readCut(scene: Scene): Cut {
   })
   lows.sort((a, b) => a - b)
   const long = lows.length > 250
-  const lowest = long ? lows[Math.floor(lows.length * 0.03)] : 0
+  // a lock that shows beside the waist is small, but nothing hangs that low by mistake: specks are gone already
+  const lowest = long ? lows[Math.min(8, Math.floor(lows.length * 0.03))] : 0
+  // hair that disappears behind the shoulders and is not seen again ends somewhere on the back
+  const behind = edges > 0 && hidden / edges > 0.35 && lowest > joints.neck_01[1] - 0.12
   return {
     long,
-    end: lowest - (edges && hidden / edges > 0.35 ? 0.05 : 0),
+    end: lowest - (behind ? 0.08 : 0),
     ahead: { left: ahead.left > 0.0012, right: ahead.right > 0.0012 },
     fringe: forehead ? covered / forehead : 0,
     ragged: 0.08,

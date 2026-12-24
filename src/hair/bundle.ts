@@ -52,7 +52,7 @@ export function bundle(guides: Float32Array, triangles: Uint16Array, rope: Rope,
     const path = guides.subarray(g * POINTS * 3, (g + 1) * POINTS * 3)
     // the rope lies on the skin with its side, not with its middle
     const lifted = path.slice()
-    for (let i = 1; i < POINTS; i++) field.push(lifted, i * 3, rope.radius * Math.min(1, i / 3))
+    for (let i = 1; i < POINTS; i++) field[i > 6 ? 'pushBack' : 'push'](lifted, i * 3, rope.radius * Math.min(1, i / 3))
     const size = rope.radius * (0.85 + 0.3 * rand())
     for (let k = 0; k < CORE; k++) {
       const [a, r] = [rand() * 6.28, size * 0.35 * rand()]

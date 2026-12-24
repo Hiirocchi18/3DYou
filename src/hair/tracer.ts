@@ -107,12 +107,15 @@ export class Tracer {
   private readonly scene: Scene
   readonly cut: Cut
   private readonly shoulder: number
+  /** Where hair hangs that lies on the back. */
+  private readonly nape: Vec3
 
   constructor(scene: Scene, cut: Cut) {
     this.scene = scene
     this.cut = cut
     const joints = scene.input.model.joints(scene.input.posed)
     this.shoulder = joints.neck_01[1] + 0.05
+    this.nape = [joints.neck_01[0], joints.neck_01[1], joints.neck_01[2] - 0.075]
   }
 
   /** The view that shows a point best; writes its pixel to px. */
@@ -247,6 +250,15 @@ export class Tracer {
         t[2] += (side && front > 0.1 ? 0.35 : -0.5) * way * (1 - onHead) * over
       }
 
+      // on the way back from a lock beside the waist the roots are up at the nape, not straight above
+      if (way < 0 && cut.long && onHead < 0.5 && p[1] < this.shoulder + 0.05) {
+        const { nape } = this
+        const rise = Math.max(0.05, this.shoulder + 0.09 - p[1])
+        const side = nape[0] + Math.sign(p[0] - nape[0]) * Math.min(0.045, Math.abs(p[0] - nape[0]))
+        t[0] += clamp((side - p[0]) / rise, -1, 1)
+        t[2] += clamp((nape[2] - p[2]) / rise, -1, 1)
+      }
+
       // 2. what the photo shows
       let shown = false
       const seen = this.look(p[0], p[1], p[2])
@@ -256,6 +268,7 @@ export class Tracer {
         const mask = samplePlane(view.mask, u, w)
         const surface = view.nearest(view.front, u, w)
         const covered = surface > 0 && surface < d - 0.008 && mask < 0.4
+        if (way > 0 && cut.long && mask < 0.4 && p[1] < this.shoulder && (covered || surface <= 0)) this.keepBehind(view, u, w, t)
         shown = !covered && mask > 0.5 && d < surface + 0.04
         if (!covered) {
           const depth = samplePlane(view.depth, u, w)
@@ -352,6 +365,22 @@ export class Tracer {
     }
     void inside
     return count
+  }
+
+  /** Hair behind the back does not show beside it unless the photo shows it there, so it turns inwards at the outline. */
+  private keepBehind(view: PhotoHair, u: number, w: number, t: Vec3): void {
+    const { screen } = view
+    const s = 512 / view.size
+    const e = samplePlane(screen, u, w) * s
+    if (e > 4) return
+    const r = 3 / s
+    const gx = samplePlane(screen, u + r, w) - samplePlane(screen, u - r, w)
+    const gy = samplePlane(screen, u, w + r) - samplePlane(screen, u, w - r)
+    const g = Math.hypot(gx, gy) || 1
+    const k = clamp((4 - e) / 3, 0, 1.5)
+    t[0] += (gx / g) * k
+    // it never climbs, it only moves aside
+    t[1] -= Math.max(0, gy / g) * k
   }
 
   private shoulderX(): number {
