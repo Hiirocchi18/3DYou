@@ -241,7 +241,7 @@ export class ScanBuilder {
     const shot = new Shot(reading.detail, b.camera, reading, joined(b.points, posed), joinedTriangles(triangles, shell.triangles, b.points.length / 3))
     const looks = readLook({ shell, unrolled, points: posed, normals: normalsOf(shell, posed), shot, light: light.light.map((v) => v / light.exposure), garments, crop, hands: this.aroundHands(shot), limbs: worn.limbs })
     report(0.6)
-    this.garments = bakeClothes({ shell, unrolled, looks, shot, garments, crop, rest: b.own.rest, body, outer: cloth, pose: (at) => skinPositions(at, shell.bones, shell.weights, b.state.matrices), light: light.light.map((v) => v / light.exposure), shoes: b.feet && !b.feet.bare ? { fit: b.feet, rig: b.state.rig, matrices: b.state.matrices, rest: b.own.rest, model, skinVertices: SKIN_VERTS, points: b.points, triangles } : null }).map((g) => underLight(g, light.exposure))
+    this.garments = bakeClothes({ shell, unrolled, looks, shot, garments, crop, rest: b.own.rest, skin: triangles, body, outer: cloth, pose: (at) => skinPositions(at, shell.bones, shell.weights, b.state.matrices), light: light.light.map((v) => v / light.exposure), shoes: b.feet && !b.feet.bare ? { fit: b.feet, rig: b.state.rig, matrices: b.state.matrices, rest: b.own.rest, model, skinVertices: SKIN_VERTS, points: b.points, triangles } : null }).map((g) => underLight(g, light.exposure))
     report(1)
   }
 

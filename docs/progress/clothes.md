@@ -12,9 +12,12 @@ Bags leave no trace on the cloth they hung over, and a skirt goes on below them 
 below shirts, tops have whole straps, but only if the photo shows some (`straps.ts`). Cuffs, stripes at hems and collars run all around, and on the
 other limb too (`bands.ts`). Badges and tears at one side do not run around the back (`withoutMarks` in `back.ts`).
 
-**In the middle of:** looking at all twelve again, then the numbers against the photo, poses and dressing up.
+Shirts and jackets span the hollow of the seat, and no cloth lies inside the skin any more (`hang.ts`): narrow straps used to vanish in the
+collarbones. Cloth of the photo that belongs to no garment goes to the one beside it (`adopt` in `look.ts`).
 
-**Still gives the avatar away:** left flap of 145, marks at the fly of 017, small notches at cuffs and collars.
+**In the middle of:** poses in the browser (first round of six people looked good), then dressing up and speed.
+
+**Still gives the avatar away:** pale patches of 145 where the arms hid the jacket, marks at the fly of 017, small notches at cuffs and collars.
 
 **Good to know**
 

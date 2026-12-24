@@ -11,6 +11,7 @@ import { backOf, bareArms, closeBoots, emptyBack, openArms, usualTones, withoutC
 import { runBands } from './bands'
 import { levelHem, seamOf } from './borders'
 import { borrow, cutsOf, seatOf } from './cuts'
+import { hang } from './hang'
 import type { Look } from './look'
 import { compose, emptyFill, type Fill } from './quilt'
 import { sew } from './sew'
@@ -35,6 +36,8 @@ export interface ClothesBake {
   crop: Crop
   /** Base vertices at rest, with everything the controls cannot express. */
   rest: Float32Array
+  /** The triangles of the skin. */
+  skin: Uint32Array
   /** One point per point of the shell at rest: the smooth body, and the cloth around it. */
   body: Float32Array
   outer: Float32Array
@@ -89,7 +92,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   backs[SEAT] = seat.back
   fills[SEAT] = seat.fill
   borrow(looks, backs, fills)
-  const folded = closed({ ...input, outer: slim(input, backs, tights, bare) }, backs, fills)
+  const folded = hang(input, closed({ ...input, outer: slim(input, backs, tights, bare) }, backs, fills), backs, fills, tops)
   const points = shoe < 0 ? folded : shoesOn(input, folded)
   const cuts = garments.map((g, index) => cutsOf(index, g, garments, backs, fills, unrolled, looks, input.shell.crotch))
   const { shoes, light } = input

@@ -279,6 +279,7 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
   const size = garments[0]?.share.width ?? 1
   const toView = (shot.image.width && size / (2 * crop.half)) || 1
   const first = new Uint8Array(cells)
+  const orphan = new Uint8Array(cells)
   for (let i = 0; i < cells; i++) {
     if (triangle[i] < 0) continue
     const [px, py, pz] = [place[i * 3], place[i * 3 + 1], place[i * 3 + 2]]
@@ -321,6 +322,7 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
       continue
     }
     first[i] = 1
+    if (out.label[i] < 0 && share[CLOTH] > 0.8) orphan[i] = 1
     if (out.label[i] >= 0) {
       const { data } = garments[out.label[i]].share
       const here = Math.min(data[j], data[Math.max(0, j - 2)], data[Math.min(data.length - 1, j + 2)], data[Math.max(0, j - 2 * size)], data[Math.min(data.length - 1, j + 2 * size)])
@@ -350,6 +352,7 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
     }
     out.lab.set(linearToLab(out.own[i * 3], out.own[i * 3 + 1], out.own[i * 3 + 2]), i * 3)
   }
+  adopt(orphan, out.label, columns)
   // a calm edge: cells that stand alone or in thin strips are not worth copying
   const cover = Float32Array.from(triangle, (t) => (t >= 0 ? 1 : 0))
   const near = blur(Float32Array.from(first), columns, rows, 4)
@@ -363,6 +366,37 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
   const beside = blur(border, columns, rows, 3)
   for (let i = 0; i < cells; i++) if (beside[i] < 1e-4) out.mixed[i] = 0
   return out
+}
+
+/** Cells below this number are noise at a border, not a piece of cloth. */
+const PIECE = 40
+
+/**
+ * Nothing that the photo shows as cloth may be missing: pieces that belong to no garment go to the one beside them with
+ * the longest common border. Changes `label`.
+ */
+export function adopt(orphan: Uint8Array, label: Int8Array, W: number): void {
+  const seen = new Uint8Array(orphan.length)
+  for (let start = 0; start < orphan.length; start++) {
+    if (!orphan[start] || seen[start]) continue
+    const piece = [start]
+    seen[start] = 1
+    const beside = new Map<number, number>()
+    for (let q = 0; q < piece.length; q++) {
+      const c = piece[q] % W
+      const row = piece[q] - c
+      for (const j of [row + ((c + 1) % W), row + ((c + W - 1) % W), piece[q] - W, piece[q] + W]) {
+        if (j < 0 || j >= orphan.length) continue
+        if (orphan[j] && !seen[j]) {
+          seen[j] = 1
+          piece.push(j)
+        } else if (label[j] >= 0) beside.set(label[j], (beside.get(label[j]) ?? 0) + 1)
+      }
+    }
+    if (piece.length < PIECE || !beside.size) continue
+    const [garment] = [...beside].reduce((a, b) => (b[1] > a[1] ? b : a))
+    for (const i of piece) label[i] = garment
+  }
 }
 
 const clip = (v: number) => Math.min(1.2, Math.max(-1.2, v))
