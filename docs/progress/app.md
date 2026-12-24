@@ -28,6 +28,8 @@ Start page, measuring, studio, dialogs, saving, export, and the build.
 - "As it is" under Finish is the avatar as it came from the photo, and is marked as chosen at the start.
 - Pictures are never taken in the middle of a blink.
 - Seen with a real scan: every look, make-up, skin, eye and light control changes the picture, and undo works.
+- The built app walked with a real photo (161): start, questions, waiting, finished avatar in 6 minutes on a busy machine without a graphics card. No crash, no request to another address.
+- All nine export formats made from a dressed avatar (jacket, sunglasses) and read back with other programs: skeleton, weights, 52 expressions, 5 movements, textures, glasses and hair are in the GLB; the STL is closed and 18 cm tall.
 
 ## In the middle of
 

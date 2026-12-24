@@ -201,9 +201,9 @@
 }
 
 /* the ways to start stand below each other here and need the height */
-@media (max-width: 1000px) {
+@media (max-width: 1100px) {
   .print {
-    font-size: 36px;
+    font-size: 4vw;
   }
 }
 
