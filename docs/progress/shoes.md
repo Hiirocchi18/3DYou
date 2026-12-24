@@ -26,7 +26,7 @@ was taken for the shoe (141) closes the collar at its usual height.
 
 Tights end inside the boot (000), and the shaft of the clothes layer comes in to the boot at the ankle (066, `shoeShaft.ts`).
 
-**In the middle of:** small flecks of skin at the edge of the sole of 066; first look at whole scans in the renderer.
+**In the middle of:** a run with feet cut off and one with bare feet; first look at whole scans in the renderer.
 
 **What the next person must know**
 
@@ -37,7 +37,7 @@ Tights end inside the boot (000), and the shaft of the clothes layer comes in to
 
 **Still gives the avatar away (Dec 24):**
 
-1. 066: flecks of skin along the edge of the sole.
+1. (done) 066: flecks of skin along the edge of the sole: skin is pressed inside the wall of the sole as well.
 2. Feet that are cut off in the photo, and bare feet: a test run is ready but was not made.
 3. 141: shoes look a little short, white sole slightly pink in photo light.
 4. 145: toe less pointed than in the photo; the socks (clothes layer) are smeared.

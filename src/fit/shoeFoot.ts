@@ -52,6 +52,8 @@ export function shodFeet(model: Pick<BodyModel, 'skinBones' | 'skinWeights' | 't
     }
     squeeze(points, thick, walls)
     unfold(points, free, facesAmong(model.tights, mine))
+    // only clothes need an even surface, skin has to stay inside
+    squeeze(points, mine.map((v) => (v < skinVertices ? LEATHER - 0.002 : -1)), shape.sheets.filter((s) => s.id !== 'block'))
     for (let i = 0; i < points.length; i += 3) points.set(fromShoe(last.form, [points[i], points[i + 1], points[i + 2]]), i)
     unpose(points, bones, weights, last.matrices).forEach((x, i) => {
       const at = mine[(i / 3) | 0] * 3 + (i % 3)
