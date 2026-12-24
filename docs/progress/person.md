@@ -76,3 +76,7 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   grey-brown. Now the arch is a natural parabola (`arch` in `tools/lib/teeth.ts`), and each row is one solid piece of a natural size right
   behind the lips (`src/render/Teeth.ts`, `teethOf` in `src/body/mouth.ts`). They do not come through the skin in eleven strong expressions
   of five bodies and four scans (`tools/lab/teethpoke.ts`). Heels: shoes with heels raise the feet in every pose (`src/fit/shoeStance.ts`).
+- Dec 24, 13:36 UTC — Eyes in studio light. The shade of the lids was twice as deep as measured on photos, so brown irises were worked out
+  far too light (161 orange). `UPPER_SHADE`/`LOWER_SHADE` in `src/body/eyes.ts` follow the measured profile now, dark eyes know their usual
+  brown (`src/scan/colours.ts`), and very dark skin gets no grey irises. Measured after a new eye fit of 14 people: 161 and 145 as in the
+  photo, whites right everywhere. `tools/lab/eyeall.sh`, `irisp.ts` and `pictures/eyemeasure.py` repeat this.

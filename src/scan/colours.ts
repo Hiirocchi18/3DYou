@@ -13,8 +13,18 @@ import type { MouthLook } from '@/photo/teeth'
 import type { Detail, FaceResult } from '@/photo/types'
 import { lightEyes, unmixEye, WHITE, type EyeParts, type Settled } from './unmix'
 
-/** Eyes that are too small in the photo get a middle brown. */
-const IRIS: Vec3 = [0.105, 0.047, 0.02]
+/** Eyes that are too small in the photo get a middle brown, or a dark one if the brows are black or the skin is dark. */
+const IRIS: Vec3 = [0.095, 0.042, 0.018]
+const DARK_IRIS: Vec3 = [0.034, 0.0155, 0.0085]
+const BLACK_BROWS = [0.09, 0.03]
+const DARK_SKIN = [0.24, 0.1]
+/** Brightness of most brown eyes, and how much of it is taken for one that is only a few pixels wide. */
+const BROWN = 0.036
+const USUAL = 0.45
+/** Blur mixes white into a dark iris, and there is always something that shines on it, so it is darker than it looks by this much. */
+const DARKER = 0.72
+/** The white of a small eye is mixed with skin, whose hue is not that of the light. An iris takes this share of it. */
+const TINTED = { brown: 0.25, light: 0.8 }
 /** Radius of an iris in pixels below which its colour is a guess, and from which it is certain. */
 const BLURRED = 1.6
 const SHARP = 3.6
@@ -81,14 +91,18 @@ function between(colours: Vec3[], from: number, to: number): Vec3 | null {
 function natural([red, green, blue]: Vec3, cool: number, radius: number): Vec3 {
   const g = Math.max(1e-4, green)
   const trust = lerp(0.35, 1, smoothstep(3, 10, radius))
-  const warmth = lerp(clamp(red / g, 1.65, 2.4), lerp(0.84, clamp(red / g, 0.58, 1.1), trust), cool)
-  const depth = lerp(clamp(blue / g, 0.28, 0.5), lerp(1.08, clamp(blue / g, 0.55, 1.4), trust), cool)
-  const level = clamp(luminance(red, green, blue), lerp(0.014, 0.06, cool), lerp(0.085, 0.13, cool))
+  const warmth = lerp(clamp(red / g, 1.8, 2.6), lerp(0.84, clamp(red / g, 0.58, 1.1), trust), cool)
+  const depth = lerp(clamp(blue / g, 0.3, 0.58), lerp(1.08, clamp(blue / g, 0.55, 1.4), trust), cool)
+  const seen = luminance(red, green, blue)
+  const usual = Math.max(1e-4, seen) * (BROWN / Math.max(1e-4, seen)) ** (USUAL * (1 - smoothstep(3, 10, radius)) * (1 - cool))
+  const level = clamp(usual, lerp(0.01, 0.06, cool), lerp(0.08, 0.13, cool))
   const k = level / luminance(warmth, 1, depth)
   return [warmth * k, k, depth * k]
 }
 
 const mix = (a: Vec3, b: Vec3, t: number) => a.map((v, c) => v + (b[c] - v) * t) as Vec3
+/** The same in steps that look even, so that little of something light does not make a dark colour light. */
+const blend = (a: Vec3, b: Vec3, t: number) => a.map((v, c) => v * (b[c] / v) ** t) as Vec3
 
 /** What the photo shows between the lips, and the colours that teeth and tongue would have there in white light. */
 export interface MouthShot {
@@ -161,20 +175,28 @@ export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light:
   const radius = Math.max(...places.map((e) => e.radius))
   const known = smoothstep(BLURRED, SHARP, radius)
   // how much of the light gets to an eye; the skin around tints it, but part of that hue is only mixed in by the blur
-  const lightOn = (white: Vec3) => lamp.map((l, c) => {
+  const lightOn = (white: Vec3, tinted: number) => lamp.map((l, c) => {
     const level = clamp(luminance(...white) / luminance(...(lamp.map((v, i) => v * WHITE[i]) as Vec3)), 0.03, 1.1)
     const hue = white[c] / (l * WHITE[c]) / Math.max(1e-4, luminance(...(white.map((v, i) => v / (lamp[i] * WHITE[i])) as Vec3)))
-    return lerp(OPEN[c], level * clamp(hue, 0.6, 1.6) ** 0.8, known)
+    return lerp(OPEN[c], level * clamp(hue, 0.6, 1.6) ** tinted, known)
   }) as Vec3
   const both = mean(seen.map((e) => e.white), usual)
-  const onBoth = lightOn(both)
+  const onBoth = lightOn(both, TINTED.light)
   // the nose can keep the light from one of them, if they are large enough to see the difference
-  const onEyes = [1, 0].map((k) => (looked[k] ? lightOn(mix(both, looked[k].white, smoothstep(1.2 * BLURRED, 1.5 * SHARP, places[k].radius))) : onBoth)) as [Vec3, Vec3]
-  // both eyes tell together whether they are dark, and only then what shines on them
-  const cool = total ? lightEyes(mean(seen.map((e) => e.iris), IRIS), both) : 0
+  const onEyes = [1, 0].map((k) => (looked[k] ? lightOn(mix(both, looked[k].white, smoothstep(1.2 * BLURRED, 1.5 * SHARP, places[k].radius)), TINTED.light) : onBoth)) as [Vec3, Vec3]
+  // both eyes tell together whether they are dark, and only then what shines on them; dark eyes that mirror the sky look
+  // grey, and with dark skin they hardly ever are
+  const dusky = smoothstep(DARK_SKIN[0], DARK_SKIN[1], luminance(...tone))
+  const cool = total ? lightEyes(mean(seen.map((e) => e.iris), IRIS), both) * (1 - 0.95 * dusky) : 0
   const settled = looked.map((e) => e?.settle(1 - cool) ?? null)
   const glints = [1, 0].map((k) => (settled[k] && places[k].radius > 1.3 * BLURRED ? settled[k].glint : undefined)) as FaceColours['glints']
-  const iris = mix(IRIS, natural(mean(settled.flatMap((e) => (e ? [e.iris] : [])), times(IRIS, 1)).map((v, c) => v / (lamp[c] * onBoth[c])) as Vec3, cool, radius), known)
+  const brows: Vec3[] = []
+  for (const ring of BROWS) each(scaled(ring.map(at), 2), (rgb, x, y) => browAt(x, y) > 0.7 && brows.push(own(rgb, x, y)))
+  const brow = between(brows, 0.05, 0.55)
+  const black = Math.max(brow ? smoothstep(BLACK_BROWS[0], BLACK_BROWS[1], luminance(...brow)) : 0.5, dusky)
+  const onIris = lightOn(both, lerp(TINTED.brown, TINTED.light, cool))
+  const shown = mean(settled.flatMap((e) => (e ? [e.iris] : [])), times(IRIS, 1)).map((v, c) => (v * lerp(DARKER, 1, cool)) / (lamp[c] * onIris[c])) as Vec3
+  const iris = blend(blend(IRIS, DARK_IRIS, black), natural(shown, cool, radius), known)
   const rim = iris.map((v) => Math.max(0.002, v * 0.45)) as Vec3
   // both pupils are always equally wide
   const pupil = total ? seen.reduce((sum, e) => sum + e.weight * e.aperture, 0) / total : PUPIL
@@ -188,8 +210,6 @@ export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light:
   if (!hidden.mask) each(scaled(outer, 0.92), (rgb, x, y) => {
     if (!inside(opened, x, y)) lips.push(own(rgb, x, y))
   })
-  const brows: Vec3[] = []
-  for (const ring of BROWS) each(scaled(ring.map(at), 2), (rgb, x, y) => browAt(x, y) > 0.7 && brows.push(own(rgb, x, y)))
 
   return { eyes: { iris, rim, white: [...WHITE], lashes, pupil }, shade: { eyes: onEyes, ...inMouth(mouth, lamp) }, glints, parts: [looked[1], looked[0]], lips: between(lips, 0.2, 0.8), brows: between(brows, 0.02, 0.3), sharpness: radius }
 }

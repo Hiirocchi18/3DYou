@@ -1,7 +1,7 @@
 /**
  * Runs the product's scan builder on stored readings: NAME=mine t40.ts keys... writes mine_<key>.bin (scan and marks)
  * and mine_<key>.pack (what the viewer page opens). NAME defaults to "scan". The body fit is kept in fit_<key>.bin
- * and only repeated with FRESH=1.
+ * and only repeated with FRESH=1. FIT=mine_ keeps it in mine_fit_<key>.bin, so that nobody else is disturbed.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { deserialize, serialize } from 'node:v8'
@@ -22,7 +22,7 @@ for (const key of process.argv.slice(2)) {
   const t = [performance.now()], lap = (n: string) => { t.push(performance.now()); console.log(key, n, ((t.at(-1)! - t.at(-2)!) / 1000).toFixed(1), 's') }
   const b = new ScanBuilder({ model, suit: { pieces: suit.arrays.suitPiece as any, layout: { uv: suit.arrays.suitUv as any, corners: suit.arrays.suitCorners as any } }, skins, loadSkin: async (f) => raw(f.match(/skin-\d+/)![0]) }, reading, { height: null, frame: null })
   // the fit takes longest and rarely changes: FRESH=1 repeats it
-  const file = `${S}/lab/fit_${key}.bin`, own = (b as any).fit.bind(b)
+  const file = `${S}/lab/${process.env.FIT ?? ''}fit_${key}.bin`, own = (b as any).fit.bind(b)
   ;(b as any).fit = () => { if (process.env.FRESH !== '1' && existsSync(file)) return deserialize(readFileSync(file)); const f = own(); writeFileSync(file, serialize(f)); return f }
   const marks = marksOf(reading); lap('marks')
   const tapes = b.shape(marks.tapes); lap('shape')

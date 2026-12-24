@@ -48,8 +48,8 @@ export interface Eye {
 }
 
 /** Millimetres below the edge of the upper lid, with its lashes, or above that of the lower one, and the share of light that is missing there. */
-const UPPER_SHADE = [[0, 0.95], [0.5, 0.82], [1.3, 0.62], [3, 0.37], [5, 0.17], [7.5, 0]] as const
-const LOWER_SHADE = [[0, 0.5], [0.5, 0.3], [1.3, 0.14], [3, 0]] as const
+const UPPER_SHADE = [[0, 0.92], [0.5, 0.72], [1.3, 0.47], [3, 0.25], [5, 0.1], [7.5, 0]] as const
+const LOWER_SHADE = [[0, 0.4], [0.5, 0.2], [1.3, 0.08], [3, 0]] as const
 
 function read(table: readonly (readonly [number, number])[], x: number): number {
   let i = 1

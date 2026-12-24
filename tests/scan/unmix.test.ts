@@ -30,7 +30,7 @@ function photograph(radius: number, blur: number, { lamp, pupil = 0.36, iris = P
     if (Math.abs(x - cx) < 2.3 * radius && below > -1 && below < 0.4) return PARTS.lashes
     if (below < 0 || over < 0) return PARTS.skin
     const d = Math.hypot(x - cx, y - cy) / radius
-    const light = (1 - 0.88 * Math.exp(-below / 2.4)) * (1 - 0.45 * Math.exp(-over / 0.8))
+    const light = (1 - 0.85 * Math.exp(-below / 1.7)) * (1 - 0.35 * Math.exp(-over / 0.6))
     const shine = lamp && Math.hypot((x - cx) / radius - lamp.at[0], (y - cy) / radius - lamp.at[1]) < lamp.radius ? lamp.colour : [0, 0, 0]
     return (d < pupil ? PARTS.pupil : d < 1 ? iris : PARTS.white).map((v, c) => v * light + shine[c]) as Vec3
   }
