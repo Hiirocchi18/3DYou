@@ -20,7 +20,15 @@ carries it as `spare` until `firstOutfit` puts it on. `spare` is not saved with 
 
 **Hands behind a hat** (501): `src/fit/hatArms.ts` turns forearms away from the camera when the hat hides their hands.
 
-**In the middle of:** pictures of 501, 503, 502, 505 with all this; people without a hat once more.
+**Seen in pictures (19:12 UTC):** 506, 501 and 503 look like their own hats from all sides, in both lights. 502 gets a dark beanie of the wardrobe.
+None of the 19 people without a hat gets one.
+
+**Left**
+
+- `spare` belongs into `Scan` and `project/scan.ts`: when a project is opened again and set back to the photo, a hat of the wardrobe is missing.
+- 505 and 502 are far off as persons (pose and outline are wrong), whatever they wear. A new reading of 505 with the larger head view was not tried.
+- Fingers of 501 came through the brim a little; the forearm now lies 7 cm further back, not yet seen in a picture.
+- A white ribbon on a dark hat is dark in studio light (`sun` in `paint`).
 
 **Good to know**
 
