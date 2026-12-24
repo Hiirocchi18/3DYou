@@ -27,7 +27,8 @@
   width: min(calc(85vw - 430px), 900px);
   color: #fff;
   font-family: var(--font-display);
-  font-size: clamp(44px, calc((85vw - 440px) / 6.7), 128px);
+  /* as large as four lines above the text below may be, on wide and on low screens */
+  font-size: clamp(40px, min(calc((85vw - 440px) / 6.7), calc(18.6vh - 62px)), 128px);
   font-weight: 860;
   font-stretch: 118%;
   letter-spacing: -0.015em;
@@ -199,11 +200,19 @@
   text-wrap: balance;
 }
 
+/* the ways to start stand below each other here and need the height */
+@media (max-width: 1000px) {
+  .print {
+    font-size: 36px;
+  }
+}
+
 @media (max-width: 860px) {
   .print {
     top: 80px;
     width: calc(100vw - 40px);
     font-size: clamp(36px, 11.6vw, 84px);
+    line-height: 0.94;
   }
   .content {
     grid-template-columns: minmax(0, 460px);

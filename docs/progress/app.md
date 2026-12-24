@@ -25,6 +25,9 @@ Start page, measuring, studio, dialogs, saving, export, and the build.
 
 - The height that was typed goes along when another photo is chosen because the first one did not work.
 - Opening another project from the studio saves the open avatar first, or says that it is not saved.
+- "As it is" under Finish is the avatar as it came from the photo, and is marked as chosen at the start.
+- Pictures are never taken in the middle of a blink.
+- Seen with a real scan: every look, make-up, skin, eye and light control changes the picture, and undo works.
 
 ## In the middle of
 
