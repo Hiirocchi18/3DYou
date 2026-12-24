@@ -189,8 +189,9 @@ function overClothes({ views, input }: Scene, { positions, lock }: Growth): void
   }
 }
 
-/** Layers of hair that let no light through. */
+/** Layers of hair that let no light through, and how far behind the outside of the hair they may lie. */
 const FULL = 4.5
+const DEEP = 0.022
 
 /** Closes places where the photo shows hair and light would still fall through: strands beside them get neighbours. */
 function thicken(scene: Scene, growth: Growth, most: number, rand: Random): void {
@@ -211,7 +212,7 @@ function thicken(scene: Scene, growth: Growth, most: number, rand: Random): void
         const d = view.project(way[a], way[a + 1], way[a + 2], px)
         const [ax, ay] = px
         view.project(way[a - 3], way[a - 2], way[a - 1], px)
-        if (!view.covers(ax, ay, 1) || !view.covers(px[0], px[1], 1) || d > samplePlane(view.depth, ax, ay) + 0.05) continue
+        if (!view.covers(ax, ay, 1) || !view.covers(px[0], px[1], 1) || d > samplePlane(view.depth, ax, ay) + DEEP) continue
         const m = Math.max(1, Math.ceil(Math.hypot(px[0] - ax, px[1] - ay)))
         const wide = (2 * radii[s] * camera.focal * Math.min(1, ((POINTS - i) / POINTS) * 3)) / d
         for (let e = 0; e < m; e++) {
@@ -247,7 +248,7 @@ function thicken(scene: Scene, growth: Growth, most: number, rand: Random): void
       for (let i = 2; i < POINTS - 1; i++) {
         const d = view.project(way[i * 3], way[i * 3 + 1], way[i * 3 + 2], px)
         const j = Math.floor(px[1]) * size + Math.floor(px[0])
-        if (!view.covers(px[0], px[1], 1) || mask.data[j] < 0.7 || edge.data[j] < 1.5 || d > view.depth.data[j] + 0.03) continue
+        if (!view.covers(px[0], px[1], 1) || mask.data[j] < 0.7 || edge.data[j] < 1.5 || d > view.depth.data[j] + DEEP) continue
         sum += clamp(FULL / Math.max(0.1, cover[j]), 1, 2.4)
         seen++
       }

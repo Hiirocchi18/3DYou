@@ -16,14 +16,17 @@ Strands keep their width until the last centimetres and tufts close to a point, 
 In other light broad shade of the photo is taken out of the hair's own colour and streaks stay (`ownColors` in `groom.ts`);
 light hair passes light on into its depth (`HairMaterial.ts`). 125 and 000 are even now in studio light.
 
-**In the middle of:** dark holes in the hair left of 066's face, then dots around the outlines (174, 207).
+Between two locks the inside of the hair gets the light of the side it is seen from (`StrandMesh.ts`), and only strands near
+the outside count as cover (`DEEP` in `finish.ts`): the dark holes of 066 and the dots of 207 are gone.
+
+**In the middle of:** all twelve people again in both lights, with numbers.
 
 **Still gives the avatar away (Dec 24):**
 
 1. 174, 058: strands reach the gap below the arm, but the clothes of the avatar are about a centimetre wider there than in the
    photo and hide them. The outline of the clothes seems to include the hair (not our part).
 2. Skin below thin parts of a beard is blotchy in studio light (`src/bake/even.ts`, the lead works on it).
-3. 066: dark holes behind the front lock. 174, 207: light shines through near the outline as dots.
+3. 174: a few dots near the outline on one side.
 4. Numbers for photo light, regrown kinds and 302/303 are not checked yet.
 5. Hair stands on the clothes of the scan even when another outfit is worn: the view is not told what is worn.
 

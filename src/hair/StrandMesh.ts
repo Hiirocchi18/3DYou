@@ -4,7 +4,7 @@
  * and upper back, moved by its three guides and turned towards the camera.
  */
 import { BufferAttribute, Color, DataTexture, FloatType, InstancedBufferGeometry, Matrix4, Mesh, RGBAFormat, Sphere, UnsignedByteType, Vector2, Vector3, type Camera, type Node, type PerspectiveCamera, type Renderer } from 'three/webgpu'
-import { attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cross, dot, float, floor, Fn, fract, instanceIndex, int, exp2, ivec2, length, max, min, mix, modelWorldMatrix, normalize, pow, screenCoordinate, screenSize, select, sin, smoothstep, textureLoad, uniform, varyingProperty, vec2, vec3, vec4 } from 'three/tsl'
+import { attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cross, dot, float, floor, Fn, fract, instanceIndex, int, exp2, ivec2, length, max, min, mix, modelWorldMatrix, normalize, positionViewDirection, pow, screenCoordinate, screenSize, select, sin, smoothstep, textureLoad, uniform, varyingProperty, vec2, vec3, vec4 } from 'three/tsl'
 import { grain } from '@/render/grain'
 import type { LightUniforms } from '@/render/lightUniforms'
 import { GUIDES, PER_ROW, type Groomed } from './groom'
@@ -217,7 +217,10 @@ export class StrandMesh {
     const dice = fract(sin(dot(screenCoordinate.xy.add(vec2(grain.mul(5.31), grain.mul(3.17))), vec2(12.9898, 78.233)).add(vBehind.w.mul(37.7))).mul(43758.5453))
     material.maskNode = vCover.greaterThan(dice)
     material.maskShadowNode = float(1).greaterThan(0)
-    material.normalNode = normalize(vOut)
+    // between two locks the inside of the hair behind them shows. It gets the light of the side it is seen from
+    const outward = normalize(vOut).toVar()
+    const seen = normalize(outward.sub(positionViewDirection.mul(min(dot(outward, positionViewDirection), 0).mul(1.6))))
+    material.normalNode = seen
     const toRest = (d: Node<'vec3'>) => {
       // light is looked up as if the head were at rest
       const world = vec4(d, 0).mul(cameraViewMatrix).xyz
@@ -225,7 +228,7 @@ export class StrandMesh {
     }
     material.fibre = {
       tangent: vTangent,
-      out: vOut,
+      out: seen,
       open: (direction) => {
         const d = toRest(direction).toVar()
         const w = d.mul(d)
