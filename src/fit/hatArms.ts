@@ -10,6 +10,9 @@ import type { Hat } from '@/photo/hat'
 import type { Reading } from '@/photo/types'
 import { project } from './human'
 
+/** Metres that the hand moves further back than the mirror image, so that its fingers do not come through the brim. */
+const ROOM = 0.07
+
 const within = (bone: number, top: number): boolean => bone === top || (PARENT[bone] >= 0 && within(PARENT[bone], top))
 
 /** Turns forearms whose hands are lost behind the hat away from the camera, which stands at the origin. Changes `world` in place. */
@@ -31,7 +34,7 @@ export function armsBehindHat(world: WorldPose, camera: PhotoCamera, hat: Hat, h
     const away = unit(from)
     const deep = dot(fore, away)
     if (deep >= 0) continue
-    const turned = sub(fore, mul(away, 2 * deep))
+    const turned = mul(unit(sub(fore, mul(away, 2 * deep - ROOM))), len(fore))
     const axis = cross(fore, turned)
     if (len(axis) < 1e-9) continue
     const turn = qFromVector(mul(unit(axis), Math.atan2(len(axis), dot(fore, turned))))

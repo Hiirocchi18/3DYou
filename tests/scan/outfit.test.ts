@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GarmentSlot, ScanGarment, ScanNote } from '@/avatar/types'
+import { wear } from '@/avatar/spec'
 import { firstOutfit } from '@/scan/outfit'
 import { RECIPE } from '@/wardrobe/recipes'
 
@@ -21,5 +22,10 @@ describe('the first outfit', () => {
     expect(outfit([piece('dress', 18)], ['legs-hidden'])).toHaveLength(2)
     expect(outfit([piece('bottom', 18), piece('shoes', 10)], ['feet-hidden'])).toEqual(['photo:shoes', 'photo:bottom'])
     expect(outfit([piece('bottom', 18)], ['feet-hidden'])).toHaveLength(2)
+  })
+
+  it('takes a hat that could not be copied from the wardrobe', () => {
+    const hat = wear('beanie', { colors: { main: '#101820' } })
+    expect(firstOutfit({ garments: [piece('top', 20)], notes: [], spare: [hat] }).at(-1)).toEqual(hat)
   })
 })

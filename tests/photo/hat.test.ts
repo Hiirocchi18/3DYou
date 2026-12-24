@@ -70,4 +70,13 @@ describe('hats in the photo', () => {
     expect(wide.half).toBeLessThan(180)
     expect(withRoom(square, matte(0), body).half).toBeCloseTo(190)
   })
+
+  it('knows that something is worn on a head whose outline or pose is wrong', () => {
+    // a head that seems to lie on its side, with a dark cap that the network calls background
+    const lying = pose.map((p, i) => (i === 9 || i === 10 ? { ...p, x: 162, y: 128 } : { ...p, x: 128 }))
+    const hat = findHat(head('background', 116), null, lying)
+    expect(hat?.rough).toBe(true)
+    expect(hat!.mask.data[85 * SIZE + 128]).toBeGreaterThan(0.9)
+    expect(findHat(head('hair', 116), null, lying)).toBeNull()
+  })
 })

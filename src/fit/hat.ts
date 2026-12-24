@@ -529,15 +529,19 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
         const r = Math.hypot(q[0] - cx, q[1] - cy)
         const b = Math.round((((Math.atan2(cy - q[1], q[0] - cx) / (2 * Math.PI)) * BINS + BINS) % BINS)) % BINS
         // only the part of the rim that makes the outline
-        if (r < now[b] * 0.985 || outline.ends[b] !== 1) continue
+        if (r < now[b] * 0.985) continue
+        // a shoulder that hides the end of the brim is where the brim ends at the latest
+        if (outline.ends[b] !== 1 && !(outline.ends[b] === 2 && r > outline.reach[b])) continue
         point(spotAt(i, 0.8, 0), 1, q)
         const slope = (r - Math.hypot(q[0] - cx, q[1] - cy)) / (0.2 * width * stretch[i])
         if (slope < 0.25 * pixel) continue
         want[i] = clamp((outline.reach[b] - r) / slope / width, -0.3, 0.3)
         weight[i] = 1
       }
-      const step = around(want, weight, 3, 0, 0.3)
+      const step = around(want, weight, 4, 0, 0.3)
       for (let i = 0; i < AROUND; i++) stretch[i] = clamp(stretch[i] + 0.8 * step[i], 0.4, 1.9)
+      // where the outline begins and ends the rim would get a corner
+      stretch.set(around(stretch, new Float32Array(AROUND).fill(1), 2.5, 0, 0))
     }
     return (['over', 'under'] as const).map((part) => {
       const positions = new Float32Array(BRIM_ROWS * (AROUND + 1) * 3)
@@ -569,7 +573,7 @@ export function fitHat(head: HatHead, sight: HatSight): HatShape | null {
       const base = (a: number, e: number, dir: Vec3) => {
         const wall = skull(along(frame, a, x[EDGE] + 0.12)) * Math.cos(x[EDGE] + 0.12) + gap
         const [c, s] = [Math.cos(e) / wall, Math.max(0, Math.sin(e)) / x[HEIGHT]]
-        return Math.max(skull(dir) + gap * 0.7, Math.min((c ** hard + s ** hard) ** (-1 / hard), 0.24))
+        return Math.max(skull(dir) + gap * (kind === 'brim' ? 1.4 : 0.7), Math.min((c ** hard + s ** hard) ** (-1 / hard), 0.24))
       }
       const wide = kind === 'brim'
         ? (a: number) => Math.max(0.01, x[WIDE] + x[W1] * Math.cos(a) + x[W2] * Math.sin(a))

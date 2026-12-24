@@ -22,7 +22,10 @@ const SHADE = 0.013
 /** Width of a rib and height of a stitch of knitwear, in metres, and how far a place that nobody saw takes the shade of one that was seen. */
 const [RIB, STITCH, NEIGHBOUR] = [0.0052, 0.0034, 0.012]
 /** The lowest part of a hat lies in the shade of its own edge, up to this height in metres. */
-const EDGE_SHADE = [0.01, 0.024]
+const EDGE_SHADE = [0.014, 0.03]
+const RIM = 0.004
+/** Logarithm of the brightness against that of the hat from which on something is not a part of its brim. */
+const STRANGE = 1.5
 /** Least part of a sheet that has to be seen to tell what it looks like. */
 const SEEN = 0.04
 
@@ -149,13 +152,15 @@ export function bakeHat(input: HatBake): ScanGarment | null {
         if (px < 1 || py < 1 || px >= camera.width - 1 || py >= camera.height - 1) continue
         const front = depth.data[(py | 0) * camera.width + (px | 0)]
         if (front > 0 && -at[2] - 1 / front > 0.004) continue
+        // the very rim of a brim is thinner than the outline is exact
+        if (sheet.part !== 'crown' && along[rows - 1] - along[j] < RIM) continue
         const weight = smoothstep(0.5, 0.95, inside(px, py)) * smoothstep(0.1, 0.3, facing)
         if (weight < 0.05) continue
         color(px, py, rgb)
         lamp(n, lit)
         const k = y * WIDE + x
         for (let c = 0; c < 3; c++) look[k * 3 + c] = Math.max(0.0005, rgb[c]) / lit[c]
-        sure[k] = kind === 'brim' ? weight : weight * smoothstep(0.25, 0.5, facing)
+        sure[k] = sheet.part !== 'crown' ? weight : weight * smoothstep(0.25, 0.5, facing)
         faint[k] = weight
         sum += weight
       }
@@ -168,8 +173,11 @@ export function bakeHat(input: HatBake): ScanGarment | null {
   const known = pictures.filter((p) => p.share >= SEEN)
   const usual = middleOf(best)
   for (const p of known) {
-    if (kind !== 'brim' && p.sheet.part === 'crown') weave(p, usual, texel, kind)
-    else complete(p)
+    if (p.sheet.part === 'crown') weave(p, usual, texel, kind)
+    else {
+      dropStrangers(p, usual)
+      complete(p)
+    }
   }
   const total2 = pictures.reduce((sum, p) => sum + p.height + GUTTER, 0)
   const tallest = Math.ceil(total2 / 4) * 4
@@ -180,7 +188,7 @@ export function bakeHat(input: HatBake): ScanGarment | null {
     tops.push(from)
     // a face that nobody saw looks like the other one of the same brim, or else like the best known part
     const source = known.includes(p) ? p : (known.find((o) => o !== p && o.sheet.part !== 'crown' && p.sheet.part !== 'crown') ?? best)
-    paint(p, source, usual, texel, maps, from)
+    paint(p, source, usual, texel, maps, from, kind)
     from += p.height + GUTTER
   }
 
@@ -246,7 +254,7 @@ function nearestTo([x, y, z]: Vec3, rest: ArrayLike<number>, scalp: ArrayLike<nu
  * Soft hats are of one cloth. Where the photo shows it well it stays; from there on the same colour goes around the head in
  * ribs and stitches as strong as those in the photo, because a narrow strip that is mirrored again and again looks like marble.
  */
-function weave({ look, sure, faint, height, sheet }: Picture, usual: Vec3, texel: number, kind: 'knit' | 'cap'): void {
+function weave({ look, sure, faint, height, sheet }: Picture, usual: Vec3, texel: number, kind: HatShape['kind']): void {
   const target = usual.map((v) => Math.log(v + EPS))
   const image = floatImage(WIDE, height, 3)
   for (let i = 0; i < look.length; i++) image.data[i] = Math.log(look[i] + EPS)
@@ -264,7 +272,10 @@ function weave({ look, sure, faint, height, sheet }: Picture, usual: Vec3, texel
     sum += (logs[1][i] - tones[1][i]) ** 2
     n++
   }
-  const strength = clamp(n > 200 ? Math.sqrt(sum / n) * 1.3 : 0.12, 0.07, 0.2) * (kind === 'knit' ? 1 : 0.4)
+  const strength = clamp(n > 200 ? Math.sqrt(sum / n) * 1.3 : 0.12, 0.07, 0.2) * { knit: 1, cap: 0.4, brim: 0 }[kind]
+  const targets = Array.from({ length: height }, () => target as Vec3)
+  // a ribbon goes on around a stiff hat
+  if (kind === 'brim') ringTones(tones, known, height, target as Vec3, targets)
   const ribs = Math.round((WIDE * texel) / RIB)
   const girth = ringLength(sheet, sheet.rows - 1 >> 1)
   for (let y = 0; y < height; y++) {
@@ -279,11 +290,43 @@ function weave({ look, sure, faint, height, sheet }: Picture, usual: Vec3, texel
       const pattern = (0.75 * Math.cos(side * Math.PI) + 0.65 * Math.cos(row * 2 * Math.PI) * (1 - side * 0.5) - 0.1) * strength * wide
       const share = smoothstep(0.08, 0.55, beside[i])
       for (let c = 0; c < 3; c++) {
-        const tone = lerp(target[c], tones[c][i], share)
+        const tone = lerp(targets[y][c], tones[c][i], share)
         look[i * 3 + c] = Math.max(0.0005, Math.exp(tone + lerp(pattern, logs[c][i] - tones[c][i], known[i])) - EPS)
       }
     }
   }
+}
+
+/** Forgets small places far darker or lighter than the rest of a brim: hair, hands or the wall behind it, seen past its edge. */
+function dropStrangers({ look, sure }: Picture, usual: Vec3): void {
+  const level = Math.log(luminance(...usual) + EPS)
+  const list: number[] = []
+  let all = 0
+  for (let i = 0; i < sure.length; i++) {
+    if (sure[i] <= 0) continue
+    all++
+    if (Math.abs(Math.log(luminance(look[i * 3], look[i * 3 + 1], look[i * 3 + 2]) + EPS) - level) > STRANGE) list.push(i)
+  }
+  if (list.length > all * 0.1) return
+  // their soft borders go with them
+  for (const i of list) for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) if (i + y * WIDE + x >= 0 && i + y * WIDE + x < sure.length) sure[i + y * WIDE + x] = 0
+}
+
+/** The usual colour of every ring that is seen well; the others take that of the nearest one. */
+function ringTones(tones: Float32Array[], known: Float32Array, height: number, usual: Vec3, out: Vec3[]): void {
+  const seen: number[] = []
+  for (let y = 0; y < height; y++) {
+    const list: number[] = []
+    for (let x = 0; x < WIDE; x += 2) if (known[y * WIDE + x] > 0.8) list.push(y * WIDE + x)
+    if (list.length < WIDE * 0.05) continue
+    seen.push(y)
+    out[y] = tones.map((t) => list.map((i) => t[i]).sort((a, b) => a - b)[list.length >> 1]) as Vec3
+    // a ring in the sun is no lighter felt
+    const sun = Math.max(0, out[y].reduce((sum, v, c) => sum + v - usual[c], 0) / 3)
+    out[y] = out[y].map((v) => v - sun) as Vec3
+  }
+  if (!seen.length) return
+  for (let y = 0; y < height; y++) out[y] = out[seen[lowerBound(seen, y)]]
 }
 
 /** Fills in what the photo does not show. */
@@ -412,8 +455,8 @@ function around(values: Float32Array, height: number, sigma: number): Float32Arr
   return out
 }
 
-/** Writes own colour, relief and light of one part into the maps of the hat. */
-function paint(p: Picture, source: Picture, usual: Vec3, texel: number, maps: Record<'color' | 'normal' | 'light', { data: Uint8ClampedArray }>, top: number): void {
+/** Writes own colour, relief and light of one part into the maps of the hat. Dark places of knitwear are shade: near black, cameras lose the hue. */
+function paint(p: Picture, source: Picture, usual: Vec3, texel: number, maps: Record<'color' | 'normal' | 'light', { data: Uint8ClampedArray }>, top: number, kind: HatShape['kind']): void {
   const { height, sure } = p
   const same = p === source
   const span = Math.max(1, 2 * (source.height - 1))
@@ -431,15 +474,21 @@ function paint(p: Picture, source: Picture, usual: Vec3, texel: number, maps: Re
   const soft = logs.map((l) => around(l, height, sigma))
   const target = usual.map((v) => Math.log(v + EPS))
   const own = logs.map((l) => new Float32Array(l.length))
+  // prints and bands are believed only where they are seen well
+  const clear = same && p.sheet.part === 'crown' ? around(sure, height, 0.003 / texel) : null
   for (let i = 0; i < own[0].length; i++) {
     const up = p.sheet.along[0] + Math.floor(i / WIDE) * texel
     const off = target.map((t, c) => soft[c][i] - t)
     const level = (off[0] + off[1] + off[2]) / 3
     const hue = Math.max(...off.map((v) => Math.abs(v - level)))
     // a band or a print of another colour is no shade
-    const plain = (1 - smoothstep(0.35, 0.7, hue)) * (1 - smoothstep(1.6, 2.6, Math.abs(level)))
-    const low = level < 0 && p.sheet.part === 'crown' ? 1 - smoothstep(EDGE_SHADE[0], EDGE_SHADE[1], up) : 0
-    const shade = Math.max(0.88 * plain, low)
+    const doubt = clear ? 1 - smoothstep(0.4, 0.8, clear[i]) : 0
+    const plain = Math.max(doubt, (1 - smoothstep(0.45, 0.9, hue)) * (1 - smoothstep(2.2, 3.2, Math.abs(level))))
+    const dark = kind === 'knit' ? smoothstep(-0.25, -0.7, level) : 0
+    // sun on felt is brighter against its shade than any ribbon that is common on hats
+    const sun = kind === 'brim' && p.sheet.part === 'crown' ? smoothstep(0.3, 0.9, level) : 0
+    const low = level < 0 && p.sheet.part === 'crown' ? Math.max(dark, 1 - smoothstep(EDGE_SHADE[0], EDGE_SHADE[1], up)) : 0
+    const shade = Math.max(0.88 * plain, low, sun)
     for (let c = 0; c < 3; c++) own[c][i] = clamp(logs[c][i] - shade * off[c], Math.log(0.008), Math.log(0.86))
   }
   // threads and ribs stand up where they are lighter

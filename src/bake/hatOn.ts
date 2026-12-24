@@ -65,7 +65,7 @@ export function garmentOfHat(place: HatPlace, shape: HatShape, { shot, detail, l
   return bakeHat({
     shape, rest, scalp, matrix: m, camera: shot.camera,
     color: (x, y, out) => shot.color(x, y, out),
-    inside: hatCover(hat, detail, -1.4),
+    inside: hatCover(hat, detail, -2.2),
     lamp: ([x, y, z], out) => {
       shade(light, m[0] * x + m[4] * y + m[8] * z, m[1] * x + m[5] * y + m[9] * z, m[2] * x + m[6] * y + m[10] * z, out)
       for (let c = 0; c < 3; c++) out[c] = Math.max(weakest, out[c])
