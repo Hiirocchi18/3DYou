@@ -32,6 +32,8 @@ export interface SurfaceMaps {
   normal: Rgba | null
   /** Green: roughness. Blue: occlusion. On skin all four say what the photo's own light does there. */
   extra: Rgba | null
+  /** Clothes of a photo: what its light did at each place beyond the smooth light, per channel, see src/bake/lit.ts. */
+  light?: Rgba | null
 }
 
 export type GarmentSlot = 'top' | 'bottom' | 'dress' | 'outer' | 'shoes' | 'socks' | 'hat' | 'glasses' | 'accessory'

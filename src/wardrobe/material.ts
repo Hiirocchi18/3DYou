@@ -5,7 +5,7 @@
 import { Color, DataTexture, DoubleSide, FloatType, FrontSide, LinearFilter, LinearMipmapLinearFilter, MeshPhysicalNodeMaterial, NearestFilter, RepeatWrapping, RGBAFormat, SRGBColorSpace, UnsignedByteType, type Node } from 'three/webgpu'
 import { float, frontFacing, ivec2, max, mix, mx_noise_float, normalMap, oneMinus, saturate, smoothstep, texture, textureLoad, uniform, uv, varying, vec2, vec3, vertexIndex } from 'three/tsl'
 import type { GarmentPart } from '@/avatar/types'
-import { MOST_LIGHT, type LitMaps } from '@/bake/lit'
+import { MOST_LIGHT } from '@/bake/lit'
 import type { Rgba } from '@/core/image'
 import { isCloth, metresPerUv, type ClothMesh } from './cloth-mesh'
 import { isPrinted, printMask } from './prints'
@@ -132,9 +132,8 @@ export function garmentMaterial(part: GarmentPart, around?: Surroundings): MeshP
       rough = rough.mul(mix(float(0.7), float(1.15), extra.g))
       open = open.mul(extra.b)
     }
-    const { light } = maps as LitMaps
-    if (light && around) {
-      const root = texture(picture(light, false), flipped).rgb
+    if (maps.light && around) {
+      const root = texture(picture(maps.light, false), flipped).rgb
       glow = mix(vec3(1), root.mul(root).mul(MOST_LIGHT), around.photo)
     }
   }

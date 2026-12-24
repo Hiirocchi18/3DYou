@@ -9,7 +9,7 @@ export function picture(width: number, height: number, alpha = false): Rgba {
   for (let i = 0; i < width * height; i++) data.set([(i * 7) & 255, (i >> 3) & 255, (i * i) & 255, alpha ? (i * 13) & 255 : 255], i * 4)
   return { width, height, data }
 }
-const maps = (size: number, alpha = false): SurfaceMaps => ({ color: picture(size, size, alpha), normal: picture(size, size), extra: picture(size / 2, size / 2) })
+const maps = (size: number, alpha = false): SurfaceMaps => ({ color: picture(size, size, alpha), normal: picture(size, size), extra: picture(size / 2, size / 2), ...(alpha && { light: picture(size / 4, size / 4) }) })
 
 export function strands(count = 40, points = 24): Strands {
   const n = count * points

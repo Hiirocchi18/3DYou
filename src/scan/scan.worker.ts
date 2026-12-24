@@ -41,7 +41,7 @@ function buffers(scan: Scan): ArrayBuffer[] {
   const maps = [scan.body, ...scan.garments.map((g) => g.maps)]
   const arrays = [
     scan.photo.data, scan.residual, ...buffersOf(scan.hair), ...buffersOf(scan.beard),
-    ...maps.flatMap((m) => [m.color, m.normal, m.extra].flatMap((image) => (image ? [image.data] : []))),
+    ...maps.flatMap((m) => [m.color, m.normal, m.extra, m.light].flatMap((image) => (image ? [image.data] : []))),
     ...scan.garments.flatMap((g) => [g.bindIds, g.bindWeights, g.offsets, g.uvs, g.indices, g.bones, g.weights]),
   ]
   return [...new Set(arrays.map((a) => a.buffer as ArrayBuffer))]

@@ -1,11 +1,7 @@
-/** The map of a garment that holds what the photo's light did to it. Shared by the bake and the shader. */
-import type { SurfaceMaps } from '@/avatar/types'
-import type { Rgba } from '@/core/image'
-
-/** Maps of a photo garment. `light`: factor on the photo's light per channel, as square roots, 255 for `MOST_LIGHT`. */
-export interface LitMaps extends SurfaceMaps {
-  light?: Rgba | null
-}
+/**
+ * How `SurfaceMaps.light` holds what the photo's light did to clothes: a factor per channel as a square root, 255 for
+ * `MOST_LIGHT`. Shared by the bake and the shader.
+ */
 
 /** Largest factor that the map holds. */
 export const MOST_LIGHT = 8

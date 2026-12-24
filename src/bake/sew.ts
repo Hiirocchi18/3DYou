@@ -1,5 +1,5 @@
 /** Turns the cells of a garment into a mesh with its own texture. */
-import type { ScanGarment } from '@/avatar/types'
+import type { ScanGarment, SurfaceMaps } from '@/avatar/types'
 import { linearToSrgb, rgba } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
 import { vertexNormals } from '@/core/mesh'
@@ -10,7 +10,6 @@ import type { Back } from './back'
 import type { ClothesBake } from './clothes'
 import type { Cut } from './cuts'
 import { lightMap } from './glow'
-import type { LitMaps } from './lit'
 import type { Look } from './look'
 import { reliefMap } from './relief'
 import { between, pick, type Sample } from './sample'
@@ -148,7 +147,7 @@ export function sew(input: ClothesBake, garment: FoundGarment, cuts: Cut[], back
 
   const relief = reliefMap(input, cuts, mine, triangles, uv, points, normals, Math.ceil(width / 2), Math.ceil(height / 2), owner)
 
-  const maps: LitMaps = { color, normal: relief, extra: null, light: lightMap(input, garments.indexOf(garment), mine, triangles, uv, width, height) }
+  const maps: SurfaceMaps = { color, normal: relief, extra: null, light: lightMap(input, garments.indexOf(garment), mine, triangles, uv, width, height) }
 
   // leave out what is transparent all over
   const kept: number[] = []

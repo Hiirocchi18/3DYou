@@ -62,6 +62,7 @@ async function putMaps(maps: SurfaceMaps, key: string, arrays: Arrays, raw?: boo
     color: await putPicture(maps.color, `${key}.color`, 'photo', arrays, raw),
     normal: maps.normal && (await putPicture(maps.normal, `${key}.normal`, 'fine', arrays, raw)),
     extra: maps.extra && (await putPicture(maps.extra, `${key}.extra`, 'fine', arrays, raw)),
+    ...(maps.light && { light: await putPicture(maps.light, `${key}.light`, 'fine', arrays, raw) }),
   }
   return out
 }
@@ -72,6 +73,7 @@ async function getMaps(info: unknown, key: string, arrays: Packed, budget: Pixel
     color: await getPicture(from.color, `${key}.color`, arrays, budget),
     normal: isFields(from.normal) ? await getPicture(from.normal, `${key}.normal`, arrays, budget) : null,
     extra: isFields(from.extra) ? await getPicture(from.extra, `${key}.extra`, arrays, budget) : null,
+    ...(isFields(from.light) && { light: await getPicture(from.light, `${key}.light`, arrays, budget) }),
   }
 }
 
