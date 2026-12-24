@@ -107,3 +107,8 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 - Dec 24, 14:50 UTC — The relief that the network reads on glasses and masks is no longer taken for skin (`reliefOver` in `src/photo/covers.ts`, whole
   lenses included, `hidden` in `src/fit/surface.ts`). The measured surface ran on from the cheek over a lens to the nose and pressed the nose of
   405 flat by 8 mm. Test in `tests/photo/covers.test.ts`. Still in work: far cheeks and nostrils of turned faces (404, 402).
+- Dec 24, 17:52 UTC — People who look aside keep whole noses and cheeks (`src/fit/complete.ts`, test in `tests/fit/complete.test.ts`). The skin on the
+  far side is a copy of the near one, but the copy also turned around how the whole head is held, which tore the face along its middle: holes
+  beside the nostrils, a thin nose, a sunken cheek (402, 404, 405, 303). Now what both halves have in common (moved, turned about two axes) goes into the pose
+  of the head (`leaning` in `src/scan/build.ts`), only the shape is mirrored, the copy begins gradually beside the outline, and the inside of the nose follows
+  the skin outside. Frontal people (161, 125, 174, 207) stay as they were.

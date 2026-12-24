@@ -15,8 +15,10 @@ export interface Joined {
   world: WorldPose
 }
 
-export function joinHead(model: BodyModel, shape: BodyShape, found: { rig: Rig; world: WorldPose }, size: number): Joined {
-  const rest = model.shape(shape).slice()
+/** `before` is what has been added to the body already. */
+export function joinHead(model: BodyModel, shape: BodyShape, found: { rig: Rig; world: WorldPose }, size: number, before: Float32Array | null = null): Joined {
+  const plain = model.shape(shape)
+  const rest = before ? plain.map((v, i) => v + before[i]) : plain.slice()
   const joints = model.joints(rest)
   const { head, neck_01 } = BONE
   // everything on the head moves with it, and the neck the more the higher
@@ -45,5 +47,5 @@ export function joinHead(model: BodyModel, shape: BodyShape, found: { rig: Rig; 
     const turned = [above, below].map((b) => rotate(qInv(qMul(world.q[b], qInv(rig.rest[b]))), gap))
     shift = add(shift, [0, 1, 2].map((c) => (turned[0][c] + turned[1][c]) / 2) as Vec3)
   }
-  return { offsets: moved.map((v, i) => v - rest[i]), rig, world }
+  return { offsets: moved.map((v, i) => v - rest[i] + (before?.[i] ?? 0)), rig, world }
 }

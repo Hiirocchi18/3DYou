@@ -12,6 +12,7 @@ import { rasterTriangles, type PhotoCamera } from '@/core/raster'
 import { vertexNormals } from '@/core/mesh'
 import type { MouthLook } from '@/photo/teeth'
 import type { FaceResult } from '@/photo/types'
+import { completeResidual, firmness, leanOf, type Lean } from './complete'
 import { edgesOf } from './edges'
 import { innerSkin } from './inner'
 import { linkOutline, matchSurface, outlineOf, pullInside, signedDistance, targetOf, type Target } from './evidence'
@@ -45,6 +46,8 @@ export interface SkinFit {
   residual: Float32Array
   /** The expression that brings the face with these offsets to the photo. */
   expression: Expression
+  /** How the photo shows the head held differently than it was taken to be. The offsets hold this too. */
+  lean: Lean
 }
 
 export interface SkinInput {
@@ -150,12 +153,14 @@ export function fitSkin({ model, rest, posed, expression, matrices, triangles, c
   for (let i = 0; i < SKIN_VERTS * 3; i++) residual[i] = relaxed[i] - units[i] - rest[i]
   if (kept) for (let i = 0; i < SKIN_VERTS * 3; i++) residual[i] *= 1 - kept[(i / 3) | 0]
   const rims = OPENINGS.map((ring) => ring.map((id) => rimOf(model, id)))
-  completeResidual(model, residual, seen, rest, face ? rims.flat() : [], firmness(model, matrices))
-  if (kept) return { seen, residual, expression: face && !mouth ? shut(expression) : expression }
+  const held = weightOf(model, /^head$/)
+  const lean = leanOf(model, residual, seen, rest, held)
+  completeResidual({ model, residual, seen, rest, rims: face ? rims.flat() : [], firm: firmness(model, matrices), held, lean, inner })
+  if (kept) return { seen, residual, lean, expression: face && !mouth ? shut(expression) : expression }
   const corners = { l: [rimOf(model, 362), rimOf(model, 263)], r: [rimOf(model, 133), rimOf(model, 33)] } satisfies SeatInput['corners']
   const nose = rimOf(model, 2)
   seat({ model, rest, residual, expression, iris: face && irisOf(face, camera, model, posed), corners, nose, lip: rimOf(model, 13) })
-  return { seen, residual, expression: face ? settleMouth({ model, rest, residual, expression, look: mouth, nose, tilt: tiltAt(posed, rimOf(model, 14), matrices) }) : expression }
+  return { seen, residual, lean, expression: face ? settleMouth({ model, rest, residual, expression, look: mouth, nose, tilt: tiltAt(posed, rimOf(model, 14), matrices) }) : expression }
 }
 
 /** How steeply the camera looks up at a place on the head: the height that its line of sight gains per metre on its way into the head. */
@@ -180,57 +185,3 @@ function rimOf({ faceIds, faceWeights }: BodyModel, id: number): number {
   const best = [0, 1, 2].reduce((a, k) => (faceWeights[id * 3 + k] > faceWeights[id * 3 + a] ? k : a), 0)
   return faceIds[id * 3 + best]
 }
-
-/**
- * How much of its width the skin keeps in this pose: less than 1 where a joint is bent, because its two bones carry the skin
- * to different sides and meet half way.
- */
-function firmness({ skinBones, skinWeights }: BodyModel, matrices: ArrayLike<number>): Float32Array {
-  const m = new Float64Array(9)
-  return Float32Array.from({ length: SKIN_VERTS }, (_, v) => {
-    m.fill(0)
-    for (let j = v * 4; j < v * 4 + 4; j++) for (let k = 0; k < 9; k++) m[k] += skinWeights[j] * matrices[skinBones[j] * 16 + k + ((k / 3) | 0)]
-    return Math.sqrt(Math.max(0, m[0] * (m[4] * m[8] - m[5] * m[7]) - m[3] * (m[1] * m[8] - m[2] * m[7]) + m[6] * (m[1] * m[5] - m[2] * m[4])))
-  })
-}
-
-/** Rows of vertices around a bent joint whose shape says nothing about the other side: about ten centimetres. */
-const BENT = 8
-
-/**
- * Fills unseen skin from its mirror side and calms the rest. Around the `rims` of eyes and mouth the landmarks have the last word.
- * At a joint that is bent far the photo asks for skin that the bones have lost: this tells nothing about the straight joint
- * on the other side, and not all of it is kept for other poses.
- */
-function completeResidual(model: BodyModel, residual: Float32Array, seen: Float32Array, rest: Float32Array, rims: number[], firm: Float32Array): void {
-  for (let i = 0; i < SKIN_VERTS * 3; i++) residual[i] *= Math.min(1, firm[(i / 3) | 0])
-  const edges = edgesOf(model.quads, rest, SKIN_VERTS)
-  // the photo pulls at the skin around such a joint as well
-  let straight = firm.map((f) => smoothstep(0.8, 0.96, f))
-  for (let ring = 0; ring < BENT; ring++) straight = straight.map((f, v) => { for (let j = edges.start[v]; j < edges.start[v + 1]; j++) f = Math.min(f, straight[edges.list[j]] + 1 / BENT); return f })
-  const planes = new Planes()
-  const flat = new Float32Array(SKIN_VERTS * 3)
-  for (let i = 0; i < SKIN_VERTS; i++) {
-    const m = model.mirror[i]
-    const own = seen[i]
-    const other = m < SKIN_VERTS ? seen[m] * Math.min(1, straight[m]) : 0
-    const target = [0, 1, 2].map((c) => residual[i * 3 + c])
-    let trust = own
-    if (other > own) {
-      const mirrored = [-residual[m * 3], residual[m * 3 + 1], residual[m * 3 + 2]]
-      const share = other / (own + other)
-      for (let c = 0; c < 3; c++) target[c] += (mirrored[c] - target[c]) * share
-      trust = Math.max(own, other * 0.6)
-    }
-    if (trust < 0.05) continue
-    for (let c = 0; c < 3; c++) planes.vertex(i, c === 0 ? 1 : 0, c === 1 ? 1 : 0, c === 2 ? 1 : 0, target[c], edges.area[i] * trust * 4)
-  }
-  const field = displace(flat, edges, planes, { length: 0.006, bend: 0.2 }, residual.slice(0, SKIN_VERTS * 3), edges.area.map((a) => a * 0.02))
-  for (let i = 0; i < SKIN_VERTS; i++) {
-    let near = Infinity
-    for (const v of rims) near = Math.min(near, Math.hypot(rest[i * 3] - rest[v * 3], rest[i * 3 + 1] - rest[v * 3 + 1], rest[i * 3 + 2] - rest[v * 3 + 2]))
-    const exact = 1 - smoothstep(0.008, 0.02, near)
-    for (let c = 0; c < 3; c++) residual[i * 3 + c] = field[i * 3 + c] + (residual[i * 3 + c] - field[i * 3 + c]) * exact
-  }
-}
-

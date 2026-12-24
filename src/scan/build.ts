@@ -23,7 +23,7 @@ import { RenderSurface } from '@/body/surface'
 import { distanceTo, linearToLab, samplePlane, srgbToLinear, type Plane, type Rgba } from '@/core/image'
 import { skinPositions, triangulate } from '@/core/mesh'
 import { projectPoints, rasterTriangles, type PhotoCamera } from '@/core/raster'
-import { rotate, type Quat, type Vec3 } from '@/core/vec'
+import { add, qFromVector, qInv, qMul, rotate, type Quat, type Vec3 } from '@/core/vec'
 import { fitBody, uprightOf } from '@/fit/body'
 import { fitCloth, type ClothFit } from '@/fit/cloth'
 import { fitFace, fitGaze, sightOf } from '@/fit/face'
@@ -41,6 +41,7 @@ import type { HatShape } from '@/fit/hat'
 import { fitPortrait, type CloseUp } from '@/fit/portrait'
 import { shodFeet } from '@/fit/shoeFoot'
 import { fitSkin, OPENINGS } from '@/fit/skin'
+import type { Lean } from '@/fit/complete'
 import { fitSkirt } from '@/fit/skirt'
 import { materialMap, measureSurface, viewCamera, type MeasuredSurface } from '@/fit/surface'
 import { loose, steadyEars, unfold } from '@/fit/unfold'
@@ -63,6 +64,9 @@ import { measuredTapes, type Tape } from './marks'
 import { remarksOn } from './remarks'
 
 const STRANDS = 48000
+/** Metres from the middle of the head to the cheeks, and how far they have to be off before the pose of the head is corrected. */
+const HEAD_FRONT = 0.07
+const LEANING = 0.002
 const SKIN_MAP = 2048
 /** Hair shorter than this is drawn on the scalp as well. */
 const CROPPED = 0.013
@@ -126,24 +130,21 @@ export class ScanBuilder {
 
   constructor(
     private readonly assets: BuildAssets,
-    reading: Reading,
+    photo: Reading,
     private readonly answers: ScanAnswers,
     /** Share of the current step that is done. May throw to stop. */
     private readonly report: (share: number) => void = () => {},
   ) {
     this.triangles = triangulate(assets.model.quads)
+    this.hat = findHat(photo.head, photo.face, photo.pose)
+    // a hat hides the head as hair does
+    const reading = this.hat ? readAsHair(photo, this.hat) : photo
     const { face, detail, portrait } = reading
     this.covers = coversOf(reading.head, face)
-    this.covered = coverOn(this.covers, reading)
+    const [worn, hat] = [coverOn(this.covers, reading), this.hat && hatCover(this.hat, detail)]
+    this.covered = worn && hat ? (x, y) => Math.max(worn(x, y), hat(x, y)) : (worn ?? hat)
     const lips = (face: FaceResult, detail: Detail, covers: Covers) => (covers.mask ? visibleFace(face, covers) : settleLips(visibleFace(face, covers), detail))
     this.reading = { ...reading, face: face && lips(face, detail, this.covers), portrait: portrait && { ...portrait, face: lips(portrait.face, portrait.detail, coversOf(portrait.head, portrait.face)) } }
-    this.hat = findHat(reading.head, face, reading.pose)
-    if (this.hat) {
-      const [other, hat] = [this.covered, hatCover(this.hat, detail)]
-      this.covered = other ? (x, y) => Math.max(other(x, y), hat(x, y)) : hat
-      // it hides the head as hair does
-      this.reading = readAsHair(this.reading, this.hat)
-    }
     this.mouth = this.covers.mask ? null : this.reading.face && readMouth(this.reading.face, detail)
   }
 
@@ -197,8 +198,21 @@ export class ScanBuilder {
     return { ...fit, feet, state: { ...fit.state, matrices: skinMatrices(rig, world) } }
   }
 
+  /** The same person, whose head is held as the relief of the face tells, and not only its marks. */
+  private leaning(fit: Fit, { shift, yaw, roll }: Lean): Fit {
+    const { state, offsets } = fit
+    const { rig, world, shape } = state
+    const { head } = BONE
+    const skin = qMul(world.q[head], qInv(rig.rest[head]))
+    const turned = { q: world.q.slice(), p: world.p.slice() }
+    turned.q[head] = qMul(qMul(skin, qFromVector([0, yaw, roll])), rig.rest[head])
+    turned.p[head] = add(world.p[head], rotate(skin, [shift, 0, 0]))
+    const joined = joinHead(this.assets.model, shape, { rig, world: turned }, 1, offsets)
+    return { ...fit, offsets: joined.offsets, state: { ...state, rig: joined.rig, world: joined.world, matrices: skinMatrices(joined.rig, joined.world) } }
+  }
+
   /** What the photo shows beyond the controls. */
-  private surface(fit: Fit): Body {
+  private surface(fit: Fit, sure = false): Body {
     const { assets, reading, triangles } = this
     const { model } = assets
     const { camera, mask, state, closeUp, offsets } = fit
@@ -212,7 +226,9 @@ export class ScanBuilder {
     const over = (view: View) => reliefOver(this.covers, reading.head, reading.face, view)
     const head = measureSurface(reading.head, reading.head.matte, camera, posed, triangles, 0.1, over(reading.head))
     const body = measureSurface(reading.body, mask, camera, posed, triangles, 0.16, over(reading.body))
-    const { residual, expression, seen } = fitSkin({ model, rest: start, posed, expression: fit.expression, matrices, triangles, camera, head, body: { surface: body, mask }, face: reading.face, mouth: this.mouth, kept: closeUp?.share })
+    const { residual, expression, seen, lean } = fitSkin({ model, rest: start, posed, expression: fit.expression, matrices, triangles, camera, head, body: { surface: body, mask }, face: reading.face, mouth: this.mouth, kept: closeUp?.share })
+    // offsets that turn the whole head belong to its pose: at rest it would look aside
+    if (!sure && !known && reading.face && Math.abs(lean.yaw) * HEAD_FRONT + Math.abs(lean.shift) > LEANING) return this.surface(this.leaning(fit, lean), true)
     if (known) for (let i = 0; i < residual.length; i++) residual[i] += known[i]
     steadyEars(model, rest, residual, seen)
     unfold({ model, rest, residual, expression, free: loose(model, rest) })
