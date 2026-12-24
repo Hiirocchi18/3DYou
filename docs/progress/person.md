@@ -104,3 +104,6 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 - In work: the surface step (`fitSkin`) harms faces that look aside (404, 405, 402): crumpled far cheeks, a nose that is pressed flat. The fitted
   face before that step is smooth (`tools/lab/farface.ts` shows both). Being tried: smaller depth steps count as edges in the close view
   (`jumpMap`), and marks on hidden skin pull less. Hats have their own helper and page (`hats.md`).
+- Dec 24, 14:50 UTC — The relief that the network reads on glasses and masks is no longer taken for skin (`reliefOver` in `src/photo/covers.ts`, whole
+  lenses included, `hidden` in `src/fit/surface.ts`). The measured surface ran on from the cheek over a lens to the nose and pressed the nose of
+  405 flat by 8 mm. Test in `tests/photo/covers.test.ts`. Still in work: far cheeks and nostrils of turned faces (404, 402).

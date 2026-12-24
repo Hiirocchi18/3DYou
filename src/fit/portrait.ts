@@ -9,6 +9,7 @@ import { alignPoints, smoothstep } from '@/core/linalg'
 import { skinPositions } from '@/core/mesh'
 import type { PhotoCamera } from '@/core/raster'
 import { add, qBasis, qInv, qMul, rotate, sub, type Quat, type Vec3 } from '@/core/vec'
+import { coversOf, reliefOver } from '@/photo/covers'
 import { readMouth } from '@/photo/teeth'
 import type { FaceResult, Portrait } from '@/photo/types'
 import { edgesOf } from './edges'
@@ -86,7 +87,7 @@ export function fitPortrait({ model, portrait, shape: start, triangles }: Portra
   const rest = model.shape(shape).slice()
   const pose = (from: Float32Array, expression: Expression) => skinPositions(model.express(from.slice(), expression), model.skinBones, model.skinWeights, matrices)
   const posed = pose(rest, found.expression)
-  const surface = measureSurface(head, head.matte, camera, posed, triangles, 0.1)
+  const surface = measureSurface(head, head.matte, camera, posed, triangles, 0.1, reliefOver(coversOf(head, face), head, face, head))
   const { residual, seen, expression } = fitSkin({ model, rest, posed, expression: found.expression, matrices, triangles, camera, head: surface, body: null, face, mouth: readMouth(face, detail) })
 
   // only the head: how neck and shoulders are held is unknown

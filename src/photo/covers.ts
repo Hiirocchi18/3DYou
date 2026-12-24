@@ -4,6 +4,7 @@
  */
 import { components, gaussianBlur, luminance, morph, plane, sampleLinear, samplePlane, type Plane } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
+import { rasterTriangles } from '@/core/raster'
 import type { Expression } from '@/body/BodyModel'
 import type { Detail, FaceResult, View } from './types'
 
@@ -128,6 +129,58 @@ export function coverOn({ glasses, mask, unit }: Covers, { head: { crop, size },
     const [u, v] = [(x / detail.scale + detail.x - crop.cx + crop.half) * k, (y / detail.scale + detail.y - crop.cy + crop.half) * k]
     return u < 0 || v < 0 || u > size || v > size ? 0 : samplePlane(soft, u, v)
   }
+}
+
+/** Millimetres around a thing whose relief it changes, and share of the distance between the eyes that a lens reaches from its eye. */
+const BLURRED = 3.5
+const LENS = 0.6
+
+/** The corners of the outline around some points, in order. */
+function outlineOf(points: [number, number][]): [number, number][] {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  const half = (list: [number, number][]) => {
+    const out: [number, number][] = []
+    for (const p of list) {
+      while (out.length > 1 && (out[out.length - 1][0] - out[out.length - 2][0]) * (p[1] - out[out.length - 2][1]) - (out[out.length - 1][1] - out[out.length - 2][1]) * (p[0] - out[out.length - 2][0]) <= 0) out.pop()
+      out.push(p)
+    }
+    return out.slice(0, -1)
+  }
+  return [...half(sorted), ...half(sorted.reverse())]
+}
+
+/**
+ * Where the relief of a view is that of glasses or of a mask and not of the skin, whole lenses included, also clear ones. A surface
+ * that ran on from the cheek over a lens to the nose would press the nose flat. Null when nothing lies over the face.
+ */
+export function reliefOver(covers: Covers, head: Pick<View, 'crop' | 'size'>, face: FaceResult | null, view: Pick<View, 'crop' | 'size'>): Plane | null {
+  let { glasses } = covers
+  if (glasses && face) {
+    const { size, crop } = head
+    const k = size / (2 * crop.half)
+    const eyes = EYES.map(([a, b]) => [0, 1].map((c) => ((face.points[a * 3 + c] + face.points[b * 3 + c]) / 2 - (c ? crop.cy : crop.cx) + crop.half) * k))
+    // a face that looks aside has its eyes closer to each other than they are
+    const reach = LENS * Math.max(Math.hypot(eyes[0][0] - eyes[1][0], eyes[0][1] - eyes[1][1]), 0.6 * covers.unit * TALL)
+    const rims: [number, number][][] = [[], []]
+    for (let i = 0; i < glasses.data.length; i++) {
+      if (glasses.data[i] < 0.35) continue
+      const [x, y] = [i % size, Math.floor(i / size)]
+      const [r, l] = eyes.map((eye) => Math.hypot(x - eye[0], y - eye[1]))
+      if (Math.min(r, l) < reach) rims[r < l ? 0 : 1].push([x + 0.5, y + 0.5])
+    }
+    const filled = { ...glasses, data: glasses.data.slice() }
+    for (const rim of rims) {
+      const corners = outlineOf(rim)
+      rasterTriangles(corners.flat(), 2, corners.slice(2).flatMap((_, i) => [0, i + 1, i + 2]), size, size, (i) => (filled.data[i] = 1))
+    }
+    glasses = filled
+  }
+  const over = coverOn({ ...covers, glasses }, { head, detail: { x: 0, y: 0, scale: 1 } }, BLURRED)
+  if (!over) return null
+  const out = plane(view.size, view.size)
+  const step = (2 * view.crop.half) / view.size
+  for (let y = 0; y < view.size; y++) for (let x = 0; x < view.size; x++) out.data[y * view.size + x] = over(view.crop.cx - view.crop.half + (x + 0.5) * step, view.crop.cy - view.crop.half + (y + 0.5) * step)
+  return out
 }
 
 /** Glasses and the hair around them, at each pixel of the detail image. Null without glasses. */

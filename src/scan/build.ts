@@ -12,6 +12,7 @@ import type { SkinPhoto } from '@/bake/seen'
 import { heldIn } from '@/bake/held'
 import { castShadows } from '@/bake/shadows'
 import { bakeGlasses } from '@/bake/glasses'
+import { garmentOfHat, hairUnderHat, pressHair, shapeOfHat, type HatPlace } from '@/bake/hatOn'
 import { behindHairline } from '@/bake/roots'
 import { bakeSkin, beardShare } from '@/bake/skin'
 import { unroll } from '@/bake/unroll'
@@ -36,6 +37,7 @@ import { unpose } from '@/fit/patch'
 import { normalsOf, shellOf, type SuitLayout } from '@/fit/shell'
 import { joinHead } from '@/fit/neck'
 import { settleLips } from '@/fit/lips'
+import type { HatShape } from '@/fit/hat'
 import { fitPortrait, type CloseUp } from '@/fit/portrait'
 import { shodFeet } from '@/fit/shoeFoot'
 import { fitSkin, OPENINGS } from '@/fit/skin'
@@ -45,10 +47,11 @@ import { loose, steadyEars, unfold } from '@/fit/unfold'
 import { readWorn, type Worn } from '@/fit/worn'
 import { strandsFromPhoto } from '@/hair/fromPhoto'
 import { strandLength } from '@/hair/strands'
-import { coverOn, coversOf, eyewearOn, visibleFace, type Cover, type Covers } from '@/photo/covers'
+import { coverOn, coversOf, eyewearOn, reliefOver, visibleFace, type Cover, type Covers } from '@/photo/covers'
+import { findHat, hatCover, readAsHair, type Hat } from '@/photo/hat'
 import { pixelsPerMetre } from '@/photo/scale'
 import { readMouth, type MouthLook } from '@/photo/teeth'
-import type { Detail, FaceResult, Reading } from '@/photo/types'
+import type { Detail, FaceResult, Reading, View } from '@/photo/types'
 import { measureBody } from '@/body/measure'
 import type { ScanAnswers } from '.'
 import { MouthOpening } from '@/render/mouthLight'
@@ -117,6 +120,9 @@ export class ScanBuilder {
   /** Glasses and a mask over the face, and how much they cover a pixel of the detail image. */
   private readonly covers: Covers
   private readonly covered: Cover | null
+  /** A hat, a cap or a beanie: where the photo shows it, and its shape on this head. */
+  private readonly hat: Hat | null
+  private hatShape: HatShape | null = null
 
   constructor(
     private readonly assets: BuildAssets,
@@ -131,6 +137,13 @@ export class ScanBuilder {
     this.covered = coverOn(this.covers, reading)
     const lips = (face: FaceResult, detail: Detail, covers: Covers) => (covers.mask ? visibleFace(face, covers) : settleLips(visibleFace(face, covers), detail))
     this.reading = { ...reading, face: face && lips(face, detail, this.covers), portrait: portrait && { ...portrait, face: lips(portrait.face, portrait.detail, coversOf(portrait.head, portrait.face)) } }
+    this.hat = findHat(reading.head, face, reading.pose)
+    if (this.hat) {
+      const [other, hat] = [this.covered, hatCover(this.hat, detail)]
+      this.covered = other ? (x, y) => Math.max(other(x, y), hat(x, y)) : hat
+      // it hides the head as hair does
+      this.reading = readAsHair(this.reading, this.hat)
+    }
     this.mouth = this.covers.mask ? null : this.reading.face && readMouth(this.reading.face, detail)
   }
 
@@ -196,8 +209,9 @@ export class ScanBuilder {
     const known = closeUp && offsetsOf(closeUp)
     const start = known ? rest.map((v, i) => v + known[i]) : rest
     const posed = pose(start, fit.expression)
-    const head = measureSurface(reading.head, reading.head.matte, camera, posed, triangles, 0.1)
-    const body = measureSurface(reading.body, mask, camera, posed, triangles, 0.16)
+    const over = (view: View) => reliefOver(this.covers, reading.head, reading.face, view)
+    const head = measureSurface(reading.head, reading.head.matte, camera, posed, triangles, 0.1, over(reading.head))
+    const body = measureSurface(reading.body, mask, camera, posed, triangles, 0.16, over(reading.body))
     const { residual, expression, seen } = fitSkin({ model, rest: start, posed, expression: fit.expression, matrices, triangles, camera, head, body: { surface: body, mask }, face: reading.face, mouth: this.mouth, kept: closeUp?.share })
     if (known) for (let i = 0; i < residual.length; i++) residual[i] += known[i]
     steadyEars(model, rest, residual, seen)
@@ -257,8 +271,16 @@ export class ScanBuilder {
   hair(): void {
     const { assets, body: b, light } = this
     const input: PhotoHairInput = { model: assets.model, head: b.head, body: b.body, posed: b.own.posed, rest: b.own.rest, matrices: b.state.matrices, light: light.light }
-    this.strands = strandsFromPhoto(input, { strands: STRANDS })
+    const { hat } = this
+    this.hatShape = hat && shapeOfHat(this.hatPlace(hat))
+    this.strands = strandsFromPhoto(hat ? hairUnderHat(input, hat, this.triangles) : input, { strands: STRANDS })
+    if (this.hatShape) pressHair(this.strands.hair, this.hatShape, this.hatShape.middle)
     this.report(1)
+  }
+
+  private hatPlace(hat: Hat): HatPlace {
+    const { body: { camera, own, state }, reading, triangles } = this
+    return { hat, view: reading.head, camera, rest: own.rest, triangles, matrices: state.matrices }
   }
 
   /** Skin, eyes and everything that is left. */
@@ -288,6 +310,7 @@ export class ScanBuilder {
     const shoes = shoesOn(this.garments, b.own.rest, rig, b.state.matrices)
     const placement = placeInWorld(rig, world, up, shoes.points.reduce(joined, b.points), shoes.lift)
     const glasses = this.glasses(shot)
+    const hat = this.hat && this.hatShape && garmentOfHat(this.hatPlace(this.hat), this.hatShape, { shot, detail, light: light.light, model })
     const { gaze, eyes, shade, lips, brows } = this.features(shot, tone, cast.brows, near, placement.turn)
     const hair = strands.hair ? meanColour(strands.hair) : null
     const scale = photo.width / reading.width
@@ -305,7 +328,7 @@ export class ScanBuilder {
       eyes,
       ...(shade && { shade }),
       tones: { skin: tone, lips: lips ?? [tone[0] * 0.8, tone[1] * 0.55, tone[2] * 0.58], hair: hair ?? brows ?? DARK, brows: brows ?? hair ?? DARK },
-      garments: [...this.garments, ...(glasses ? [glasses] : [])],
+      garments: [...this.garments, ...(glasses ? [glasses] : []), ...(hat ? [hat] : [])],
       hair: strands.hair,
       beard: strands.beard,
       notes: remarksOn(reading, turnOf(rig, world, 'spine_03'), !!b.closeUp, this.covers),

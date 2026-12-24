@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { plane, rgba } from '@/core/image'
-import { coverOn, coversOf, visibleFace } from '@/photo/covers'
+import { coverOn, coversOf, reliefOver, visibleFace } from '@/photo/covers'
 import type { FaceResult, View } from '@/photo/types'
 
 const SIZE = 160
@@ -49,6 +49,22 @@ describe('what covers a face', () => {
     expect(at(61, 48.5)).toBeGreaterThan(0.8)
     expect(at(61, 63)).toBeLessThan(0.1)
     expect(at(80, 40)).toBe(0)
+  })
+
+  it('hides the relief of the skin under whole lenses, in every view of the photo', () => {
+    const seen = view(frame)
+    const covers = coversOf(seen, face())
+    const near = reliefOver(covers, seen, face(), seen)!
+    const at = (p: { data: Float32Array }, size: number, x: number, y: number) => p.data[Math.floor(y) * size + Math.floor(x)]
+    // both lenses and the bridge, but neither cheeks nor forehead nor the tip of the nose
+    for (const [x, y] of [[61, 63], [99, 63], [80, 60]]) expect(at(near, SIZE, x, y)).toBeGreaterThan(0.9)
+    for (const [x, y] of [[80, 90], [50, 95], [80, 40]]) expect(at(near, SIZE, x, y)).toBe(0)
+    // half the pixels, and twice as much around the head
+    const far = reliefOver(covers, seen, face(), { size: SIZE / 2, crop: { cx: 100, cy: 80, half: SIZE } })!
+    const place = (x: number, y: number) => at(far, SIZE / 2, (x - 100 + SIZE) / 4, (y - 80 + SIZE) / 4)
+    expect(place(61, 63)).toBeGreaterThan(0.9)
+    expect(place(80, 95)).toBeLessThan(0.1)
+    expect(reliefOver(coversOf(view(() => false), face()), seen, face(), seen)).toBeNull()
   })
 
   it('can be dark glasses that hide the eyes', () => {

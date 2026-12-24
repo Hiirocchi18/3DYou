@@ -28,13 +28,15 @@ export interface MeasuredSurface extends PhotoSurface {
   /** The fitted body in the same view. */
   model: DepthBuffer
   materials: Uint8Array
+  /** Where glasses or a mask hide the skin, 0 to 1. The depth there is that of the fitted body. */
+  hidden: Plane | null
 }
 
 /**
  * Depth of the visible surface. `reach` is the size in metres above which the fitted body decides and below
- * which the measured directions do.
+ * which the measured directions do. What is `hidden` behind glasses or a mask is left out: their relief leads away from the skin.
  */
-export function measureSurface(view: View, mask: Plane, camera: PhotoCamera, posed: Float32Array, triangles: ArrayLike<number>, reach: number): MeasuredSurface {
+export function measureSurface(view: View, mask: Plane, camera: PhotoCamera, posed: Float32Array, triangles: ArrayLike<number>, reach: number, hidden: Plane | null = null): MeasuredSurface {
   const { size } = view
   const cam = viewCamera(camera, view.crop, size)
   const model = renderDepth(projectPoints(cam, posed), triangles, size, size)
@@ -48,6 +50,8 @@ export function measureSurface(view: View, mask: Plane, camera: PhotoCamera, pos
       count++
     }
   const pixelsPerMillimetre = (cam.focal / (count ? near / count : 1)) * 0.001
-  const depth = integrateNormals({ camera: cam, normals: view.normals, mask, prior, jumps: jumpMap(prior, materials, 0.025, 14 * pixelsPerMillimetre), reach })
-  return { view, camera: cam, depth, model, materials }
+  const open = hidden ? { ...mask, data: mask.data.map((m, i) => m * (1 - hidden.data[i])) } : mask
+  const depth = integrateNormals({ camera: cam, normals: view.normals, mask: open, prior, jumps: jumpMap(prior, materials, 0.025, 14 * pixelsPerMillimetre), reach })
+  if (hidden) for (let i = 0; i < depth.data.length; i++) if (!(depth.data[i] > 0) && mask.data[i] > 0.5) depth.data[i] = prior.data[i]
+  return { view, camera: cam, depth, model, materials, hidden }
 }

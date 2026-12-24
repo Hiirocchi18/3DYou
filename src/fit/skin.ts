@@ -69,13 +69,13 @@ export interface SkinInput {
 /** Share of a view beside its border in which it counts less and less: the closer one cuts through arms and chest. */
 const BAND = 0.12
 
-/** Skin pixels, without the openings of eyes and mouth. */
-export function skinTrust({ view }: MeasuredSurface, face: FaceResult | null): Plane {
+/** Skin pixels, without the openings of eyes and mouth and without what glasses or a mask hide. */
+export function skinTrust({ view, hidden }: MeasuredSurface, face: FaceResult | null): Plane {
   const { classes, matte, size, crop } = view
   // strands over the forehead lie in front of the skin: stay a few millimetres away from them
   const hair = gaussianBlur(classes.hair, 2.5)
   const inside = (i: number) => smoothstep(0, BAND * size, Math.min(i % size, size - 1 - (i % size), Math.floor(i / size), size - 1 - Math.floor(i / size)))
-  const trust: Plane = { ...matte, data: matte.data.map((m, i) => m * inside(i) * smoothstep(0.5, 0.85, classes.bodySkin.data[i] + classes.faceSkin.data[i]) * (1 - smoothstep(0.04, 0.2, hair.data[i]))) }
+  const trust: Plane = { ...matte, data: matte.data.map((m, i) => m * inside(i) * (1 - (hidden?.data[i] ?? 0)) * smoothstep(0.5, 0.85, classes.bodySkin.data[i] + classes.faceSkin.data[i]) * (1 - smoothstep(0.04, 0.2, hair.data[i]))) }
   if (face) {
     const scale = size / (2 * crop.half)
     for (const ring of OPENINGS) {
