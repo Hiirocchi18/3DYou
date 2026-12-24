@@ -291,6 +291,11 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
       const corner = areas.side[g] > 8 && total[g * 2] < 0.15 * total[h * 2] && isLamp(toneOf(h), toneOf(g))
       // bright light washes the weave out
       const close = alike(g, h) || (corner && areas.rough[g] < areas.rough[h])
+      // the shade side of a jacket gets its light from the sky or from a wall
+      if (n && h === heads[0] && find(h) === h && areas.side[g] > 8 && alike(g, h) && total[g * 2] < 0.4 * total[h * 2] && isShade(toneOf(g), toneOf(h))) {
+        root[g] = h
+        break
+      }
       if (find(h) !== h || !close || apartFrom.has(g * N + h) || !(corner || sameDye(toneOf(g), toneOf(h), 0.95))) continue
       root[g] = h
       break
@@ -341,6 +346,13 @@ export function isLamp(low: number[], high: number[]): boolean {
   const [weak, strong] = [Math.hypot(...dim.rest), Math.hypot(...lit.rest)]
   const along = dim.rest.reduce((s, v, k) => s + v * lit.rest[k], 0)
   return dim.mean > -3 && lit.mean > dim.mean + 0.3 && lit.mean < dim.mean + 2.1 && (strong < 0.3 || (along > 0.7 * weak * strong && strong < 1.3 * weak))
+}
+
+/** Whether the first colour in logs may be the second one in the shade: darker, and bluer because only the sky lights it. */
+export function isShade(low: number[], high: number[]): boolean {
+  const [dim, lit] = [parts(low), parts(high)]
+  const turn = dim.rest.map((v, k) => v - lit.rest[k])
+  return dim.mean < lit.mean - 0.2 && dim.mean > lit.mean - 1.3 && turn[2] > 0 && turn[0] < 0 && Math.hypot(...turn) < 0.6
 }
 
 /** Whether the first colour in logs may be the second one, a white, in the glow of skin beside it. */

@@ -191,7 +191,6 @@ function raise(index: number, above: boolean[], cuts: Cut[], backs: Back[], fill
   }
 }
 
-
 interface Leg {
   part: number
   roll: Roll
@@ -225,4 +224,68 @@ export function seatOf({ columns: W, rows: H, triangle }: Roll, legs: Leg[]): { 
     }
   }
   return { back, fill }
+}
+
+/** Fewest cells of a garment on a roll from which more of it can be made. */
+const SOURCE = 200
+
+/**
+ * Nothing may be missing: a garment of which a roll shows too little to continue it, such as the last centimetre of
+ * trousers below a shirt, takes its cloth from the roll that shows it best. Tones stay those of the place.
+ */
+export function borrow(looks: Look[], backs: Back[], fills: Fill[]): void {
+  const garments = new Set(backs.flatMap(({ label }) => [...new Set(label)]).filter((g) => g >= 0))
+  for (const garment of garments) {
+    let best = -1
+    let most = SOURCE
+    backs.forEach(({ label }, part) => {
+      if (isFoot(part) || fills[part].share.length < 2) return
+      let n = 0
+      for (let i = 0; i < label.length; i++) if (label[i] === garment && looks[part].known[i] && fills[part].share[i] >= 0) n++
+      if (n > most) [best, most] = [part, n]
+    })
+    if (best < 0) continue
+    const from = looks[best].roll
+    const { label, tone } = backs[best]
+    let mean: number[] | null = null
+    backs.forEach((back, part) => {
+      const fill = fills[part]
+      if (part === best || isFoot(part) || fill.share.length < 2) return
+      const { columns: W, triangle } = looks[part].roll
+      for (let i = 0; i < fill.share.length; i++) {
+        if (back.label[i] !== garment || fill.share[i] >= 0 || triangle[i] < 0) continue
+        // the row of the other roll that is as far from the border between both, mirrored
+        const across = Math.min(from.columns - 1, Math.floor((((i % W) + 0.5) / W) * from.columns))
+        const j = nearestOf(label, fills[best], garment, across, ((i / W) | 0) % from.rows, from.columns)
+        if (j < 0) continue
+        point(fill, i, fills[best], j)
+        if (!fill.other[i]) fill.other[i] = best + 1
+        if (back.tone[i * 3] + back.tone[i * 3 + 1] + back.tone[i * 3 + 2] > 0.004) continue
+        mean ??= meanTone(label, tone, garment)
+        back.tone.set(mean, i * 3)
+      }
+    })
+  }
+}
+
+/** The filled cell of a garment in a column that is nearest to a row, or -1. */
+function nearestOf(label: Int8Array, { share }: Fill, garment: number, c: number, r: number, W: number): number {
+  const H = label.length / W
+  for (let d = 0; d < H; d++)
+    for (const q of [r + d, r - d]) {
+      const i = q * W + c
+      if (q >= 0 && q < H && label[i] === garment && share[i] >= 0) return i
+    }
+  return -1
+}
+
+function meanTone(label: Int8Array, tone: Float32Array, garment: number): number[] {
+  const sum = [0, 0, 0]
+  let n = 0
+  for (let i = 0; i < label.length; i++) {
+    if (label[i] !== garment) continue
+    n++
+    for (let k = 0; k < 3; k++) sum[k] += tone[i * 3 + k]
+  }
+  return sum.map((v) => v / Math.max(1, n))
 }

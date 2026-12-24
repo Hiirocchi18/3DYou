@@ -7,9 +7,9 @@ import type { ScanGarment } from '@/avatar/types'
 import type { FoundGarment } from '@/fit/garments'
 import { ARM_L, ARM_R, FOOT_L, FOOT_R, isLeg, LEG_L, LEG_R, SEAT, TRUNK, type Shell } from '@/fit/shell'
 import type { Crop } from '@/photo/types'
-import { backOf, bareArms, closeBoots, emptyBack, openArms, straps, usualTones, withoutCuffs, withoutPeeps, type Back } from './back'
+import { backOf, bareArms, closeBoots, emptyBack, openArms, usualTones, withoutCuffs, withoutPeeps, type Back } from './back'
 import { levelHem, seamOf } from './borders'
-import { cutsOf, seatOf } from './cuts'
+import { borrow, cutsOf, seatOf } from './cuts'
 import type { Look } from './look'
 import { compose, emptyFill, type Fill } from './quilt'
 import { sew } from './sew'
@@ -19,6 +19,7 @@ import { besideShoes, shaftsSeen } from './shoeShaft'
 import { closed, slim } from './shape'
 import { pairShoes } from './shoes'
 import type { Shot } from './shot'
+import { straps } from './straps'
 import type { Roll, Unrolled } from './unroll'
 
 export type { SuitLayout } from '@/fit/shell'
@@ -65,7 +66,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   const tops = new Set(garments.flatMap((g, index) => (g.slot === 'top' || g.slot === 'dress' ? [index] : [])))
   bare.forEach((yes, n) => yes && withoutCuffs(looks[ARM_L + n], backs[ARM_L + n], tops))
   openArms(looks[TRUNK], backs[TRUNK], bare)
-  if (bare[0] || bare[1]) straps(looks[TRUNK], backs[TRUNK], usual, placesOf(looks[TRUNK].roll, input, input.body, 0).map(Math.abs), bare)
+  if (bare[0] || bare[1]) straps(looks[TRUNK], backs[TRUNK], usual, placesOf(looks[TRUNK].roll, input, input.body, 0).map(Math.abs), placesOf(looks[TRUNK].roll, input, input.body, 1), bare)
   withoutPeeps(looks[TRUNK], backs[TRUNK], usual)
   backs.forEach((back, part) => {
     const look = looks[part]
@@ -83,6 +84,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   const seat = seatOf(looks[SEAT].roll, [LEG_L, LEG_R].map((part) => ({ part, roll: looks[part].roll, back: backs[part], fill: fills[part] })))
   backs[SEAT] = seat.back
   fills[SEAT] = seat.fill
+  borrow(looks, backs, fills)
   const folded = closed({ ...input, outer: slim(input, backs, tights, bare) }, backs, fills)
   const points = shoe < 0 ? folded : shoesOn(input, folded)
   const cuts = garments.map((g, index) => cutsOf(index, g, garments, backs, fills, unrolled, looks, input.shell.crotch))

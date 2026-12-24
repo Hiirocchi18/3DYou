@@ -6,6 +6,7 @@
 import { linearToLab } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
 import { evenLabels } from './borders'
+import { isLamp, sameDye } from './dye'
 import { blur, type Look } from './look'
 import { isArm, isLeg, TRUNK } from '@/fit/shell'
 import { CELL } from './unroll'
@@ -27,6 +28,8 @@ interface End {
   label: number
   near: number[]
   wide: number[]
+  /** What sets the edge apart from the rest is light or wear, which ends slowly. */
+  soft?: boolean
 }
 
 export const emptyBack = (): Back => ({ label: new Int8Array(1).fill(-2), tone: new Float32Array(3) })
@@ -70,6 +73,11 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
       return endOf(r * W + ((g.start + (e === 0 ? -1 : g.count) + W) % W))
     }),
   )
+  withoutMarks(ends)
+  if (roll.part === TRUNK) {
+    const middle = gaps.map((_, r) => (known[r * W + (W >> 1)] ? endOf(r * W + (W >> 1)) : null))
+    for (const side of ends) withoutShirt(side, middle)
+  }
   const profiles = ends.map((side) => calmLabels(side.map((e) => (e ? e.label : null))))
   const limb = isArm(roll.part) || isLeg(roll.part)
   const plan = matched(profiles.map((p) => sections(p, limb)), H)
@@ -80,6 +88,10 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
         const end = ends[e][q]
         if (end?.label === g) return end
       }
+    return null
+  }
+  const around = (r: number) => {
+    for (let d = 1; d < H; d++) for (const q of [r - d, r + d]) if (gaps[q] && gaps[q].count < 0.8 * W) return gaps[q]
     return null
   }
   /** Share of the front at this height that has about this colour. */
@@ -105,7 +117,8 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
     return p
   }
   for (let r = 0; r < H; r++) {
-    const gap = gaps[r] ?? { start: 0, count: W }
+    // where arms hide a whole row, the hidden side still begins where it does above
+    const gap = gaps[r] ?? around(r) ?? { start: 0, count: W }
     const row = r * W
     const from = row + ((gap.start + W - 1) % W)
     const total = gap.count >= W ? girth[r] : distance(arc, girth[r], from, row + ((gap.start + gap.count) % W))
@@ -220,53 +233,6 @@ export function withoutPeeps({ roll: { columns: W, rows: H, triangle }, known, f
   }
 }
 
-/** Least and greatest width of a strap on the shoulder in metres, and the cells over which a back without sleeves narrows towards it. */
-const STRAP = [0.026, 0.045]
-const NARROW = 45
-
-/**
- * A photo from the front shows a strap up to the ridge of the shoulder, where it would end in a spike. It goes on over
- * the ridge as far from the neck as it came, and the back narrows towards it. `aside` is the distance of every cell
- * from the middle of the body, in metres.
- */
-export function straps({ roll: { columns: W, rows: H, triangle }, known, firm }: Pick<Look, 'roll' | 'known' | 'firm'>, { label, tone }: Pick<Back, 'label' | 'tone'>, usual: number[][], aside: Float32Array, bare: boolean[]): void {
-  for (const side of [0, 1]) {
-    // the left arm of the person is on the right half
-    if (!bare[1 - side]) continue
-    const [from, to] = [side * (W >> 1), (side + 1) * (W >> 1)]
-    let [armhole, row, garment] = [0, H, -1]
-    for (let r = 0; r < H >> 1; r++)
-      for (let c = from; c < to; c++) {
-        const i = r * W + c
-        if (!armhole && r > 0 && triangle[i] < 0 && triangle[i - W] >= 0) armhole = r
-        if (row === H && known[i] && label[i] >= 0) [row, garment] = [r, label[i]]
-      }
-    // a top without straps ends below
-    if (!armhole || row > armhole + 16) continue
-    const across: number[] = []
-    for (let r = row; r < Math.min(H, row + 24); r++) for (let c = from; c < to; c++) if (known[r * W + c] && label[r * W + c] === garment) across.push(aside[r * W + c])
-    across.sort((a, b) => a - b)
-    const outside = across[Math.floor(across.length * 0.9)]
-    const half = Math.min(STRAP[1], Math.max(STRAP[0], outside - across[Math.floor(across.length * 0.1)])) / 2
-    const middle = outside - half
-    // where the back begins
-    let nape = H
-    for (let r = 0; r < row + NARROW && nape === H; r++) for (let c = from; c < to; c++) if (!known[r * W + c] && label[r * W + c] === garment && Math.abs(aside[r * W + c] - middle) < half) nape = r
-    for (let r = 0; r < Math.min(H, row + NARROW); r++)
-      for (let c = from; c < to; c++) {
-        const i = r * W + c
-        const off = aside[i] - middle
-        // where the shoulder of the photo is lower than the measured one, skin shows above the end of the strap
-        if (triangle[i] < 0 || (known[i] && (label[i] >= 0 || r > row || Math.abs(off) >= half))) continue
-        known[i] = firm[i] = 0
-        if (Math.abs(off) < half && label[i] < 0 && r <= Math.max(row, nape) + 4) {
-          label[i] = garment
-          tone.set(usual[garment], i * 3)
-        } else if (label[i] === garment && off > half + 0.05 * (Math.max(0, r - row) / NARROW) ** 2) label[i] = -1
-      }
-  }
-}
-
 /** A boot has no gap below its upper edge. */
 export function closeBoots({ roll: { columns: W, rows: H, triangle } }: Look, { label, tone }: Back, shoe: number): void {
   for (let c = 0; c < W; c++) {
@@ -342,7 +308,23 @@ export function usualTones(looks: Look[], garments: number): number[][] {
 }
 
 /** Metres over which the edge of the visible part blends into the hidden one. A stripe ends, a shadow fades. */
-const fade = (e: End) => 0.06 - 0.052 * smoothstep(8, 24, apart(e.near, e.wide))
+const fade = (e: End) => 0.06 - (e.soft ? 0 : 0.052 * smoothstep(8, 24, apart(e.near, e.wide)))
+
+/** How much skin beside denim has turned it purple. */
+function blushed(colour: number[], usual: number[]): number {
+  const [, warm, cold] = linearToLab(usual[0], usual[1], usual[2])
+  return cold < -10 ? smoothstep(5, 11, linearToLab(colour[0], colour[1], colour[2])[1] - warm) : 0
+}
+
+/** Whether a colour (linear) can be the usual one of the garment in other light, or worn: a lit flap, a bleached thigh. */
+export function sameCloth(colour: number[], usual: number[]): boolean {
+  const [a, b] = [colour, usual].map((c) => c.map((v) => Math.log(v + 0.006)))
+  if (sameDye(a, b, 0.9, 0.5) || isLamp(b, a)) return true
+  const [, warm, cold] = linearToLab(usual[0], usual[1], usual[2])
+  const [, , blue] = linearToLab(colour[0], colour[1], colour[2])
+  // denim fades and gathers dirt, but it stays bluish
+  return cold < -10 && cold < 1.3 * warm && blue < 4 && Math.abs(a[1] - b[1]) < 2.2
+}
 
 /** How different two linear colours look. Lightness counts less, because light changes it. */
 function apart(a: ArrayLike<number>, b: ArrayLike<number>): number {
@@ -366,11 +348,69 @@ function agreed(a: End | null, b: End | null, usual: number[], collar: number, s
     const s = Math.max(0.8 * smoothstep(14, 7, off), Math.max(doubt, collar, smoothstep(0.55, 0.35, share(e.wide))) * smoothstep(4, 14, off))
     // a narrow stripe at the side of a leg ends there, and a collar does not colour the nape
     const stripe = smoothstep(10, 18, apart(e.near, usual)) * smoothstep(0.35, 0.2, share(e.near))
-    const wide = Math.max(s, stripe)
-    const near = collar * smoothstep(8, 18, apart(e.near, usual))
-    return { ...e, wide: e.wide.map((v, k) => v * (1 - wide) + usual[k] * wide), near: e.near.map((v, k) => v * (1 - near) + usual[k] * near) }
+    const soft = off > 7 && sameCloth(e.wide, usual)
+    const wide = Math.max(s, stripe, soft ? 0.94 : 0, blushed(e.wide, usual))
+    const skin = blushed(e.near, usual)
+    const near = Math.max(skin, collar * smoothstep(8, 18, apart(e.near, usual)))
+    return { ...e, soft, wide: e.wide.map((v, k) => v * (1 - wide) + usual[k] * wide), near: e.near.map((v, k) => v * (1 - near) + usual[k] * near) }
   }
   return [settle(a), settle(b)]
+}
+
+/** Rows on both sides that tell what is usual at an edge. What takes up fewer than half of them is a mark. */
+const MARK = 32
+
+/**
+ * A badge, a print or a frayed tear that lies at the edge of the visible part would run around the back as a stripe.
+ * Whatever is short and shows on one side only takes the tone of the rows around it.
+ */
+export function withoutMarks(ends: (Pick<End, 'label' | 'near' | 'wide'> | null)[][]): void {
+  const calm = ends.map((side) =>
+    side.map((end, r) => {
+      if (!end || end.label < 0) return null
+      const rows = side.slice(Math.max(0, r - MARK), r + MARK + 1).filter((e) => e?.label === end.label)
+      const middle = (key: 'near' | 'wide') => [0, 1, 2].map((k) => rows.map((e) => e?.[key][k] ?? 0).sort((a, b) => a - b)[rows.length >> 1])
+      return rows.length < MARK ? null : { near: middle('near'), wide: middle('wide') }
+    }),
+  )
+  const was = ends.map((side) => side.slice())
+  ends.forEach((side, e) =>
+    side.forEach((end, r) => {
+      const usual = calm[e][r]
+      if (!end || !usual) return
+      const other = was[1 - e][r]
+      const marked = (key: 'near' | 'wide') => apart(end[key], usual[key]) > 10 && !(other?.label === end.label && apart(other.near, end.near) < 14)
+      const [near, wide] = [marked('near'), marked('wide')]
+      if (near || wide) side[r] = { ...end, near: near ? usual.near : end.near, wide: wide || near ? usual.wide : end.wide }
+    }),
+  )
+}
+
+/**
+ * Arms crossed in front of an open jacket end the visible part at the shirt, which does not go on around the back.
+ * Where most rows end in another cloth than the one in their middle, the others take the tone of those above and below.
+ */
+export function withoutShirt(ends: (Pick<End, 'label' | 'near' | 'wide'> | null)[], middle: (Pick<End, 'label' | 'wide'> | null)[]): void {
+  const off = ends.map((end, r) => {
+    const core = middle[r]
+    return end && core && end.label === core.label && end.label >= 0 ? apart(end.wide, core.wide) : -1
+  })
+  const outer = off.filter((v) => v > 14).length
+  if (outer < 25 || outer < off.filter((v) => v >= 0 && v < 9).length) return
+  const was = ends.slice()
+  ends.forEach((end, r) => {
+    if (!end || off[r] < 0 || off[r] > 11) return
+    const next = (way: 1 | -1) => {
+      for (let q = r; q >= 0 && q < was.length; q += way) if (was[q]?.label === end.label && off[q] > 14) return q
+      return -1
+    }
+    const [up, down] = [next(-1), next(1)]
+    const [a, b] = [was[up < 0 ? down : up], was[down < 0 ? up : down]]
+    if (!a || !b) return
+    const t = up < 0 || down < 0 ? 0 : (r - up) / Math.max(1, down - up)
+    const between = (key: 'near' | 'wide') => a[key].map((v, k) => v * (1 - t) + b[key][k] * t)
+    ends[r] = { ...end, near: between('near'), wide: between('wide') }
+  })
 }
 
 /** Metres from one cell to another of the same row, going up in columns. */
