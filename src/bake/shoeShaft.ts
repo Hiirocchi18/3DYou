@@ -4,10 +4,7 @@ import { isFoot, isLeg } from '@/fit/shell'
 import { smoothstep } from '@/core/linalg'
 import type { Cut } from './cuts'
 import type { Look } from './look'
-import { BOOT, type Collar } from './shoeCollar'
-
-/** Boots that reach beyond this height get a shaft with the folds of the photo. */
-const SHAFT = 0.21
+import { BOOT, SHAFT, type Collar } from './shoeCollar'
 
 export function besideShoes(cuts: Cut[], looks: Look[], heights: Float32Array[], { top, opening, open }: Collar): (Pick<ScanGarment, 'id' | 'slot' | 'layer' | 'label'> & { cuts: Cut[] }) | null {
   const shaft = top > SHAFT

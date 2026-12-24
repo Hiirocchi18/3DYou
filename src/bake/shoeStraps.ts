@@ -57,12 +57,12 @@ function bestBand(z: Float32Array, y: Float32Array, gain: Float32Array): { band:
     bins.fill(0)
     for (let i = 0; i < gain.length; i++) if (gain[i]) bins[clamp(Math.floor((z[i] * dz + y[i] * dy) / BIN + SPAN / 3), 0, SPAN - 1)] += gain[i]
     // the best run of bins that is wide enough
-    let [sum, start, before] = [0, 0, 0]
+    let [start, before] = [0, 0]
     const total = [0]
     for (let i = 0; i < SPAN; i++) total.push(total[i] + bins[i])
     for (let end = LEAST; end <= SPAN; end++) {
       if (total[end - LEAST] < before) [before, start] = [total[end - LEAST], end - LEAST]
-      sum = total[end] - before
+      const sum = total[end] - before
       if (sum > best.sum) best = { sum, band: { dz, dy, from: (start - SPAN / 3) * BIN, to: (end - SPAN / 3) * BIN } }
     }
   }

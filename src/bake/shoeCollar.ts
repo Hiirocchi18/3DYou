@@ -6,8 +6,8 @@ import { projectPoints, renderDepth } from '@/core/raster'
 import type { FeetFit } from '@/fit/feet'
 import { facesOf, shapeShoe, usualShoe, type ShoePlan } from '@/fit/shoe'
 import { lastOf, shoeSkin, toRest } from '@/fit/shoePose'
-import { likeness, shareAt, type ShoePhoto, type Surroundings } from './shoeSkin'
-import { SKIN } from './shot'
+import { likeness, onCuff, shareAt, type ShoePhoto, type Surroundings } from './shoeSkin'
+import { SKIN, type Shot } from './shot'
 import { EPS } from './texels'
 
 export interface Collar {
@@ -19,12 +19,20 @@ export interface Collar {
   open: boolean
   /** The hue of the shoe where a sock of other colours is seen above it, and how far the shoe strays from it. */
   sock?: { hue: number[]; limit: number }
+  /** Set for a shaft that ends higher than the network says, because tights and leather are alike. */
+  shaft?: number
+  /** The hues of shoe and trousers when a cuff lies on the shoe. */
+  cuff?: Surroundings['cuff']
 }
 
 interface Seen {
   y: number
   vote: number
   color: number[]
+  /** Trousers for sure. */
+  cloth: boolean
+  /** How much the photo varies within a few millimetres, as a log. Laces and folds do, and tights hardly. */
+  grain: number
   /** Leather where the network may well have seen skin. */
   strap: boolean
 }
@@ -37,6 +45,9 @@ const ROWS = 40
 const SOCK = 0.116
 /** From this height on it is a boot. */
 export const BOOT = 0.15
+/** Boots that reach beyond this height get a shaft with the folds of the photo. */
+export const SHAFT = 0.21
+const LOW_BOOT = 0.12
 
 export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, photo: ShoePhoto, around: Surroundings): Collar {
   const { shot } = photo
@@ -75,11 +86,15 @@ export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, 
         if (bare > 0.5) skin++
         else leather++
       }
-      const vote = bare > 0.5 ? -1 : shoe > 0.5 ? 1 : 0
+      const vote = bare > 0.5 || (around.tights && shareAt({ ...photo, share: around.tights }, at[0], at[1]) > 0.5) ? -1 : shoe > 0.5 ? 1 : 0
+      const cloth = shareAt({ ...photo, share: around.cloth }, at[0], at[1])
       const way = Math.abs(((i % (COLUMNS + 1)) / COLUMNS) * 2 - 1)
-      seen[way < 0.3 ? 0 : way < 0.72 ? 1 : 2].push({ y: height, vote, strap: bare < 0.4 && shareAt({ ...photo, share: around.cloth }, at[0], at[1]) < 0.3, color: rgb.map((v) => Math.log(v + EPS)) })
+      seen[way < 0.3 ? 0 : way < 0.72 ? 1 : 2].push({ y: height, vote, grain: around.tights ? grainAt(shot, at[0], at[1], shot.camera.focal / Math.hypot(x, y, z)) : 0, cloth: cloth > 0.6, strap: bare < 0.4 && cloth < 0.3, color: rgb.map((v) => Math.log(v + EPS)) })
     }
   }
+  const cuff = cuffOn(seen.flat())
+  // networks take turned-up trousers for a part of the shoe
+  if (cuff) for (const v of seen.flat()) if (v.y > 0.05 && v.vote > 0 && onCuff(cuff, v.color.map((c) => Math.exp(c) - EPS)) > 0.45) v.vote = -1
   const usual = usualShoe().opening
   const ends = seen.map((list) => {
     list.sort((a, b) => a.y - b.y)
@@ -91,7 +106,9 @@ export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, 
     }
     return { top, cut: after > 3 && best > 5, known: best > 5 }
   })
-  const top = Math.max(...ends.map((e) => (e.known ? e.top : 0)))
+  const seenTop = Math.max(...ends.map((e) => (e.known ? e.top : 0)))
+  const shaft = around.tights ? shaftOf(seen[0], seenTop) : undefined
+  const top = shaft ?? seenTop
   const open = skin > 0.22 * (skin + leather)
   const hidden = !ends.some((e) => e.cut)
   if (open) {
@@ -100,9 +117,10 @@ export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, 
     const y = clamp(straps.length ? straps[Math.floor(straps.length * 0.985)] + 0.005 : 0.115, 0.06, 0.13)
     return { opening: { back: y, side: y, front: y + 0.008 }, top, hidden, open }
   }
-  if (top > BOOT) {
+  // where tights go in one sees the end of a boot, however low it is
+  if (top > (around.tights ? LOW_BOOT : BOOT)) {
     const y = Math.min(top, 0.2)
-    return { opening: { back: y, side: y, front: y }, top, hidden, open }
+    return { opening: { back: y, side: y, front: y }, top, hidden, open, shaft }
   }
   const [front, side, back] = ends.map(({ top, cut }, i) => {
     const plain = [usual.front, usual.side, usual.back][i]
@@ -110,7 +128,45 @@ export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, 
   })
   const sock = top > SOCK ? sockFrom(seen) : null
   if (sock) return { opening: { front: Math.max(0.07, sock.from), side: clamp(sock.from - 0.02, 0.052, usual.side), back: usual.back - 0.015 }, top, hidden, open, sock }
-  return { opening: { front, side: Math.min(side, front - 0.01, back - 0.005), back }, top, hidden, open }
+  return { opening: { front, side: Math.min(side, front - 0.01, back - 0.005), back }, top, hidden, open, cuff }
+}
+
+/** Variation of the photo in a square of about a centimetre. */
+function grainAt(shot: Shot, x: number, y: number, perMetre: number): number {
+  const step = Math.max(1, 0.002 * perMetre)
+  const rgb = [0, 0, 0]
+  let [sum, squares] = [0, 0]
+  for (let a = -3; a <= 3; a++)
+    for (let b = -3; b <= 3; b++) {
+      shot.color(x + a * step, y + b * step, rgb)
+      const v = Math.log(rgb[1] + EPS)
+      sum += v
+      squares += v * v
+    }
+  return Math.sqrt(Math.max(0, squares / 49 - (sum / 49) ** 2))
+}
+
+/** Where a black boot ends on black tights: there the picture becomes calm. */
+function shaftOf(front: Seen[], from: number): number | undefined {
+  const middle = (low: number, high: number) => {
+    const list = front.filter((v) => v.y >= low && v.y < high).map((v) => v.grain).sort((a, b) => a - b)
+    return list.length > 8 ? list[list.length >> 1] : 0
+  }
+  const [shoe, tights] = [middle(0.05, 0.1), middle(0.23, TALL)]
+  if (!shoe || !tights || shoe < 1.8 * tights) return undefined
+  const limit = Math.sqrt(shoe * tights)
+  let y = from
+  while (y < 0.23 && middle(y - 0.005, y + 0.015) > limit) y += 0.005
+  return y > from + 0.012 ? y + 0.005 : undefined
+}
+
+/** Hues of shoe and trousers, when the trousers are the more colourful of the two. Shine and shadows only ever make a hue weaker. */
+function cuffOn(seen: Seen[]): Surroundings['cuff'] {
+  const hue = (list: Seen[]) => [0, 2].map((k) => list.map(({ color }) => color[k] - color[1]).sort((a, b) => a - b)[list.length >> 1])
+  const [low, high] = [seen.filter((v) => v.vote > 0 && v.y < 0.05), seen.filter((v) => v.cloth && v.y > 0.08)]
+  if (low.length < 20 || high.length < 20) return undefined
+  const [shoe, cloth] = [hue(low), hue(high)]
+  return Math.hypot(...cloth) > Math.hypot(...shoe) + 0.25 ? { shoe, cloth } : undefined
 }
 
 /** Where on the instep a sock of another colour begins, if there is one. Laces and highlights differ in lightness, socks in hue. */

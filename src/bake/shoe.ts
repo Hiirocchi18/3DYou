@@ -12,11 +12,12 @@ import { formsOf, type FeetFit } from '@/fit/feet'
 import type { FoundGarment } from '@/fit/garments'
 import { closing, facesOf, shapeShoe, type FootForm, type Sheet } from '@/fit/shoe'
 import { intoShoe, lastOf, shoeSkin, toRest, type Last } from '@/fit/shoePose'
-import { readCollar, type Collar } from './shoeCollar'
+import { readCollar, SHAFT, type Collar } from './shoeCollar'
+import { findSeam } from './shoeSeam'
 import { drawLight, evenLight, takeLight } from './shoeLight'
 import { completePair, middleOf, shootPanels, strapsOf, type Panel, type ShoePhoto, type Surroundings } from './shoeSkin'
 import { cutStraps, sideOf } from './shoeStraps'
-import { wrap } from './shoeWrap'
+import { moveAlong, wrap } from './shoeWrap'
 import { CLOTH, OTHER, SKIN } from './shot'
 import { EPS, toByte } from './texels'
 
@@ -26,7 +27,7 @@ export interface ShoesInput {
   /** Skin matrices of the photo pose, and the resting body. */
   matrices: ArrayLike<number>
   rest: Float32Array
-  model: Parameters<typeof formsOf>[0]
+  model: Parameters<typeof formsOf>[0] & { skinWeights: ArrayLike<number> }
   skinVertices: number
   /** The skin in the photo with its triangles. */
   points: Float32Array
@@ -39,8 +40,10 @@ const TEXEL = 0.0007
 const WIDE = 896
 const GAP = 6
 const LINING = 40
-/** Rows of the lining: height below the edge of the collar in rows of the upper, and distance from it. It ends on the upper. */
-const INNER = [[0, 0.0012], [0, 0.0026], [1, 0.0032], [3, 0.0033], [6, 0.0033], [10, 0.003], [13, 0]]
+/** Rows of the lining: height below the edge of the collar in rows of the upper, and distance from it. It ends turned over on itself, so that no edge stays open. */
+const INNER = [[0, 0.0012], [0, 0.0026], [1, 0.0032], [3, 0.0033], [6, 0.0033], [10, 0.0033], [12, 0.0033], [10, 0.0033]]
+/** Heights at rest between which a boot goes under the shaft that the clothes layer adds. */
+const UNDER = [0.15, 0.168]
 
 type Id = Sheet['id']
 interface Slot {
@@ -54,14 +57,16 @@ interface Slot {
 export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig, matrices, rest, model, skinVertices, points, triangles }: ShoesInput, seen: Omit<ShoePhoto, 'legs'>): { shoes: ScanGarment; collar: Collar } | null {
   const forms = formsOf(model, rest, rig, skinVertices)
   const photo: ShoePhoto = { ...seen, legs: { points, triangles: legsOf(rest, triangles) } }
-  const around = lookAround(photo, all.filter((g) => g !== garment).map((g) => g.share))
+  const around = lookAround(photo, all.filter((g) => g !== garment))
   const collar = readCollar(fit, rig, matrices, photo, around)
   around.sock = collar.sock
+  around.cuff = collar.cuff
+  around.shaft = collar.shaft
   if (collar.hidden && !collar.open && collar.top < collar.opening.front) around.top = collar.top - 0.006
-  const plan = { ...fit.plan, opening: collar.opening }
+  const plan = { ...fit.plan, opening: collar.opening, seam: findSeam(fit, rig, matrices, photo) }
   const made = SIDES.map((side) => {
     const form = fit.feet[side]?.form ?? forms[side]
-    return form && shoeOf(side, form, lastOf(rig, plan, form), plan, matrices, collar.open ? { rest, triangles } : null)
+    return form && shoeOf(side, form, lastOf(rig, plan, form), plan, matrices, { rest, triangles, model, skinVertices }, collar)
   })
   const some = made.find((m) => m)
   if (!some) return null
@@ -192,21 +197,39 @@ interface Made {
   sheets: Built[]
 }
 
-function shoeOf(side: Side, form: FootForm, last: Last, plan: FeetFit['plan'], matrices: ArrayLike<number>, open: Pick<ShoesInput, 'rest' | 'triangles'> | null): Made {
+function shoeOf(side: Side, form: FootForm, last: Last, plan: FeetFit['plan'], matrices: ArrayLike<number>, body: Pick<ShoesInput, 'rest' | 'triangles' | 'model' | 'skinVertices'>, { open, top }: Pick<Collar, 'open' | 'top'>): Made {
   const { sheets } = shapeShoe(plan, form, FINE)
   sheets.push(open ? insoleOf(sheets[0]) : liningOf(sheets[0]))
   return {
     last,
     sheets: sheets.map(({ id, columns, rows, points }) => {
       const faces = facesOf({ columns, rows }, 0, (id === 'upper' || id === 'lining') === (side === 'l'))
-      const { bones, weights } = shoeSkin(last, points)
-      const rest = toRest(last, points, { bones, weights })
-      if (open && id === 'upper') wrap(rest, columns, rows, open.rest, open.triangles)
+      const skin = shoeSkin(last, points)
+      const rest = toRest(last, points, skin)
+      if (open && id === 'upper') wrap(rest, columns, rows, body.rest, body.triangles)
+      if (top > SHAFT && id === 'upper') goUnder(rest, columns, rows)
+      const { bones } = skin
+      const weights = id === 'upper' || id === 'lining' ? moveAlong(rest, columns, rows, skin, body) : skin.weights
       const posed = skinPositions(rest, bones, weights, matrices)
       const normals = vertexNormals(posed, faces)
       if (id !== 'block') closeSeam(normals, columns, rows)
-      return { id, columns, rows, points: intoShoe(last, skinPositions(rest, bones, weights, last.matrices)), rest, posed, normals, faces, bones, weights }
+      return { id, columns, rows, points: intoShoe(last, skinPositions(rest, bones, skin.weights, last.matrices)), rest, posed, normals, faces, bones, weights }
     }),
+  }
+}
+
+/** Draws the top of a boot in, so that the shaft lies over it. */
+function goUnder(points: Float32Array, columns: number, rows: number): void {
+  const normals = vertexNormals(points, facesOf({ columns, rows }, 0, true))
+  closeSeam(normals, columns, rows)
+  // which way is out depends on the side of the body
+  let way = 0
+  const last = rows * (columns + 1) * 3
+  const [x, z] = [0, 2].map((k) => (points[last + k] + points[last + (columns >> 1) * 3 + k]) / 2)
+  for (let c = 0; c <= columns; c++) way += normals[last + c * 3] * (points[last + c * 3] - x) + normals[last + c * 3 + 2] * (points[last + c * 3 + 2] - z)
+  for (let i = 0; i < points.length; i += 3) {
+    const deep = 0.005 * smoothstep(UNDER[0], UNDER[1], points[i + 1]) * Math.sign(way)
+    for (let k = 0; k < 3; k++) points[i + k] -= normals[i + k] * deep
   }
 }
 
@@ -301,10 +324,12 @@ function skinOf(shot: ShoePhoto['shot']): number[] | null {
 }
 
 /** Looks at the shoes and at what is around them. */
-function lookAround(photo: ShoePhoto, others: Plane[]): Surroundings {
+function lookAround(photo: ShoePhoto, others: FoundGarment[]): Surroundings {
   const { shot, share, crop } = photo
   const { width, height } = share
-  const cloth: Plane = { width, height, data: Float32Array.from(share.data, (_, i) => others.reduce((most, o) => Math.max(most, o.data[i]), 0)) }
+  const most = (list: FoundGarment[]): Plane => ({ width, height, data: Float32Array.from(share.data, (_, i) => list.reduce((most, o) => Math.max(most, o.share.data[i]), 0)) })
+  const tights = others.filter((g) => g.slot === 'socks')
+  const [cloth, over] = [most(others), most(others.filter((g) => g.slot !== 'socks'))]
   const kinds = new Float32Array(4)
   const rgb = [0, 0, 0]
   const lists: number[][][] = [0, 1, 2].map(() => [[], [], []])
@@ -334,7 +359,7 @@ function lookAround(photo: ShoePhoto, others: Plane[]): Surroundings {
   const hues = (l: number[][]) => l[0].map((v, i) => [Math.log((v + EPS) / (l[1][i] + EPS)), Math.log((l[2][i] + EPS) / (l[1][i] + EPS))])
   const [own, below] = [hues(lists[0]), hues(lists[2])]
   const [shoe, skin, ground] = lists.map((l) => (l[0].length < 20 ? null : l.map((values) => values.sort((a, b) => a - b)[values.length >> 1])))
-  return { floor: own.length < 20 ? [] : floorOf(own, below), top: Infinity, shoe: shoe ?? [0.1, 0.1, 0.1], skin: shoe && (skin ?? skinOf(shot)), ground: shoe && ground, cloth, soft: gaussianBlur(share, Math.max(1, width / 256)) }
+  return { floor: own.length < 20 ? [] : floorOf(own, below), top: Infinity, shoe: shoe ?? [0.1, 0.1, 0.1], skin: shoe && (skin ?? skinOf(shot)), ground: shoe && ground, cloth, over, tights: tights.length ? most(tights) : null, soft: gaussianBlur(share, Math.max(1, width / 256)) }
 }
 
 /** The usual hues of a colourful ground, without those that some of the shoe has too. */

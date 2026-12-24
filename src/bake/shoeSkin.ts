@@ -45,6 +45,8 @@ export interface ShoePhoto {
 export interface Surroundings {
   /** Set when a sock of another hue is in the shoe. */
   sock?: { hue: number[]; limit: number }
+  /** Set when trousers of another hue lie on the shoe: the hues of shoe and trousers. */
+  cuff?: { shoe: number[]; cloth: number[] }
   /** Hues of the ground that the shoe has not. */
   floor: number[][]
   shoe: number[]
@@ -53,6 +55,11 @@ export interface Surroundings {
   /** Share of trousers and other clothes, and of shoe within a centimetre or so. */
   cloth: Plane
   soft: Plane
+  /** Share of tights and long socks, which go into shoes and never hang over them, and the same as `cloth` without them. */
+  tights: Plane | null
+  over: Plane
+  /** Height at rest up to which a shaft goes where the network saw tights already. */
+  shaft?: number
   /** Height at rest above which the photo shows trousers and not the shoe. */
   top: number
 }
@@ -132,24 +139,27 @@ export function shootPanels(panels: Panel[], photo: ShoePhoto, around: Surroundi
       const shoe = shareAt(photo, at[0], at[1])
       shot.color(at[0], at[1], rgb)
       const upper = panel.id === 'upper'
-      const cloth = shareAt({ ...photo, share: around.cloth }, at[0], at[1])
+      const height = mix(panel.rest, 1)
+      const shaft = upper && around.shaft !== undefined && height > 0.1 && height < around.shaft
+      const cloth = shareAt({ ...photo, share: shaft ? around.over : around.cloth }, at[0], at[1])
       // skin differs from most leather in colour, and the network is unsure at the edges
       const row = places(panel, a, b, c, b0, b1, b2) / panel.height
       const bare = around.skin ? (kinds[SKIN] > 0.1 || (upper && row < 0.4) ? 1 - smoothstep(0.7, 1, likeness(rgb, around.shoe, around.skin)) : 0) : smoothstep(0.3, 0.6, kinds[SKIN])
       if (upper && open) cover[i] = !around.skin ? 1 : smoothstep(0.3, 0.6, likeness(rgb, around.shoe, around.skin, 0.05))
       told[i] = cloth > 0.12 ? 0 : inside * smoothstep(0.15, 0.55, facing)
-      const mine = open && upper ? (around.skin ? smoothstep(0.55, 0.95, likeness(rgb, around.shoe, around.skin, 0.05)) : 1) : (upper ? smoothstep(0.45, 0.85, shoe) : smoothstep(0.4, 0.8, shoe + 0.8 * (kinds[OTHER] + kinds[CLOTH]) * (1 - cloth))) * (1 - bare) * (upper ? 1 - smoothstep(0.1, 0.4, cloth) : 1)
-      const edge = upper ? smoothstep(0.05, 0.09, 1 - row) : 1
-      if (around.sock && upper && mix(panel.rest, 1) > 0.045 && Math.hypot(Math.log((rgb[0] + EPS) / (rgb[1] + EPS)) - around.sock.hue[0], Math.log((rgb[2] + EPS) / (rgb[1] + EPS)) - around.sock.hue[1]) > around.sock.limit) return
+      const mine = open && upper ? (around.skin ? smoothstep(0.55, 0.95, likeness(rgb, around.shoe, around.skin, 0.05)) : 1) : (upper ? (shaft ? 1 : smoothstep(0.45, 0.85, shoe)) : smoothstep(0.4, 0.8, shoe + 0.8 * (kinds[OTHER] + kinds[CLOTH]) * (1 - cloth))) * (1 - bare) * (upper ? 1 - smoothstep(0.1, 0.4, cloth) : 1)
+      const edge = upper ? smoothstep(0.005, 0.03, 1 - row) : 1
+      if (around.sock && upper && height > 0.045 && Math.hypot(Math.log((rgb[0] + EPS) / (rgb[1] + EPS)) - around.sock.hue[0], Math.log((rgb[2] + EPS) / (rgb[1] + EPS)) - around.sock.hue[1]) > around.sock.limit) return
+      if (around.cuff && upper && height > 0.045 && onCuff(around.cuff, rgb) > 0.45) return
       if (upper && row > 0.5 && around.floor.some((f) => Math.hypot(Math.log((rgb[0] + EPS) / (rgb[1] + EPS)) - f[0], Math.log((rgb[2] + EPS) / (rgb[1] + EPS)) - f[1]) < 0.45)) return
-      const sure = mix(panel.rest, 1) > around.top ? 0 : mine * inside * edge * smoothstep(0.15, 0.55, facing)
+      const sure = height > around.top ? 0 : mine * inside * edge * smoothstep(0.15, 0.55, facing)
       // the straps of open shoes are found later, and then more of what was seen turns out to be leather
       if (sure <= 0.01 && !(open && upper && told[i] > 0.01)) return
       shade(light, nx, ny, nz, lit)
       const least = 0.3 * luminance(light[0], light[1], light[2])
       for (let k = 0; k < 3; k++) color[i * 3 + k] = rgb[k] / Math.max(lit[k], least, 0.02)
       weight[i] = sure
-      rim[i] = rimOf(at[0], at[1], rgb)
+      rim[i] = shaft ? 1 : rimOf(at[0], at[1], rgb)
     })
     dropStrange(panel, rim, around)
     // what is seen ends in a soft edge
@@ -158,6 +168,13 @@ export function shootPanels(panels: Panel[], photo: ShoePhoto, around: Surroundi
       for (let i = 0; i < known.length; i++) known[i] *= smoothstep(0.45, 0.95, near[i])
     }
   }
+}
+
+/** Where a hue lies on the way from that of the shoe (0) to that of the trousers (1). */
+export function onCuff({ shoe, cloth }: { shoe: number[]; cloth: number[] }, [r, g, b]: number[]): number {
+  const hue = [Math.log((r + EPS) / (g + EPS)), Math.log((b + EPS) / (g + EPS))]
+  const way = [cloth[0] - shoe[0], cloth[1] - shoe[1]]
+  return ((hue[0] - shoe[0]) * way[0] + (hue[1] - shoe[1]) * way[1]) / Math.max(1e-6, way[0] ** 2 + way[1] ** 2)
 }
 
 /** Forgets ground that was taken for the edge of a shoe, and skin for its collar: both have the wrong colour, and lie at the border. */
@@ -289,7 +306,7 @@ function settle({ width: w, height: h, color, cover, weight, told }: Picture, us
   for (let i = 0; i < known.length; i++) {
     if (known[i] > 0.99) continue
     const t = smoothstep(from, to, near[i])
-    const gain = grain ? Math.exp((1 - known[i]) * clamp(grain(i % w, (i / w) | 0), -0.2, 0.2)) : 1
+    const gain = grain ? Math.exp((1 - known[i]) * clamp(grain(i % w, (i / w) | 0), -0.06, 0.06)) : 1
     for (let k = 0; k < 3; k++) color[i * 3 + k] = (mean[k] + (color[i * 3 + k] - mean[k]) * t) * gain
   }
 }

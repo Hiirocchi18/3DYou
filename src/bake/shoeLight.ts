@@ -25,6 +25,8 @@ export function takeLight(pair: (Panel | null)[]): (Glow | null)[] {
   const some = pair.filter((p): p is Panel => p !== null)
   const main = mainOf(some)
   if (!main) return pair.map(() => null)
+  // on brown leather shine is less brown than the leather
+  const warm = Math.log((main.color[0] + EPS) / (main.color[2] + EPS)) > 0.35
   const usual = main.color.map((v) => Math.log(v + EPS))
   return pair.map((panel) => {
     if (!panel) return null
@@ -36,9 +38,10 @@ export function takeLight(pair: (Panel | null)[]): (Glow | null)[] {
       const d = usual.map((v, k) => Math.log(color[i * 3 + k] + EPS) - v)
       const mean = (d[0] + d[1] + d[2]) / 3
       // laces, stripes and patches of another colour say nothing about the light
-      const strange = Math.hypot(...d.map((v) => v - mean))
+      const shine = warm && mean > 0 && d[2] > d[0]
+      const strange = shine ? 0 : Math.hypot(...d.map((v) => v - mean))
       own[i] = weight[i] * (1 - smoothstep(0.35, 0.6, strange)) * (1 - smoothstep(main.mixed ? 0.5 : 1, main.mixed ? 0.8 : 1.5, Math.abs(mean)))
-      d.forEach((v, k) => (logs[k][i] = clamp(mean, -MOST, MOST) + clamp(v - mean, -HUE, HUE)))
+      d.forEach((v, k) => (logs[k][i] = clamp(mean, -MOST, MOST) + clamp(v - mean, shine ? -1 : -HUE, shine ? 1 : HUE)))
     }
     const blur = (data: Float32Array, sigma: number) => gaussianBlur({ width, height, data }, sigma).data
     const amounts = REACH.map((sigma) => blur(own, sigma))
@@ -56,6 +59,12 @@ export function takeLight(pair: (Panel | null)[]): (Glow | null)[] {
         return left < 1 ? sum / (1 - left) : 0
       })
     })
+    // far from what is seen only half of it is left, and none of its hue
+    for (let i = 0; i < weight.length; i++) {
+      const near = Math.min(1, 2.5 * amounts[0][i] + amounts[1][i])
+      const mean = (glow[0][i] + glow[1][i] + glow[2][i]) / 3
+      for (const list of glow) list[i] = mean * (0.5 + 0.5 * near) + (list[i] - mean) * near
+    }
     for (const list of glow) pullPush({ width, height, channels: 1, data: list }, { width, height, data: known.map((v) => smoothstep(0.02, 0.2, v)) })
     for (let i = 0; i < weight.length; i++) if (weight[i]) for (let k = 0; k < 3; k++) color[i * 3 + k] = Math.max(0, Math.exp(Math.log(color[i * 3 + k] + EPS) - glow[k][i]) - EPS)
     return glow
@@ -79,7 +88,16 @@ export function mainOf(pictures: Pick<Panel, 'color' | 'weight'>[]): { color: nu
   }
   const mixed = cut > 0 && bright - dark > 1.3
   const part = !mixed ? list : cut > 0.35 * list.length ? list.slice(0, cut) : list.slice(cut)
-  return { mixed, color: [0, 1, 2].map((k) => part.map((v) => v.color[v.i * 3 + k]).sort((a, b) => a - b)[part.length >> 1]) }
+  const middle = (some: typeof list) => [0, 1, 2].map((k) => some.map((v) => v.color[v.i * 3 + k]).sort((a, b) => a - b)[some.length >> 1])
+  const color = middle(part)
+  // shine makes brown leather grey, and its own hue is found where there is less of it
+  const matt = middle(part.slice(0, Math.max(1, Math.ceil(part.length * 0.4))))
+  const warm = ([r, , b]: number[]) => Math.log((r + EPS) / (b + EPS))
+  if (warm(matt) > 0.35 && warm(matt) > warm(color)) {
+    const gain = luminance(color[0], color[1], color[2]) / Math.max(EPS, luminance(matt[0], matt[1], matt[2]))
+    return { mixed, color: matt.map((v) => v * gain) }
+  }
+  return { mixed, color }
 }
 
 /** An even light map for a picture of the given size. */

@@ -14,6 +14,8 @@ import { fromShoe, intoShoe, lastOf } from './shoePose'
 
 /** Leather and lining between skin and outside, with the two millimetres that clothes keep from the skin. */
 const LEATHER = 0.0056
+/** Up to here there may be a shoe. */
+const TALL = 0.17
 /** Heights at rest between which the plain shape gives way to the measured one. */
 const LOW = 0.07
 const HIGH = 0.13
@@ -35,7 +37,8 @@ export function shodFeet(model: Pick<BodyModel, 'skinBones' | 'skinWeights' | 't
       for (let k = 0; k < 3; k++) residual[v * 3 + k] *= keep
     }
     const last = lastOf(rig, plan, found.form)
-    const shape = shapeShoe(plan, found.form, { columns: 40, upper: 12 })
+    // how high the shoe goes is found later
+    const shape = shapeShoe({ ...plan, opening: { back: TALL, side: TALL, front: TALL } }, found.form, { columns: 40, upper: 12 })
     const bones = Uint16Array.from({ length: mine.length * 4 }, (_, i) => model.skinBones[mine[i >> 2] * 4 + (i & 3)])
     const weights = Float32Array.from({ length: mine.length * 4 }, (_, i) => model.skinWeights[mine[i >> 2] * 4 + (i & 3)])
     const start = Float32Array.from({ length: mine.length * 3 }, (_, i) => rest[mine[(i / 3) | 0] * 3 + (i % 3)] + residual[mine[(i / 3) | 0] * 3 + (i % 3)])

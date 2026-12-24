@@ -28,6 +28,8 @@ export interface ShoePlan {
   opening: { back: number; side: number; front: number }
   /** How far the sole stands out around the upper. */
   welt: number
+  /** Heights at heel and ball of the line where the sole ends on the outside, when it is not as high as the foot stands. */
+  seam?: { heel: number; front: number }
 }
 
 export const usualShoe = (): ShoePlan => ({ size: 1, room: 0.014, width: 0.1, toe: 0.3, box: 0.031, front: 0.02, heel: 0.03, block: 0, opening: { back: 0.085, side: 0.066, front: 0.105 }, welt: 0.004 })
@@ -256,6 +258,10 @@ const AIR = 0.007
 /** The toe of every shoe bends up a little. */
 const SPRING = 0.008
 
+/** Height of the edge between upper and sole. */
+export const seamOf = ({ heel, front }: { heel: number; front: number }, { ball, length }: Pick<Stand, 'ball' | 'length'>, z: number): number => lerp(heel, front, smoothstep(0.045, ball - 0.015, z)) + springOf(ball, length, z)
+const springOf = (ball: number, length: number, z: number) => SPRING * smoothstep(ball + 0.01, length + 0.01, z) ** 1.5
+
 /** Builds the shoe. */
 export function shapeShoe(plan: ShoePlan, bare: FootForm, { columns: N, upper: V }: Fineness): Shape {
   const stand = standOf(plan, bare)
@@ -265,8 +271,8 @@ export function shapeShoe(plan: ShoePlan, bare: FootForm, { columns: N, upper: V
   const soleX = (z: number, side: number) => read(side > 0 ? outer : inner, z / L) * plan.width
   const middle = (z: number) => (soleX(z, 1) + soleX(z, -1)) / 2
   /** The edge between upper and sole. */
-  const spring = (z: number) => SPRING * smoothstep(ball + 0.01, L + 0.01, z) ** 1.5
-  const edge = (z: number) => lerp(plan.heel, plan.front, smoothstep(0.045, ball - 0.015, z)) + spring(z)
+  const spring = (z: number) => springOf(ball, L, z)
+  const edge = (z: number) => seamOf(plan.seam ?? plan, stand, z)
 
   // columns, close together where the outline turns
   const way: { side: number; t: number }[] = []
@@ -299,7 +305,7 @@ export function shapeShoe(plan: ShoePlan, bare: FootForm, { columns: N, upper: V
     const [a, b] = [stand.foot(p), stand.shin(p)]
     return [p[0], lerp(a[1], b[1], w), lerp(a[2], b[2], w)]
   }
-  const toe = edge(L)
+  const toe = seamOf(plan, stand, L)
   const front: P2[] = [[L, toe], [L + 0.001, toe + plan.box * 0.35], [L - 0.005, toe + plan.box * 0.7], [L - 0.018, toe + plan.box * 0.93], [L - 0.036, toe + plan.box * 1.04]]
   for (let y = 0.035; y < opening.front + 1e-4; y += y < 0.12 ? 0.0125 : 0.03) {
     const at = Math.min(y, opening.front)

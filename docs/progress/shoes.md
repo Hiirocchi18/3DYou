@@ -15,7 +15,11 @@ Sandals (125): the upper lies on the skin (`shoeWrap.ts`), its straps are the fe
 (`shoeStraps.ts`), and there is an insole. The slow part of the colours is the light of the photo (`shoeLight.ts`) and goes into
 `maps.light`; hidden sides get the grain of a calm piece of the seen leather.
 
-**In the middle of:** 145 and 141: the photo has to land on the right sheet (sole line, collar); shaft of boots (000, 207).
+The line where the sole ends is read from the photo (`shoeSeam.ts`), turned-up trousers are told from the shoe by their hue, and
+the shaft of a boot that tights go into belongs to the shoe (000, 207; on black tights it ends where the picture gets calm).
+The upper bends at ankle and ball with the weights of the skin (`moveAlong` in `shoeWrap.ts`).
+
+**In the middle of:** dark specks of lining in the shaft of 000, the step between boot and shaft of 066.
 
 **What the next person must know**
 
@@ -26,8 +30,7 @@ Sandals (125): the upper lies on the skin (`shoeWrap.ts`), its straps are the fe
 
 **Still gives the avatar away (Dec 24):**
 
-1. 145: grey rim between upper and sole, a hole at the collar, grey-pink instead of brown leather.
-2. 141: jeans on the collar, the white line of the sole lies on the canvas.
-3. 000: black fringe along the top of the boots.
-4. 207: laced boots are too low, the shaft is missing.
-5. 066: dark ring at the ankle of the knee boots.
+1. 000: specks of lining at the top of the shaft, a gap to the tights.
+2. 066: a step at the ankle where the shaft of the clothes layer begins.
+3. 145: toe less pointed than in the photo; the socks (clothes layer) are smeared.
+4. Not looked at yet: 058, 161, bare feet, feet that are cut off, other poses, whole scans in the renderer.

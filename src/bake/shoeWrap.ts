@@ -71,3 +71,49 @@ export function wrap(sheet: Float32Array, columns: number, rows: number, body: A
       }
   }
 }
+
+interface Skinned {
+  rest: ArrayLike<number>
+  model: { skinBones: ArrayLike<number>; skinWeights: ArrayLike<number> }
+  skinVertices: number
+}
+
+/** Weights that make a sheet bend at the ankle and the ball exactly where the skin below it does, or skin comes through. */
+export function moveAlong(sheet: Float32Array, columns: number, rows: number, { bones, weights }: { bones: Uint16Array; weights: Float32Array }, { rest, model, skinVertices }: Skinned): Float32Array {
+  const own = [bones[0], bones[1], bones[2]]
+  const mine: number[] = []
+  for (let v = 0; v < skinVertices; v++) if (own.includes(model.skinBones[v * 4]) && rest[v * 3 + 1] < 0.3) mine.push(v)
+  if (!mine.length) return weights
+  const W = columns + 1
+  const out = weights.slice()
+  for (let i = 0; i < sheet.length; i += 3) {
+    const share = smoothstep(0.035, 0.06, sheet[i + 1])
+    if (!share) continue
+    let [best, least] = [0, Infinity]
+    for (const v of mine) {
+      const d = (rest[v * 3] - sheet[i]) ** 2 + (rest[v * 3 + 1] - sheet[i + 1]) ** 2 + (rest[v * 3 + 2] - sheet[i + 2]) ** 2
+      if (d < least) [best, least] = [v, d]
+    }
+    const found = [0, 0, 0]
+    for (let k = 0; k < 4; k++) {
+      const at = own.indexOf(model.skinBones[best * 4 + k])
+      if (at >= 0) found[at] += model.skinWeights[best * 4 + k]
+    }
+    const sum = found[0] + found[1] + found[2] || 1
+    for (let k = 0; k < 3; k++) out[(i / 3) * 4 + k] = lerp(out[(i / 3) * 4 + k], found[k] / sum, share)
+  }
+  // from vertex to vertex the weights jump
+  for (let round = 0; round < 8; round++) {
+    const before = out.slice()
+    for (let r = 0; r <= rows; r++)
+      for (let c = 0; c <= columns; c++) {
+        const list = [r * W + (c > 0 ? c - 1 : columns - 1), r * W + (c < columns ? c + 1 : 1), Math.max(0, r - 1) * W + c, Math.min(rows, r + 1) * W + c]
+        for (let k = 0; k < 3; k++) out[(r * W + c) * 4 + k] = 0.5 * before[(r * W + c) * 4 + k] + 0.125 * list.reduce((sum, v) => sum + before[v * 4 + k], 0)
+      }
+  }
+  // the edge at the sole stays with the sole, and the lining begins where the upper ends
+  return out.map((v, i) => {
+    const share = smoothstep(0.03, 0.05, sheet[(i >> 2) * 3 + 1])
+    return lerp(weights[i], v, share)
+  })
+}
