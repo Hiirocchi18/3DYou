@@ -31,9 +31,14 @@ Start page, measuring, studio, dialogs, saving, export, and the build.
 - The built app walked with a real photo (161): start, questions, waiting, finished avatar in 6 minutes on a busy machine without a graphics card. No crash, no request to another address.
 - All nine export formats made from a dressed avatar (jacket, sunglasses) and read back with other programs: skeleton, weights, 52 expressions, 5 movements, textures, glasses and hair are in the GLB; the STL is closed and 18 cm tall.
 
-## In the middle of
+- Pressed and seen in the built app: garments of every shelf but the jackets, colour, fabric, pattern, fit and length of a T-shirt, hair, beard and brow cards, hair tapes, clips. All react and undo.
+- A HEIC file, a text file named .jpg, a tiny person and an empty wall end with a clear sentence and another try.
+- The heading of the start page touches nothing at any window from 320 to 1920 px wide.
 
-- Walking through the built app: every control, every width, keyboard, bad photos, export files.
+## Not looked at in the last round
+
+- A photo from behind and leaving in the middle of the reading, in the built app with a real photo.
+- Widths, dark colours and keyboard were gone through on an earlier build of the same day, not on the last one.
 
 ## To know
 
