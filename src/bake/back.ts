@@ -256,12 +256,14 @@ export function closeBoots({ roll: { columns: W, rows: H, triangle } }: Look, { 
 const BRIDGE = 130
 
 /** Behind a hand or a crossed arm the cloth goes on as it does above and below. */
-function bridge({ roll, known }: Look, label: Int8Array, tone: Float32Array, wide: Float32Array, usual: number[][]): void {
+function bridge({ roll, known, mixed }: Look, label: Int8Array, tone: Float32Array, wide: Float32Array, usual: number[][]): void {
   const { columns: W, rows: H, triangle } = roll
   // beside a badge the wider surroundings tell more about the cloth
   const calm = (i: number): ArrayLike<number> => {
     const [near, far] = [tone, wide].map((t) => t.subarray(i * 3, i * 3 + 3))
     const own = usual[label[i]]
+    // at the hem of what lies above, the picture shows some of that as well
+    if (own && apart(near, own) > 14 && (mixed[i] || usual.some((other, g) => g !== label[i] && apart(near, other) < 0.6 * apart(near, own)))) return own
     return own && apart(near, own) > apart(far, own) + 4 ? (apart(far, own) < 12 ? own : far) : near
   }
   for (let c = 0; c < W; c++) {

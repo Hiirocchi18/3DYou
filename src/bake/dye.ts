@@ -5,6 +5,7 @@
  * light, with one exception: indigo fades where it is worn, so a slow change along its own dye stays in the cloth.
  */
 import { linearToLab } from '@/core/image'
+import { isLeg, LEG_L, TRUNK } from '@/fit/shell'
 import { cluster } from './light'
 import { blur, type Look } from './look'
 
@@ -65,9 +66,9 @@ export function settleCloth(looks: Look[], garment: number): (Uint16Array | null
   looks.forEach((look, p) => {
     if (!mine[p]) return
     const even = spreadOut(look, sure[p], slow[p])
-    const { known, label, own, lit, lab } = look
+    const { known, label, hint, own, lit, lab } = look
     for (let i = 0; i < known.length; i++) {
-      if (!known[i] || label[i] !== garment) continue
+      if (label[i] !== garment && (known[i] || hint?.[i] !== garment + 1)) continue
       for (let k = 0; k < 3; k++) {
         const o = i * 3 + k
         const s = even[o]
@@ -78,7 +79,47 @@ export function settleCloth(looks: Look[], garment: number): (Uint16Array | null
       lab.set(linearToLab(own[i * 3], own[i * 3 + 1], own[i * 3 + 2]), i * 3)
     }
   })
+  liftShade(looks, garment, kinds, cells)
   return kinds
+}
+
+/** Darkness (in logs) that a fold may keep in the own colour. */
+const FOLDS = 0.35
+
+/** What is still far darker than the rest of its cloth lies in deep shade, such as a thigh beside the other one. */
+function liftShade(looks: Look[], garment: number, kinds: (Uint16Array | null)[], cells: [part: number, cell: number][]): void {
+  const calm = looks.map((look, p) => {
+    const mask = kinds[p] && Float32Array.from(look.known, (k, i) => (k && look.label[i] === garment ? 1 : 0))
+    return mask ? averaged(look, mask, logs(look, mask), CALM) : null
+  })
+  // a limb of one single cloth is that cloth up to its outline, where the picture is mixed
+  const whole = kinds.map((k) => {
+    const all = [...new Set(k)].filter(Boolean)
+    return all.length === 1 ? all[0] : 0
+  })
+  for (const kind of new Set(kinds.flatMap((k) => (k ? [...new Set(k)] : [])))) {
+    if (!kind) continue
+    const usual = [0, 1, 2].map((k) => middle(cells, (p, i) => (kinds[p]![i] === kind ? calm[p]![i * 3 + k] : NaN))) as Triple
+    looks.forEach(({ roll: { part, columns: W }, known, label, mixed, own, lit, lab }, p) => {
+      // on the inside of a leg the shade has a sharp border, and stripes run down the outside
+      const inner = (i: number) => isLeg(part) && i % W < W / 2 === (part === LEG_L)
+      kinds[p]?.forEach((v, i) => {
+        if (v !== kind && !(whole[p] === kind && !v && known[i] && label[i] === garment && (mixed[i] || inner(i)))) return
+        const off = lightOf(usual, calm[p]![i * 3] - usual[0], calm[p]![i * 3 + 1] - usual[1], calm[p]![i * 3 + 2] - usual[2])
+        const dark = Math.max(0, -(off[0] + off[1] + off[2]) / 3 - FOLDS)
+        if (!(dark > 0)) return
+        // the hue of the shade goes with it
+        const share = dark / (dark + FOLDS)
+        for (let k = 0; k < 3; k++) {
+          const o = i * 3 + k
+          const seen = own[o] * lit[o]
+          own[o] = Math.min(WHITEST, own[o] * Math.exp(dark - share * (off[k] + dark + FOLDS)))
+          lit[o] = seen / own[o]
+        }
+        lab.set(linearToLab(own[i * 3], own[i * 3 + 1], own[i * 3 + 2]), i * 3)
+      })
+    })
+  }
 }
 
 /** The part of a slow change (in logs) that is light. */
@@ -305,6 +346,26 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
       break
     }
   })
+  // a lamp may bleach one side of an open jacket until it looks like the shirt, but both sides are of one cloth
+  looks.forEach(({ roll: { part, columns: W } }, p) => {
+    const ids = areas.ids[p]
+    if (part !== TRUNK || !ids) return
+    const facing = new Map<number, Map<number, number>>()
+    ids.forEach((a, i) => {
+      if (!a || size[a] < AREA) return
+      const c = i % W
+      const h = ids[i - c + W - 1 - c]
+      // the middle of the chest is the shirt
+      if (Math.abs(c - W / 2) < 0.08 * W) return
+      const list = facing.get(a) ?? facing.set(a, new Map()).get(a)!
+      list.set(h && find(h), (list.get(h && find(h)) ?? 0) + 1)
+    })
+    for (const [a, list] of facing) {
+      const [h, n] = [...list].filter(([g]) => g).sort((x, y) => y[1] - x[1])[0] ?? [0, 0]
+      const [low, high] = [toneOf(h), toneOf(a)]
+      if (h && h !== find(a) && n > MIRRORED * size[a] && size[h] > size[a] && low.every((v, k) => high[k] > v + 0.1)) root[a] = h
+    }
+  })
   sumUp()
   // folds and the soft borders of shadows are narrow, and still the same cloth
   for (const g of heads.slice().reverse()) {
@@ -325,6 +386,8 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
   return areas.ids.map((ids) => ids && ids.map((g) => out[g]))
 }
 
+/** Share of an area that has to face another cloth on the other side of the trunk. */
+const MIRRORED = 0.4
 /** Share of a garment from which on the rest of it is judged by its largest cloth. */
 const PLAIN = 0.55
 /** Width in cells of an area that is no stripe, and of one that is wide enough to be the shadow of an arm. */

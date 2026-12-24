@@ -182,12 +182,19 @@ export function levelHem({ look: { roll, known }, back: { label, tone } }: Rolle
     for (let r = 0; r < Math.min(30, leg.rows); r++) if (back.label[r * leg.columns + seam.column[c]] > -2) return r * leg.columns + seam.column[c]
     return -1
   })
-  const legLabel = (c: number) => (below[c] < 0 ? -2 : legs[seam.leg[c]].back.label[below[c]])
+  const raw = below.map((b, c) => (b < 0 ? -2 : legs[seam.leg[c]].back.label[b]))
+  // single columns where a shirt just reaches the leg would leave a comb in its hem
+  const legLabel = (c: number) => {
+    const near = Array.from({ length: 13 }, (_, d) => raw[(c + d - 6 + W) % W]).filter((l) => l > -2)
+    const count = (l: number) => near.filter((v) => v === l).length
+    return near.reduce((best, l) => (count(l) > count(best) ? l : best), near[0] ?? -2)
+  }
+  const under = raw.map((_, c) => legLabel(c))
   const cut: number[] = []
   const seen: (number | null)[] = new Array<null>(W).fill(null)
   for (let c = 0; c < W; c++) {
     const last = label[end[c] * W + c]
-    const leg = legLabel(c)
+    const leg = under[c]
     if (last >= 0 && leg >= 0 && last !== leg && over(last, leg)) cut.push(c)
     else if (leg >= 0 && last === leg) {
       for (let r = end[c]; r > end[c] - 60 && r > 0; r--) {
@@ -231,7 +238,7 @@ export function levelHem({ look: { roll, known }, back: { label, tone } }: Rolle
     for (let r = Math.round(sum / n); r <= end[c]; r++) {
       const i = r * W + c
       if (triangle[i] < 0) continue
-      label[i] = legLabel(c)
+      label[i] = under[c]
       known[i] = 0
       for (let k = 0; k < 3; k++) tone[i * 3 + k] = back.tone[Math.min(look.roll.rows - 1, ((below[c] / look.roll.columns) | 0) + 6) * look.roll.columns * 3 + (below[c] % look.roll.columns) * 3 + k]
     }

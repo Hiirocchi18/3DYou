@@ -363,7 +363,7 @@ function skinOf(model: BodyModel, rest: Float32Array, points: Float32Array, shel
   // in front it has to rise with a knee, at the back it hangs from the seat
   const between = sides.map((x, k) => {
     const aside = Math.abs((2 * (x - left)) / Math.max(1e-6, right - left) - 1)
-    return deep[k] < middle ? smoothstep(0.95, 0.4, aside) : smoothstep(0.6, 0.2, aside)
+    return deep[k] > middle ? smoothstep(0.95, 0.4, aside) : smoothstep(0.6, 0.2, aside)
   })
   for (let round = 0; round < 12; round++) {
     const next = dense.slice()
