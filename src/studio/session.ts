@@ -133,6 +133,8 @@ export class StudioSession {
   }
 
   private pictures: Promise<unknown> = Promise.resolve()
+  /** Nobody wants a picture taken in the middle of a blink. */
+  private awake = false
 
   /** Resolves when the first version of the avatar is complete, or good enough to show. */
   private async settled(): Promise<void> {
@@ -448,7 +450,11 @@ export class StudioSession {
     const share = this.options.status.getState().comparing ? 1 : spec.face.photo
     if (scan && share > 0) for (const unit in scan.expression) face[unit as FaceUnit] = (scan.expression[unit as FaceUnit] ?? 0) * share
     for (const unit in spec.face.expression) face[unit as FaceUnit] = Math.min(1, Math.max(0, (face[unit as FaceUnit] ?? 0) + (spec.face.expression[unit as FaceUnit] ?? 0)))
-    if (!still) for (const unit in blinks) face[unit as FaceUnit] = Math.max(face[unit as FaceUnit] ?? 0, blinks[unit as FaceUnit] ?? 0)
+    if (still) return
+    for (const unit in blinks) {
+      const lids = unit === 'eyeBlinkLeft' || unit === 'eyeBlinkRight'
+      face[unit as FaceUnit] = Math.max(face[unit as FaceUnit] ?? 0, lids && this.awake ? 0 : (blinks[unit as FaceUnit] ?? 0))
+    }
   }
 
   // --- what the interface asks for ---
@@ -506,7 +512,15 @@ export class StudioSession {
   /** A picture of the stage in any size. */
   still(options: Parameters<Stage['still']>[0]): Promise<Blob> {
     // one after the other, because the stage makes one at a time
-    const made = this.pictures.then(() => this.stage.still(options))
+    const made = this.pictures.then(async () => {
+      this.awake = true
+      try {
+        this.frame(0)
+        return await this.stage.still(options)
+      } finally {
+        this.awake = false
+      }
+    })
     this.pictures = made.catch(() => undefined)
     return made
   }

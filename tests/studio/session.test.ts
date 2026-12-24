@@ -6,7 +6,7 @@ import { newPose } from '@/motion/fk'
 import type { Engine } from '@/studio/engine'
 import { StudioSession } from '@/studio/session'
 import { createStudioState } from '@/studio/state'
-import { averageShape } from '@/body/BodyModel'
+import { averageShape, type Expression } from '@/body/BodyModel'
 import { PerspectiveCamera, Group } from 'three/webgpu'
 
 vi.mock('@/body/measure', () => ({ measureBody: () => ({ height: 1.7, chest: 0.9, waist: 0.7, hips: 0.95, insideLeg: 0.78, shoulders: 0.4 }) }))
@@ -84,6 +84,23 @@ const change = (key: string, recipe: Parameters<ReturnType<typeof store.getState
 }
 
 describe('a session', () => {
+  it('takes pictures with open eyes', async () => {
+    const session = await open()
+    f.performer.update = () => ({ pose: newPose(), face: { eyeBlinkLeft: 1, eyeBlinkRight: 1, jawOpen: 0.3 }, gaze: { yaw: 0, pitch: 0 }, planted: { l: true, r: true } })
+    const face = () => ({ ...(f.view.apply.mock.lastCall?.[0] as { face: Expression }).face })
+    f.frame()
+    expect(face().eyeBlinkLeft).toBe(1)
+    let seen: Expression = {}
+    f.stage.still.mockImplementation(async () => {
+      seen = face()
+      return new Blob()
+    })
+    await session.still({ width: 10, height: 10 })
+    expect(seen).toEqual({ eyeBlinkLeft: 0, eyeBlinkRight: 0, jawOpen: 0.3 })
+    f.frame()
+    expect(face().eyeBlinkLeft).toBe(1)
+  })
+
   it('opens dressed, raised by its soles', async () => {
     await open()
     f.frame()
