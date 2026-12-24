@@ -3,14 +3,18 @@
  * slowly over a shoe, and seams, laces and stripes quickly. The slow part goes into the light map of the shoes, so that
  * they look as in the photo in its light, and even in any other.
  */
-import { gaussianBlur, luminance, pullPush, rgba, type Rgba } from '@/core/image'
+import { gaussianBlur, luminance, pullPush, rgba, samplePlane, type Rgba } from '@/core/image'
 import { clamp, smoothstep } from '@/core/linalg'
 import { lightByte } from './lit'
 import type { Panel } from './shoeSkin'
 import { EPS } from './texels'
 
-/** Texels over which light is told from leather. What is known nearest counts most. */
-const REACH = [10, 28, 80]
+/** Texels over which light is told from leather. What is known nearest counts most. Laces and seams are a few millimetres wide, so nothing below two centimetres is light. */
+const REACH = [28, 80]
+/** What differs this much from the light around it, as a log, is a lace, a seam or a shadow gap, and belongs to the shoe. */
+const LINE = [0.25, 0.6] as const
+/** Brightest usual colour of a shoe. White leather is no whiter, and its laces need room above it. */
+const WHITE = 0.62
 /** Side of a texel of the light map, in those of the colours. */
 export const COARSE = 4
 /** Most that light changes a colour, as a log, and most that it changes its hue. */
@@ -28,6 +32,7 @@ export function takeLight(pair: (Panel | null)[]): (Glow | null)[] {
   // on brown leather shine is less brown than the leather
   const warm = Math.log((main.color[0] + EPS) / (main.color[2] + EPS)) > 0.35
   const usual = main.color.map((v) => Math.log(v + EPS))
+  const over = Math.max(0, Math.log(Math.max(...main.color) / WHITE))
   return pair.map((panel) => {
     if (!panel) return null
     const { width, height, color, weight } = panel
@@ -44,31 +49,69 @@ export function takeLight(pair: (Panel | null)[]): (Glow | null)[] {
       d.forEach((v, k) => (logs[k][i] = clamp(mean, -MOST, MOST) + clamp(v - mean, shine ? -1 : -HUE, shine ? 1 : HUE)))
     }
     const blur = (data: Float32Array, sigma: number) => gaussianBlur({ width, height, data }, sigma).data
-    const amounts = REACH.map((sigma) => blur(own, sigma))
-    const known = new Float32Array(weight.length)
-    const glow = logs.map((list) => {
-      const sums = REACH.map((sigma) => blur(list.map((v, i) => v * own[i]), sigma))
-      return list.map((_, i) => {
-        let [left, sum] = [1, 0]
-        REACH.forEach((__, n) => {
-          const share = left * Math.min(1, amounts[n][i] * (n ? 5 : 2.5))
-          if (share > 0) sum += (share * sums[n][i]) / Math.max(1e-6, amounts[n][i])
-          left -= share
+    const spread = (weights: Float32Array) => {
+      const amounts = REACH.map((sigma) => blur(weights, sigma))
+      const known = new Float32Array(weights.length)
+      const glow = logs.map((list) => {
+        const sums = REACH.map((sigma) => blur(list.map((v, i) => v * weights[i]), sigma))
+        return list.map((_, i) => {
+          let [left, sum] = [1, 0]
+          REACH.forEach((__, n) => {
+            const share = left * Math.min(1, amounts[n][i] * 5)
+            if (share > 0) sum += (share * sums[n][i]) / Math.max(1e-6, amounts[n][i])
+            left -= share
+          })
+          known[i] = 1 - left
+          return left < 1 ? sum / (1 - left) : 0
         })
-        known[i] = 1 - left
-        return left < 1 ? sum / (1 - left) : 0
       })
-    })
+      return { glow, known, amounts }
+    }
+    // laces and gaps are found against a first guess of the light, and then have no say in it
+    const { glow: first } = spread(own)
+    const level = (of: Float32Array[], i: number) => (of[0][i] + of[1][i] + of[2][i]) / 3
+    const { glow, known, amounts } = spread(own.map((w, i) => w && w * (0.03 + 0.97 * (1 - smoothstep(LINE[0], LINE[1], Math.abs(level(logs, i) - level(first, i)))))))
     // far from what is seen only half of it is left, and none of its hue
     for (let i = 0; i < weight.length; i++) {
-      const near = Math.min(1, 2.5 * amounts[0][i] + amounts[1][i])
-      const mean = (glow[0][i] + glow[1][i] + glow[2][i]) / 3
+      const near = Math.min(1, 3 * amounts[0][i])
+      const mean = level(glow, i)
       for (const list of glow) list[i] = mean * (0.5 + 0.5 * near) + (list[i] - mean) * near
     }
+    stepsOf(logs, glow, own, width, height)
     for (const list of glow) pullPush({ width, height, channels: 1, data: list }, { width, height, data: known.map((v) => smoothstep(0.02, 0.2, v)) })
+    for (const list of glow) for (let i = 0; i < list.length; i++) list[i] += over
     for (let i = 0; i < weight.length; i++) if (weight[i]) for (let k = 0; k < 3; k++) color[i * 3 + k] = Math.max(0, Math.exp(Math.log(color[i * 3 + k] + EPS) - glow[k][i]) - EPS)
     return glow
   })
+}
+
+/** Half the width of the window, in texels of the light map, whose median is light. Lines that are narrower than it leave no trace in a median. */
+const WINDOW = 4
+
+/** Adds the steps that broad light has not: the edge of a shadow is sharp, but what lies in it is wide, and laces are not. */
+function stepsOf(logs: Float32Array[], glow: Glow, own: Float32Array, width: number, height: number): void {
+  const [w, h] = [Math.ceil(width / COARSE), Math.ceil(height / COARSE)]
+  const at = (x: number, y: number) => Math.min(height - 1, y * COARSE + (COARSE >> 1)) * width + Math.min(width - 1, x * COARSE + (COARSE >> 1))
+  const list: number[] = []
+  const share = new Float32Array(w * h)
+  const steps = glow.map((light, k) => {
+    const out = new Float32Array(w * h)
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        list.length = 0
+        let all = 0
+        for (let b = Math.max(0, y - WINDOW); b <= Math.min(h - 1, y + WINDOW); b++)
+          for (let a = Math.max(0, x - WINDOW); a <= Math.min(w - 1, x + WINDOW); a++) {
+            const i = at(a, b)
+            all++
+            if (own[i] > 0.3) list.push(logs[k][i] - light[i])
+          }
+        share[y * w + x] = smoothstep(0.2, 0.5, list.length / all)
+        if (list.length) out[y * w + x] = share[y * w + x] * list.sort((p, q) => p - q)[list.length >> 1]
+      }
+    return gaussianBlur({ width: w, height: h, data: out }, 0.8)
+  })
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) glow.forEach((light, k) => (light[y * width + x] += samplePlane(steps[k], (x + 0.5) / COARSE, (y + 0.5) / COARSE)))
 }
 
 /** The colour that most of a sheet has. A median lies between the two of a shoe in black and white, and is neither. */
@@ -139,13 +182,24 @@ export function grainOf({ width: w, height: h, color, weight }: Pick<Panel, 'wid
     if (found.length < 3) continue
     // plain leather rather than laces and seams
     const { x: left, y: top } = found.sort((a, b) => a.e - b.e)[Math.floor(found.length * 0.3)]
-    const mirror = (v: number) => {
-      const at = ((v % (2 * s)) + 2 * s) % (2 * s)
-      return at < s ? at : 2 * s - 1 - at
+    // pieces from all over the square lie across each other: the same piece again and again, or mirrored, is an ornament
+    const cell = s >> 2
+    const random = (a: number, b: number, n: number) => {
+      const v = Math.sin(a * 127.1 + b * 311.7 + n * 74.7) * 43758.5453
+      return Math.floor((v - Math.floor(v)) * (s - 2 * cell))
     }
     return (x, y) => {
-      const i = (top + mirror(y)) * w + left + mirror(x)
-      return light[i] - calm[i]
+      const [a, b] = [Math.floor(x / cell), Math.floor(y / cell)]
+      let [value, power] = [0, 0]
+      for (let q = 0; q < 4; q++) {
+        const [c, d] = [a + (q & 1), b + (q >> 1)]
+        const [u, v] = [x - (c - 1) * cell, y - (d - 1) * cell]
+        const share = (1 - Math.abs(u / cell - 1)) * (1 - Math.abs(v / cell - 1))
+        const i = (top + random(c, d, 1) + Math.min(2 * cell - 1, v)) * w + left + random(c, d, 2) + Math.min(2 * cell - 1, u)
+        value += share * (light[i] - calm[i])
+        power += share * share
+      }
+      return value / Math.sqrt(power)
     }
   }
   return null

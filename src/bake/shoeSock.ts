@@ -12,7 +12,7 @@ import { facesOf, shapeShoe, type ShoePlan } from '@/fit/shoe'
 import { lastOf, shoeSkin, toRest, type Last } from '@/fit/shoePose'
 import type { ShoesInput } from './shoe'
 import { evenLight } from './shoeLight'
-import { bleed, closeSeam, copy, GAP, joinParts, layout, panelOf, paste, relief, WIDE, type Built, type Id, type Made, type Slot } from './shoeSheet'
+import { bleed, closeSeam, copy, GAP, heightsIn, joinParts, layout, panelOf, paste, relief, WIDE, type Built, type Id, type Made, type Slot } from './shoeSheet'
 import { completePair, middleOf, shootPanels, type Panel, type Picture, type ShoePhoto, type Surroundings } from './shoeSkin'
 import { footIn, moveAlong, wrap } from './shoeWrap'
 import { EPS } from './texels'
@@ -63,60 +63,68 @@ function withoutLeather({ width, height, color, weight }: Panel, leather: number
   for (let i = 0; i < weight.length; i++) weight[i] *= 1 - smoothstep(0.5, 0.7, much[i] / Math.max(0.05, some[i]))
 }
 
-/** Goes on with a pattern around the leg, to and fro between the borders of what is known of every row. */
-export function goOn({ width: w, height: h, color, weight }: Picture, usual: number[]): void {
-  const runs = Array.from({ length: h }, (_, y) => {
-    let [from, to, start] = [0, 0, -1]
+interface Piece {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** The largest upright rectangle in which everything is known. */
+function wholePiece(weight: Float32Array, w: number, h: number): Piece | null {
+  const tall = new Int32Array(w + 1)
+  let best: Piece | null = null
+  for (let y = 0; y < h; y++) {
+    const open: number[] = []
     for (let x = 0; x <= w; x++) {
-      const there = x < w && weight[y * w + x] > 0.5
-      if (there && start < 0) start = x
-      if (!there && start >= 0) {
-        if (x - start > to - from) [from, to] = [start, x]
-        start = -1
+      tall[x] = x < w && weight[y * w + x] > 0.5 ? tall[x] + 1 : 0
+      while (open.length && tall[open[open.length - 1]] >= tall[x]) {
+        const height = tall[open.pop() as number]
+        const from = open.length ? open[open.length - 1] + 1 : 0
+        if (height * (x - from) > (best ? best.width * best.height : 0)) best = { x: from, y: y - height + 1, width: x - from, height }
       }
+      open.push(x)
     }
-    return { from, to, y }
-  })
-  const longest = Math.max(...runs.map((r) => r.to - r.from))
-  const good = runs.filter((r) => r.to - r.from > 0.4 * longest && r.to > r.from)
-  if (!good.length) {
+  }
+  return best
+}
+
+/** The step after which a piece is most like itself, so that copies of it join in the pattern. */
+function stepOf(color: Float32Array, w: number, { x, y, width, height }: Piece, across: boolean): number {
+  const long = across ? width : height
+  const [least, most] = [Math.max(1, Math.floor(0.5 * long)), Math.max(1, Math.floor(0.85 * long))]
+  let [best, cost] = [long, Infinity]
+  for (let step = most; step >= least; step--) {
+    let [sum, count] = [0, 0]
+    for (let b = 0; b < height - (across ? 0 : step); b += 2)
+      for (let a = 0; a < width - (across ? step : 0); a += 2) {
+        const [i, j] = [(y + b) * w + x + a, (y + b + (across ? 0 : step)) * w + x + a + (across ? step : 0)]
+        for (let k = 0; k < 3; k++) sum += Math.abs(Math.log(color[i * 3 + k] + 4 * EPS) - Math.log(color[j * 3 + k] + 4 * EPS))
+        count++
+      }
+    if (sum / count < cost - 1e-6) [best, cost] = [step, sum / count]
+  }
+  return best
+}
+
+/** Goes on with a pattern around the leg, by whole pieces of it side by side. A mirror would turn every brick into a butterfly. */
+export function goOn({ width: w, height: h, color, weight }: Picture, usual: number[]): void {
+  const piece = wholePiece(weight, w, h)
+  if (!piece || piece.width < 4 || piece.height < 4) {
     for (let i = 0; i < weight.length; i++) if (weight[i] < 0.5) for (let k = 0; k < 3; k++) color[i * 3 + k] = usual[k]
     return
   }
-  const [top, bottom] = [good[0].y, good[good.length - 1].y]
-  const back = (v: number, low: number, size: number) => {
-    const at = (((v - low) % (2 * size)) + 2 * size) % (2 * size)
-    return low + (at < size ? at : 2 * size - 1 - at)
-  }
+  const [across, down] = [stepOf(color, w, piece, true), stepOf(color, w, piece, false)]
   const before = color.slice()
-  for (let y = 0; y < h; y++) {
-    const v = back(y, top, bottom - top + 1)
-    const next = good.reduce((best, r, n) => (Math.abs(r.y - v) < Math.abs(good[best].y - v) ? n : best), 0)
-    const { from, to, y: row } = good[next]
+  const turn = (v: number, size: number) => ((v % size) + size) % size
+  for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const i = y * w + x
       const share = smoothstep(0.2, 0.8, weight[i])
       if (share > 0.99) continue
-      const j = row * w + back(x, from, to - from)
+      const j = (piece.y + turn(y - piece.y, down)) * w + piece.x + turn(x - piece.x, across)
       for (let k = 0; k < 3; k++) color[i * 3 + k] = share * before[i * 3 + k] + (1 - share) * before[j * 3 + k]
     }
-  }
-}
-
-/** The height at rest of every row in every column of the picture of a tube, from its top down. */
-function heightsIn({ rest, columns, rows }: Built, { width, height }: Slot): Float32Array {
-  const out = new Float32Array(width * height)
-  for (let y = 0; y < height; y++) {
-    const v = (1 - y / (height - 1)) * rows
-    const r = Math.min(rows - 1, Math.floor(v))
-    for (let x = 0; x < width; x++) {
-      const u = (x / (width - 1)) * columns
-      const c = Math.min(columns - 1, Math.floor(u))
-      const at = (row: number, column: number) => rest[(row * (columns + 1) + column) * 3 + 1]
-      out[y * width + x] = lerp(lerp(at(r, c), at(r, c + 1), u - c), lerp(at(r + 1, c), at(r + 1, c + 1), u - c), v - r)
-    }
-  }
-  return out
 }
 
 /** Step between the rows of a level picture, in metres. */

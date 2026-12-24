@@ -29,6 +29,8 @@ export interface Panel {
   cover: Float32Array
   weight: Float32Array
   told: Float32Array
+  /** The same place where the cuff of trousers lies on it, when there is one. */
+  cuff?: Pick<Panel, 'color' | 'weight'>
 }
 
 export interface ShoePhoto {
@@ -104,6 +106,7 @@ export function shootPanels(panels: Panel[], photo: ShoePhoto, around: Surroundi
   const { inverse } = renderDepth(Float32Array.from(all), faces, w, h)
   const at = new Float64Array(3)
   const lit = [0, 0, 0]
+  const least = 0.3 * luminance(light[0], light[1], light[2])
   const soft = { ...photo, share: around.soft }
   const cell = (2 * photo.crop.half) / photo.share.width / (shot.toPhoto(1, 0)[0] - shot.toPhoto(0, 0)[0])
   const beyond = [0, 0, 0]
@@ -150,20 +153,27 @@ export function shootPanels(panels: Panel[], photo: ShoePhoto, around: Surroundi
       const row = places(panel, a, b, c, b0, b1, b2) / panel.height
       const bare = around.skin ? (kinds[SKIN] > 0.1 || (upper && row < 0.4) ? 1 - smoothstep(0.7, 1, likeness(rgb, around.shoe, around.skin)) : 0) : smoothstep(0.3, 0.6, kinds[SKIN])
       if (upper && open) cover[i] = !around.skin ? 1 : smoothstep(0.3, 0.6, likeness(rgb, around.shoe, around.skin, 0.05))
-      told[i] = cloth > 0.12 ? 0 : inside * smoothstep(0.15, 0.55, facing)
+      // the side of a foot that points at the camera is seen at a flat angle, and is still worth more than a guess
+      const plain = 0.4 * smoothstep(0.1, 0.22, facing) + 0.6 * smoothstep(0.15, 0.55, facing)
+      told[i] = cloth > 0.12 ? 0 : inside * plain
       const mine = open && upper ? (around.skin ? smoothstep(0.55, 0.95, likeness(rgb, around.shoe, around.skin, 0.05)) : 1) : (upper ? (shaft ? 1 : smoothstep(0.45, 0.85, shoe)) : smoothstep(0.4, 0.8, shoe + 0.8 * (kinds[OTHER] + kinds[CLOTH]) * (1 - cloth))) * (1 - bare) * (upper ? 1 - smoothstep(0.1, 0.4, cloth) : 1)
       const edge = upper ? smoothstep(0.005, 0.03, 1 - row) : 1
       if (sock && around.sock && upper && height > 0.045 && Math.hypot(Math.log((rgb[0] + EPS) / (rgb[1] + EPS)) - around.sock.hue[0], Math.log((rgb[2] + EPS) / (rgb[1] + EPS)) - around.sock.hue[1]) > lerp(around.sock.limit, Math.min(EDGE_HUE, around.sock.limit), smoothstep(around.sock.from - 0.03, around.sock.from - 0.01, height))) {
         sock[i] = 1
         return
       }
-      if (around.cuff && upper && height > 0.045 && onCuff(around.cuff, rgb) > 0.45) return
+      if (around.cuff && upper && height > 0.045 && onCuff(around.cuff, rgb) > 0.45) {
+        panel.cuff ??= { color: new Float32Array(color.length), weight: new Float32Array(weight.length) }
+        shade(light, nx, ny, nz, lit)
+        for (let k = 0; k < 3; k++) panel.cuff.color[i * 3 + k] = rgb[k] / Math.max(lit[k], least, 0.02)
+        panel.cuff.weight[i] = inside * plain
+        return
+      }
       if (upper && row > 0.5 && around.floor.some((f) => Math.hypot(Math.log((rgb[0] + EPS) / (rgb[1] + EPS)) - f[0], Math.log((rgb[2] + EPS) / (rgb[1] + EPS)) - f[1]) < 0.45)) return
-      const sure = height > around.top ? 0 : mine * inside * edge * smoothstep(0.15, 0.55, facing)
+      const sure = height > around.top ? 0 : mine * inside * edge * plain
       // the straps of open shoes are found later, and then more of what was seen turns out to be leather
       if (sure <= 0.01 && !(open && upper && told[i] > 0.01)) return
       shade(light, nx, ny, nz, lit)
-      const least = 0.3 * luminance(light[0], light[1], light[2])
       for (let k = 0; k < 3; k++) color[i * 3 + k] = rgb[k] / Math.max(lit[k], least, 0.02)
       weight[i] = sure
       rim[i] = shaft ? 1 : rimOf(at[0], at[1], rgb)
@@ -176,7 +186,7 @@ export function shootPanels(panels: Panel[], photo: ShoePhoto, around: Surroundi
     }
     // what is seen ends in a soft edge
     for (const known of [weight, told]) {
-      const near = gaussianBlur({ width: panel.width, height: panel.height, data: known }, 5).data
+      const near = gaussianBlur({ width: panel.width, height: panel.height, data: known.map((v) => smoothstep(0, 0.3, v)) }, 5).data
       for (let i = 0; i < known.length; i++) known[i] *= smoothstep(0.45, 0.95, near[i])
     }
   }
@@ -247,8 +257,8 @@ function mirrored({ width: w, height: h, color, cover, weight, told }: Picture):
 /** Coarser grid on which tones are compared. */
 const COARSE = 4
 
-/** Fills what a picture does not show from another one, in the tone that the first has at the border. */
-function fill(top: Picture, below: Picture): Picture {
+/** Fills what a picture does not show from another one, in the tone that the first has at the border, which may differ by up to `most` as a log. */
+function fill(top: Picture, below: Picture, most: number): Picture {
   const { width: w, height: h } = top
   const [cw, ch] = [Math.ceil(w / COARSE), Math.ceil(h / COARSE)]
   const step = { width: cw, height: ch, channels: 3, data: new Float32Array(cw * ch * 3) }
@@ -269,7 +279,7 @@ function fill(top: Picture, below: Picture): Picture {
     // light differs from place to place, and its colour hardly
     const all = [0, 1, 2].map((k) => step.data[j * 3 + k] / both.data[j])
     const mean = (all[0] + all[1] + all[2]) / 3
-    for (let k = 0; k < 3; k++) step.data[j * 3 + k] = clamp(mean, -0.8, 0.8) + clamp(all[k] - mean, -0.07, 0.07)
+    for (let k = 0; k < 3; k++) step.data[j * 3 + k] = clamp(mean, -most, most) + clamp(all[k] - mean, -0.07, 0.07)
     both.data[j] = 1
   }
   if (any) pullPush(step, both)
@@ -278,7 +288,7 @@ function fill(top: Picture, below: Picture): Picture {
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const i = y * w + x
-      const t = below.weight[i] < 0.01 ? (top.weight[i] > 0 ? 1 : 0) : smoothstep(0.08, 0.6, top.weight[i])
+      const t = below.weight[i] < 0.01 ? (top.weight[i] > 0 ? 1 : 0) : better(top.weight[i], below.weight[i])
       for (let k = 0; k < 3; k++) {
         const gain = t < 1 && any ? Math.exp(samplePlane(steps[k], (x + 0.5) / COARSE, (y + 0.5) / COARSE)) : 1
         out.color[i * 3 + k] = t * top.color[i * 3 + k] + (1 - t) * below.color[i * 3 + k] * gain
@@ -291,16 +301,24 @@ function fill(top: Picture, below: Picture): Picture {
   return out
 }
 
+/** Share of the first of two views. A clear one of the other shoe beats a flat one of this shoe, and two that lie across each other would blur. */
+const better = (top: number, below: number): number => smoothstep(0.35, 0.65, (top * top) / Math.max(1e-6, top * top + (0.6 * below) ** 2)) * smoothstep(0.02, 0.12, top)
+
+/** Differences in tone between two views of leather whose light was taken out, and of anything else. */
+const EVENED = 0.12
+const LIT = 0.8
+
 /** Completes the same sheet of both shoes. `usual` is the colour of a sheet that the photo shows nowhere, `finish` fills what neither shoe shows. */
 export function completePair(pair: (Picture | null | undefined)[], usual: number[], finish: (picture: Picture, usual: number[]) => void = settle): Picture[] {
   const blank = (like: Picture): Picture => ({ ...like, color: new Float32Array(like.color.length), cover: new Float32Array(like.cover.length).fill(1), weight: new Float32Array(like.weight.length), told: new Float32Array(like.weight.length) })
   const some = pair.find((p) => p) as Picture
   const own = pair.map((p): Picture => p ?? blank(some))
+  const most = finish === settle ? EVENED : LIT
   return own.map((mine, side) => {
     const other = own[1 - side]
-    let picture = fill(mine, other)
-    picture = fill(picture, mirrored(mine))
-    picture = fill(picture, mirrored(other))
+    let picture = fill(mine, other, most)
+    picture = fill(picture, mirrored(mine), most)
+    picture = fill(picture, mirrored(other), most)
     finish(picture, usual)
     return picture
   })
@@ -321,7 +339,7 @@ function settle({ width: w, height: h, color, cover, weight, told }: Picture, us
   for (let i = 0; i < known.length; i++) {
     if (known[i] > 0.99) continue
     const t = smoothstep(from, to, near[i])
-    const gain = grain ? Math.exp((1 - known[i]) * clamp(grain(i % w, (i / w) | 0), -0.06, 0.06)) : 1
+    const gain = grain ? Math.exp((1 - known[i]) * clamp(0.5 * grain(i % w, (i / w) | 0), -0.045, 0.045)) : 1
     for (let k = 0; k < 3; k++) color[i * 3 + k] = (mean[k] + (color[i * 3 + k] - mean[k]) * t) * gain
   }
 }

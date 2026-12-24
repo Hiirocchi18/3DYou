@@ -2,6 +2,7 @@
 import type { ScanGarment } from '@/avatar/types'
 import { BONE, type Side } from '@/body/skeleton'
 import { gaussianBlur, luminance, type Rgba } from '@/core/image'
+import { lerp } from '@/core/linalg'
 import { normalizeAll } from '@/core/mesh'
 import { cross, dot, sub, type Vec3 } from '@/core/vec'
 import type { FoundGarment } from '@/fit/garments'
@@ -86,6 +87,22 @@ export function panelOf(s: Built & { id: Panel['id'] }, slot: Slot): Panel {
   for (let r = 0; r <= s.rows; r++) for (let c = 0; c <= s.columns; c++) places.set(placeIn(s.id, s.columns, s.rows, c, r, slot), (r * (s.columns + 1) + c) * 2)
   const count = slot.width * slot.height
   return { id: s.id, width: slot.width, height: slot.height, points: s.posed, normals: s.normals, rest: s.rest, places, triangles: s.faces, color: new Float32Array(count * 3), cover: new Float32Array(count), weight: new Float32Array(count), told: new Float32Array(count) }
+}
+
+/** The height at rest of every row in every column of the picture of an upper, from its top down. */
+export function heightsIn({ rest, columns, rows }: Built, { width, height }: Slot): Float32Array {
+  const out = new Float32Array(width * height)
+  for (let y = 0; y < height; y++) {
+    const v = (1 - y / (height - 1)) * rows
+    const r = Math.min(rows - 1, Math.floor(v))
+    for (let x = 0; x < width; x++) {
+      const u = (x / (width - 1)) * columns
+      const c = Math.min(columns - 1, Math.floor(u))
+      const at = (row: number, column: number) => rest[(row * (columns + 1) + column) * 3 + 1]
+      out[y * width + x] = lerp(lerp(at(r, c), at(r, c + 1), u - c), lerp(at(r + 1, c), at(r + 1, c + 1), u - c), v - r)
+    }
+  }
+  return out
 }
 
 export function copy(color: ArrayLike<number>, i: number, out: number[], alpha: number): void {

@@ -13,6 +13,7 @@ import type { FoundGarment } from '@/fit/garments'
 import { closing, facesOf, shapeShoe, type FootForm, type Sheet } from '@/fit/shoe'
 import { lastOf, shoeSkin, toRest, type Last } from '@/fit/shoePose'
 import { BOOT, readCollar, SHAFT, type Collar } from './shoeCollar'
+import { paintCuffs } from './shoeCuff'
 import { findSeam } from './shoeSeam'
 import { shoeShare } from './shoeShare'
 import { bleed, closeSeam, copy, GAP, joinParts, layout, panelOf, paste, relief, shade, WIDE, type Built, type Id, type Made, type Slot } from './shoeSheet'
@@ -81,6 +82,7 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
   const walls = completePair(pick('wall'), (middleOf(uppers) ?? known).map((v) => 0.5 * v))
   const blocks = pick('block').some((p) => p) ? completePair(pick('block'), middleOf(walls) ?? known) : null
   const leather = middleOf(uppers) ?? known
+  if (collar.hem) paintCuffs(uppers, pick('upper'), made, glows.upper, slots.upper, collar.hem)
   const rubber = middleOf(walls) ?? leather
 
   const height = Math.max(...Object.values(slots).map((s) => s.y + s.height)) + GAP

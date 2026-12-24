@@ -21,9 +21,13 @@ export interface Collar {
   sock?: { from: number; hue: number[]; limit: number }
   /** Set for a shaft that ends higher than the network says, because tights and leather are alike. */
   shaft?: number
-  /** The hues of shoe and trousers when a cuff lies on the shoe. */
+  /** The hues of shoe and trousers when a cuff lies on the shoe, and the heights at rest at which it begins. */
   cuff?: Surroundings['cuff']
+  hem?: Hem
 }
+
+/** Heights at rest of a line around the ankle. */
+export type Hem = ShoePlan['opening']
 
 interface Seen {
   y: number
@@ -138,8 +142,11 @@ export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, 
     const plain = [usual.front, usual.side, usual.back][i]
     return cut ? Math.min(plain + 0.03, Math.max(plain - 0.025, top)) : plain
   })
-  // the cuff hides the collar, and what may be seen between the two is rather shoe than skin
-  if (cuff && seen.flat().some((v) => v.cuff)) return { opening: { front: 0.1, side: 0.092, back: 0.1 }, top, hidden, open, cuff }
+  // the cuff hides the collar and was taken from the trousers with the shoe: it stays a part of the shoe, in its own cloth
+  if (cuff && seen.flat().some((v) => v.cuff)) {
+    const hem = hemOn(seen[1]) ?? hemOn(seen[0]) ?? 0.07
+    return { opening: { front: 0.1, side: 0.092, back: 0.1 }, top, hidden, open, cuff, hem: { front: Math.max(hem, hemOn(seen[0]) ?? 0) + 0.006, side: hem, back: hem + 0.004 } }
+  }
   const sock = top > SOCK ? sockFrom(seen) : null
   if (sock) return { opening: { front: Math.max(0.07, sock.from), side: clamp(sock.from - 0.02, 0.052, usual.side), back: usual.back - 0.015 }, top, hidden, open, sock }
   return { opening: { front, side: Math.min(side, front - 0.01, back - 0.005), back }, top, hidden, open, cuff }
@@ -190,6 +197,20 @@ function cuffOn(seen: Seen[]): Surroundings['cuff'] {
   if (low.length < 20 || high.length < 20) return undefined
   const [shoe, cloth] = [hue(low), hue(high)]
   return Math.hypot(...cloth) > Math.hypot(...shoe) + 0.25 ? { shoe, cloth } : undefined
+}
+
+/** The height above which the cuff lies on the shoe. */
+function hemOn(seen: Seen[]): number | null {
+  const list = seen.filter((v) => v.y > 0.045 && v.y < 0.11 && (v.cuff || v.vote > 0))
+  const cloth = list.filter((v) => v.cuff).length
+  if (cloth < 5 || list.length - cloth < 5) return null
+  // the list goes upwards
+  let [right, best, at] = [cloth, cloth, list[0].y]
+  for (const { y, cuff } of list) {
+    right += cuff ? -1 : 1
+    if (right > best) [best, at] = [right, y]
+  }
+  return clamp(at, 0.055, 0.085)
 }
 
 /** Where on the instep a sock of another colour begins, if there is one. Laces and highlights differ in lightness, socks in hue. */

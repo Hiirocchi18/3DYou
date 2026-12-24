@@ -6,6 +6,12 @@
   shoes below the ankle, and the colour agrees. Before, the colour alone decided above 55 mm, and the brown shoes of 145 became sandals.
 - Shoes skip the test for ripped cloth (`wardrobe/scan.ts`), which had made saw teeth of the straps of 125, and have no drawn leather
   grain any more (reptile skin at 145, white dots at 125, 066 and 141).
+- **Lines belong to the shoe** (`shoeLight.ts`): only what is wider than two centimetres, plus steps that survive a median (cast
+  shadows), goes into the light. Laces, seams and stripes stay in the own colour. White shoes are at most 0.62, so their lines are not
+  clipped. The grain of hidden leather is made of random pieces, because mirrored ones look like an ornament.
+- **141**: flat angles count for more now (`plain` in `shootPanels`), which closed the gap in the side stripe; the clearer of two views
+  wins instead of both being blurred together (`better`). The turned-up trouser leg that the networks take for the shoe is painted
+  as cloth on the top of the upper (`shoeCuff.ts`), so the shoe looks low.
 
 **Works:** feet are moved to their place in the photo (`src/fit/feet.ts`), shoes are built on a last with sole, heel, toe box and
 collar (`src/bake/shoe*.ts`, `src/fit/shoe.ts`), both shoes share what one of them shows.
