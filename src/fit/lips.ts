@@ -3,7 +3,7 @@
  * the avatar shows its teeth where the person has closed lips. The pixels know better: at the end of a lip its colour
  * changes, so an edge that the landmarks claim has to be seen. If there is none, but one nearer to the other lip, the
  * landmarks are moved there. Around closed lips the landmarks always leave a little gap. Those lips meet in the dark line
- * between them.
+ * between them. In a smile the landmarks run over the upper teeth, although lips and teeth can be told apart.
  */
 import type { Expression } from '@/body/BodyModel'
 import type { FaceUnit } from '@/body/sliders'
@@ -23,6 +23,11 @@ const LEAST = 14
 /** Gaps between the lips below so many pixels are none. */
 const THIN = 1.6
 const COLUMNS = 41
+/** Teeth are so much less red than the lip before them, and at most this much darker, as logs. */
+const PALER = 0.25
+const DARKER = 0.25
+/** Lips that end closer to their landmarks than this, in pixels, are left where they are. */
+const NEAR = 0.4
 /** How different colours are that count as one step: brightness, redness and warmth, each as logs. */
 const STEP = [0.6, 0.3, 0.3]
 
@@ -35,6 +40,15 @@ function heightAt(line: Point[], s: number): number {
   while (k < line.length - 1 && line[k][0] < s) k++
   const [[s0, t0], [s1, t1]] = [line[k - 1], line[k]]
   return lerp(t0, t1, clamp((s - s0) / (s1 - s0 || 1), 0, 1))
+}
+
+/** Redness of the mixture of two colours, half and half. */
+function redHalfway(...colors: number[][]): number {
+  const [red, green] = colors.reduce(([r, g], [bright, redness, warmth]) => {
+    const own = Math.exp(bright) / (0.2126 * Math.exp(redness) + 0.7152 + 0.0722 * Math.exp(-warmth))
+    return [r + Math.sqrt(own * Math.exp(redness)), g + Math.sqrt(own)]
+  }, [0, 0])
+  return 2 * Math.log(red / green)
 }
 
 const apart = (a: Feature, b: Feature) => Math.hypot((a[0] - b[0]) / STEP[0], (a[1] - b[1]) / STEP[1], (a[2] - b[2]) / STEP[2])
@@ -176,7 +190,40 @@ export function settleLips(face: FaceResult, { image, x: left, y: top, scale }: 
     const seam = seamNear(lows.map((v, k) => (v + ups[k]) / 2))
     return { ups: seam, lows: seam, found: 0 }
   }
-  const lips = settled()
+  /**
+   * How far inside its landmarks a lip ends, as a share of the opening: where the colour is half that of the lip and half that
+   * of the teeth behind it, mixed as in the blur of a photo. Zero without teeth.
+   */
+  const beside = (upper: boolean): number => {
+    const found = columns.flatMap(({ s, up, low, row }) => {
+      const gap = low - up
+      if (s < 0.25 || s > 0.75 || gap < 4) return []
+      const at = (d: number, k: number) => {
+        const x = clamp(upper ? up + d : low - d, 0, row.length - 1)
+        const i = Math.min(row.length - 2, Math.floor(x))
+        return lerp(row[i][k], row[i + 1][k], x - i)
+      }
+      const steps = (from: number, to: number) => Array.from({ length: Math.ceil((to - from) * 2) + 1 }, (_, i) => from + i / 2)
+      const peak = steps(-0.3 * gap, 0.15 * gap).reduce((best, d) => (at(d, 1) > at(best, 1) ? d : best))
+      const inside = steps(0.15 * gap, 0.5 * gap)
+      const lip = [0, 1, 2].map((k) => at(peak, k))
+      const teeth = [0, 1, 2].map((k) => middle(inside.map((d) => at(d, k))))
+      if (lip[1] - teeth[1] < PALER || teeth[0] < lip[0] - DARKER) return []
+      const half = redHalfway(lip, teeth)
+      const end = steps(peak, 0.4 * gap).find((d) => at(d, 1) < half)
+      return end === undefined ? [] : [(end - 0.25) / gap]
+    })
+    return found.length < 8 ? 0 : middle(found)
+  }
+  /** Both edges of a smile. The landmarks are right about most open mouths, but not to a pixel where teeth begin. */
+  const smile = (): { ups: number[]; lows: number[]; found: number } | null => {
+    if (claimed < Math.max(THIN, width * 0.03)) return null
+    const [top, bottom] = [beside(true), beside(false)]
+    if (Math.max(Math.abs(top), Math.abs(bottom)) * claimed < NEAR) return null
+    const share = 1 - top - bottom
+    return share < 0.3 ? null : { ups: columns.map((c) => Math.max(c.up * 0.3, c.up + top * (c.low - c.up))), lows: columns.map((c) => c.low - bottom * (c.low - c.up)), found: claimed * share }
+  }
+  const lips = settled() ?? smile()
   if (!lips) return face
   const { ups, lows, found } = lips
 
@@ -198,7 +245,7 @@ export function settleLips(face: FaceResult, { image, x: left, y: top, scale }: 
     const now = t <= up ? lerp(from, newUp, (t - from) / Math.max(1e-6, up - from)) : t >= low ? lerp(to, newLow, (to - t) / Math.max(1e-6, to - low)) : lerp(newUp, newLow, (t - up) / Math.max(1e-6, low - up))
     for (let c = 0; c < 2; c++) moved[id * 3 + c] += (down[c] * (now - t)) / scale
   }
-  const share = found ? found / claimed : 0
+  const share = found ? Math.min(1, found / claimed) : 0
   const expression: Expression = { ...face.expression }
   for (const unit of PARTING) if (expression[unit]) expression[unit] = expression[unit]! * share
   return { ...face, points: moved, expression }

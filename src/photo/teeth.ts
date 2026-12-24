@@ -34,6 +34,12 @@ const DARKER = -0.5
 const WORTH = 0.12
 /** Differences below this share of the brightness are noise. */
 const LEFT = 0.01
+/** Lower teeth alone never fill more of an opening than this, and a row above the second share may be two that touch. */
+const ALONE = 0.5
+const FULL = 0.75
+/** The line between two rows that touch is this much darker than both, as a log, and half as wide as this share of the opening. */
+const SEAM = 0.14
+const SLIT = 0.03
 
 const erf = (x: number) => {
   const t = 1 / (1 + 0.3275911 * Math.abs(x))
@@ -87,17 +93,17 @@ export function readMouth({ points }: FaceResult, { image, x: left, y: top, scal
     ]
     const n = parts.length
     const base = samples.map((s) => parts.map((part) => part(s.t)))
+    const a = new Float64Array(n * n)
+    samples.forEach((s, i) => {
+      for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) a[r * n + k] += s.weight * base[i][r] * base[i][k]
+    })
+    // slopes are small, and what hardly shows stays dark
+    for (let r = 0; r < n; r++) a[r * n + r] += r === 1 || r === 3 ? 0.5 : 0.02
     const colors = [0, 1, 2].map((c) => {
-      const a = new Float64Array(n * n)
       const b = new Float64Array(n)
       samples.forEach((s, i) => {
-        for (let r = 0; r < n; r++) {
-          for (let k = 0; k < n; k++) a[r * n + k] += s.weight * base[i][r] * base[i][k]
-          b[r] += s.weight * base[i][r] * s.color[c]
-        }
+        for (let r = 0; r < n; r++) b[r] += s.weight * base[i][r] * s.color[c]
       })
-      // slopes are small, and what hardly shows stays dark
-      for (let r = 0; r < n; r++) a[r * n + r] += r === 1 || r === 3 ? 0.5 : 0.02
       return solveSPD(a, b) ?? b
     })
     const of = (k: number) => [0, 1, 2].map((c) => Math.max(0.0005, colors[c][k])) as Vec3
@@ -116,7 +122,7 @@ export function readMouth({ points }: FaceResult, { image, x: left, y: top, scal
   }
 
   const blurs = [0.7, 1.2].map((px) => px / gap)
-  const shares = Array.from({ length: 10 }, (_, i) => i / 10)
+  const shares = Array.from({ length: 11 }, (_, i) => i / 10)
   /** The best explanations with no, one and two rows of teeth. */
   const best: (Way | null)[] = [null, null, null]
   for (const blur of blurs)
@@ -124,7 +130,7 @@ export function readMouth({ points }: FaceResult, { image, x: left, y: top, scal
       for (const to of [0.88, 1, 1.12])
         for (const upper of shares)
           for (const lower of shares) {
-            if (upper + lower > 1) continue
+            if (upper + lower > (upper && lower ? 0.91 : 1)) continue
             const rows = (upper ? 1 : 0) + (lower ? 1 : 0)
             const way = explain(from, to, upper, lower, blur)
             const known = best[rows]
@@ -137,5 +143,28 @@ export function readMouth({ points }: FaceResult, { image, x: left, y: top, scal
   const teeth = a && b ? (a.map((v, c) => (v * found.upper + b[c] * found.lower) / (found.upper + found.lower)) as Vec3) : (a ?? b)
   // the lips end where they were found, not where the landmarks say
   const height = found.to - found.from
-  return { upper: found.upper ? clamp(found.from + height * found.upper, 0, 1) : 0, lower: found.lower ? clamp(1 - found.to + height * found.lower, 0, 1) : 0, teeth, dark: found.dark, gap: gap / scale }
+  let upper = found.upper ? clamp(found.from + height * found.upper, 0, 1) : 0
+  let lower = found.lower ? clamp(1 - found.to + height * found.lower, 0, 1) : 0
+  // an opening that is as bright and pale all over holds nothing but teeth
+  const pale = !found.upper && !found.lower && plausible({ ...found, dark: [0.0005, 0.0005, 0.0005], rows: [found.dark, null] })
+  if (pale || (!(found.upper && found.lower) && found.upper + found.lower > FULL)) {
+    // teeth everywhere: whether these are one row or two tells the line between them
+    const seam = seamIn(samples.filter(({ t }) => t > found.from + 0.1 * height && t < found.to - 0.1 * height))
+    if (seam === null) [upper, lower] = [found.upper && !found.lower ? upper : 1, 0]
+    else [upper, lower] = [clamp(seam - SLIT, 0, 1), clamp(1 - seam - SLIT, 0, 1)]
+  }
+  // a single row that fills most of the opening from below is the upper one, whose top lies in the shadow of the lip
+  else if (!found.upper && found.lower > ALONE) [upper, lower] = [1, 0]
+  return { upper, lower, teeth: pale ? found.dark : teeth, dark: pale ? null : found.dark, gap: gap / scale }
+}
+
+/** Where a dark line runs between brighter parts, or null. */
+function seamIn(samples: { t: number; color: Vec3 }[]): number | null {
+  const light = samples.map(({ color }) => Math.log(luminance(...color)))
+  let [most, place]: [number, number | null] = [SEAM, null]
+  light.forEach((l, i) => {
+    const depth = Math.min(Math.max(-Infinity, ...light.slice(0, i)), Math.max(-Infinity, ...light.slice(i + 1))) - l
+    if (depth > most) [most, place] = [depth, samples[i].t]
+  })
+  return place
 }

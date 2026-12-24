@@ -88,6 +88,15 @@ describe('the mouth in the photo', () => {
     expect(look.lower).toBeLessThan(0.15)
   })
 
+  it('tells two rows that touch from a single one by the line between them', () => {
+    const touching = read({ gap: 12, upper: 0.55, lower: 0.36 })!
+    expect(Math.abs(touching.upper - 0.55)).toBeLessThan(0.12)
+    expect(Math.abs(touching.lower - 0.36)).toBeLessThan(0.12)
+    const single = read({ gap: 12, upper: 1 })!
+    expect([single.upper, single.lower]).toEqual([1, 0])
+    TEETH.forEach((v, c) => expect(single.teeth![c]).toBeCloseTo(v, 1))
+  })
+
   it('is dark when no teeth show', () => {
     const look = read({ gap: 10 })!
     expect([look.upper, look.lower, look.teeth]).toEqual([0, 0, null])
@@ -96,6 +105,18 @@ describe('the mouth in the photo', () => {
 
   it('tells nothing when the lips are closed', () => {
     expect(read({ gap: 0, claimed: 1.2 })).toBeNull()
+  })
+})
+
+describe('the lips of a smile', () => {
+  it('end where the teeth begin, and not where the landmarks run over them', () => {
+    const { face, detail } = mouth({ gap: 14, claimed: 10, upper: 1 })
+    const settled = settleLips(face, detail)
+    expect(Math.abs(settled.points[13 * 3 + 1] - (MIDDLE - 7))).toBeLessThan(0.7)
+    expect(Math.abs(settled.points[14 * 3 + 1] - (MIDDLE + 7))).toBeLessThan(0.7)
+    // the outer edges stay, and so does the expression
+    for (const id of [0, 17]) expect(settled.points[id * 3 + 1]).toBeCloseTo(face.points[id * 3 + 1], 5)
+    expect(settled.expression).toEqual(face.expression)
   })
 })
 
