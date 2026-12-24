@@ -15,12 +15,12 @@ thigh no longer turn jeans into a skirt (141 has legs again), a bit of a top tha
 3. 145: the flap on the right ends straight at the top of the leg, the hem should hang lower.
 4. 066: pale patches on the raised sleeve, a green one on the other; the dress is darker than in the photo.
 5. 183: a strap shows through the upper arm; a slit where the arm hid the top; stain on the thigh.
-6. 174: a shoulder strap ends in a spike instead of running over the shoulder; stain at the crotch.
-7. 000: skin shows at the shoulder under the hair; the skirt is missing where the bag hid it; hole beside the pocket.
+6. 174: a shoulder strap ends in a spike instead of running over the shoulder.
+7. 000: the skirt is missing where the bag hid it.
 8. 017: a notch of skin beside the collar and at the cuff; white marks at the fly; hem cut straight.
-9. 014: the left cuff is blown up like a ring; pale patches of the bag strap.
+9. 014: pale patches of the bag strap on the shoulder.
 10. 125: pink shadow of the hand left on the white top.
-11. 207: tights hang like trousers over the boots; greenish patch on the shoulder; teeth along the hem.
+11. 207: grey patches on the shoulders under hair and strap.
 
 **Good to know**
 
@@ -33,4 +33,5 @@ thigh no longer turn jeans into a skirt (141 has legs again), a bit of a top tha
 - Hair hides collars: `neckline` in `back.ts` goes on from where skin meets cloth, and rises to the shoulder seam before the armhole.
 - Both sleeves of a garment are equally wide, tights lie on the leg: `slim` in `shape.ts`.
 - A lamp can bleach half a jacket until it looks like the shirt. If a corner of the pale part lies in the shade, `dye.ts` looks for the cloth of that corner elsewhere.
+- Shade with a sharp border needs a filter that keeps borders (`guided` in `dye.ts`), or pale and dark lines run along it. Only strong blue counts as indigo that fades; grey-blue is just bluer in the shade.
 - The garment that hangs too far out hides what lies below it in the wardrobe (`press`), so a wrong skirt makes legs vanish.

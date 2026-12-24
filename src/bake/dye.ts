@@ -21,6 +21,8 @@ const CLOSE = 10
 const ROUGH = 0.14
 /** Radius in cells of what counts as slow: about five centimetres in all. */
 const SLOW = 12
+/** Contrast (in logs) from which a difference in brightness is the border of a shadow and no fold. */
+const FOLD = 0.16
 /** Share of the slow changes of brightness that is light, the rest stays as shape. Colour leaves altogether. */
 const BRIGHTNESS = 0.85
 /** Keeps the noise of black cloth from counting. */
@@ -46,7 +48,7 @@ export function settleCloth(looks: Look[], garment: number): void {
     if (!kind) continue
     const masks = kinds.map((k) => (k ? Float32Array.from(k, (v) => (v === kind ? 1 : 0)) : null))
     if (masks.reduce((s, m) => s + (m ? m.reduce((a, b) => a + b, 0) : 0), 0) < 250) continue
-    const tones = looks.map((look, p) => (masks[p] ? averaged(look, masks[p], calm[p]!, SLOW) : null))
+    const tones = looks.map((look, p) => (masks[p] ? guided(look, masks[p], calm[p]!, SLOW) : null))
     const usual = [0, 1, 2].map((k) => middle(cells, (p, i) => (kinds[p]![i] === kind ? tones[p]![i * 3 + k] : NaN))) as Triple
     masks.forEach((mask, p) =>
       mask?.forEach((m, i) => {
@@ -78,12 +80,12 @@ export function settleCloth(looks: Look[], garment: number): void {
 /** The part of a slow change (in logs) that is light. */
 export function lightOf(usual: ArrayLike<number>, r: number, g: number, b: number): Triple {
   let fade = 0
-  // blue on its own axis: the less indigo, the paler
+  // blue on its own axis: the less indigo, the paler. Grey-blue cloth is only bluer in the shade, where the sky lights it
   const [dr, dg, db] = [Math.min(0, usual[0]), Math.min(0, usual[1]), Math.min(0, usual[2])]
   const [grey, level] = [(dr + dg + db) / 3, (r + g + b) / 3]
   const [cr, cg, cb] = [dr - grey, dg - grey, db - grey]
   const colour = cr * cr + cg * cg + cb * cb
-  if (cb > Math.max(0.18, -0.2 * grey) && cb > cg && cg > cr) fade = Math.min(1.2, Math.max(-0.95, ((r - level) * cr + (g - level) * cg + (b - level) * cb) / colour))
+  if (cb > Math.max(0.18, -0.3 * grey) && cb > cg && cg > cr) fade = Math.min(1.2, Math.max(-0.95, ((r - level) * cr + (g - level) * cg + (b - level) * cb) / colour))
   const rest = [r - fade * dr, g - fade * dg, b - fade * db]
   const mean = (rest[0] + rest[1] + rest[2]) / 3
   return rest.map((v) => v - mean + mean * BRIGHTNESS) as Triple
@@ -113,10 +115,36 @@ function averaged({ roll: { columns: W, rows: H } }: Look, mask: Float32Array, v
   return out
 }
 
+/**
+ * Like `averaged`, but the border of a shadow stays sharp, or a pale and a dark line would run along both sides of it.
+ * Differences in brightness that are small against `FOLD` are evened out, larger ones are followed.
+ */
+function guided(look: Look, mask: Float32Array, values: Float32Array, radius: number): Float32Array {
+  const { columns: W, rows: H } = look.roll
+  const amount = blur(mask, W, H, radius)
+  const mean = (of: (i: number) => number) => {
+    const sum = blur(mask.map((m, i) => (m ? of(i) : 0)), W, H, radius)
+    return sum.map((v, i) => (amount[i] > 1e-4 ? v / amount[i] : NaN))
+  }
+  const level = mask.map((m, i) => (m ? (values[i * 3] + values[i * 3 + 1] + values[i * 3 + 2]) / 3 : 0))
+  const middle = mean((i) => level[i])
+  const square = mean((i) => level[i] * level[i])
+  const out = new Float32Array(values.length)
+  for (let k = 0; k < 3; k++) {
+    const own = mean((i) => values[i * 3 + k])
+    const both = mean((i) => values[i * 3 + k] * level[i])
+    const slope = own.map((v, i) => (both[i] - v * middle[i]) / (Math.max(0, square[i] - middle[i] * middle[i]) + FOLD * FOLD))
+    const steep = mean((i) => slope[i])
+    const base = mean((i) => own[i] - slope[i] * middle[i])
+    for (let i = 0; i < mask.length; i++) out[i * 3 + k] = mask[i] ? steep[i] * level[i] + base[i] : own[i]
+  }
+  return out
+}
+
 /** The same map without steps, continued into the cells that have no value. */
 function spreadOut({ roll: { columns: W, rows: H } }: Look, sure: Float32Array, values: Float32Array): Float32Array {
   const out = new Float32Array(values.length)
-  const reach = [4, 12, 40]
+  const reach = [2, 12, 40]
   const amounts = reach.map((radius) => blur(sure, W, H, radius))
   for (let k = 0; k < 3; k++) {
     const own = sure.map((s, i) => (s ? values[i * 3 + k] : 0))
@@ -281,10 +309,15 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
   const all = heads.reduce((s, g) => s + (find(g) === g ? total[g * 2] : 0), 0)
   // when stripes are all there is, their mean tells the light
   const striped = narrow.reduce((s, g) => s + total[g * 2], 0) > 0.6 * all
-  const out = Uint16Array.from(root, (_, g) => (striped && g ? 1 : narrow.includes(find(g)) ? 0 : find(g)))
+  // where nearly everything is one cloth, what is darker or brighter in the same hue is that cloth in other light
+  const [main] = heads.filter((g) => find(g) === g)
+  if (!striped && main && total[main * 2] > PLAIN * all) for (let g = 1; g < N; g++) if (find(g) !== main && size[g] && sameDye(toneOf(g), toneOf(main), 1, 0.3)) root[g] = main
+  const out = Uint16Array.from(root, (_, g) => (striped && g ? 1 : g && find(g) === main ? main : narrow.includes(find(g)) ? 0 : find(g)))
   return areas.ids.map((ids) => ids && ids.map((g) => out[g]))
 }
 
+/** Share of a garment from which on the rest of it is judged by its largest cloth. */
+const PLAIN = 0.55
 /** Width in cells of an area that is no stripe, and of one that is wide enough to be the shadow of an arm. */
 const NARROW = 9
 const WIDE = 22
