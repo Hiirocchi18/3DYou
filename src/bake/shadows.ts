@@ -24,6 +24,9 @@ const MARK = 0.009
 /** The same where the darkness is no pigment, and how far that may be from a larger shadow. */
 const LINE = 0.003
 const NEAR = 0.02
+/** Metres around a beard in which single hairs still grow, and how much they darken the skin at least. */
+const STUBBLE = 0.014
+const HAIRY = 0.08
 /** Pigment darkens skin by this much for a step of `warm`, and this much needs no reason. */
 const PIGMENT = 2.1
 const FREE = 0.1
@@ -161,10 +164,12 @@ export function castShadows({ shot, detail, light, tone, face, points, triangles
       lips.data.fill(0)
     }
   }
+  const bearded = plane(w, h)
   if (beard) {
     const flat = projectPoints({ width: w, height: h, focal: camera.focal / step, cx: camera.cx / step, cy: camera.cy / step }, points)
     rasterTriangles(flat, 3, triangles, w, h, (i, t, b0, b1, b2) => {
-      drawn.data[i] = Math.max(drawn.data[i], b0 * beard[triangles[t * 3]] + b1 * beard[triangles[t * 3 + 1]] + b2 * beard[triangles[t * 3 + 2]])
+      bearded.data[i] = Math.max(bearded.data[i], b0 * beard[triangles[t * 3]] + b1 * beard[triangles[t * 3 + 1]] + b2 * beard[triangles[t * 3 + 2]])
+      drawn.data[i] = Math.max(drawn.data[i], bearded.data[i])
     })
   }
   const bare = { ...skin, data: skin.data.map((v, i) => v * (1 - smoothstep(0.1, 0.4, drawn.data[i]))) }
@@ -179,6 +184,17 @@ export function castShadows({ shot, detail, light, tone, face, points, triangles
     const around = (of: Plane) => { const sum = gaussianBlur({ ...of, data: of.data.map((v, i) => v * trust.data[i]) }, wide); return { ...sum, data: sum.data.map((v, i) => v / (weight[i] + SAME)) } }
     expected = around(level)
     if (round === 4) plain = hues.map((hue, c) => { const { data } = around(hue); return { ...hue, data: data.map((v) => bend(v, [WARM, ROSY][c])) } })
+  }
+
+  // Around a beard single hairs darken the skin. Taken for a shadow, they would put the beard into it as well, and its red into the light.
+  if (beard) {
+    let front: Plane = { ...bearded, data: bearded.data.map((v) => (v > 0.1 ? 1 : 0)) }
+    for (let k = Math.ceil(cells(STUBBLE) / 2); k > 0; k--) {
+      const next = morph(front, 2)
+      for (let i = 0; i < next.data.length; i++) if (!front.data[i] && !(skin.data[i] && level.data[i] - expected.data[i] < -HAIRY)) next.data[i] = 0
+      front = next
+    }
+    for (let i = 0; i < front.data.length; i++) if (front.data[i]) bare.data[i] = 0
   }
 
   /**

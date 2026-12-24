@@ -14,8 +14,20 @@ import { EPS, linear, lookup, toByte } from './texels'
 /** How far skin goes from the neutral face, as logs: in lightness, in `warm` and in `rosy`, see shadows.ts. The same for lips. */
 const SKIN: Vec3 = [0.2, 0.07, 0.05]
 const LIPS: Vec3 = [0.3, 0.06, 0.04]
-/** Brows and beards may be as dark as they like, but not much lighter than skin, and only have hues between those of skin and hair. */
-const HAIR: Vec3 = [0.2, 0.06, 0.035]
+/**
+ * Brows and beards are not much lighter than skin, and have the hues that this person's hair has at the same lightness. Down
+ * to their usual darkness they are what they are. Below it, `DEEP` is the most, because the rest is their own shade.
+ */
+const HAIR: Vec3 = [0.2, 0.07, 0.04]
+const DEEP = 0.5
+/**
+ * Steps of lightness in which the hue of hair is read, as logs. Against the skin hair is at most this `warm` and `rosy`, and
+ * the least that hair has by itself is next to `GREY`, however blue the sky was.
+ */
+const BIN = 0.3
+const BINS = 11
+const REDDEST = [0.9, 0.22] as const
+const GREY = [0.07, 0.015] as const
 /** Metres: the largest mole. Dark things that are as narrow, but longer, are folds, and no fold is darker than this. */
 const MOLE = 0.009
 const FOLD = 0.3
@@ -154,19 +166,21 @@ export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSki
     if (amount > 0.02) over((pixel, _, bearded) => (drawn[pixel] = Math.max(drawn[pixel], Math.round(255 * amount * Math.min(1, bearded())))))
   }
 
-  // the hair of brows and beard, as far as this photo shows it
-  const strands: number[][] = []
-  over((pixel) => {
+  // the hair of this person, as far as the photo shows it. Beards are often redder than brows
+  const strands: Vec3[][] = [[], []]
+  const skins = [[0, 0], [0, 0]]
+  over((pixel, _, bearded) => {
     const i = place(pixel)
-    if (drawn[pixel] > 150 && level.data[i] < -0.35) strands.push([level.data[i], warm.data[i], rosy.data[i]])
+    if (drawn[pixel] < 150 || level.data[i] > 0) return
+    const kind = bearded() > 0.5 ? 1 : 0
+    strands[kind].push([level.data[i], warm.data[i], rosy.data[i]])
+    const [, warm0, rosy0] = split(expected(pixel))
+    skins[kind][0] += warm0
+    skins[kind][1] += rosy0
   })
-  strands.sort((a, b) => a[0] - b[0])
-  const darkest = strands.slice(0, Math.ceil(strands.length / 4))
-  const [hairLevel, hairWarm, hairRosy] = [0, 1, 2].map((k) => darkest.reduce((sum, s) => sum + s[k], 0) / Math.max(1, darkest.length))
-  const hair = darkest.length ? join([hairLevel, clamp(hairWarm, -0.6, 0.4), clamp(hairRosy, -0.03, 0.08)]).map(Math.exp) : [0.2, 0.2, 0.2]
-  const most = 1 - Math.exp(Math.min(-0.3, hairLevel))
+  const tones = strands.map((seen, kind) => hairTone(seen, skins[kind].map((sum) => sum / Math.max(1, seen.length))))
 
-  over((pixel, share) => {
+  over((pixel, share, bearded) => {
     const i = place(pixel)
     const lip = lips ? lipped[pixel] / 255 : 0
     const strand = (drawn[pixel] / 255) * (1 - lip)
@@ -174,11 +188,10 @@ export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSki
     const now: Vec3 = [level.data[i], warm.data[i], rosy.data[i]]
     const fold = Math.min(0, now[0] - wide[i])
     const [skin0, skin1, skin2] = [0, 1, 2].map((k) => SKIN[k] + (LIPS[k] - SKIN[k]) * lip)
-    // the colours between skin and hair
-    const covered = clamp((1 - Math.exp(now[0])) / most, 0, 1)
-    const [, warm1, rosy1] = split(hair.map((v) => Math.log(1 + (v - 1) * covered)))
+    const { usually, hue } = tones[strand > 0 && bearded() > 0.5 ? 1 : 0]
+    const { usual: [warm1, rosy1], least: [warm0, rosy0] } = hue(now[0])
     const calm: Vec3 = [bend(now[0] - fold, skin0) + bend(fold, FOLD), bend(now[1], skin1), bend(now[2], skin2)]
-    const hairy: Vec3 = [now[0] > 0 ? bend(now[0], HAIR[0]) : now[0], warm1 + bend(now[1] - warm1, HAIR[1]), rosy1 + bend(now[2] - rosy1, HAIR[2])]
+    const hairy: Vec3 = [now[0] > 0 ? bend(now[0], HAIR[0]) : Math.max(now[0], usually + bend(now[0] - usually, DEEP)), Math.max(warm0, warm1 + bend(now[1] - warm1, HAIR[1])), Math.max(rosy0, rosy1 + bend(now[2] - rosy1, HAIR[2]))]
     const then = join([0, 1, 2].map((k) => {
       const free = calm[k] + (hairy[k] - calm[k]) * strand
       return now[k] + (free + (now[k] - free) * mark - now[k]) * share
@@ -186,6 +199,50 @@ export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSki
     const usual = expected(pixel)
     for (let k = 0; k < 3; k++) color.data[pixel * 4 + k] = toByte(Math.exp(then[k] + usual[k]) - EPS)
   })
+}
+
+type Hue = [warm: number, rosy: number]
+
+/** Hair on skin: how dark it usually is, and its hues against the skin at each lightness, the usual one and the least it can have. */
+interface HairTone {
+  usually: number
+  hue(level: number): { usual: Hue; least: Hue }
+}
+
+/**
+ * Between single hairs one sees skin, so its hue is that of skin at first, and that of the hair where it is dense. `skin` is
+ * the hue of the skin itself. No mixture of the two can be less warm than one with grey hair.
+ */
+function hairTone(seen: Vec3[], skin: number[]): HairTone {
+  const middle = (list: number[]) => list.sort((a, b) => a - b)[list.length >> 1]
+  const dense = seen.filter(([level]) => level < -0.35)
+  dense.sort((a, b) => a[0] - b[0])
+  const darkest = dense.length > 60 ? dense[dense.length >> 3][0] : -2.2
+  const grey = join([darkest, GREY[0] - skin[0], GREY[1] - skin[1]]).map(Math.exp)
+  const least = Array.from({ length: BINS }, (_, i) => {
+    const covered = Math.min(1, (1 - Math.exp(-i * BIN)) / (1 - Math.exp(darkest)))
+    const [, warm, rosy] = split(grey.map((v) => Math.log(1 + (v - 1) * covered)))
+    return [warm, rosy]
+  })
+  const bins: Vec3[][] = Array.from({ length: BINS }, () => [])
+  for (const s of seen) bins[Math.min(BINS - 1, Math.round(-s[0] / BIN))].push(s)
+  const usual = least.map(() => [0, 0])
+  for (const k of [0, 1])
+    for (let i = 1; i < BINS; i++) {
+      // a few texels say little, and go on as the lighter ones do
+      const last = usual[i - 1][k]
+      const { length } = bins[i]
+      usual[i][k] = clamp(length ? last + ((middle(bins[i].map((s) => s[k + 1])) - last) * length) / (length + 60) : last, least[i][k], REDDEST[k])
+    }
+  return {
+    usually: dense.length > 60 ? dense[dense.length >> 1][0] : -1.6,
+    hue: (level) => {
+      const at = clamp(-level / BIN, 0, BINS - 1.001)
+      const i = Math.floor(at)
+      const mix = (of: number[][]) => [0, 1].map((k) => of[i][k] + (of[i + 1][k] - of[i][k]) * (at - i)) as Hue
+      return { usual: mix(usual), least: mix(least) }
+    },
+  }
 }
 
 /** 1 on head and neck, fading out towards the shoulders. `weights` are those of the bones per point. */
