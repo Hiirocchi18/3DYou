@@ -12,13 +12,18 @@ import { OPENINGS } from '@/fit/skin'
 import { fan, LIPS, NOSTRILS } from './rings'
 import { EPS, linear, toByte } from './texels'
 
-/** Steps of lightness, `warm` and `rosy` over more than a few millimetres that bare faces have, and those of finer things. */
+/**
+ * Steps of lightness, `warm` and `rosy` over more than a few millimetres that bare faces have, those of lines and spots, and
+ * those of pores. Wrinkles are personal: the ones of whoever was painted would make a young face old where the photo ends.
+ */
 const LARGE = [0.07, 0.05, 0.035]
-const FINE = [0.12, 0.05, 0.035]
+const LINES = [0.02, 0.02, 0.015]
+const FINE = [0.045, 0.03, 0.025]
 /** The same for lips. */
 const LIP = [0.07, 0.03, 0.03]
-/** Texels, for a map of 2048: what counts as fine. */
+/** Texels, for a map of 2048: what is smaller than this is a line or a spot, and what is smaller than that a pore. */
 const SOFT = 7
+const TINY = 1.3
 
 const bend = (v: number, limit: number) => limit * Math.tanh(v / limit)
 const cache = new WeakMap<Rgba, Neutral>()
@@ -66,9 +71,13 @@ export function neutralFace(base: Rgba, model: BodyModel, { tris, pointTris, uvs
   const soft = (SOFT * w) / 2048
   const [{ data: part }, { data: lip }] = [gaussianBlur(parts, soft / 3), gaussianBlur(mouth, soft / 3)]
 
+  const tiny = (TINY * w) / 2048
   const count = gaussianBlur(inside, soft).data
+  const close = gaussianBlur(inside, tiny).data
   const even = logs.map((of, k) => {
-    const low = gaussianBlur({ ...of, data: of.data.map((v, i) => v * inside.data[i]) }, soft).data
+    const known = { ...of, data: of.data.map((v, i) => v * inside.data[i]) }
+    const low = gaussianBlur(known, soft).data
+    const near = gaussianBlur(known, tiny).data
     // the tone that most of the head has
     const list: number[] = []
     for (let i = 0; i < low.length; i += 13) if (inside.data[i] && !parts.data[i]) list.push(low[i] / count[i])
@@ -76,7 +85,8 @@ export function neutralFace(base: Rgba, model: BodyModel, { tris, pointTris, uvs
     return of.data.map((v, i) => {
       if (!inside.data[i]) return 0
       const around = low[i] / count[i]
-      return tone + bend(around - tone, LARGE[k]) + bend(v - around, FINE[k])
+      const line = near[i] / close[i]
+      return tone + bend(around - tone, LARGE[k]) + bend(line - around, LINES[k]) + bend(v - line, FINE[k])
     })
   })
   const red = logs.map((of) => {

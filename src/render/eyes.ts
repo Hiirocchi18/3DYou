@@ -63,6 +63,8 @@ const SHRUNK = 0.914
 const WIDEST = 0.62
 /** The sparkle that shows reflections as they were in the photo. */
 const NATURAL = 0.7
+/** What eyes mirror of the main light in other light: how much lower than it hangs, how bright, and the cosine of its size. */
+const SPARK = { height: 0.62, bright: 0.75, size: 0.972 }
 /** Fibres, crypts and the dark ring take light from the iris. This gives it back, so that all of it together has the colour that was asked for. */
 const AVERAGE = 1.78
 
@@ -95,6 +97,8 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
     /** Whether the photo tells how its light lies on this eye, and half a row of that picture. */
     looked: uniform(0),
     row: uniform(0.5),
+    /** What other light than that of the photo leaves to an eye behind such lids and lashes, against usual ones. */
+    hooded: uniform(1),
     /** In the light of the photo: how much of it reaches the eye, and what shines on the cornea: where from, how large, in which colour. */
     shade: uniform(new Color(0.52, 0.46, 0.42)),
     lamp: uniform(new Vector3(0, 0.45, 0.9)),
@@ -161,7 +165,7 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
     white = mix(white, vec3(0.6, 0.16, 0.12), veins.mul(0.34).mul(smoothstep(0.9, 1.9, surface)))
     white = mix(white, white.mul(vec3(0.8, 0.62, 0.55)), outerCorner.mul(0.7))
     white = mix(white, flesh, corner.mul(0.75))
-    this.colorNode = vec4(mix(white, irisLit, inIris).mul(mix(vec3(1), passed.mul(u.shade), light.photo)), 1)
+    this.colorNode = vec4(mix(white, irisLit, inIris).mul(mix(vec3(u.hooded), passed.mul(u.shade), light.photo)), 1)
 
     // --- shape and gloss ---
     // the iris is a shallow bowl, so its far side catches the light that the cornea focuses
@@ -176,11 +180,16 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
     // light scatters in the eyeball and glows a little through the iris
     const glow = irisLit.mul(inIris).mul(light.keyStrength.min(1.5)).mul(0.05).mul(float(1).sub(light.photo))
     // the light of the photo has no lamps to be mirrored, so their reflection in the cornea is drawn
-    const lamp = normalize(modelWorldMatrixInverse.mul(vec4(u.lamp, 0)).xyz)
-    const mirrored = clamp(dot(reflect(v.negate(), n), lamp), 0, 1)
-    const soft = float(1).sub(u.lampSize).mul(0.45)
-    const reflex = smoothstep(u.lampSize.sub(soft), u.lampSize.add(soft), mirrored).mul(smoothstep(1.5, 1.05, surface))
-    this.emissiveNode = glow.add(u.lampColor.mul(reflex).add(mirrors).mul(u.catchlight.div(NATURAL)).mul(light.photo))
+    const reflex = (towards: Node<'vec3'>, size: Node<'float'>) => {
+      const lamp = normalize(modelWorldMatrixInverse.mul(vec4(towards, 0)).xyz)
+      const soft = float(1).sub(size).mul(0.45)
+      return smoothstep(size.sub(soft), size.add(soft), clamp(dot(reflect(v.negate(), n), lamp), 0, 1)).mul(smoothstep(1.5, 1.05, surface))
+    }
+    const seen = u.lampColor.mul(reflex(u.lamp, u.lampSize)).add(mirrors)
+    // photographers hold a lamp so that it shows below the upper lid. Without it eyes look dead
+    const lowered = vec3(light.keyDir.x, light.keyDir.y.mul(SPARK.height), light.keyDir.z)
+    const spark = light.keyColor.mul(light.keyStrength.min(1.5).mul(SPARK.bright)).mul(reflex(lowered, float(SPARK.size)))
+    this.emissiveNode = glow.add(mix(spark, seen, light.photo).mul(u.catchlight.div(NATURAL)))
     this.receivedShadowNode = warmShadow(float(0.5)) as unknown as typeof this.receivedShadowNode
   }
 
@@ -189,9 +198,10 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
   }
 
   /** The light of the photo: how much of it gets to the eye, before the shade of the lids, what shines on it, and how both differ from place to place. */
-  setPhoto(shade: Vec3, glint: Glint | null, look: Rgba | null): void {
+  setPhoto(shade: Vec3, glint: Glint | null, look: Rgba | null, hooded = 1): void {
     const { u } = this
     u.shade.value.setRGB(...shade)
+    u.hooded.value = hooded
     this.look.value.dispose()
     this.look.value = lookTexture(look)
     u.looked.value = look ? 1 : 0

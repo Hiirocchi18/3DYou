@@ -130,8 +130,8 @@ photo's light and its tint: `share · (e^(rosy + warm), e^(-rosy), e^(rosy - war
 In every other scene the material ignores the channels about the photo's light, and draws highlights, pores and the
 light below the skin itself (`render/SkinMaterial.ts`).
 
-Own colours of head and neck are kept within what the skin of one person can be (`bake/even.ts`): a neutral CC0 face, bent
-to the person's tone, tells how much a face varies. Moles, freckles, brows, lashes and beards are found first and spared.
+Own colours of head and neck are kept within what the skin of one person can be (`bake/even.ts`): a neutral CC0 face without
+the folds and wrinkles of whoever was painted (`bake/neutral.ts`), bent to the person's tone, tells how much a face varies. Moles, freckles, brows, lashes and beards are found first and spared.
 Relief finer than the photo's pixels comes from the same CC0 skin (`bake/pores.ts`).
 
 ## Eyes and mouth
@@ -143,8 +143,14 @@ of the photo eyes and teeth get only the share of light that gets past lids and 
 
 `fit/lips.ts` checks the marks of the lips against the pixels: the wet line of full lips is often taken for an open mouth,
 and in a smile the marks run over the teeth. There the lips end where their red gives way to white. `photo/teeth.ts` measures
-which share of the opening is upper teeth, lower teeth and dark, and `fit/mouth.ts` sets the rows of teeth, solid pieces of natural
-size, to show just that.
+which share of the opening is upper teeth, lower teeth and dark. `fit/mouth.ts` moves the edges of parted lips to where the photo
+has them, closes the lips at rest, and sets the rows of teeth, solid pieces of natural size, to show just that. What the teeth
+keep of their brightness in any other light is `Scan.shade.enamel`.
+
+Lids are dark for three reasons: brow and nose keep the light away, lids are darker than other skin, or they are painted. How
+much the shape of the face explains is known (`render/reach.ts`). Of the rest, what lies around both eyes alike stays an own
+colour (`makeUp` in `bake/even.ts`), and an eye that the photo hides gets the make-up of the other one. In studio light the
+cornea mirrors the main light, and eyes behind narrow lids or thick lashes stay a little darker (`render/eyes.ts`).
 
 ## Hairline
 

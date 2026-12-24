@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest'
-import { evenOut } from '@/bake/even'
+import { describe, expect, it } from 'vitest'
+import { evenOut, type Lids } from '@/bake/even'
 import type { SkinMap } from '@/bake/seen'
 import { USUAL, WHITE } from '@/bake/shadows'
 import { linear, toByte } from '@/bake/texels'
@@ -22,13 +22,13 @@ const fill = (at: (x: number, y: number) => number[]): Rgba => {
   return out
 }
 
-function run(at: (x: number, y: number) => number[], change: (part: 'drawn' | 'plain', x: number, y: number) => number = (part) => (part === 'plain' ? 255 : 0)) {
+function run(at: (x: number, y: number) => number[], change: (part: 'drawn' | 'plain', x: number, y: number) => number = (part) => (part === 'plain' ? 255 : 0), lids?: Lids) {
   const color = fill(at)
   const part = (name: 'drawn' | 'plain') => Uint8Array.from({ length: SIZE * SIZE }, (_, i) => change(name, i % SIZE, Math.floor(i / SIZE)))
   const shadow = new Uint8Array(SIZE * SIZE * 3).fill(WHITE)
   for (let i = 0; i < shadow.length; i += 3) shadow[i] = USUAL
   const map = { surface, xy, size: SIZE, base: fill(() => BASE) } as unknown as SkinMap
-  evenOut(map, { color, shadow, plain: part('plain'), drawn: part('drawn'), lipped: new Uint8Array(SIZE * SIZE), lips: null }, { points, head: new Float32Array(4).fill(1), beard: new Float32Array(4) })
+  evenOut(map, { color, shadow, plain: part('plain'), drawn: part('drawn'), lipped: new Uint8Array(SIZE * SIZE), lips: null }, { points, lids, head: new Float32Array(4).fill(1), beard: new Float32Array(4) })
   /** Logs against the tone of the skin at a place. */
   return (x: number, y: number) => TONE.map((v, c) => Math.log(linear[color.data[(y * SIZE + x) * 4 + c]] / v))
 }
@@ -76,4 +76,32 @@ it('lets hair be red, but never bluer than grey', () => {
 it('takes light spots from calm skin', () => {
   const at = run((x, y) => (Math.hypot(x - 64, y - 64) < 4 ? dark(1.25) : TONE), (part) => (part === 'plain' ? 255 : 0))
   expect(at(64, 64)[1]).toBeLessThan(0.08)
+})
+
+describe('lids', () => {
+  const twin = Int32Array.from({ length: SIZE * SIZE }, (_, i) => Math.floor(i / SIZE) * SIZE + SIZE - 1 - (i % SIZE))
+  const lids = (open: number) => ({ near: new Float32Array(4).fill(1), open: new Float32Array(4).fill(open), twin })
+  const painted = (from: number, to: number) => (x: number, y: number) => y > 50 && y < 74 && x > from && x < to
+  const [left, right] = [painted(20, 44), painted(SIZE - 45, SIZE - 21)]
+  const violet = [TONE[0] * 0.22, TONE[1] * 0.16, TONE[2] * 0.26]
+  const calm = (of: (x: number, y: number) => boolean) => (part: 'drawn' | 'plain', x: number, y: number) => (part === 'plain' && !of(x, y) ? 255 : 0)
+
+  it('keep make-up that both of them have', () => {
+    const both = (x: number, y: number) => left(x, y) || right(x, y)
+    const at = run((x, y) => (both(x, y) ? violet : TONE), calm(both), lids(1))
+    for (const x of [32, SIZE - 33]) {
+      expect(at(x, 62)[1]).toBeLessThan(-1.1)
+      // still more violet than the skin
+      expect(at(x, 62)[2]).toBeGreaterThan(at(x, 62)[1] + 0.15)
+    }
+    expect(at(64, 20)[1]).toBeCloseTo(0, 1)
+  })
+
+  it('leave to the light what only one of them has, and what the brow explains', () => {
+    const at = run((x, y) => (left(x, y) ? dark(0.2) : TONE), calm(left), lids(1))
+    expect(at(32, 62)[1]).toBeGreaterThan(-0.3)
+    const both = (x: number, y: number) => left(x, y) || right(x, y)
+    const shaded = run((x, y) => (both(x, y) ? dark(0.35) : TONE), calm(both), lids(0.35))
+    expect(shaded(32, 62)[1]).toBeGreaterThan(-0.3)
+  })
 })

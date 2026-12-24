@@ -6,6 +6,7 @@ import type { Scan } from '@/avatar/types'
 import type { BodyModel } from '@/body/BodyModel'
 import { eyeOf, SIDES } from '@/body/eyes'
 import { LOWER_ROW, teethOf } from '@/body/mouth'
+import { luminance } from '@/core/image'
 import type { Pack } from '@/core/pack'
 import type { Vec3 } from '@/core/vec'
 import type { BodySurface } from './BodySurface'
@@ -34,6 +35,8 @@ const TEAR_ROWS = 5
 const TEETH: Vec3 = [0.95, 0.92, 0.88]
 const DEEP: Vec3 = [0.8, 0.7, 0.68]
 const OPEN: Vec3 = [0.52, 0.46, 0.42]
+/** Of the shade that lids and lashes laid on the eyes in the photo, this power of it stays in any light, within these limits. */
+const HOODED = { part: 0.5, least: 0.6, most: 1.08 }
 /**
  * Everything in and around the eyes and the mouth. All of it hangs on the head bone: jaw, lids and lips move
  * by face units, which are already part of the vertex positions these parts are bound to.
@@ -310,9 +313,12 @@ export class HeadParts {
     this.lashes.fullness = scan?.eyes.lashes ?? 0.5
     // in a photo, light lashes are hardly there
     this.fair = Math.max(0, 1 - 2.4 * this.lashes.fullness)
+    // the light of the photo can miss one eye; the other then tells what the lids let through
+    const reached = scan?.shade ? Math.max(...scan.shade.eyes.map((e) => luminance(...e))) / luminance(...OPEN) : 1
+    const hooded = Math.min(HOODED.most, Math.max(HOODED.least, reached ** HOODED.part))
     this.eyes.forEach(({ material }, s) => {
       material.setMeasured(scan?.eyes ?? null)
-      if (scan) material.setPhoto(scan.shade?.eyes[s] ?? OPEN, scan.shade?.glints[s] ?? null, scan.shade?.looks?.[s] ?? null)
+      material.setPhoto(scan?.shade?.eyes[s] ?? OPEN, scan?.shade?.glints[s] ?? null, scan?.shade?.looks?.[s] ?? null, hooded)
     })
   }
 

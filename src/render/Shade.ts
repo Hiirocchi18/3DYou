@@ -4,6 +4,7 @@ import type { GarmentPart, Strands } from '@/avatar/types'
 import { SKIN_VERTS, type BodyModel } from '@/body/BodyModel'
 import { applyStencil, skinPositions, triangulate } from '@/core/mesh'
 import { connect, transfer, type Client } from '@/core/rpc'
+import { isClear } from '@/wardrobe/glass'
 import type { BodySurface } from './BodySurface'
 import type { Tresses } from './reach'
 import type { ShadeHandlers } from './shadeHandlers'
@@ -181,7 +182,7 @@ export class Shade {
       const wear = call('wear', {
         avatar,
         ...(news.body && { body: { bones: body.skinBones.slice(0, SKIN_VERTS * 4), weights: body.skinWeights.slice(0, SKIN_VERTS * 4), indices: triangulate(body.quads) } }),
-        ...(news.parts && { parts: clothes.map(({ part: { mesh } }) => ({ positions: mesh.positions, bones: mesh.bones, weights: mesh.weights, indices: mesh.indices })) }),
+        ...(news.parts && { parts: clothes.map(({ part }) => ({ positions: part.mesh.positions, bones: part.mesh.bones, weights: part.mesh.weights, indices: part.mesh.indices, clear: isClear(part) })) }),
         ...(strands !== undefined && { strands }),
       })
       news.body = news.parts = news.strands = false

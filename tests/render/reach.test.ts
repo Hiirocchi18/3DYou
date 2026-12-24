@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { reachOfLight } from '@/render/reach'
+import { shadeHandlers } from '@/render/shadeHandlers'
 
 /** A level square of 8 x 8 cells, seen from above. */
 function sheet(size: number, y: number): { points: number[]; triangles: number[] } {
@@ -55,5 +56,23 @@ describe('light around an avatar', () => {
     const scene = { points: Float32Array.from([...skin.points, ...wall.points]), triangles: [...skin.triangles, ...wall.triangles], hair: null, light: front }
     const [towards, away] = [0, Math.PI].map((turn) => reachOfLight({ ...scene, turn })[40])
     expect(towards).toBeLessThan(away - 0.15)
+  })
+
+  it('goes through clear lenses, but not through cloth', () => {
+    const still = Float32Array.from({ length: 56 * 16 }, (_, i) => (i % 16 % 5 ? 0 : 1))
+    const limbs = ({ points, triangles }: { points: number[]; triangles: number[] }) => {
+      const count = points.length / 3
+      return { positions: Float32Array.from(points), bones: new Uint8Array(count * 4), weights: Float32Array.from({ length: count * 4 }, (_, i) => (i % 4 ? 0 : 1)), indices: Uint32Array.from(triangles) }
+    }
+    const under = (clear: boolean) => {
+      shadeHandlers.wear({ avatar: 901, body: limbs(skin), parts: [{ ...limbs(above), clear }], strands: null })
+      const answer = shadeHandlers.reach({ avatar: 901, rest: Float32Array.from(skin.points), matrices: still, light: even, turn: 0, quick: true })
+      shadeHandlers.forget({ avatar: 901 })
+      return answer
+    }
+    expect(under(false).skin[40]).toBeLessThan(0.25)
+    const lens = under(true)
+    expect(lens.skin[40]).toBeGreaterThan(0.95)
+    expect(Math.min(...lens.parts[0])).toBe(1)
   })
 })

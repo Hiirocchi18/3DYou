@@ -150,6 +150,8 @@ Object.assign(window, {
     // the camera of the photo saw the person where the scan puts them
     view.root.position.y = shot === 'photo' ? 0 : lift
     view.apply(held)
+    // views are chosen for the shape of the picture and not for that of the page
+    ;(stage as unknown as { rig: { setAspect(aspect: number): void } }).rig.setAspect(width / height)
     stage.show(shot, view, false)
     if (orbit || above || zoom !== 1) {
       const { camera } = stage

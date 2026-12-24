@@ -7,6 +7,7 @@
  */
 import type { SurfaceMaps } from '@/avatar/types'
 import { averageShape, SKIN_VERTS, type BodyModel } from '@/body/BodyModel'
+import { eyeOf, SIDES } from '@/body/eyes'
 import { BONE } from '@/body/skeleton'
 import type { RenderSurface } from '@/body/surface'
 import { gaussianBlur, luminance, rgba, type Rgba } from '@/core/image'
@@ -18,6 +19,7 @@ import { edgesOf } from '@/fit/edges'
 import { spreadValues } from '@/fit/register'
 import { Face } from '@/hair/face'
 import { aboveHairline, Scalp, skullOf } from '@/hair/scalp'
+import { reachOfLight } from '@/render/reach'
 import { lightBeyond } from './beyond'
 import { evenOut, headShare } from './even'
 import { layOver } from './layers'
@@ -75,6 +77,29 @@ export function beardShare(model: BodyModel): Float32Array {
   })
 }
 
+/** How near each skin vertex is to an eye: 1 on the lids, fading out before brow, cheek and nose bridge. */
+function aroundEyes(model: BodyModel): Float32Array {
+  const plain = model.shape(averageShape())
+  const eyes = SIDES.map((side) => eyeOf(model, plain, side))
+  return Float32Array.from({ length: SKIN_VERTS }, (_, v) => {
+    const [x, y, z] = [plain[v * 3], plain[v * 3 + 1], plain[v * 3 + 2]]
+    return Math.max(...eyes.map(({ centre, radius }) => (z < centre[2] ? 0 : smoothstep(2.15, 1.5, Math.hypot(x - centre[0], y - centre[1], z - centre[2]) / radius))))
+  })
+}
+
+/** Share of the photo's light that the face itself lets through to each point of the head, against the usual place on it. */
+function openTo(light: Float32Array, { pointTris }: RenderSurface, points: Float32Array, head: Float32Array): Float32Array {
+  const triangles: number[] = []
+  for (let t = 0; t < pointTris.length; t += 3) if (head[pointTris[t]] > 0.5) triangles.push(pointTris[t], pointTris[t + 1], pointTris[t + 2])
+  // everything else would only make the pictures of the head coarser
+  const place = new Int32Array(head.length).fill(-1)
+  const own = Uint32Array.from(new Set(triangles))
+  own.forEach((p, i) => (place[p] = i))
+  const reach = reachOfLight({ points: Float32Array.from({ length: own.length * 3 }, (_, i) => points[own[(i / 3) | 0] * 3 + (i % 3)]), triangles: triangles.map((p) => place[p]), hair: null, light })
+  const usual = Math.max(0.05, reach.slice().sort()[Math.floor(reach.length * 0.7)])
+  return Float32Array.from(place, (i) => (i < 0 ? 1 : Math.min(1, reach[i] / usual)))
+}
+
 export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, shortHair, behind, hair }: SkinBake): SurfaceMaps {
   const { tris, pointTris, uvs } = surface
   const { bones, weights } = surface.skin
@@ -109,8 +134,8 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
   }
 
   const bearded = applyStencil(surface.stencil, beardShare(model), 1)
-  evenOut(map, seenSkin, { points, head, beard: bearded })
   const twin = twinTexels(map, model, head)
+  const makeUp = evenOut(map, seenSkin, { points, head, beard: bearded, lids: { near: applyStencil(surface.stencil, aroundEyes(model), 1), open: openTo(photo.light, surface, points, head), twin } })
   alikeHalves(map, seenSkin, twin)
 
   // how much lighter or darker than the CC0 skin this person is, everywhere on the body
@@ -162,7 +187,7 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
   // lips, beards, shaded folds: at the edge of the photo the fill starts with the colours that end there
   const step3 = new Float64Array(surface.pointCount * 3)
   const seen = new Float64Array(surface.pointCount)
-  // hair on the skin as the photo shows it, against the colour of the skin below it, for the other half of the face
+  // hair and make-up on the skin as the photo shows them, against the colour of the skin below, for the other half of the face
   const hairs = { share: new Uint8Array(size * size), tone: new Int8Array(size * size * 3) }
   rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
     const o = pixel * 4
@@ -174,13 +199,13 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
       rgb[k] = linear[color.data[o + k]]
       off += Math.log((rgb[k] + EPS) / (tone[k] + EPS)) / 3
     }
-    const hairy = Math.max(brows[pixel], drawn[pixel] * Math.min(1, b0 * bearded[a] + b1 * bearded[b] + b2 * bearded[c])) * (color.data[o + 3] / 255)
+    const hairy = Math.max(brows[pixel], makeUp[pixel], drawn[pixel] * Math.min(1, b0 * bearded[a] + b1 * bearded[b] + b2 * bearded[c])) * (color.data[o + 3] / 255)
     if (hairy) {
       hairs.share[pixel] = hairy
       for (let k = 0; k < 3; k++) hairs.tone[pixel * 3 + k] = clamp(Math.round(TONES * Math.log((rgb[k] + EPS) / (fill[k] + EPS))), -127, 127)
     }
     // a highlight that ends here must not run on, and neither must a brow
-    const w = (color.data[o + 3] / 255) * (1 - smoothstep(0.08, 0.35, off)) * (1 - brows[pixel] / 255)
+    const w = (color.data[o + 3] / 255) * (1 - smoothstep(0.08, 0.35, off)) * (1 - Math.max(brows[pixel], makeUp[pixel]) / 255)
     for (const [v, part] of [[a, b0], [b, b1], [c, b2]]) {
       for (let k = 0; k < 3; k++) step3[v * 3 + k] += part * w * Math.log((rgb[k] + EPS) / (fill[k] + EPS))
       seen[v] += part * w

@@ -129,3 +129,8 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 - Dec 24, 18:50 UTC — Smiles. The edges of parted lips go exactly where the photo shows them (`partLips` in `src/fit/mouth.ts`); the opening of 404's smile was a third
   too low. The lips are closed at rest by the face units and no longer by the shape alone, so that the smile keeps its height. Teeth are compared with the light
   that falls on this head and not with the light towards the camera, and white teeth stay white in other light (`enamel` in `src/scan/colours.ts`).
+- Dec 24, 19:08 UTC — Eyes. Lids keep make-up and their dark lashes in every light: what both eyes have in common beyond the shade of brow and nose is an own colour now
+  (`makeUp` in `src/bake/even.ts`), and an eye that the photo hides gets the make-up of the other one. The cornea mirrors the main light of the studio, and eyes behind
+  thick lashes stay a little darker (`src/render/eyes.ts`). Clear lenses no longer throw a shadow on the eyes (`isClear` in `src/wardrobe/glass.ts`), they looked like grey
+  film. The usual skin behind the photo has no wrinkles of its own any more (`src/bake/neutral.ts`), young faces looked old from the side. Tests in `tests/bake/even.test.ts`,
+  `tests/bake/{shot,layers}.test.ts` and `tests/render/reach.test.ts`. Being looked at in pictures: 404, 402, 058, 183, 174, 125 (`ey_` scans of the lab).

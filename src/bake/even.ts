@@ -8,7 +8,7 @@ import { clamp, smoothstep } from '@/core/linalg'
 import { rasterTriangles } from '@/core/raster'
 import type { Vec3 } from '@/core/vec'
 import type { SeenSkin, SkinMap } from './seen'
-import { USUAL } from './shadows'
+import { channelsOf, ofBytes, USUAL } from './shadows'
 import { EPS, linear, lookup, toByte } from './texels'
 
 /** How far skin goes from the neutral face, as logs: in lightness, in `warm` and in `rosy`, see shadows.ts. The same for lips. */
@@ -49,6 +49,17 @@ const SHADE = [0.5, 0.08]
 const NOISE = 0.0013
 const QUIET = 0.7
 
+/**
+ * Make-up and the dark skin of lids lie around both eyes alike, and are darker than what brow and nose keep from the light
+ * there. This much of it stays, and so much of that where the photo shows one eye only. Metres over which the eyes are compared,
+ * the least darkness that counts, and the most that anything is painted: in lightness, `warm` and `rosy`, as logs.
+ */
+const PAINTED = 0.8
+const ALONE = 0.7
+const ALIKE = 0.0012
+const FAINT = [0.12, 0.4]
+const BOLD: Vec3 = [1.6, 0.35, 0.25]
+
 /** Metres: sizes between which stubble has more texture than bare skin. */
 const FINE = [0.0006, 0.0012, 0.0024]
 
@@ -65,10 +76,19 @@ export interface HeadPoints {
   /** How much each of them belongs to the head, and whether a beard can grow there. */
   head: Float32Array
   beard: Float32Array
+  lids?: Lids
 }
 
-/** Changes the colours in `seen`. */
-export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSkin, 'color' | 'shadow' | 'plain' | 'drawn' | 'lipped' | 'lips'>, { points, head, beard }: HeadPoints): void {
+export interface Lids {
+  /** How near each point is to an eye, and the share of the light that brow, nose and cheeks let through to it, against calm skin. */
+  near: Float32Array
+  open: Float32Array
+  /** For every texel the one on the other half of the face, or -1. */
+  twin: Int32Array
+}
+
+/** Changes the colours in `seen`. Returns how far each texel shows make-up, 0 to 255. */
+export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSkin, 'color' | 'shadow' | 'plain' | 'drawn' | 'lipped' | 'lips'>, { points, head, beard, lids }: HeadPoints): Uint8Array {
   const { color, shadow, plain, drawn, lipped, lips } = seen
   const { tris, pointTris } = surface
   const picked: number[] = []
@@ -84,7 +104,8 @@ export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSki
     real += area(points, 3, a, b, c)
     flat += area(xy, 2, tris[t], tris[t + 1], tris[t + 2])
   }
-  if (!flat) return
+  const made = new Uint8Array(size * size)
+  if (!flat) return made
   const texel = Math.sqrt(real / flat)
 
   // the part of the map that shows the head, and how much lighter or darker than the neutral one it is
@@ -92,12 +113,12 @@ export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSki
   let [x0, y0, x1, y1] = [size, size, -1, -1]
   const mean: Vec3 = [0, 0, 0]
   let total = 0
-  const over = (each: (pixel: number, share: number, bearded: () => number) => void) =>
+  const over = (each: (pixel: number, share: number, bearded: () => number, at: (of: Float32Array) => number) => void) =>
     rasterTriangles(xy, 2, picked, size, size, (pixel, t, b0, b1, b2) => {
       if (!color.data[pixel * 4 + 3]) return
       const at = (of: Float32Array) => b0 * of[pickedPoints[t * 3]] + b1 * of[pickedPoints[t * 3 + 1]] + b2 * of[pickedPoints[t * 3 + 2]]
       const share = at(head)
-      if (share > 0.004) each(pixel, Math.min(1, share), () => at(beard))
+      if (share > 0.004) each(pixel, Math.min(1, share), () => at(beard), at)
     })
   over((pixel, share) => {
     const [x, y] = [pixel % size, (pixel / size) | 0]
@@ -108,7 +129,7 @@ export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSki
     total += w
     for (let k = 0; k < 3; k++) mean[k] += w * Math.log((linear[color.data[pixel * 4 + k]] + EPS) / (linear[base.data[q + k]] + EPS))
   })
-  if (total < 255 * 200) return
+  if (total < 255 * 200) return made
   const [w, h] = [x1 - x0 + 1, y1 - y0 + 1]
   const place = (pixel: number) => (((pixel / size) | 0) - y0) * w + (pixel % size) - x0
   const [level, warm, rosy, plainly] = Array.from({ length: 4 }, () => plane(w, h))
@@ -211,6 +232,39 @@ export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSki
   const around = gaussianBlur(plainly, NOISE / texel).data
   const [calmWarm, calmRosy] = [warm, rosy].map((of) => blurred(of, NOISE / texel).map((v, i) => v / Math.max(1e-6, around[i])))
   const tones = strands.map((seen, kind) => hairTone(seen, skins[kind].map((sum) => sum / Math.max(1, seen.length))))
+  const painted = lids ? makeUp(lids) : null
+
+  /** What make-up and dark lids take from calm skin at each place, in lightness, `warm` and `rosy`, and how surely. */
+  function makeUp({ near, open, twin }: Lids): Float32Array[] {
+    const known = plane(w, h)
+    const seen = [level, warm, rosy].map(() => plane(w, h))
+    over((pixel, _, __, at) => {
+      if (at(near) < 0.01) return
+      const i = place(pixel)
+      known.data[i] = color.data[pixel * 4 + 3] / 255
+      // all that is missing there, less what the shape of the face explains
+      const taken = split(channelsOf(ofBytes(shadow[pixel * 3], shadow[pixel * 3 + 1], shadow[pixel * 3 + 2])).map(Math.log))
+      ;[level, warm, rosy].forEach((of, k) => (seen[k].data[i] = of.data[i] + taken[k] - (k ? 0 : Math.log(Math.max(0.05, at(open))))))
+    })
+    const sigma = ALIKE / texel
+    const close = gaussianBlur(known, sigma).data
+    const means = seen.map((of) => gaussianBlur({ ...of, data: of.data.map((v, i) => v * known.data[i]) }, sigma).data.map((v, i) => v / Math.max(0.05, close[i])))
+    const out = [...means, level].map(() => new Float32Array(w * h))
+    over((pixel, _, __, at) => {
+      const here = at(near)
+      if (here < 0.01) return
+      const i = place(pixel)
+      const j = twin[pixel] < 0 ? -1 : place(twin[pixel])
+      const both = known.data[j] ?? 0
+      means.forEach((of, k) => {
+        const there = both ? both * of[j] + (1 - both) * ALONE * of[i] : ALONE * of[i]
+        const share = of[i] * there > 0 ? Math.min(1, there / of[i]) : 0
+        out[k][i] = PAINTED * share * clamp(seen[k].data[i], -BOLD[k], BOLD[k])
+        if (!k) out[3][i] = here * smoothstep(FAINT[0], FAINT[1], -PAINTED * share * of[i])
+      })
+    })
+    return out
+  }
 
   over((pixel, share, bearded) => {
     const i = place(pixel)
@@ -232,11 +286,15 @@ export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSki
     const then = join([0, 1, 2].map((k) => {
       const free = calm[k] + (hairy[k] - calm[k]) * strand
       const moles = k ? bend(now[k], BROWN[k - 1]) : now[k]
-      return now[k] + (free + (moles - free) * mark - now[k]) * share
+      const bare = free + (moles - free) * mark
+      const whole = painted ? bare + ((k ? painted[k][i] : Math.min(bare, painted[0][i])) - bare) * painted[3][i] : bare
+      return now[k] + (whole - now[k]) * share
     }) as Vec3)
     const usual = expected(pixel)
     for (let k = 0; k < 3; k++) color.data[pixel * 4 + k] = toByte(Math.exp(then[k] + usual[k]) - EPS)
+    if (painted) made[pixel] = Math.round(255 * share * painted[3][i])
   })
+  return made
 }
 
 type Hue = [warm: number, rosy: number]

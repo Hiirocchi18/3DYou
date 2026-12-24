@@ -213,9 +213,12 @@ export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light:
   const rim = iris.map((v) => Math.max(0.002, v * 0.45)) as Vec3
   // both pupils are always equally wide
   const pupil = total ? seen.reduce((sum, e) => sum + e.weight * e.aperture, 0) / total : PUPIL
-  // next to the skin above, light lashes are half as bright, and dense dark ones next to black
-  const dark = total ? seen.reduce((sum, e) => sum + (e.weight * luminance(...e.lashes)) / Math.max(1e-4, luminance(...e.above)), 0) / total : 0.27
-  const lashes = lerp(0.5, clamp((0.45 - dark) / 0.35, 0, 1), known)
+  // next to the skin above, light lashes are half as bright, and dense dark ones next to black. Painted lids are dark
+  // themselves, but nothing as black as this can be light lashes
+  const averaged = (of: (e: (typeof seen)[number]) => number) => seen.reduce((sum, e) => sum + e.weight * of(e), 0) / total
+  const besideLid = total ? averaged((e) => luminance(...e.lashes) / Math.max(1e-4, luminance(...e.above))) : 0.27
+  const blackness = total ? averaged((e) => luminance(...e.lashes)) / luminance(...lamp) : 0.13
+  const lashes = lerp(0.5, Math.max(clamp((0.45 - besideLid) / 0.35, 0, 1), 0.6 * clamp((0.13 - blackness) / 0.1, 0, 1)), known)
 
   const lips: Vec3[] = []
   const outer = LIPS.map(at)

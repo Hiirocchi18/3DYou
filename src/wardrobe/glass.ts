@@ -6,6 +6,9 @@ import { MOST_SEEN } from '@/bake/lit'
 import type { Rgba } from '@/core/image'
 import { garmentMaterial, type Surroundings } from './material'
 
+/** Refractive index that mirrors as little as coated glass does, a third of what bare glass would. */
+const COATED = 1.26
+
 const shared = new WeakMap<Rgba, DataTexture>()
 
 function picture(image: Rgba): DataTexture {
@@ -22,6 +25,9 @@ function picture(image: Rgba): DataTexture {
   }
   return map
 }
+
+/** Clear lenses let the light through: they throw no shade. */
+export const isClear = ({ fabric }: GarmentPart): boolean => fabric.weave === 'glass' && fabric.opacity < 0.5
 
 /** The material of one part of a garment: cloth, or what glasses are made of. */
 export function partMaterial(part: GarmentPart, around: Surroundings): MeshPhysicalNodeMaterial {
@@ -51,7 +57,9 @@ export function partMaterial(part: GarmentPart, around: Surroundings): MeshPhysi
     return material
   }
   // clear lenses are not there at all in the light of the photo, dark ones are what the photo shows
-  const hidden = mix(float(fabric.opacity), float(fabric.opacity > 0.5 ? 1 : 0), photo)
+  const hidden = mix(float(fabric.opacity), float(isClear(part) ? 0 : 1), photo)
+  // glasses for reading are coated so that others see the eyes behind them
+  if (isClear(part)) material.ior = COATED
   material.transparent = true
   material.depthWrite = false
   // what shines on glass is as bright as on anything else, however little of the glass itself can be seen

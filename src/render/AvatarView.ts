@@ -6,7 +6,7 @@ import { sight } from '@/body/eyes'
 import { BONE, makeRig, restPose, skinMatrices, solvePose, type Joints, type Rig } from '@/body/skeleton'
 import type { FaceUnit } from '@/body/sliders'
 import type { Vec3 } from '@/core/vec'
-import { partMaterial } from '@/wardrobe/glass'
+import { isClear, partMaterial } from '@/wardrobe/glass'
 import { loadSkin } from './assets'
 import { BaseLayer } from './BaseLayer'
 import { BodySurface } from './BodySurface'
@@ -226,6 +226,7 @@ export class AvatarView {
           const geometry = rigGeometry(part.mesh)
           this.shade.attach(geometry)
           mesh = rigged(geometry, partMaterial(part, { photo: this.stage.light.photo, reach: this.shade.node }), this.skeleton, `${garment.id} ${part.id}`)
+          mesh.castShadow = !isClear(part)
           this.garments.set(part, mesh)
           this.root.add(mesh)
         }

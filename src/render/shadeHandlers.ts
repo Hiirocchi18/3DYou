@@ -14,8 +14,8 @@ interface Limbs {
 export interface Worn {
   /** Skin of the body: how it hangs on the bones, and its triangles. */
   body: Limbs
-  /** Clothes at rest. */
-  parts: (Limbs & { positions: Float32Array })[]
+  /** Clothes at rest. Light goes through clear ones, like the lenses of glasses. */
+  parts: (Limbs & { positions: Float32Array; clear?: boolean })[]
   /** The hair at rest. */
   strands: Tresses | null
 }
@@ -28,12 +28,12 @@ interface Known extends Worn {
 const avatars = new Map<number, Known>()
 
 function join({ body, parts }: Worn): Uint32Array {
-  const out = new Uint32Array(body.indices.length + parts.reduce((sum, p) => sum + p.indices.length, 0))
+  const out = new Uint32Array(body.indices.length + parts.reduce((sum, p) => sum + (p.clear ? 0 : p.indices.length), 0))
   out.set(body.indices)
   let at = body.indices.length
   let first = body.bones.length / 4
-  for (const { indices, positions } of parts) {
-    for (let i = 0; i < indices.length; i++) out[at++] = indices[i] + first
+  for (const { indices, positions, clear } of parts) {
+    if (!clear) for (let i = 0; i < indices.length; i++) out[at++] = indices[i] + first
     first += positions.length / 3
   }
   return out
@@ -75,7 +75,10 @@ export const shadeHandlers = {
     const share = reachOfLight({ points, triangles, hair, light, turn, quick })
     const skin = share.slice(0, count)
     let first = count
-    const cloth = parts.map(({ positions }) => share.slice(first, (first += positions.length / 3)))
+    const cloth = parts.map(({ positions, clear }) => {
+      const own = share.slice(first, (first += positions.length / 3))
+      return clear ? own.fill(1) : own
+    })
     return transfer({ skin, parts: cloth }, [skin.buffer, ...cloth.map((c) => c.buffer)])
   },
 
