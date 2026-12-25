@@ -12,7 +12,7 @@
 - Single hairs over throat and collar are taken out (`wisps.ts`): what has less than 12 % of the neighbours that are usual in this hair.
 - A lock that gets thin and see-through is followed to its end (`followLocks` in `photoView.ts`), it used to stop where the mask fell below a half.
 - On the crown of long hair the height is made even as well; long hair of the hidden temple is led back and no longer cut to tufts (`trim`).
-- A full moustache has more and longer hairs (`photoBeard.ts`): the skin below it is bare in studio light. What is still grey there is the gloss
+- A full moustache gets 4200 hairs of its own (`MOUSTACHE` in `photoBeard.ts`), shared out by area it had 1255 of 18420: the skin below it is bare in studio light. What is still grey there is the gloss
   of the skin (`SkinMaterial.ts`: clearcoat, specular and sheen do not know hair), not the hair.
 - Clipped hair (102): below the strands the scalp has one colour also where the photo shows it (`inside` in `src/bake/skin.ts`); `settleLight`
   keeps the photo in the photo's light.

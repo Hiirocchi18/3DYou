@@ -15,7 +15,7 @@ import { BodyField } from './field'
 import { lightAt } from './photoColor'
 import type { Scene } from './fromPhoto'
 import { headNormals, random } from './scalp'
-import { orderStrands, shorten } from './strands'
+import { joinStrands, orderStrands, shorten } from './strands'
 
 interface Spot {
   vertex: number
@@ -172,16 +172,20 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
   const rest = BodyField.build(input.model, input.rest, { below: 0.4, step: 0.006 })
   // the skin already shows the beard, the hairs only give it depth and an outline
   const length = lerp(0.002, 0.0068, full)
-  const grown = growBeard(scalp, face, input.rest, rest, {
-    // the skin of the lip is bare in other light than that of the photo, so a full moustache has to cover it by itself
+  const style = {
     parts: { moustache: onLip, chin: lerp(1, 0.75, full), cheeks: lerp(1, 0.6, full), neck: lerp(0.8, 0.5, full) },
     lengths: { moustache: Math.min(length * lerp(1, 1.35, full), 0.0095), chin: length * 1.1, cheeks: length * 0.8, neck: length * 0.5 },
     count: Math.round(lerp(8000, 20000, full)),
     curl: 0.3 + 0.4 * full,
     radius: lerp(0.00005, 0.00008, full),
     stand: 0.6,
-  }, seed + 11, where)
-  if (!grown) return null
+  }
+  const whole = growBeard(scalp, face, input.rest, rest, style, seed + 11, where)
+  if (!whole) return null
+  // the skin of the lip is bare in other light than that of the photo, so a full moustache has to cover it by itself. Hairs are
+  // shared out by area, which leaves that small strip a fifteenth of them
+  const more = onLip * full > 0.3 ? growBeard(scalp, face, input.rest, rest, { ...style, parts: { moustache: onLip, chin: 0, cheeks: 0, neck: 0 }, count: Math.round(MOUSTACHE * full), curl: 0.2 }, seed + 12, where) : null
+  const grown = more ? joinStrands([whole, more]) : whole
 
   const bearded = (r: number, g: number, b: number) => Math.max(hairy(0.2126 * r + 0.7152 * g + 0.0722 * b, linearToLab(r, g, b)[1]), thin(look(r, g, b), shown))
   // on the neck shade and the outline of the chin count as before: hair there is rare
@@ -189,6 +193,9 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
   paintBeard(scene, beard, rest, full, (s) => Math.max(...[0, 1, 2].map((k) => seen.get(beard.roots[s * 3 + k]) ?? 0)), random(seed + 3))
   return beard
 }
+
+/** Hairs that a full moustache gets on top of its share. */
+const MOUSTACHE = 4200
 
 /** Metres that ends may pass the outline of the beard in the photo. */
 const PAST = 0.0012
