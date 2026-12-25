@@ -183,3 +183,7 @@ now runs through the middle of the flesh (`middleLine`).
 - **High heels** (`feet.ts`, in the middle of): 601 stood on a slab and 602 on a flat sole, because the block of a heel is a small and dark part of
   the outline. Very dark pixels count less now (shadow and black leather are one patch), and ground that is seen in front of the heel decides.
 - Lab: `build/shoes/w.sh pre.ts|refit.ts keys` (code of snap/wrist), `chk.sh` prints how flat shoes and heels are told apart (`logs/chk.log`).
+- **Shafts** (`shoeCollar.ts`, `shoeSkin.ts`): each shaft ends where its own foot shows it, at most 2.5 cm apart, and below its rim everything on it is leather, so
+  a gold zip is no longer taken for a piece of the tights (602).
+- **Bracelets that touch** (`stack` in `wristRing.ts`): a broad band without a case becomes even rings of its rows' colours, not a smeared cuff (141).
+- **Note** `shoes-guessed`: given by `guessedShoes` in `build.ts` for sandals and for feet whose outline fits badly. `ScanNote` in `src/avatar/types.ts` still lacks it.

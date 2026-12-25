@@ -17,6 +17,7 @@ describe('the end of a shaft', () => {
     const found = shaftIn(legs([0.19, 0.22]), 0.15)
     expect(found!.top).toBeGreaterThan(0.21)
     expect(found!.top).toBeLessThan(0.23)
+    expect(found!.ends.get(0)).toBeLessThan(0.2)
     expect(found!.leg[0]).toBeCloseTo(Math.exp(TIGHTS[0]), 2)
   })
 

@@ -15,6 +15,8 @@ export interface Ring {
   shown: Uint8Array
   /** Usual height of the strap in metres. */
   tall: number
+  /** Several bracelets that touch each other. */
+  stack: boolean
 }
 
 /** A case is at least this tall and so much taller than its strap, and about this long around the arm, in columns. */
@@ -22,6 +24,8 @@ const CASE_TALL = rows(0.025)
 const CASE_MORE = 1.2
 const CASE_LONG = [30, 120]
 const CASE_USUAL = 84
+/** A band without a case that is taller than this is no bracelet but several of them. */
+const STACK = 0.018
 /** Columns in which the edge of a case rises. */
 const RISE = 3
 
@@ -106,15 +110,15 @@ export function ringOf({ top, bottom, known }: Band, seen: (x: number, y: number
   const middle = above.map((v, x) => (v + under[x]) / 2)
   const way = cut(middle, shown)
   const caseTall = isCase ? middleOf(all.filter((x) => dial[x] > 0.9).map(height), 0.6) : tall
-  const out: Ring = { top: new Float32Array(AROUND), bottom: new Float32Array(AROUND), dial, shown, tall: tall * CELL }
+  const out: Ring = { top: new Float32Array(AROUND), bottom: new Float32Array(AROUND), dial, shown, tall: tall * CELL, stack: !isCase && tall * CELL > STACK }
   for (let x = 0; x < AROUND; x++) {
     const usual = lerp(tall, caseTall, dial[x])
     let [m, h] = [way[x], usual]
     if (shown[x]) {
       // edges leave the way of the ring a little, and further only by mistake
-      const free = Math.max(2.5, usual * 0.12)
+      const free = out.stack ? 1 : Math.max(2.5, usual * 0.12)
       m += clamp(middle[x] - m, -free, free)
-      h = clamp(height(x), usual * 0.85, usual * 1.15)
+      h = out.stack ? usual : clamp(height(x), usual * 0.85, usual * 1.15)
     }
     out.top[x] = m - h / 2
     out.bottom[x] = m + h / 2

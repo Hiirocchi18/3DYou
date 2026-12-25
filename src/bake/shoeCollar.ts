@@ -1,5 +1,5 @@
 /** Where a shoe ends on the leg, read from the photo with a tall boot that is laid over it. */
-import type { Rig } from '@/body/skeleton'
+import { SIDES, type Rig, type Side } from '@/body/skeleton'
 import { clamp } from '@/core/linalg'
 import { skinPositions, vertexNormals } from '@/core/mesh'
 import { projectPoints, renderDepth } from '@/core/raster'
@@ -21,6 +21,8 @@ export interface Collar {
   sock?: { from: number; hue: number[]; limit: number }
   /** Set for a shaft that ends higher than the network says, because tights and leather are alike to it. */
   shaft?: number
+  /** Where the shaft ends on the left and on the right foot, as far as each one tells. */
+  ends?: Partial<Record<Side, number>>
   /** The colour of the leg above it, if that told where it ends. */
   leg?: number[]
   /** The hues of shoe and trousers when a cuff lies on the shoe, and the heights at rest at which it begins. */
@@ -143,7 +145,9 @@ export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, 
   // where tights go in one sees the end of a boot, however low it is
   if (top > (around.tights ? LOW_BOOT : BOOT)) {
     const y = top > SHAFT ? UNDER : top + (told || (around.tights && !shaft) ? INTO : 0)
-    return { opening: { back: y, side: y, front: y }, top, hidden, open, shaft, leg: told?.leg }
+    const sides = SIDES.filter((side) => fit.feet[side])
+    const ends = told && Object.fromEntries(sides.flatMap((side, i) => (told.ends.has(i + 1) ? [[side, told.ends.get(i + 1)]] : [])))
+    return { opening: { back: y, side: y, front: y }, top, hidden, open, shaft, ends, leg: told?.leg }
   }
   const [front, side, back] = ends.map(({ top, cut }, i) => {
     const plain = [usual.front, usual.side, usual.back][i]
@@ -203,22 +207,24 @@ const ABOVE_BOOTS = 0.25
  * Where a boot ends on tights or trousers of another colour. Networks take the upper part of a plain shaft for the leg, and what
  * they leave there would stay on the tights as a black rag. The boot covers the longer of the two shafts.
  */
-export function shaftIn(seen: Pick<Seen, 'y' | 'vote' | 'color' | 'foot'>[], from: number): { top: number; leg: number[] } | undefined {
+export function shaftIn(seen: Pick<Seen, 'y' | 'vote' | 'color' | 'foot'>[], from: number): { top: number; ends: Map<number, number>; leg: number[] } | undefined {
   const middle = (list: typeof seen) => [0, 1, 2].map((k) => list.map((v) => v.color[k]).sort((a, b) => a - b)[list.length >> 1])
   const [low, high] = [seen.filter((v) => v.vote > 0 && v.y > 0.05 && v.y < from), seen.filter((v) => v.vote <= 0 && v.y > ABOVE_BOOTS)]
   if (low.length < 20 || high.length < 20) return undefined
   const [shoe, leg] = [middle(low), middle(high)]
   const off = (a: number[], b: number[]) => Math.hypot(...a.map((v, k) => v - b[k])) / Math.sqrt(3)
   if (off(shoe, leg) < APART) return undefined
-  let top = 0
+  const ends = new Map<number, number>()
   for (const foot of new Set(seen.map((v) => v.foot))) {
-    let [sum, best] = [0, 0]
+    let [sum, best, top] = [0, 0, 0]
     for (const { y, color } of seen.filter((v) => v.foot === foot && v.y > from - 0.03).sort((a, b) => a.y - b.y)) {
       sum += off(color, shoe) < off(color, leg) ? 1 : -1
-      if (sum > best) [best, top] = [sum, Math.max(top, y)]
+      if (sum > best) [best, top] = [sum, y]
     }
+    if (best > 3) ends.set(foot, top)
   }
-  return top > from + 0.012 ? { top, leg: leg.map((v) => Math.exp(v) - EPS) } : undefined
+  const top = Math.max(0, ...ends.values())
+  return top > from + 0.012 ? { top, ends, leg: leg.map((v) => Math.exp(v) - EPS) } : undefined
 }
 
 /** Where a black boot ends on black tights: there the picture becomes calm. */

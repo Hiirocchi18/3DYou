@@ -71,4 +71,18 @@ describe('watches and bracelets', () => {
     expect(at(178)).toBeGreaterThan(0.3)
     expect(at(20)).toBeLessThan(0.06)
   })
+
+  it('keeps bracelets that touch each other apart as even rings', () => {
+    const [blue, red] = [[0.05, 0.4, 0.4], [0.4, 0.05, 0.05]]
+    // the border between the two is a smear that wanders along the arm
+    const shown = arm((x, y) => (y >= 180 && y < 230 ? { color: y < 205 + 6 * Math.sin(x / 9) ? blue : red, skin: 0 } : null))
+    const [band] = bandsOf(shown)
+    const ring = ringOf(band, seenAt(shown))!
+    expect(ring.stack).toBe(true)
+    const { own, height } = ringPicture(ring, shown, band.strange)
+    const rednessOf = (y: number, x: number) => own[(y * AROUND + x) * 3] / own[(y * AROUND + x) * 3 + 1]
+    for (const y of [2, height >> 1, height - 3]) for (const x of [140, 220, 380]) expect(rednessOf(y, x)).toBeCloseTo(rednessOf(y, 180), 1)
+    expect(rednessOf(2, 380)).toBeLessThan(0.5)
+    expect(rednessOf(height - 3, 380)).toBeGreaterThan(2)
+  })
 })

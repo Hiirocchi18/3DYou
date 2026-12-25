@@ -66,12 +66,14 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
   const plan = { ...fit.plan, opening: collar.opening, seam: findSeam(fit, rig, matrices, photo), step: findStep(fit, rig, matrices, photo) }
   const made = SIDES.map((side) => {
     const form = fit.feet[side]?.form ?? forms[side]
-    return form && shoeOf(side, form, lastOf(rig, plan, form), plan, matrices, { rest, triangles, model, skinVertices }, collar)
+    const own = { ...plan, opening: openingOn(side, collar) }
+    return form && shoeOf(side, form, lastOf(rig, own, form), own, matrices, { rest, triangles, model, skinVertices }, collar)
   })
   const some = made.find((m) => m)
   if (!some) return null
   const slots = layout(some.sheets)
   const panels = made.map((m, i) => (m && fit.feet[SIDES[i]] ? m.sheets.flatMap((s) => (s.id === 'upper' || s.id === 'wall' || s.id === 'block' ? [panelOf(s as Built & { id: Panel['id'] }, slots[s.id])] : [])) : []))
+  SIDES.forEach((side, i) => panels[i].forEach((p) => (p.sure = (collar.ends?.[side] ?? 0) - RIM)))
   shootPanels(panels.flat(), photo, around, collar.open)
 
   const pick = (id: Id) => panels.map((list) => list.find((p) => p.id === id) ?? null)
@@ -135,6 +137,17 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
   const low = !collar.open && collar.top <= BOOT && collar.top > collar.opening.front + 0.012
   const socks = low ? bakeSocks(garment, made, { fit, rig, matrices, rest, model, skinVertices, points, triangles }, photo, around, plan, collar.top, leather) : null
   return { shoes: { ...shoes, maps: { color, normal, extra, light } }, socks, collar }
+}
+
+/** The upper rim of a shaft, where the colour has to tell leather from leg, and how much shorter one shaft of a pair may be than the other. */
+const RIM = 0.02
+const SHORTER = 0.025
+/** Boots are alike, but one slips down, or a leg that leans shows less of it: each shaft ends where the photo shows it. */
+function openingOn(side: Side, { opening, ends, top }: Collar): Collar['opening'] {
+  const end = ends?.[side]
+  if (!end || top > SHAFT) return opening
+  const less = Math.min(SHORTER, Math.max(0, top - end))
+  return { back: opening.back - less, side: opening.side - less, front: opening.front - less }
 }
 
 /** Triangles of the legs above the ankles. */

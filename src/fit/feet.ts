@@ -117,6 +117,9 @@ const HEM = 0.035
 /** So much of a foot has to be in the picture, in square metres, and so much when the pose network is not sure of it. */
 const ENOUGH = 0.0045
 const DOUBTED = 0.0063
+/** Brightness up to which a pixel may be a deep shadow as well, 0 to 255, and how much less it then says. */
+const BLACK = [14, 30] as const
+const SHADE = 0.7
 /** Size of a pixel while fitting, in metres. */
 const GRAIN = 0.003
 const ROUGH = { columns: 36, upper: 10 }
@@ -186,7 +189,8 @@ export function fitFeet(input: FeetInput): FeetFit | null {
         { prior: 0, sigma: 0.35, low: -1.2, high: 1.2, step: 0.02 },
         { prior: 0, sigma: 0.35, low: -1.4, high: 1.4, step: 0.02 },
         { prior: 0, sigma: 0.35, low: -1.1, high: 1.1, step: 0.02 },
-        { prior: 0, sigma: 0.25, low: 0, high: 0.9, step: 0.03 },
+        // whoever stands on a high heel stands on it: a foot on its toes looks alike, but leaves the heel in the air
+        { prior: 0, sigma: base.block && base.heel > 0.06 ? 0.1 : 0.25, low: 0, high: 0.9, step: 0.03 },
         { prior: 0, sigma: 0.02, low: -0.06, high: 0.06, step: 0.003 },
         { prior: 0, sigma: 0.025, low: -0.06, high: 0.06, step: 0.003 },
         { prior: 0, sigma: 0.02, low: -0.05, high: 0.05, step: 0.006 },
@@ -274,7 +278,7 @@ export function fitFeet(input: FeetInput): FeetFit | null {
     const [coarse, ...finer] = blurs.map(problem)
     // a solver only finds the hole it starts in, so it starts from the best turn of all and from the best flat one
     const plain = Float64Array.from(knobs, (k) => k.prior)
-    const all = sides.map(() => TURNS)
+    const all = sides.map((side) => (seen[side] < CROSSED ? FAR_TURNS : TURNS))
     const begin = from ? [from] : [all, sides.map((_, i) => level(i))].map((turns) => lookAround(plain, coarse.count, coarse.measure, turns))
     const { x, cost } = begin
       .map((start) => finer.reduce((at, { measure, count, options }) => levenbergMarquardt(measure, at.x, count, options), levenbergMarquardt(coarse.measure, start, coarse.count, coarse.options)))
@@ -306,7 +310,7 @@ export function fitFeet(input: FeetInput): FeetFit | null {
         for (let i = 0; i < a.length; i++) {
           if (a[i] > 0 || b[i] <= 0 || !w.counts[i]) continue
           all++
-          free += 1 - w.target[i]
+          free += 1 - w.target[i] * Math.min(1, w.counts[i])
         }
       }
       return all * pixel * pixel > 1e-4 ? free / all : 0
@@ -318,7 +322,10 @@ export function fitFeet(input: FeetInput): FeetFit | null {
   if (!bare) {
     // a high heel has to show itself, a flat shoe is what people usually wear
     const high = attempt({ heel: 0.09, front: 0.018, block: 1 }, [0.014, 0.0055])
-    if (high.miss[1] < 0.85 * best.miss[1] && high.arch() > FREE) best = high
+    // the block of a heel is a small part of the outline. Where the ground is seen in front of it, or the leather faces as on a heel, that tells more
+    const near = high.miss[1] < best.miss[1] + 0.025 && high.cost < 1.25 * best.cost
+    const better = high.miss[1] < 0.85 * best.miss[1] || near
+    if (better && high.arch() > FREE) best = high
     const { plan } = best
     if (!plan.block && plan.heel - plan.front > 0.01) {
       const cut = attempt({ block: 1 }, [0.0055], best.x)
@@ -346,7 +353,14 @@ const FREE = 0.6
 const PITCH = [0, -0.4, 0.4]
 const YAW = [0, -0.35, 0.35, -0.7, 0.7, -1.05, 1.05]
 const ROLL = [0, -0.35, 0.35, -0.7, 0.7]
-const TURNS = ROLL.flatMap((c) => YAW.flatMap((b) => PITCH.map((a): Vec3 => [a, b, c])))
+/** Legs that are crossed turn a foot further, and leave the network in doubt. */
+const CROSSED = 0.35
+const FAR_PITCH = [0, -0.45, 0.45, 0.9]
+const FAR_YAW = [0, -0.45, 0.45, -0.9, 0.9, -1.35, 1.35]
+const FAR_ROLL = [0, -0.45, 0.45, -0.9, 0.9]
+const turnsOf = (pitch: number[], yaw: number[], roll: number[]) => roll.flatMap((c) => yaw.flatMap((b) => pitch.map((a): Vec3 => [a, b, c])))
+const TURNS = turnsOf(PITCH, YAW, ROLL)
+const FAR_TURNS = turnsOf(FAR_PITCH, FAR_YAW, FAR_ROLL)
 
 /** Takes the best of the given turns for each foot. */
 function lookAround(from: Float64Array, count: number, measure: (x: Float64Array, out: Float64Array) => void, turns: Vec3[][]): Float64Array {
@@ -503,6 +517,7 @@ function windowOf(side: Side, { world, view, mask, camera }: FeetInput, cam: Pho
   const normals = new Float32Array(width * height * 3)
   const { clothes, other, bodySkin } = view.classes
   const scale = (2 * crop.half) / size
+  const { image } = view
   let sure = 0
   for (let j = 0; j < height; j++)
     for (let i = 0; i < width; i++) {
@@ -521,7 +536,9 @@ function windowOf(side: Side, { world, view, mask, camera }: FeetInput, cam: Pho
       const known = smoothstep(0.25, 0.6, clothes.data[at] + other.data[at] + bodySkin.data[at])
       if (known <= 0) continue
       target[o] = 1
-      counts[o] = known
+      // black shoes and the shadow between them and below their heels are one dark patch, and its outline is not that of a shoe
+      const light = Math.max(image.data[at * 4], image.data[at * 4 + 1], image.data[at * 4 + 2])
+      counts[o] = known * (1 - SHADE * (1 - smoothstep(...BLACK, light)))
       for (let k = 0; k < 3; k++) normals[o * 3 + k] = view.normals.data[at * 3 + k]
       sure++
     }

@@ -23,6 +23,9 @@ const SLOW = 14
 /** From this share of the height on, counted from the middle, a cell may be skin beside the ring. */
 const EDGE = 0.22
 
+/** Bracelets that touch are told by their rows. Within a row they keep this much of the changes that the photo shows, as a log. */
+const CALM = 0.3
+
 const at = (x: number) => ((x % AROUND) + AROUND) % AROUND
 
 /** Mean of a map of logarithms along the ring, over the columns of the same piece that the photo shows. */
@@ -90,13 +93,18 @@ export function ringPicture(ring: Ring, { colors, seen }: Shown, strange: Float3
         const quick = clamp(log[i] - slow[i], -1.6, 0.9)
         const gain = Math.max(0, Math.exp(level + quick) - EPS) / Math.max(1e-5, luminance(look[i * 3], look[i * 3 + 1], look[i * 3 + 2]))
         const glare = smoothstep(0.5, 1.6, log[i] - level)
+        // a photo of a few pixels smears several bracelets into one cuff of all their colours: as even rings they stay apart
+        if (ring.stack) {
+          for (let c = 0; c < 3; c++) own[i * 3 + c] = rows[y][c] * Math.exp(clamp(quick, -CALM, CALM))
+          continue
+        }
         for (let c = 0; c < 3; c++) own[i * 3 + c] = lerp(look[i * 3 + c] * gain, (rows[y][c] / Math.max(1e-5, luminance(r, g, b))) * Math.max(0, Math.exp(level + quick) - EPS), glare)
       }
     }
   }
   // where nobody looked the strap goes on, back and forth, and a case keeps its usual colour
   const run = longest(strapAt)
-  const spare = run.length > 40 ? run : null
+  const spare = run.length > 40 && !ring.stack ? run : null
   for (let x = 0; x < AROUND; x++) {
     let source = -1
     if (spare && dial[x] < 0.5) {
