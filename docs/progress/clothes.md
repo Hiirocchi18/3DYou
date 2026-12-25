@@ -56,6 +56,9 @@ legs from `fitSkirt`. `openCoat` cuts the tube open in front between two calm li
 
 **The tail of a jacket is no bag:** `carriedThings` in `fit/worn.ts` compares an unnamed piece with the cloth above it as well as with that beside it (145).
 
+**Pale trousers below a pale top:** beside a bare arm the fitted arm covers a little of the hip; that no longer counts as sleeve (`sleeves` in `fit/garments.ts`, 604).
+**Rose stays rose:** light cloth that is warm in the photo is not icy blue in the studio (`paleDye` in `whites.ts`, 604's satin top).
+
 **Quick look without a browser:** `q8.sh <key>` in the scratch folder `build/clothes` bakes the clothes and draws `c_<key>o.png`.
 
 **Copied cloth:** `sew.ts` darkens copied cloth without a limit: threads of the white scarf stayed grey on the black sleeve of 402 and 601.

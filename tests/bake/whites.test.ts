@@ -34,6 +34,12 @@ describe('light cloth with a dye', () => {
     expect(Math.hypot(a - c, b - d)).toBeLessThan(2)
   })
 
+  it('is not icy blue where the photo shows rose', () => {
+    const [, a, b] = colour([0.6, 0.68, 0.75], [1.25, 0.86, 0.66])
+    expect(a).toBeGreaterThan(1)
+    expect(b).toBeGreaterThan(1)
+  })
+
   it('keeps what a warm lamp hides, and dark cloth is left alone', () => {
     expect(run([0.4, 0.55, 0.75], [1.5, 1, 0.7], paleDye).own[2]).toBeCloseTo(0.75)
     expect(run([0.05, 0.1, 0.09], [1.06, 1, 1.12], paleDye).own[1]).toBeCloseTo(0.1)

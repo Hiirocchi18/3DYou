@@ -111,13 +111,14 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
   const have = [0, 0, 0]
   // above a bare waist there is nothing of the trousers, and below it nothing of the top
   const bare = bareWaist(Int8Array.from(cloth, (c) => (c ? TOP : -1)), part, high, crotch, chest)
+  const sleeved = sleeves(part, high, cloth)
   pixels.forEach((i, k) => {
     const p = part[i]
     const h = high[i]
     if (bare !== null && (p === TRUNK || p === 3 || p === 4) && Math.abs(h - bare) > 0.015 && h > shin) seed[k] = h > bare ? TOP : BOTTOM
     if (p >= 5 && h < 0.05) seed[k] = SHOES
     else if ((p === 3 || p === 4) && h > Math.max(0.22, lowest) && h < shin) seed[k] = BOTTOM
-    else if (p === 1 || p === 2 || (p === TRUNK && h > chest)) seed[k] = TOP
+    else if (sleeved[i] || (p === TRUNK && h > chest)) seed[k] = TOP
     if (seed[k] >= 0) have[seed[k]]++
   })
   const enough = have.map((h) => h > 40)
@@ -139,7 +140,7 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
     const h = high[pixels[k]]
     const p = part[pixels[k]]
     const place = g === SHOES ? 1 - smoothstep(0.35, 0.55, h) : g === BOTTOM ? 1 - smoothstep(chest - 0.1, chest, h) : smoothstep(0.35, 0.6, h)
-    return colours[g][groups[k]] * (0.002 + (p < 0 ? 0.3 : p === 1 || p === 2 ? (g === TOP ? 1 : 0) : place))
+    return colours[g][groups[k]] * (0.002 + (sleeved[pixels[k]] ? (g === TOP ? 1 : 0) : p < 0 || p === 1 || p === 2 ? 0.3 : place))
   }
   const best = labels.length === 1 ? new Uint8Array(n).fill(labels[0]) : walk(pixels, at, size, lab, seed, labels, likely)
 
@@ -378,6 +379,29 @@ function histograms(groups: Uint8Array, member: Int8Array, pieces: number): Floa
       total[member[k]]++
     }
   return out.map((h, g) => h.map((v) => v / total[g]))
+}
+
+/** Length of the pieces of an arm that are judged on their own, in metres of height at rest, and the share of cloth on a sleeve. */
+const PIECE = 0.03
+const SLEEVE = 0.5
+
+/**
+ * Pixels of cloth on an arm that wears a sleeve there. Beside a bare arm the fitted one covers a little of the trousers behind
+ * it: that is no sleeve, and would make the hip a part of the top.
+ */
+export function sleeves(part: Int8Array, high: Float32Array, cloth: Uint8Array): Uint8Array {
+  const all = new Map<number, [number, number]>()
+  const pieceOf = (i: number) => (part[i] === 1 || part[i] === 2 ? Math.floor(high[i] / PIECE) * 2 + part[i] - 1 : null)
+  part.forEach((_, i) => {
+    const piece = pieceOf(i)
+    if (piece === null) return
+    const [n, worn] = all.get(piece) ?? [0, 0]
+    all.set(piece, [n + 1, worn + cloth[i]])
+  })
+  return Uint8Array.from(part, (_, i) => {
+    const [n, worn] = (cloth[i] && all.get(pieceOf(i) ?? NaN)) || [1, 0]
+    return worn > SLEEVE * n ? 1 : 0
+  })
 }
 
 /** Lowest cloth on the legs, at rest. */

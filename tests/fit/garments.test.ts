@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { corner, hemOf, tidy } from '@/fit/garments'
+import { corner, hemOf, sleeves, tidy } from '@/fit/garments'
 
 const SIZE = 60
 const CROTCH = 0.8
@@ -68,5 +68,17 @@ describe('the corner of an open coat', () => {
     expect(legs[20 * size + 30]).toBe(1)
     expect(legs[36 * size + 5]).toBe(1)
     expect(low).toBeCloseTo(0.56, 1)
+  })
+})
+
+describe('sleeves', () => {
+  it('are on arms that wear cloth, not where a bare arm covers a little of the trousers', () => {
+    // two arms of ten pixels per height: the left one is dressed, of the right one only the edge lies over cloth
+    const part = Int8Array.from({ length: 200 }, (_, i) => (i % 20 < 10 ? 1 : 2))
+    const high = Float32Array.from({ length: 200 }, (_, i) => 1 + Math.floor(i / 20) * 0.01)
+    const cloth = Uint8Array.from({ length: 200 }, (_, i) => (i % 20 < 9 || i % 20 > 17 ? 1 : 0))
+    const worn = sleeves(part, high, cloth)
+    expect(worn.filter((v) => v).length).toBe(90)
+    expect(worn.some((v, i) => v && part[i] === 2)).toBe(false)
   })
 })
