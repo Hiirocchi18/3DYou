@@ -40,10 +40,11 @@ the warm glow of an arm on white cloth is light. In `cuts.ts` a thin stripe besi
 Still open: the scarf of 402 is painted on the coat and not a loop of its own. The pin of 145 is only half there in studio light. The dark strap with its buckle on the dark shirt of 014 (following the strap as a straight band did not help, because it is not named as a thing of its own); the pocket square of 145 lies so close to the sleeve that it counts as sleeve and is missing in studio light; one strap of
 174 is too dark in the photo's light where hair hangs over it, and has a notch on top of the shoulder.
 
-**In the middle of:** nothing. 102, 141 and 017 were seen from all sides with the newest pieces. Speed: 26 to 48 s of processor time per person on a crowded
+**In the middle of:** nothing. 102, 141, 017, 125 and 145 were seen from all sides with the newest pieces. Speed: 26 to 48 s of processor time per person on a crowded
 machine, not measured on a free one (15 s is the goal).
 
-**Still gives the avatar away:** the sleeves of 141 differ (one bright, one dark red from behind; `oneDye.ts` could do for sleeves what it does for legs) and their stripes
+**Still gives the avatar away:** the jacket of 145 follows waist and seat like a tight dress when seen from behind and from the side: it should fall straight from the
+shoulder blades to the hem (`hang.ts`, first thing to do next); the sleeves of 141 differ (one bright, one dark red from behind; `oneDye.ts` could do for sleeves what it does for legs) and their stripes
 are muddled at the armpit; the forearm of 141 sinks into the shirt (fit of the body); a small spike on the collar of 102; the shirt of 017 follows the seat too closely
 and is a little greener in the studio than in the photo; the skirt of 000 hangs too low on the hidden side; the bare neck of 405 above its roll neck; small notches at cuffs.
 
