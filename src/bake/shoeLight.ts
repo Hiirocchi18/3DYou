@@ -4,7 +4,7 @@
  * they look as in the photo in its light, and even in any other.
  */
 import { gaussianBlur, luminance, pullPush, rgba, samplePlane, type Rgba } from '@/core/image'
-import { clamp, smoothstep } from '@/core/linalg'
+import { clamp, lerp, smoothstep } from '@/core/linalg'
 import { lightByte } from './lit'
 import type { Panel } from './shoeSkin'
 import { EPS } from './texels'
@@ -83,6 +83,25 @@ export function takeLight(pair: (Panel | null)[]): (Glow | null)[] {
     for (const list of glow) for (let i = 0; i < list.length; i++) list[i] += over
     for (let i = 0; i < weight.length; i++) if (weight[i]) for (let k = 0; k < 3; k++) color[i * 3 + k] = Math.max(0, Math.exp(Math.log(color[i * 3 + k] + EPS) - glow[k][i]) - EPS)
     return glow
+  })
+}
+
+/** Texels over which the colours of a shoe, all taken together, are those of the photo. */
+const TOGETHER = 7
+
+/**
+ * Both shoes get what the clearer of the two shows, and their light was told from their own picture. So it is set right once their
+ * colours are known: times `own` it is what the photo has `shown` there, but for lines that lie elsewhere on the other shoe.
+ */
+export function settleLight(glow: Glow, shown: Float32Array, weight: Float32Array, own: Float32Array, width: number, height: number): void {
+  const blur = (value: (i: number) => number) => gaussianBlur({ width, height, data: Float32Array.from(weight, (_, i) => value(i)) }, TOGETHER).data
+  const seen = blur((i) => weight[i])
+  glow.forEach((light, k) => {
+    const [wanted, has] = [blur((i) => weight[i] * shown[i * 3 + k]), blur((i) => weight[i] * own[i * 3 + k])]
+    for (let i = 0; i < light.length; i++) {
+      const known = smoothstep(0.15, 0.5, seen[i])
+      if (known > 0) light[i] = lerp(light[i], clamp(Math.log((wanted[i] + EPS * seen[i]) / (has[i] + EPS * seen[i])), -2.5, 2), known)
+    }
   })
 }
 

@@ -5,8 +5,9 @@ import type { BodyPackData } from '@/body/pack'
 import { BONE, BONES, makeRig, SIDES, skinMatrices, type Rig } from '@/body/skeleton'
 import { bakeShoes } from '@/bake/shoe'
 import { showsToes } from '@/bake/shoeCollar'
-import { evenLight, mainOf } from '@/bake/shoeLight'
+import { evenLight, mainOf, settleLight } from '@/bake/shoeLight'
 import { goOn } from '@/bake/shoeSock'
+import { clearLines } from '@/bake/shoeSheet'
 import { cutStraps } from '@/bake/shoeStraps'
 import { footIn, makeRoom, moveAlong, wrap } from '@/bake/shoeWrap'
 import { Shot } from '@/bake/shot'
@@ -86,6 +87,31 @@ describe('the look of shoes', () => {
     for (let i = 0; i < 1000; i++) color.set(i % 10 ? [0.05, 0.05, 0.05] : [0.8, 0.8, 0.8], i * 3)
     const main = mainOf([{ color, weight: new Float32Array(1000).fill(1) }])!
     for (const v of main.color) expect(v).toBeLessThan(0.1)
+  })
+
+  it('is that of the photo in its light, whatever the other shoe added', () => {
+    const [w, h] = [80, 60]
+    const flat = (rgb: number[]) => Float32Array.from({ length: w * h * 3 }, (_, i) => rgb[i % 3])
+    // only the left half was seen
+    const weight = Float32Array.from({ length: w * h }, (_, i) => (i % w < 40 ? 1 : 0))
+    const glow = [0, 1, 2].map(() => new Float32Array(w * h).fill(0.1))
+    settleLight(glow, flat([0.6, 0.55, 0.5]), weight, flat([0.4, 0.55, 0.7]), w, h)
+    const at = 30 * w + 10
+    expect(0.4 * Math.exp(glow[0][at])).toBeCloseTo(0.6, 2)
+    expect(0.7 * Math.exp(glow[2][at])).toBeCloseTo(0.5, 2)
+    expect(glow[0][30 * w + 78]).toBeCloseTo(0.1, 5)
+  })
+
+  it('keeps laces on black leather clear and the grain of it calm', () => {
+    const [w, h] = [80, 60]
+    const color = Float32Array.from({ length: w * h * 3 }, (_, i) => {
+      const x = Math.floor(i / 3) % w
+      return x > 38 && x < 42 ? 0.012 : x === 10 ? 0.0205 : 0.02
+    })
+    clearLines(color, w, h, 0.5, 1)
+    const at = (x: number) => color[(30 * w + x) * 3]
+    expect(at(40) / at(60)).toBeLessThan(0.55)
+    expect(at(10) / at(20)).toBeCloseTo(1.02, 1)
   })
 
   it('knows no light where nothing was seen', () => {

@@ -16,8 +16,8 @@ import { BOOT, readCollar, SHAFT, type Collar } from './shoeCollar'
 import { paintCuffs } from './shoeCuff'
 import { findSeam, findStep } from './shoeSeam'
 import { shoeShare } from './shoeShare'
-import { bleed, clearLines, closeSeam, copy, GAP, joinParts, layout, paleness, panelOf, paste, relief, shade, WIDE, type Built, type Id, type Made, type Slot } from './shoeSheet'
-import { drawLight, evenLight, takeLight } from './shoeLight'
+import { bleed, clearLines, darkness, closeSeam, copy, GAP, joinParts, layout, paleness, panelOf, paste, relief, shade, WIDE, type Built, type Id, type Made, type Slot } from './shoeSheet'
+import { drawLight, evenLight, settleLight, takeLight } from './shoeLight'
 import { completePair, middleOf, shootPanels, strapsOf, type Panel, type ShoePhoto, type Surroundings } from './shoeSkin'
 import { cutStraps, sideOf } from './shoeStraps'
 import { shaftFrom } from './shoeShaft'
@@ -85,7 +85,13 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
   if (collar.hem) paintCuffs(uppers, pick('upper'), made, glows.upper, slots.upper, collar.hem)
   const rubber = middleOf(walls) ?? leather
   const pale = collar.hem || collar.open ? 0 : paleness(leather)
-  for (const [list, id] of [[uppers, 'upper'], [walls, 'wall']] as const) for (const { color, width, height } of list) if (id === 'upper' || paleness(rubber) > 0) clearLines(color, width, height, pale)
+  const dark = collar.open ? 0 : darkness(leather)
+  for (const [list, id] of [[uppers, 'upper'], [walls, 'wall']] as const) for (const { color, width, height } of list) if (id === 'upper' || paleness(rubber) > 0) clearLines(color, width, height, Math.max(pale, 0.5 * dark), dark)
+  for (const [id, list] of [['upper', uppers], ['wall', walls], ['block', blocks]] as const)
+    pick(id).forEach((p, side) => {
+      const glow = glows[id][side]
+      if (p?.shown && glow && list) settleLight(glow, p.shown, p.weight, list[side].color, p.width, p.height)
+    })
 
   const height = Math.max(...Object.values(slots).map((s) => s.y + s.height)) + GAP
   const color = rgba(WIDE * 2, height)
@@ -114,7 +120,7 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
     const covered = collar.top > SHAFT
     const calm = leather.map((v) => (collar.open ? 0.9 * v : 0.6 * lerp(v, mean, 0.4) + 0.01))
     paste(color, x, slots.lining, (i, out) => copy(leather.map((v, k) => lerp(v, calm[k], collar.open ? 1 : covered ? 0 : smoothstep(0.1, 0.4, Math.floor(i / slots.lining.width) / slots.lining.height))), 0, out, 1))
-    relief(normal, x, slots.upper, uppers[side].color, uppers[side].width, pale)
+    relief(normal, extra, x, slots.upper, uppers[side].color, uppers[side].width, pale, dark)
     shade(extra, x, slots.lining, (r) => (collar.open ? 0.8 : covered ? 1 : 1 - 0.75 * smoothstep(0.1, 0.9, r)))
     shade(extra, x, slots.ground, () => 0.7)
     // dark rubber near the ground reflects the ground, not the sky, which would turn it grey

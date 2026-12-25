@@ -22,6 +22,14 @@ Found: 102 watch, 058 white watch, 141 both wrists (three on the left), 017 both
 066, 183, 000, 014, 161, 062. Open: the case of 017's black watch shows only at the outline of the arm, so it is a plain black band;
 the bracelets on 058's other wrist are not found.
 
+## Laces and the colour in photo light (Dec 25, 01:55 UTC)
+
+- Black leather (`darkness` in `shoeSheet.ts`): the shine of a room is as bright as the leather, so lines get more contrast (`clearLines`),
+  more relief, and their gaps are closed to the light of the room (`extra.b` in `relief`). `aboveNoise` holds the grain back.
+- `settleLight` in `shoeLight.ts`: after both shoes shared their colours, the light map is set so that own colour x light is the photo again.
+  `Panel.shown` is the colour against the unclipped smooth light: the clipped one had made soles and stripes of 141 pink.
+- Open: 141's shoes are fitted too short and too tall at the toe (`feet.ts`, miss 0.13); its laces are as the photo shows them, 45 pixels wide.
+
 ## Last round (Dec 24, from 13:20 UTC)
 
 - **Toe and heel** (`fit/shoe.ts`): the upper rises from the sole as steeply as the side view, so no more turned-up lip; the sole stands

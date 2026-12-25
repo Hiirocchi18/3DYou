@@ -29,6 +29,8 @@ export interface Panel {
   cover: Float32Array
   weight: Float32Array
   told: Float32Array
+  /** The colour that times the smooth light of the photo is exactly what it shows, also where that light can hardly be right. */
+  shown?: Float32Array
   /** The same place where the cuff of trousers lies on it, when there is one. */
   cuff?: Pick<Panel, 'color' | 'weight'>
 }
@@ -174,7 +176,11 @@ export function shootPanels(panels: Panel[], photo: ShoePhoto, around: Surroundi
       // the straps of open shoes are found later, and then more of what was seen turns out to be leather
       if (sure <= 0.01 && !(open && upper && told[i] > 0.01)) return
       shade(light, nx, ny, nz, lit)
-      for (let k = 0; k < 3; k++) color[i * 3 + k] = rgb[k] / Math.max(lit[k], least, 0.02)
+      panel.shown ??= new Float32Array(color.length)
+      for (let k = 0; k < 3; k++) {
+        color[i * 3 + k] = rgb[k] / Math.max(lit[k], least, 0.02)
+        panel.shown[i * 3 + k] = rgb[k] / Math.max(lit[k], 0.02)
+      }
       weight[i] = sure
       rim[i] = shaft ? 1 : rimOf(at[0], at[1], rgb)
     })

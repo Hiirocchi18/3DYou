@@ -269,7 +269,7 @@ export function bakeSocks(garment: FoundGarment, made: (Made | null | undefined)
       for (let k = 0; k < 3; k++) sheet[i * 3 + k] = lerp(pictures[n].color[j * 3 + k], pictures[n].color[(j + slot.width) * 3 + k], at % 1)
     })
     paste(color, n * WIDE, slot, (i, out) => copy(sheet, i, out, 1))
-    relief(normal, n * WIDE, slot, sheet, slot.width)
+    relief(normal, extra, n * WIDE, slot, sheet, slot.width)
   })
   const slots = { lining: slot, upper: slot, wall: slot, block: slot, ground: slot } satisfies Record<Id, Slot>
   bleed(color, slots)

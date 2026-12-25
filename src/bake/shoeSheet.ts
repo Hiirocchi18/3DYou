@@ -140,38 +140,53 @@ export function bleed(image: Rgba, slots: Record<Id, Slot>): void {
 /** How pale the leather is, 0..1. A photo that shows white shoes in the sun has hardly any difference left between a lace and the leather below it. */
 export const paleness = (leather: number[]): number => smoothstep(0.2, 0.45, luminance(leather[0], leather[1], leather[2]))
 
-/** Gives the lines of white shoes back the contrast that the bright end of a photo takes away. Texels of `width` in a row. */
-export function clearLines(color: Float32Array, width: number, height: number, pale: number): void {
-  if (pale <= 0) return
+/** How dark the leather is, 0..1. The shine of the whole room lies over black leather and is as bright as the leather itself, so its lines need more than their colour. */
+export const darkness = (leather: number[]): number => 1 - smoothstep(0.025, 0.13, luminance(leather[0], leather[1], leather[2]))
+
+/** Smaller differences than this, as a log, are the noise of the photo and the grain of the leather. The dark end of a photo has more of it. */
+const noiseOf = (dark: number) => 0.03 + 0.07 * dark
+/** Lets lines through and holds noise back. */
+const aboveNoise = (v: number, noise: number) => (v * v * v) / (v * v + noise * noise)
+
+/**
+ * Gives the lines of white shoes back the contrast that the bright end of a photo takes away, and those of black ones what the shine
+ * over them hides. `strength` and `dark` are 0..1. Texels of `width` in a row.
+ */
+export function clearLines(color: Float32Array, width: number, height: number, strength: number, dark = 0): void {
+  if (strength <= 0) return
   const light = new Float32Array(width * height)
   for (let i = 0; i < light.length; i++) light[i] = Math.log(luminance(color[i * 3], color[i * 3 + 1], color[i * 3 + 2]) + EPS)
   const calm = gaussianBlur({ width, height, data: light }, 9).data
   for (let i = 0; i < light.length; i++) {
-    const gain = Math.exp(0.35 * Math.tanh((3 * pale * (light[i] - calm[i])) / 0.35))
+    const gain = Math.exp(0.35 * Math.tanh((3 * strength * aboveNoise(light[i] - calm[i], noiseOf(dark))) / 0.35))
     for (let k = 0; k < 3; k++) color[i * 3 + k] *= gain
   }
 }
 
-/** Laces, seams and holes stand out a little: small differences in lightness become small differences in height, more so on `pale` leather. */
-export function relief(normal: Rgba, left: number, slot: Slot, color: Float32Array, wide: number, pale = 0): void {
+/**
+ * Laces, seams and holes stand out a little: small differences in lightness become small differences in height, more so on `pale` and on
+ * `dark` leather. The gaps of dark leather are closed to the light of the room as well.
+ */
+export function relief(normal: Rgba, extra: Rgba, left: number, slot: Slot, color: Float32Array, wide: number, pale = 0, dark = 0): void {
   const [w, h] = [slot.width >> 1, slot.height >> 1]
   const light = new Float32Array(w * h)
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const i = (y * 2 * wide + x * 2) * 3
-      light[y * w + x] = Math.log(luminance(color[i], color[i + 1], color[i + 2]) + 4 * EPS)
+      light[y * w + x] = Math.log(luminance(color[i], color[i + 1], color[i + 2]) + (4 - 3 * dark) * EPS)
     }
   const fine = gaussianBlur({ width: w, height: h, data: light }, 0.8).data
   const calm = gaussianBlur({ width: w, height: h, data: light }, 5).data
-  const at = (x: number, y: number) => {
-    const i = Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))
-    return (0.0005 + 0.0003 * pale) * Math.tanh((1.2 + 2 * pale) * (fine[i] - calm[i]))
-  }
+  const lines = fine.map((v, i) => aboveNoise(v - calm[i], noiseOf(dark)))
+  const [tall, steep] = [0.0005 + 0.0003 * pale + 0.0004 * dark, 1.2 + 2 * pale + 1.8 * dark]
+  const at = (x: number, y: number) => tall * Math.tanh(steep * lines[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))])
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const n: Vec3 = [-(at(x + 1, y) - at(x - 1, y)) / (4 * TEXEL), (at(x, y + 1) - at(x, y - 1)) / (4 * TEXEL), 1]
       const l = Math.hypot(...n)
       normal.data.set([...n.map((v) => Math.round(127.5 + (127.5 * v) / l)), 255], ((y + (slot.y >> 1)) * normal.width + (left >> 1) + (slot.x >> 1) + x) * 4)
+      const gap = Math.max(0.35, Math.exp(1.1 * dark * Math.min(0, lines[y * w + x])))
+      extra.data[((y + (slot.y >> 1)) * extra.width + (left >> 1) + (slot.x >> 1) + x) * 4 + 2] = Math.round(255 * gap)
     }
 }
 
