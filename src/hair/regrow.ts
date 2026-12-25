@@ -23,7 +23,8 @@ export function lockOf({ kind, size }: Texture, height: number, long: boolean): 
     case 'curly':
       return { size: size * 0.8, hold: 0.82, radius: Math.min(size * 0.36, long ? 0.009 : Math.max(0.0025, height * 0.5)), pitch: size * 1.45 }
     case 'coily':
-      return { size: 0.006, hold: 0.55, radius: 0, pitch: 0.1 }
+      // small tufts that wind; without them the head would have the smooth outline of a cap
+      return long ? { size: 0.006, hold: 0.55, radius: 0, pitch: 0.1 } : { size: 0.0065, hold: 0.8, radius: 0.0016, pitch: 0.009, short: true }
     case 'wavy':
       return long ? { size: 0.013, hold: 0.55, radius: 0, pitch: 0.1 } : { size: 0.009, hold: 0.78, radius: clamp(height * 0.18, 0.001, 0.0035), pitch: 0.05 }
     default:

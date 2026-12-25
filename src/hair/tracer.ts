@@ -3,12 +3,12 @@
  * the hair is combed and its outer surface; and from hair pixels that nothing covers yet back to the scalp.
  */
 import { samplePlane } from '@/core/image'
-import { clamp, smoothstep } from '@/core/linalg'
+import { clamp, lerp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import type { Scene } from './fromPhoto'
 import type { Cut } from './photoCut'
 import type { PhotoHair } from './photoView'
-import { aboveHairline, onScalp, type Random, type Roots } from './scalp'
+import { aboveHairline, onScalp, taper, type Random, type Roots } from './scalp'
 import { POINTS, shuffled } from './strands'
 
 /** Most steps of one way; a strand from a hair pixel has two. */
@@ -109,10 +109,17 @@ export class Tracer {
   private readonly shoulder: number
   /** Where hair hangs that lies on the back. */
   private readonly nape: Vec3
+  /** 1 for hair that stands on its own, as short curls and coils do, 0 for hair that lies the way it is combed. */
+  private readonly stand: number
+  /** How closely nape and the skin behind the ears are cut: 1 when the photo shows short sides, 0 when hair covers the ears. */
+  private readonly faded: number
 
-  constructor(scene: Scene, cut: Cut) {
+  constructor(scene: Scene, cut: Cut, stand = 0) {
     this.scene = scene
     this.cut = cut
+    this.stand = cut.long ? 0 : stand
+    const { head } = scene
+    this.faded = cut.long ? 0 : 1 - smoothstep(0.018, 0.03, Math.min(head.liftAt([1, 0, 0.1]), head.liftAt([-1, 0, 0.1])))
     const joints = scene.input.model.joints(scene.input.posed)
     this.shoulder = joints.neck_01[1] + 0.05
     this.nape = [joints.neck_01[0], joints.neck_01[1], joints.neck_01[2] - 0.075]
@@ -135,11 +142,14 @@ export class Tracer {
     head.place(p[0], p[1], p[2], this.q)
     const lift = head.liftAt(this.q)
     const layer = 0.35 + 0.65 * Math.sqrt(rand())
-    const length = this.cut.long ? 1.2 : clamp(lift * 2.8 + 0.002, 0.004, 0.16) * (0.7 + 0.5 * rand()) * (0.32 + 0.68 * smoothstep(-0.45, 0.55, this.q[1]))
+    const { stand } = this
+    const cut = 1 - this.faded * (1 - taper(roots.places[i * 3], roots.places[i * 3 + 1], roots.places[i * 3 + 2]))
+    // what stands up needs no more length than the hair is high
+    const length = this.cut.long ? 1.2 : clamp(lift * lerp(2.8, 1.4, stand) + 0.002, 0.004, 0.16) * (0.7 + 0.5 * rand()) * (0.32 + 0.68 * smoothstep(-0.45, 0.55, this.q[1])) * cut
     const exit = clamp(lift / 0.03, 0.1, 1)
     head.fall(this.q, n, head.comb, this.t)
     const l = Math.hypot(this.t[0], this.t[1], this.t[2]) || 1
-    const v: Vec3 = [0, 1, 2].map((c) => n[c] * exit + this.t[c] / l) as Vec3
+    const v: Vec3 = [0, 1, 2].map((c) => n[c] * lerp(exit, 1, stand) + (this.t[c] / l) * (1 - 0.7 * stand) + (rand() - 0.5) * 0.7 * stand) as Vec3
     const start = field.at(p[0], p[1], p[2])
     for (let c = 0; c < 3; c++) p[c] += n[c] * Math.max(0, 0.0004 - start)
     return this.walk(p, v, 1, layer, length, this.cut.end + rand() * rand() * this.cut.ragged - 0.015 + 0.02 * Math.sin(p[0] * 140 + roots.positions[i * 3 + 1] * 60), rand, line, roots.places[i * 3 + 2])
@@ -239,7 +249,7 @@ export class Tracer {
       if (onHead > 0) {
         head.fall(q, n, head.comb, t)
         const m = Math.hypot(t[0], t[1], t[2]) || 1
-        for (let c = 0; c < 3; c++) t[c] = (t[c] / m) * onHead * way
+        for (let c = 0; c < 3; c++) t[c] = (t[c] / m) * onHead * way * (1 - 0.75 * this.stand)
       } else t[0] = t[1] = t[2] = 0
       t[1] -= (1 - onHead) * way
       if (onHead < 0.5 && p[1] < this.shoulder + 0.06) {

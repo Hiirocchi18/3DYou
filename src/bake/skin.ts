@@ -6,7 +6,7 @@
  * how rosy (alpha of the normal map). The alpha of the colour map tells where hair grows, see roots.ts.
  */
 import type { SurfaceMaps } from '@/avatar/types'
-import { averageShape, SKIN_VERTS, type BodyModel } from '@/body/BodyModel'
+import { SKIN_VERTS, type BodyModel } from '@/body/BodyModel'
 import { BONE } from '@/body/skeleton'
 import type { RenderSurface } from '@/body/surface'
 import { gaussianBlur, luminance, rgba, type Rgba } from '@/core/image'
@@ -17,13 +17,13 @@ import type { Vec3 } from '@/core/vec'
 import { edgesOf } from '@/fit/edges'
 import { spreadValues } from '@/fit/register'
 import { Face } from '@/hair/face'
-import { aboveHairline, Scalp, skullOf } from '@/hair/scalp'
+import { hash, Scalp } from '@/hair/scalp'
 import { lightBeyond } from './beyond'
 import { evenOut, headShare } from './even'
 import { layOver } from './layers'
 import { lidsOf } from './lids'
 import { neutralFace } from './neutral'
-import { coverOf, covers, grows } from './roots'
+import { coverOf, covers, grows, speckled, undercoat } from './roots'
 import { seeSkin, type SeenSkin, type SkinMap, type SkinPhoto } from './seen'
 import { settleLight } from './settle'
 import { EPS, linear, lookup, toByte } from './texels'
@@ -49,23 +49,6 @@ export interface SkinBake {
 /** Over this distance the colours at the edge of what the photo shows fade into the rest of the skin. */
 const FADE = 0.016
 
-/** 1 on the scalp, 0 on skin, per skin vertex. */
-export function scalpShare(model: BodyModel): Float32Array {
-  const rest = model.shape(averageShape())
-  const skull = skullOf(rest)
-  const out = new Float32Array(SKIN_VERTS)
-  const low = skull.center[1] - skull.radii[1] * 1.05
-  for (let v = 0; v < SKIN_VERTS; v++) {
-    if (rest[v * 3 + 1] < low) continue
-    const d = [0, 1, 2].map((c) => (rest[v * 3 + c] - skull.center[c]) / skull.radii[c])
-    const l = Math.hypot(...d)
-    // ears stand out from the skull and what lies deep inside is no scalp either
-    if (l < 0.9 || l > 1.16) continue
-    out[v] = smoothstep(-0.02, 0.05, aboveHairline(d[0] / l, d[1] / l, d[2] / l))
-  }
-  return out
-}
-
 /** Where a beard can grow, 0 to 1 per skin vertex. */
 export function beardShare(model: BodyModel): Float32Array {
   const scalp = new Scalp(model)
@@ -88,9 +71,16 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
   const { map: base, lips: onLips, lipTone } = neutralFace(painted, model, surface, head)
   const xy = Float32Array.from(uvs, (v, i) => (i % 2 ? 1 - v : v) * size)
   const map: SkinMap = { surface, xy, size, base }
-  const growth = { scalp: shortHair ? applyStencil(surface.stencil, scalpOf(model), 1) : null, behind: behind && !shortHair ? applyStencil(surface.stencil, behind, 1) : null }
+  const growth = {
+    // clipped hair belongs to the picture as far as the photo shows it, also a little before the line that was measured
+    scalp: shortHair && behind ? applyStencil(surface.stencil, behind.map((v) => smoothstep(-0.016, -0.008, v)), 1) : null,
+    behind: behind && !shortHair ? applyStencil(surface.stencil, behind.map((v) => Math.max(0, v)), 1) : null,
+  }
+  const coat = behind && hair ? applyStencil(surface.stencil, undercoat(model, behind), 1) : null
   const seenSkin = seeSkin(map, photo, growth)
   const { color, relief, shadow, shown, lamp, matte, sheen, plain, brows, drawn, cover } = seenSkin
+  /** How far hair colours the skin at a place, and the colour that short hair has there: the photo's own where it shows enough. */
+  const coated = (a: number, b: number, c: number, b0: number, b1: number, b2: number) => (coat ? b0 * coat[a] + b1 * coat[b] + b2 * coat[c] : 0)
   /** How much of each texel the photo itself has coloured. */
   const sure = Float32Array.from({ length: size * size }, (_, i) => color.data[i * 4 + 3] / 255)
   const points = surface.points(photo.points)
@@ -163,6 +153,7 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
   // lips, beards, shaded folds: at the edge of the photo the fill starts with the colours that end there
   const step3 = new Float64Array(surface.pointCount * 3)
   const seen = new Float64Array(surface.pointCount)
+  const clipped = [0, 0, 0, 0]
   // hair and make-up on the skin as the photo shows them, against the colour of the skin below, for the other half of the face
   const hairs = { share: new Uint8Array(size * size), tone: new Int8Array(size * size * 3) }
   rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
@@ -182,8 +173,14 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
       hairs.share[pixel] = hairy
       for (let k = 0; k < 3; k++) hairs.tone[pixel * 3 + k] = clamp(Math.round(TONES * Math.log((rgb[k] + EPS) / (fill[k] + EPS))), -127, 127)
     }
-    // a highlight that ends here must not run on, and neither must a brow
-    const w = (color.data[o + 3] / 255) * (1 - smoothstep(0.08, 0.35, off)) * (1 - Math.max(brows[pixel], makeUp[pixel]) / 255)
+    const under = coated(a, b, c, b0, b1, b2)
+    if (shortHair && under > 0.9 && drawn[pixel] > 180) {
+      // skin shines through in between, so the dark places count more
+      const sure = (0.02 * color.data[o + 3]) / 255 / (0.02 + luminance(rgb[0], rgb[1], rgb[2]))
+      for (let k = 0; k < 4; k++) clipped[k] += sure * (k < 3 ? rgb[k] : 1)
+    }
+    // a highlight that ends here must not run on, and neither must a brow or the hair
+    const w = (color.data[o + 3] / 255) * (1 - smoothstep(0.08, 0.35, off)) * (1 - Math.max(brows[pixel], makeUp[pixel]) / 255) * (1 - under)
     for (const [v, part] of [[a, b0], [b, b1], [c, b2]]) {
       for (let k = 0; k < 3; k++) step3[v * 3 + k] += part * w * Math.log((rgb[k] + EPS) / (fill[k] + EPS))
       seen[v] += part * w
@@ -196,6 +193,8 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
   const dark = (pixel: number) => (brows[pixel] * hairs.share[pixel] * smoothstep(0.1, 0.35, -hairs.tone[pixel * 3 + 1] / TONES)) / 65025
   const usual = usualBrows(map, model, (pixel) => color.data[pixel * 4 + 3] / 255, dark)
   const ofBrows = browTone(hair ?? [0.05, 0.03, 0.02])
+  // clipped hair has the colour of the photo, where that shows enough of it
+  const scalpTone = clipped[3] > 60 ? clipped.map((v) => v / clipped[3]) : (hair ?? [0.05, 0.03, 0.02])
   const covered = new Uint8Array(size * size)
   rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
     // a texel on the edge between two triangles is drawn by both
@@ -209,6 +208,15 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
       const share = other < 0 ? 0 : hairs.share[other] / 255
       filled(from(pixel), pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2], b0, b1, b2, share > 0.9 ? null : edge)
       if (share) for (let k = 0; k < 3; k++) fill[k] = (fill[k] + EPS) * Math.exp((share * hairs.tone[other * 3 + k]) / TONES) - EPS
+      const under = coated(pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2], b0, b1, b2)
+      if (under > 0.01) {
+        const grain = hash(pixel * 2 + 1)
+        const hairs = 0.95 * speckled(under, grain)
+        // hairs lie together in small bunches, a grain of single texels would not be seen from a step away
+        const bunch = hash(((pixel % size) >> 1) + ((pixel / size) >> 1) * size)
+        const darker = 0.45 + 0.35 * hash(pixel * 2) + 0.75 * bunch
+        for (let k = 0; k < 3; k++) fill[k] += (scalpTone[k] * darker - fill[k]) * hairs
+      }
       if (usual?.[pixel]) for (let k = 0; k < 3; k++) fill[k] += (ofBrows[k] - fill[k]) * (usual[pixel] / 255)
       for (let k = 0; k < 3; k++) color.data[o + k] = toByte(w > 0 ? linear[color.data[o + k]] * w + fill[k] * (1 - w) : fill[k])
     }
@@ -230,15 +238,10 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
       const known = color.data[pixel * 4 + 3] / 255
       cover[pixel] = Math.round(cover[pixel] * known + 255 * coverOf(grows(far), covers(far)) * (1 - known))
     })
-  for (let i = 0; i < cover.length; i++) color.data[i * 4 + 3] = at ? cover[i] : 255
+  else if (coat) rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => void (cover[pixel] = Math.round(255 * coverOf(coated(pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2], b0, b1, b2), 0))))
+  for (let i = 0; i < cover.length; i++) color.data[i * 4 + 3] = at || coat ? cover[i] : 255
   for (const map of [color, relief, extra]) grow(map, covered, Math.round(size / 256))
   return { color, normal: relief, extra }
-}
-
-let scalpCache: { model: BodyModel; share: Float32Array } | null = null
-const scalpOf = (model: BodyModel) => {
-  if (scalpCache?.model !== model) scalpCache = { model, share: scalpShare(model) }
-  return scalpCache.share
 }
 
 /** Extends texture pieces over their borders, so that no background shows at the seams. */

@@ -1,5 +1,16 @@
 # Hair
 
+**New (Dec 25, 01:20 UTC):**
+
+- Short hair colours the skin below it (`undercoat` in `src/bake/roots.ts`, painted in `src/bake/skin.ts`): full and sharp at the forehead, thinning out in
+  single dots above ears and nape. Clipped heads (102) are dark all around now, and the bare band around ears of short cuts is filled.
+  `behindHairline` is negative before the line (NOWHERE beside hair whose sides are long).
+- `levelled` in `openness.ts`: places with many strands no longer swallow all light at their surface (black lumps of 017).
+- Short coils and curls stand up and wind in small tufts (`stand` in `tracer.ts`, `short` in `locks.ts`), sides cut short get shorter towards the nape (`faded`).
+- The far side of a turned head follows the near side for hairline and sideburn (`clearer` in `hairline.ts`); hairs of a beard on the far
+  cheek are no longer cut by what the photo shows in front of them (`turnedAway` in `photoBeard.ts`).
+- Quick rounds with skin and hair: `lab/hairskin.ts` and `build/hair/rounds.sh` in the scratch folder.
+
 **Works:** strands grown from the photo, kinds of hair read from the photo (straight, wavy, curly, coily, braids, locs), growing
 them again as another kind (`src/hair/regrow.ts`, chooser in the Hair tab), soft hairline together with the hair painted in the
 skin, colours taken from the photo and freed of its light, beards, catalogue, physics, export.

@@ -59,6 +59,7 @@ export function lightTable(positions: Float32Array, count: number, radii: Float3
       }
     }
   }
+  levelled(dense)
   dense = blur(dense, size)
   const solid = new Float32Array(cells)
   for (let z = 0, i = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++, i++) if (field.at(origin[0] + x * cell, origin[1] + y * cell, origin[2] + z * cell) < -cell * 1.4) solid[i] = 2.5
@@ -109,6 +110,23 @@ export function lightTable(positions: Float32Array, count: number, radii: Float3
     if (length > LONG) for (const table of [before, behind]) even(table, s * POINTS * 4)
   }
   return { before, behind }
+}
+
+/** How much denser than usual hair may count, and the share of the cells with hair below which its usual density lies. */
+const CROWDED = 1.4
+const USUAL = 0.6
+
+/**
+ * Where the photo shows hair many more strands are laid than elsewhere. Counted in full they would swallow all light on their very
+ * surface, and a black lump would stand beside the hair that nobody has seen.
+ */
+function levelled(dense: Float32Array): void {
+  const some: number[] = []
+  const stride = Math.max(1, Math.floor(dense.length / 200000))
+  for (let i = 0; i < dense.length; i += stride) if (dense[i] > 0) some.push(dense[i])
+  if (some.length < 50) return
+  const most = percentile(some, USUAL) * CROWDED
+  for (let i = 0; i < dense.length; i++) if (dense[i] > most) dense[i] = most + (dense[i] - most) * 0.15
 }
 
 /**

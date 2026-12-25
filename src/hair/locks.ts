@@ -20,6 +20,8 @@ export interface LockShape {
   pitch: number
   /** Neighbouring locks swing together, as in long waves. Otherwise each winds its own way. */
   together?: boolean
+  /** Tufts form at the length of a finger's width already, over a scalp that is dark with hair. */
+  short?: boolean
 }
 
 export interface Locks {
@@ -79,7 +81,7 @@ export function gatherLocks(positions: Float32Array, field: BodyField, shape: Lo
     const [a, c] = [g * row, l * row]
     const length = strandLength(positions, POINTS, g)
     // hair shorter than a lock is wide would only leave skin open between the locks
-    const hold = shape.hold * smoothstep(0.008, 0.03, length) * (0.75 + 0.5 * hash(l * 5 + 1)) * (1 - 0.45 * hash(g * 3 + 2))
+    const hold = shape.hold * (shape.short ? smoothstep(0.004, 0.014, length) : smoothstep(0.008, 0.03, length)) * (0.75 + 0.5 * hash(l * 5 + 1)) * (1 - 0.45 * hash(g * 3 + 2))
     // a turn needs five points to look round, so long strands can only show wide curls
     const pitch = Math.max(shape.pitch, (length / (POINTS - 1)) * 4.5)
     const wide = Math.min(Math.max(shape.radius, 0.014), shape.radius * (pitch / (shape.pitch || 1)) ** 0.75)

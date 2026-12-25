@@ -34,7 +34,7 @@ export class PhotoHead {
   get cropped(): boolean {
     return this.height < CLIPPED
   }
-  private readonly shift: Vec3
+  readonly shift: Vec3
   /** Height of the outer surface of the hair over the skin, by direction on the skull. */
   private readonly lift = plane(AROUND, UP)
   comb: Comb = { part: 0, sides: 1.2, forward: 0 }

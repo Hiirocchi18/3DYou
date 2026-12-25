@@ -5,8 +5,9 @@
  * and down to 0 the scalp under dense strands.
  */
 import type { Strands } from '@/avatar/types'
-import { SKIN_VERTS } from '@/body/BodyModel'
-import { smoothstep } from '@/core/linalg'
+import { SKIN_VERTS, type BodyModel } from '@/body/BodyModel'
+import { clamp, smoothstep } from '@/core/linalg'
+import { aboveHairline, Scalp, skullOf } from '@/hair/scalp'
 
 /** Metres around a vertex in which roots are counted, and the share of the usual count from which on hair grows there. */
 const REACH = 0.009
@@ -16,9 +17,17 @@ const FEW = 0.06
 export const RIM = 0.008
 export const DEEP = 0.014
 
-/** How many metres each skin vertex lies behind the hairline; 0 on bare skin. `rest` is the body at rest, like the strands. */
+/** Far from any hair, or beside hair that ends without fading out. */
+export const NOWHERE = Math.fround(-0.05)
+/** Hair above ears and nape that is shorter than this (metres) fades out towards the skin instead of ending like a cap. */
+const CLOSE_CUT = 0.034
+
+/**
+ * How many metres each skin vertex lies behind the hairline. `rest` is the body at rest, like the strands. Before the line it is
+ * negative: the way to the line where the sides are cut short, NOWHERE beside longer hair and on bare skin.
+ */
 export function behindHairline(rest: Float32Array, hair: Strands | null): Float32Array {
-  const out = new Float32Array(SKIN_VERTS)
+  const out = new Float32Array(SKIN_VERTS).fill(NOWHERE)
   if (!hair?.count) return out
   const { count, points, positions } = hair
   const cells = new Map<number, number[]>()
@@ -49,15 +58,62 @@ export function behindHairline(rest: Float32Array, hair: Strands | null): Float3
   const some = head.map((v) => around[v]).filter((v) => v > 0).sort((a, b) => a - b)
   if (!some.length) return out
   const least = some[Math.floor(some.length * 0.6)] * FEW
-  const bare = head.filter((v) => around[v] < least)
-  for (const v of head) {
-    if (around[v] < least) continue
+  const nearest = (v: number, others: number[]) => {
     let near = 1
-    for (const b of bare) near = Math.min(near, (rest[b * 3] - rest[v * 3]) ** 2 + (rest[b * 3 + 1] - rest[v * 3 + 1]) ** 2 + (rest[b * 3 + 2] - rest[v * 3 + 2]) ** 2)
-    out[v] = Math.min(0.05, Math.sqrt(near))
+    for (const b of others) near = Math.min(near, (rest[b * 3] - rest[v * 3]) ** 2 + (rest[b * 3 + 1] - rest[v * 3 + 1]) ** 2 + (rest[b * 3 + 2] - rest[v * 3 + 2]) ** 2)
+    return Math.min(0.05, Math.sqrt(near))
+  }
+  const [bare, grown] = [head.filter((v) => around[v] < least), head.filter((v) => around[v] >= least)]
+  for (const v of grown) out[v] = nearest(v, bare)
+  if (sidesOf(rest, hair) > CLOSE_CUT) return out
+  const line = grown.filter((v) => out[v] < 0.015)
+  for (const v of bare) out[v] = -nearest(v, line)
+  return out
+}
+
+/** Usual length of the hair that grows next to the hairline above the ears and at the nape, in metres. */
+function sidesOf(rest: Float32Array, { count, points, positions }: Strands): number {
+  const { center, radii } = skullOf(rest)
+  const lengths: number[] = []
+  for (let s = 0; s < count; s += Math.max(1, count >> 13)) {
+    const o = s * points * 3
+    const [x, y, z] = [0, 1, 2].map((c) => (positions[o + c] - center[c]) / radii[c])
+    const l = Math.hypot(x, y, z) || 1
+    if (angleOf(x, z) < 80 || aboveHairline(x / l, y / l, z / l) > 0.4) continue
+    let length = 0
+    for (let i = o + 3; i < o + points * 3; i += 3) length += Math.hypot(positions[i] - positions[i - 3], positions[i + 1] - positions[i - 2], positions[i + 2] - positions[i - 1])
+    lengths.push(length)
+  }
+  return lengths.sort((a, b) => a - b)[lengths.length >> 1] ?? 0
+}
+
+/** Degrees around the head, 0 at the face and 180 at the nape. */
+const angleOf = (x: number, z: number) => Math.abs(Math.atan2(x, z)) * (180 / Math.PI)
+
+/** How far a fade reaches down on the skin below the last strands, in metres, and how dense it still is at the strands. */
+const FADED = 0.024
+const AT_LINE = 0.55
+
+/**
+ * How much the hair darkens the skin, 0 to 1 per skin vertex: every head of short hair shows its colour down to the skin, in full
+ * behind the sharp line of the forehead, and thinning out above ears and nape. `behind` comes from behindHairline.
+ */
+export function undercoat(model: BodyModel, behind: Float32Array): Float32Array {
+  const { ears, places } = new Scalp(model)
+  const out = new Float32Array(SKIN_VERTS)
+  for (let v = 0; v < SKIN_VERTS; v++) {
+    const b = behind[v]
+    if (b <= NOWHERE || ears[v]) continue
+    const back = smoothstep(62, 88, angleOf(places[v * 3], places[v * 3 + 2]))
+    const sharp = smoothstep(0, 0.004, b)
+    const soft = b > 0 ? AT_LINE + (1 - AT_LINE) * smoothstep(0, 0.022, b) : AT_LINE * smoothstep(-FADED, 0, b) ** 1.5
+    out[v] = sharp + (soft - sharp) * back
   }
   return out
 }
+
+/** Share of a texel that is hair where `dense` of the scalp is covered: hairs are single dark dots where they are few. `grain` is 0 to 1. */
+export const speckled = (dense: number, grain: number) => clamp(dense + (grain - 0.5) * 1.5 * Math.sqrt(Math.max(0, dense * (1 - dense))), 0, 1)
 
 /** 1 wherever hair grows at all, however sparse it is there. The hairline lies somewhere between two vertices. */
 export const grows = (behind: number) => smoothstep(0, 0.0035, behind)

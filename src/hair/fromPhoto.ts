@@ -183,7 +183,7 @@ function styled(scene: Scene, roots: Roots, rand: Random, wanted: number, extra:
   for (let i = 1; i < far.length; i += 2) far[i] = 0.7
   views[1].solveFlow(far, 40)
 
-  const tracer = new Tracer(scene, cut)
+  const tracer = new Tracer(scene, cut, texture.kind === 'coily' ? 1 : texture.kind === 'curly' ? 0.5 : 0)
   const guides: number[] = []
   const rootOf: number[] = []
   const line = new Float32Array(MAX_STEPS * 2 * 3)

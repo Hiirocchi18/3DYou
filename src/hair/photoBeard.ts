@@ -148,13 +148,21 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
 const PAST = 0.0012
 
 /** The outline of a beard is trimmed, so hairs end where the photo shows the neck or the background again. */
-function cutToOutline({ input }: Scene, beard: Strands, bearded: (r: number, g: number, b: number) => number): Strands {
+function cutToOutline({ input, scalp }: Scene, beard: Strands, bearded: (r: number, g: number, b: number) => number): Strands {
   const { view, camera } = input.head
   const { size, image } = view
   const m = input.matrices
   const h = BONE.head * 16
   const { positions, points } = beard
   const p: Vec3 = [0, 0, 0]
+  const normals = headNormals(input.posed, scalp.triangles)
+  /** The far cheek of a turned head: what the photo shows at that place lies before it and tells nothing about its beard. */
+  const turnedAway = (s: number) => {
+    const v = beard.roots[s * 3] * 3
+    const [x, y, z] = [input.posed[v], input.posed[v + 1], input.posed[v + 2]]
+    return -(normals[v] * x + normals[v + 1] * y + normals[v + 2] * z) / Math.hypot(x, y, z) < 0.3
+  }
+  let away = false
   const at = (i: number): number => {
     for (let r = 0; r < 3; r++) p[r] = m[h + r] * positions[i * 3] + m[h + 4 + r] * positions[i * 3 + 1] + m[h + 8 + r] * positions[i * 3 + 2] + m[h + 12 + r]
     const [u, v] = [Math.floor(camera.cx - (camera.focal * p[0]) / p[2]), Math.floor(camera.cy + (camera.focal * p[1]) / p[2])]
@@ -162,12 +170,15 @@ function cutToOutline({ input }: Scene, beard: Strands, bearded: (r: number, g: 
     const k = (v * size + u) * 4
     // against the background any colour can follow, so the outline of the person counts there
     if (view.matte.data[k / 4] < 0.4) return 0
+    if (away) return 1
     return bearded(byteToLinear(image.data[k]), byteToLinear(image.data[k + 1]), byteToLinear(image.data[k + 2]))
   }
   const kept: number[] = []
   for (let s = 0; s < beard.count; s++) {
     const o = s * points
-    const root = at(o)
+    away = turnedAway(s)
+    // the far cheek lies behind the outline of the near one, and its hairs only must not pass that
+    const root = away ? 1 : at(o)
     if (root < 0.12) continue
     kept.push(s)
     if (root < 0.4) continue

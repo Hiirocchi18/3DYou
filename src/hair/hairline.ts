@@ -15,6 +15,9 @@ const UP = 0.42
 const DOWN = 0.3
 const STEP = 0.02
 
+/** Below this share of facing the camera the other side of the head is asked. */
+const TURNED = 0.45
+
 export class Hairline {
   /** Height of this person's hairline over the usual one, by direction. */
   private readonly offsets = new Float32Array(BINS)
@@ -70,6 +73,25 @@ export class Hairline {
     return m < 0.5 && front < d - 0.012 ? -1 : m
   }
 
+  /**
+   * On the far side of a turned head, where the face curves away, a pixel more or less decides between hair and skin, and sideburns
+   * vanish. There the same place on the near side tells more: this returns it, or the point itself.
+   */
+  private clearer(p: Vec3): Vec3 {
+    const { field, head: { axes, shift } } = this.scene
+    const n: Vec3 = [0, 0, 0]
+    const facing = ([x, y, z]: Vec3) => {
+      field.away(x, y, z, n)
+      return -(n[0] * x + n[1] * y + n[2] * z) / Math.hypot(x, y, z)
+    }
+    const own = facing(p)
+    if (own > TURNED) return p
+    // mirrored through the middle of the head
+    const x = axes[0][0] * (p[0] - shift[0]) + axes[0][1] * (p[1] - shift[1]) + axes[0][2] * (p[2] - shift[2])
+    const other = p.map((v, c) => v - 2 * x * axes[0][c]) as Vec3
+    return facing(other) > own + 0.2 ? other : p
+  }
+
   private measure(): void {
     const { scalp, input } = this.scene
     const { offsets, close } = this
@@ -81,6 +103,7 @@ export class Hairline {
     const p: Vec3 = [0, 0, 0]
     for (let i = 0; i < spots.count; i++) {
       for (let c = 0; c < 3; c++) p[c] = spots.positions[i * 3 + c]
+      if (this.clearer(p) !== p) continue
       const m = this.seen(p)
       if (m < 0) continue
       const [x, y, z] = [spots.places[i * 3], spots.places[i * 3 + 1], spots.places[i * 3 + 2]]
@@ -148,7 +171,7 @@ export class Hairline {
     const line = (height - this.offset(x, z)) * SKULL
     const usual = ramp(line + wobble + off)
     if (!p || z < -0.35) return usual
-    const inside = this.depth(p)
+    const inside = this.depth(this.clearer(p))
     if (Number.isNaN(inside)) return usual
     const shown = ramp(inside + off)
     // bare skin in the photo stays bare; hair in the photo grows there when it is too short to have fallen there
