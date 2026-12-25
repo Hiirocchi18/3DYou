@@ -49,8 +49,8 @@ export class Face {
     // upper edge: under the nose, down around the mouth, then up along the cheek to the ear
     const s = smoothstep(wide * 1.15, Math.abs(ear[0]) * 0.97, x)
     const lift = corner[1] + 0.004 + (ear[1] + 0.012 - corner[1] - 0.004) * s ** 1.7
-    // it thins out right before the ear instead of ending in a straight line on the cheek
-    const back = smoothstep(ear[2] - 0.019, ear[2] - 0.009, p[2])
+    // it thins out right before the ear and up into the sideburn instead of ending in a straight line on the cheek
+    const back = smoothstep(ear[2] - 0.019, ear[2] - 0.009, p[2]) * (1 - 0.85 * smoothstep(ear[1] - 0.008, ear[1] + 0.02, p[1]))
     const under = nose[1] - 0.004 - 0.45 * Math.max(0, x - 0.008)
     if (p[1] > corner[1] - 0.004 && x < wide * 1.45) out.moustache = off * smoothstep(-0.0008, 0.0016, under - p[1]) * (1 - smoothstep(wide * 1.12, wide * 1.4, x))
     const below = chin[1] - 0.004 - 0.25 * Math.max(0, chin[2] - p[2])
@@ -59,7 +59,7 @@ export class Face {
     const front = 1 - smoothstep(wide * 0.95, wide * 1.35, x)
     out.chin = (p[1] < corner[1] ? face : 0) * front
     out.cheeks = face * (1 - front) * (1 - out.moustache) * back
-    out.neck = neck * smoothstep(-0.032, -0.012, p[1] - chin[1]) * smoothstep(ear[2] - 0.004, ear[2] + 0.004, p[2])
+    out.neck = neck * smoothstep(-0.024, -0.008, p[1] - chin[1]) * smoothstep(ear[2] - 0.004, ear[2] + 0.004, p[2])
     return out
   }
 

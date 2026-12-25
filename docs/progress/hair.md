@@ -1,6 +1,6 @@
 # Hair
 
-**New (Dec 25, 01:20 UTC):**
+**New (Dec 25, 02:10 UTC):**
 
 - Short hair colours the skin below it (`undercoat` in `src/bake/roots.ts`, painted in `src/bake/skin.ts`): full and sharp at the forehead, thinning out in
   single dots above ears and nape. Clipped heads (102) are dark all around now, and the bare band around ears of short cuts is filled.
@@ -8,12 +8,14 @@
 - `levelled` in `openness.ts`: places with many strands no longer swallow all light at their surface (black lumps of 017).
 - Short coils and curls stand up and wind in small tufts (`stand` in `tracer.ts`, `short` in `locks.ts`), sides cut short get shorter towards the nape (`faded`).
 - The far side of a turned head follows the near side for hairline and sideburn (`clearer` in `hairline.ts`); hairs of a beard on the far
-  cheek are no longer cut by what the photo shows in front of them (`turnedAway` in `photoBeard.ts`).
+  cheek are no longer cut by what the photo shows in front of them (`farther` in `photoBeard.ts`).
 - Beards reach the ear (`face.ts`) and the far cheek is a mirror of the near one (`farther` in `photoBeard.ts`); on the neck the photo still decides.
 - Quick rounds in the scratch folder: `lab/hairskin.ts` (hair and skin on a finished scan), `lab/soft.ts` (draws the head from six sides without a
   browser in seconds), `build/hair/build.sh` and `shoot.sh` (many people, gallery pages in `build/gallery/hair`).
-- Seen: 141 in the browser from all sides (short coils, faded sides), 102 and 017 drawn by `soft.ts`: dark even head, beard up to the ear.
-- Left: skin of the hidden cheek of 017 keeps two brown spots, a gap of a centimetre between hidden sideburn and beard.
+- Another pose set at once no longer whips the hair (`JUMP` in `sim.ts`): the standing pictures of 141 had tufts sticking out on one side.
+- Beards thin out on the throat and up into the sideburn, and have sparse hairs where the photo shows a thin beard (`where` in `photoBeard.ts`).
+- The fade below the hairline goes away with the hair (alpha of the skin texture), so another cut or none shows bare skin there.
+- Left: brown spots on the hidden cheek of 017 (they are in the skin texture), slightly bare half centimetre above the ear of 141.
 
 **Works:** strands grown from the photo, kinds of hair read from the photo (straight, wavy, curly, coily, braids, locs), growing
 them again as another kind (`src/hair/regrow.ts`, chooser in the Hair tab), soft hairline together with the hair painted in the

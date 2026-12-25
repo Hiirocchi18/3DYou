@@ -136,9 +136,11 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
     // where the photo shows nothing the beard fades out, and nobody expects one on the throat
     let sum = 0.01 * onChin * smoothstep(-0.014, 0, p[1] - marks[152 * 3 + 1])
     let weight = 0.02
+    // shade of the chin falls on one side of the throat, a beard grows on both
+    const other = lerp(1.5, 0.3, smoothstep(-0.012, 0, p[1] - marks[152 * 3 + 1]))
     for (const c of cells) {
       // the far side of a turned face mirrors the near side, and so does its skin, see bake/twins.ts
-      const w = Math.exp(-((Math.abs(c.x) - Math.abs(p[0])) ** 2 + (c.y - p[1]) ** 2 + (c.z - p[2]) ** 2) / 0.00003) * (c.x * p[0] < 0 ? 0.3 : 1)
+      const w = Math.exp(-((Math.abs(c.x) - Math.abs(p[0])) ** 2 + (c.y - p[1]) ** 2 + (c.z - p[2]) ** 2) / 0.00003) * (c.x * p[0] < 0 ? other : 1)
       sum += w * c.k
       weight += w
     }
