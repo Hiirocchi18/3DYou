@@ -271,7 +271,7 @@ const BROAD = 0.1
 const RICH = 1.3
 /** Share of each strand's hue that the usual hue replaces in other light: of natural hair, and of dyed hair, which has streaks of several hues. */
 const EVEN = 0.75
-const EVEN_DYED = 0.3
+const EVEN_DYED = 0.4
 /** Metres over which light changes across the hair. */
 const WIDTH = 0.03
 
@@ -321,7 +321,7 @@ function ownColors(points: Float32Array, colors: Uint8Array, behind: Uint8Array,
   const dyed = smoothstep(1.7, 2.6, Math.max(had[0], had[2] / 2))
   // in the shades of dyed hair a lens or a filter leaves a dull haze, its colour shows where light falls on it
   if (dyed > 0) {
-    sure = Math.max(sure, percentile(lights, 0.55) * dyed)
+    sure = Math.max(sure, percentile(lights, 0.75) * dyed)
     had = usualHue(shares, 1)
   }
   // it is vivid enough, more of it would glow
@@ -332,7 +332,7 @@ function ownColors(points: Float32Array, colors: Uint8Array, behind: Uint8Array,
   const hue = sun ? natural(own) : own
   let last = 0
   // thin bins at the longest tips follow the hair before them
-  const usual = Array.from(lists, (list) => (last = list && (list.length > 60 || !last) ? percentile(list, 0.5 - 0.06 * blond + 0.12 * dyed) : last))
+  const usual = Array.from(lists, (list) => (last = list && (list.length > 60 || !last) ? percentile(list, 0.5 - 0.06 * blond + 0.25 * dyed) : last))
   const goals = new Float32Array(total)
   const around = photo ? broadLight(points, total, (i) => Math.log(Math.max(0.0008, light(i)))) : goals
   for (let i = 0; i < total; i++) {

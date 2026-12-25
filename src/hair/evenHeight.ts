@@ -5,7 +5,7 @@
  * lift map wants.
  */
 import { percentile } from '@/core/image'
-import { clamp } from '@/core/linalg'
+import { clamp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import type { BodyField } from './field'
 import type { PhotoHead } from './photoHead'
@@ -27,7 +27,11 @@ const spots = Array.from({ length: SPOTS }, (_, i): Vec3 => {
   return [Math.cos(i * 2.39996) * r, y, Math.sin(i * 2.39996) * r]
 })
 
-export function evenHeight(positions: Float32Array, head: Pick<PhotoHead, 'place' | 'liftAt'>, field: Pick<BodyField, 'at' | 'away'>): void {
+/** How much a point of long hair lies on top of the head: what hangs has no height over the skin that could be too low. */
+const onTop = (q: Vec3, l: number) => smoothstep(0.3, 0.6, q[1] / l) * smoothstep(1.7, 1.45, l)
+
+/** `hanging` hair is only changed where it lies on top of the head. */
+export function evenHeight(positions: Float32Array, head: Pick<PhotoHead, 'place' | 'liftAt'>, field: Pick<BodyField, 'at' | 'away'>, hanging = false): void {
   const row = POINTS * 3
   const count = positions.length / row
   const [q, n]: Vec3[] = [[0, 0, 0], [0, 0, 0]]
@@ -52,14 +56,16 @@ export function evenHeight(positions: Float32Array, head: Pick<PhotoHead, 'place
     toward(s * row + row - 3, ways, s * 6 + 3)
     let [high, at] = [0, s * row]
     for (let o = s * row; o < (s + 1) * row; o += 6) {
+      if (hanging && onTop(q, head.place(positions[o], positions[o + 1], positions[o + 2], q)) < 0.5) continue
       const h = field.at(positions[o], positions[o + 1], positions[o + 2])
       if (h > high) [high, at] = [h, o]
     }
+    if (!high) continue
     toward(at, top, 0)
     heights[nearest(top, 0)].push(high)
   }
   const ratios = heights.map((list, k) => (list.length < ENOUGH ? 0 : Math.log(clamp(head.liftAt(spots[k]) / Math.max(0.001, percentile(list, TALL)), ...RANGE))))
-  const factor = (o: number): number => {
+  const factor = (o: number, ways: ArrayLike<number>): number => {
     let [sum, all] = [0, 1e-6]
     for (let k = 0; k < SPOTS; k++) {
       if (heights[k].length < ENOUGH) continue
@@ -72,13 +78,20 @@ export function evenHeight(positions: Float32Array, head: Pick<PhotoHead, 'place
     return Math.exp(sum / all)
   }
   for (let s = 0; s < count; s++) {
-    const [from, to] = [factor(s * 6), factor(s * 6 + 3)]
+    const [from, to] = hanging ? [1, 1] : [factor(s * 6, ways), factor(s * 6 + 3, ways)]
     for (let i = 1; i < POINTS; i++) {
       const o = s * row + i * 3
       const [x, y, z] = [positions[o], positions[o + 1], positions[o + 2]]
       const h = field.at(x, y, z)
       if (h <= 0) continue
-      const more = h * (from + ((to - from) * i) / (POINTS - 1) - 1)
+      let scale = from + ((to - from) * i) / (POINTS - 1)
+      if (hanging) {
+        const on = onTop(q, head.place(x, y, z, q))
+        if (!on) continue
+        toward(o, top, 0)
+        scale = 1 + (factor(0, top) - 1) * on
+      }
+      const more = h * (scale - 1)
       field.away(x, y, z, n)
       for (let c = 0; c < 3; c++) positions[o + c] += n[c] * more
     }

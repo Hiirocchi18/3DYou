@@ -78,8 +78,8 @@ export interface Growth {
   edge: Float32Array
   /** Strands at rest, when they were laid in both poses. */
   rest?: Float32Array
-  /** Hair that stands on the head, neither long nor tied. */
-  short?: boolean
+  /** Whether hair stands on the head or falls over it. Tied hair has no such height. */
+  height?: 'short' | 'long'
   /** Strands beside which `thicken` has put the ones at the end. */
   from?: number[]
 }
@@ -115,7 +115,7 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
   if (!head.cropped && !growth.rest) {
     finish(scene, hairline, roots, growth, rand, wanted)
     // closing gaps at the outline of the photo has raised hair there again
-    if (growth.short) evenHeight(growth.positions, head, field)
+    if (growth.height) evenHeight(growth.positions, head, field, growth.height === 'long')
     lowerPeaks(scene, growth.positions, 0.0025)
     addKnot(scene, roots, growth, rand)
   }
@@ -252,14 +252,14 @@ function styled(scene: Scene, roots: Roots, rand: Random, wanted: number, extra:
   positions = new Float32Array(chosen.length * POINTS * 3)
   chosen.forEach((s, k) => positions.set(every.subarray(s * POINTS * 3, (s + 1) * POINTS * 3), k * POINTS * 3))
   if (texture.kind === 'coily') coil(positions, field, texture.size, rand)
-  // tied hair and long hair lie the way they are led, short hair stands
-  if (!free) evenHeight(positions, head, field)
+  // tied hair lies the way it is led, and long hair where it hangs
+  if (!head.knot) evenHeight(positions, head, field, cut.long)
   for (let i = 0; i < positions.length; i += 3) if ((i / 3) % POINTS) field.push(positions, i, 0.0015)
   const count = positions.length / (POINTS * 3)
   const of = (list: ArrayLike<number>) => Int32Array.from(chosen, (s) => list[Math.floor(s / each)])
   return {
     positions,
-    short: !free,
+    height: head.knot ? undefined : cut.long ? 'long' : 'short',
     radii: Float32Array.from({ length: count }, () => (cut.long ? 0.000102 : 0.0001) * (0.8 + 0.4 * rand())),
     root: of(rootOf),
     lock: of(lockOfGuide),

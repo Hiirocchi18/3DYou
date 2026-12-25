@@ -20,4 +20,16 @@ describe('own hue of photographed hair', () => {
     const red = [200, 50, 30]
     expect(hueOf(red, lightOf(1.25, 1, 1))).toBeCloseTo(4, 1)
   })
+  it('takes the place of only a part of the hues of dyed hair, and is read where light falls on it', async () => {
+    const style = await styleStrands('french-bob')
+    const own = (colorOf: (strand: number) => number[]) => {
+      const strands = { ...style, colors: Uint8Array.from(style.colors, (_, i) => colorOf(Math.floor(i / 3 / style.points))[i % 3]) }
+      return groom(model, { strands, from: scalp.average, to: scalp.average, shape: PLAIN, field: bed.field, moves: false, coat: false, photo: true, sun: null })
+    }
+    const brown = own(() => [34, 22, 14])
+    // linear colours: bright red, and a dull purple haze over its shades
+    const red = own((s) => (s % 3 ? [150, 6, 10] : [16, 5, 13]))
+    expect(red.even).toBeLessThan(brown.even * 0.6)
+    expect(red.hue[0] / red.hue[2]).toBeGreaterThan(6)
+  })
 })

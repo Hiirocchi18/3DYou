@@ -78,8 +78,10 @@ export class PhotoHair {
         for (let c = 0; c < 3; c++) linear.data[i * 3 + c] /= weight
         this.front.data[i] = depth.data[Math.min(view.size - 1, Math.floor((y + 0.5) / s)) * view.size + Math.min(view.size - 1, Math.floor((x + 0.5) / s))]
       }
+    const all = thin ? this.mask.data.slice() : null
     if (thin) this.dropThreads(thin)
     this.keepLargeParts(speck)
+    if (all) followLocks(this.mask, all)
     this.edge = signedDistance(this.mask)
     // Edge pixels mix hair with what is behind it, so their colour comes from further inside.
     const sure = plane(size, size)
@@ -339,4 +341,27 @@ export class PhotoHair {
     const { size } = this
     return p.data[Math.min(size - 1, Math.max(0, py | 0)) * size + Math.min(size - 1, Math.max(0, px | 0))]
   }
+}
+
+/** Share of hair at which a lock is still seen, and the widest one that is followed, as a share of the picture. */
+const FAINT = 0.12
+const NARROW = 1 / 32
+
+/**
+ * A loose lock gets thin and lets the background through long before it ends. `all` is the mask before threads were left out: row by
+ * row below hair that is certain it is followed down, as long as it is narrow and nothing lies beside it.
+ */
+export function followLocks(mask: Plane, all: ArrayLike<number>): void {
+  const { width, height, data } = mask
+  for (let y = 1; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const row = y * width
+      if (all[row + x] < FAINT) continue
+      const from = x
+      while (x < width && all[row + x] >= FAINT) x++
+      if (x - from > width * NARROW) continue
+      let above = false
+      for (let u = Math.max(0, from - 1); u <= Math.min(width - 1, x) && !above; u++) above = data[row - width + u] > 0.5
+      if (above) for (let u = from; u < x; u++) data[row + u] = Math.max(data[row + u], 0.55 + 0.45 * all[row + u])
+    }
 }

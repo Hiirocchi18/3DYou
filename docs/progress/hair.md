@@ -2,14 +2,16 @@
 
 **New (Dec 25, evening round), what changed and why:**
 
-- Dyed hair keeps its hues (`EVEN_DYED`, `dyed` in `groom.ts`, uniform `even` in `StrandMesh.ts`): its usual hue is read from the lit half of the
-  hair, because the shades of a photo are a dull purple haze, and only 30 % of each strand's hue is replaced by it.
+- Dyed hair keeps its hues (`EVEN_DYED`, `dyed` in `groom.ts`, uniform `even` in `StrandMesh.ts`): its usual hue is read from the lit quarter of the
+  hair, because the shades of a photo are a dull purple haze, and only 40 % of each strand's hue is replaced by it.
 - Short hair has one height (`evenHeight.ts`): strands led through pixels of the outline reach the full height, strands from the scalp only two
   thirds of it (606: 30 against 19 mm). That was the crest on the crown. The lift map also has the height of the crown before and behind the outline.
 - Tied hair: the knot is a ball of wound locks, hair is flat at the nape and goes up from there, a loose lock is as long as in the photo
   (`HANGS` in `tracer.ts`), and nobody gets a second knot below a bun that the photo shows on top (`piled` in `photoHead.ts`).
 - Hair of a hidden temple falls over it and then goes behind the ear (`DRAPE` in `besideFace.ts`); it was sent back at once and ran level.
-- Single hairs over throat and collar are taken out (`wisps.ts`).
+- Single hairs over throat and collar are taken out (`wisps.ts`): what has less than 12 % of the neighbours that are usual in this hair.
+- A lock that gets thin and see-through is followed to its end (`followLocks` in `photoView.ts`), it used to stop where the mask fell below a half.
+- On the crown of long hair the height is made even as well; long hair of the hidden temple is led back and no longer cut to tufts (`trim`).
 - A full moustache has more and longer hairs (`photoBeard.ts`): the skin below it is bare in studio light. What is still grey there is the gloss
   of the skin (`SkinMaterial.ts`: clearcoat, specular and sheen do not know hair), not the hair.
 - Clipped hair (102): below the strands the scalp has one colour also where the photo shows it (`inside` in `src/bake/skin.ts`); `settleLight`
