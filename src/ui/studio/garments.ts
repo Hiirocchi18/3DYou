@@ -38,3 +38,6 @@ export function moveLayer(outfit: readonly OutfitItem[], garment: string, by: 1 
 
 /** Whether an outfit leaves the feet bare. Nobody notices that by themselves until they look down. */
 export const barefoot = (outfit: readonly OutfitItem[], scan: Scan | null): boolean => !outfit.some((item) => garmentSlot(item.garment, scan) === 'shoes')
+
+/** Pieces of the wardrobe that dress what the photo does not show, or what could not be taken from it. */
+export const lent = (outfit: readonly OutfitItem[], scan: Scan | null): string[] => outfit.flatMap(({ garment }) => (scan && !scan.garments.some((g) => g.id === garment) ? [garmentLabel(garment, scan)] : []))

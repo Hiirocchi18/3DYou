@@ -1,9 +1,10 @@
 import { expect, it } from 'vitest'
 import { wear } from '@/avatar/spec'
+import type { Scan } from '@/avatar/types'
 import { WARDROBE } from '@/wardrobe'
 import { EXAMPLES } from '@/studio/documents'
 import { HAIR_STYLES } from '@/hair'
-import { barefoot, garmentInfo, moveLayer, putOn, takeOff } from '@/ui/studio/garments'
+import { barefoot, garmentInfo, lent, moveLayer, putOn, takeOff } from '@/ui/studio/garments'
 
 const ids = (outfit: { garment: string }[]) => outfit.map((i) => i.garment)
 const start = [wear('crew-socks'), wear('classic-tee'), wear('straight-jeans'), wear('leather-sneakers')]
@@ -43,4 +44,11 @@ it('offers examples that can be worn', () => {
 it('tells when nothing is on the feet', () => {
   expect(barefoot(start, null)).toBe(false)
   expect(barefoot(takeOff(start, 'leather-sneakers'), null)).toBe(true)
+})
+
+it('names the pieces that did not come from the photo', () => {
+  const scan = { garments: [{ id: 'photo:top', slot: 'top', label: 'Top' }] } as unknown as Scan
+  expect(lent([wear('photo:top'), wear('straight-jeans')], scan)).toEqual([garmentInfo('straight-jeans')!.label])
+  expect(lent([wear('photo:top')], scan)).toEqual([])
+  expect(lent(start, null)).toEqual([])
 })

@@ -7,7 +7,7 @@ import { changeSettings, useSettings } from '@/studio/settings'
 import { useStudio } from '@/studio/state'
 import { feetAndInches, heightText, lengthText, readHeight } from '@/ui/format'
 import { Chips, Notice, Section, Segmented, TapeSlider } from '@/ui/kit'
-import { barefoot } from '../garments'
+import { barefoot, lent } from '../garments'
 import { useSession } from '../session'
 import { fromPercent, PanelHead, percent } from './common'
 import css from './panels.module.css'
@@ -199,7 +199,9 @@ function Remarks() {
   const scan = useAvatar((s) => s.scan)
   const [, refresh] = useState(0)
   const missing = useAvatar((s) => s.scan !== null && barefoot(s.home.outfit, s.scan))
-  if (!scan || !(scan.notes.length || missing) || dismissed === scan.id) return null
+  const home = useAvatar((s) => s.home.outfit)
+  const extra = lent(home, scan)
+  if (!scan || !(scan.notes.length || missing || extra.length) || dismissed === scan.id) return null
   return (
     <div className={css.remarkBox}>
     <Notice
@@ -220,6 +222,7 @@ function Remarks() {
         {scan.notes.map((note) => (
           <li key={note}>{REMARKS[note]}</li>
         ))}
+        {extra.length > 0 && <li>Not from your photo: {extra.map((label) => label.toLowerCase()).join(', ')}. Choose others under Outfit.</li>}
         {missing && <li>No shoes could be taken from the photo, so the avatar is barefoot. You find some under Outfit.</li>}
       </ul>
     </Notice>

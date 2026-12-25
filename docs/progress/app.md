@@ -12,6 +12,7 @@ Round nine (Dec 25, evening). In the middle of: walking the built app with photo
 - The text for the note `shoes-guessed` is written in the Body tab; `ScanNote` and `src/project/scan.ts` (NOTES) need the id once the scan gives it.
 - The questions page: all skin tones in one row, no jump when the sentence below changes; looked at with 1440, 768 and 375 px, light, dark, keyboard.
 - `ONLY=plain node tests/e2e/studio.mjs` passes against the build of 16:18 UTC, with dropped files and "Undo all changes here" (19 minutes on the busy machine).
+- The Body tab names the clothes that did not come from the photo (`lent` in `src/ui/studio/garments.ts`).
 - High heels (`stanceOf`) are wired into the studio and the test page.
 
 Repaired after the walk of a tester on Dec 25 (round eight):
