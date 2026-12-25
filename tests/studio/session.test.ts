@@ -8,6 +8,7 @@ import { StudioSession } from '@/studio/session'
 import { createStudioState } from '@/studio/state'
 import { averageShape, type Expression } from '@/body/BodyModel'
 import { Group, PerspectiveCamera, Vector3 } from 'three/webgpu'
+import { madeUpScan } from '../project/setup'
 
 vi.mock('@/body/measure', () => ({ measureBody: () => ({ height: 1.7, chest: 0.9, waist: 0.7, hips: 0.95, insideLeg: 0.78, shoulders: 0.4 }) }))
 
@@ -183,6 +184,24 @@ describe('a session', () => {
     change('hand', ({ motion }) => ({ motion: { ...motion, hands: { l: 'fist', r: null } } }))
     expect(f.log).toContain('hand l fist')
     expect(f.log).not.toContain('hand r null')
+  })
+
+  it('welcomes a portrait as a portrait, and everybody else as a whole', async () => {
+    const session = await open()
+    const shots: string[] = []
+    const camera = { width: 1000, height: 1000, focal: 1600, cx: 500, cy: 500, position: [0, 1.5, 1.1], rotation: [0, 0, 0, 1] }
+    Object.assign(f.view, { photoCamera: camera, landmarks: () => ({ floor: 0, top: 1.7, halfWidth: 0.4, centre: new Vector3(), chin: new Vector3(0.1, 1.45, 0.05) }) })
+    Object.assign(f.stage, { show: (shot: string) => shots.push(shot) })
+    store.setState({ scan: madeUpScan(), spec: { ...store.getState().spec, motion: { ...store.getState().spec.motion, clip: 'photo' } } })
+    session.welcome()
+    expect(status.getState().shot).toBe('photo')
+    // the button for the whole figure keeps its word
+    session.show('full')
+    expect(status.getState().shot).toBe('full')
+    camera.position = [0, 0.85, 4]
+    session.welcome()
+    expect(status.getState().shot).toBe('full')
+    expect(shots).toEqual(['photo', 'full', 'photo'])
   })
 
   it('looks at the hand that moves, not at the other one', async () => {
