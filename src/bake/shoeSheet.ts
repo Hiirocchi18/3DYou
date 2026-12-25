@@ -86,7 +86,7 @@ export function panelOf(s: Built & { id: Panel['id'] }, slot: Slot): Panel {
   const places = new Float32Array((s.columns + 1) * (s.rows + 1) * 2)
   for (let r = 0; r <= s.rows; r++) for (let c = 0; c <= s.columns; c++) places.set(placeIn(s.id, s.columns, s.rows, c, r, slot), (r * (s.columns + 1) + c) * 2)
   const count = slot.width * slot.height
-  return { id: s.id, width: slot.width, height: slot.height, points: s.posed, normals: s.normals, rest: s.rest, places, triangles: s.faces, color: new Float32Array(count * 3), cover: new Float32Array(count), weight: new Float32Array(count), told: new Float32Array(count) }
+  return { id: s.id, columns: s.columns, width: slot.width, height: slot.height, points: s.posed, normals: s.normals, rest: s.rest, places, triangles: s.faces, color: new Float32Array(count * 3), cover: new Float32Array(count), weight: new Float32Array(count), told: new Float32Array(count) }
 }
 
 /** The height at rest of every row in every column of the picture of an upper, from its top down. */

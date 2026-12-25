@@ -9,6 +9,7 @@ import { projectPoints, rasterTriangles, renderDepth } from '@/core/raster'
 import type { Crop } from '@/photo/types'
 import { shade } from './light'
 import { grainOf, mainOf } from './shoeLight'
+import { moveAt, trimOf } from './shoeTrim'
 import { CLOTH, OTHER, SKIN, type Shot } from './shot'
 import { EPS } from './texels'
 
@@ -33,6 +34,8 @@ export interface Panel {
   shown?: Float32Array
   /** Height at rest up to which a shaft is leather for sure, whatever its colour: zips and buckles are brighter than tights. */
   sure?: number
+  /** Corners of the sheet around the foot. */
+  columns?: number
   /** The same place where the cuff of trousers lies on it, when there is one. */
   cuff?: Pick<Panel, 'color' | 'weight'>
 }
@@ -51,8 +54,8 @@ export interface ShoePhoto {
 export interface Surroundings {
   /** Set when a sock of another hue is in the shoe, with the height at which it begins. */
   sock?: { from: number; hue: number[]; limit: number }
-  /** Set when trousers of another hue lie on the shoe: the hues of shoe and trousers. */
-  cuff?: { shoe: number[]; cloth: number[] }
+  /** Set when trousers of another hue lie on the shoe: the hues of shoe and trousers, and the least mean of the logs of a colour that is trousers. */
+  cuff?: { shoe: number[]; cloth: number[]; least: number }
   /** Hues of the ground that the shoe has not. */
   floor: number[][]
   shoe: number[]
@@ -130,7 +133,9 @@ export function shootPanels(panels: Panel[], photo: ShoePhoto, around: Surroundi
   }
   const rgb = [0, 0, 0]
   const kinds = new Float32Array(4)
+  const trims = panels.map((p, k) => (p.id === 'upper' && p.columns && around.shaft !== undefined ? trimOf(flat[k], p.rest.filter((_, i) => i % 3 === 1), p.columns, (x, y) => x > 0 && y > 0 && x < camera.width - 1 && y < camera.height - 1 && shot.material(x, y, kinds) > 0.5) : null))
   for (const panel of panels) {
+    const trim = trims[panels.indexOf(panel)]
     const { points: P, normals: N, triangles: T, color, cover, weight, told } = panel
     const rim = new Float32Array(weight.length)
     const sock = around.sock ? new Float32Array(weight.length) : null
@@ -148,6 +153,7 @@ export function shootPanels(panels: Panel[], photo: ShoePhoto, around: Surroundi
       const [u, v] = [Math.floor(at[0] - x0), Math.floor(at[1] - y0)]
       if (u < 0 || v < 0 || u >= w || v >= h) return
       if (1 / at[2] - 1 / Math.max(1e-6, inverse.data[v * w + u]) > 0.004) return
+      if (trim) at[0] += moveAt(trim, at[0], at[1], mix(panel.rest, 1))
       const inside = shot.material(at[0], at[1], kinds)
       const shoe = shareAt(photo, at[0], at[1])
       shot.color(at[0], at[1], rgb)
@@ -187,7 +193,7 @@ export function shootPanels(panels: Panel[], photo: ShoePhoto, around: Surroundi
         panel.shown[i * 3 + k] = rgb[k] / Math.max(lit[k], 0.02)
       }
       weight[i] = sure
-      rim[i] = shaft ? 1 : rimOf(at[0], at[1], rgb)
+      rim[i] = own ? SURELY : shaft ? 1 : rimOf(at[0], at[1], rgb)
     })
     dropStrange(panel, rim, around)
     // threads of the sock may have the hue of the leather: what lies among them is sock
@@ -203,12 +209,16 @@ export function shootPanels(panels: Panel[], photo: ShoePhoto, around: Surroundi
   }
 }
 
-/** Where a hue lies on the way from that of the shoe (0) to that of the trousers (1). */
-export function onCuff({ shoe, cloth }: { shoe: number[]; cloth: number[] }, [r, g, b]: number[]): number {
+/** Where a hue lies on the way from that of the shoe (0) to that of the trousers (1). What is as dark as the shoe is shoe. */
+export function onCuff({ shoe, cloth, least }: NonNullable<Surroundings['cuff']>, [r, g, b]: number[]): number {
+  if (Math.log(r + EPS) + Math.log(g + EPS) + Math.log(b + EPS) < 3 * least) return 0
   const hue = [Math.log((r + EPS) / (g + EPS)), Math.log((b + EPS) / (g + EPS))]
   const way = [cloth[0] - shoe[0], cloth[1] - shoe[1]]
   return ((hue[0] - shoe[0]) * way[0] + (hue[1] - shoe[1]) * way[1]) / Math.max(1e-6, way[0] ** 2 + way[1] ** 2)
 }
+
+/** Stands for a place that is leather, whatever its colour. */
+const SURELY = 2
 
 /** Forgets ground that was taken for the edge of a shoe, and skin for its collar: both have the wrong colour, and lie at the border. */
 function dropStrange({ id, width, height, color, weight }: Panel, rim: Float32Array, { ground, skin }: Surroundings): void {
@@ -218,7 +228,7 @@ function dropStrange({ id, width, height, color, weight }: Panel, rim: Float32Ar
   const collar = id === 'upper' && skin ? 0.42 * height * width : 0
   const gone = new Float32Array(weight.length)
   for (let i = 0; i < weight.length; i++) {
-    if (!weight[i]) continue
+    if (!weight[i] || rim[i] === SURELY) continue
     const rgb = [color[i * 3], color[i * 3 + 1], color[i * 3 + 2]]
     const off = Math.abs(Math.log(luminance(rgb[0], rgb[1], rgb[2]) + EPS) - level)
     if (i < collar && skin && likeness(rgb, usual, skin) < 0.93 && hueOf(rgb) > hueOf(usual) + 0.15) gone[i] = 1

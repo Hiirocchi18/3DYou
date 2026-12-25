@@ -187,3 +187,6 @@ now runs through the middle of the flesh (`middleLine`).
   a gold zip is no longer taken for a piece of the tights (602).
 - **Bracelets that touch** (`stack` in `wristRing.ts`): a broad band without a case becomes even rings of its rows' colours, not a smeared cuff (141).
 - **Note** `shoes-guessed`: given by `guessedShoes` in `build.ts` for sandals and for feet whose outline fits badly. `ScanNote` in `src/avatar/types.ts` still lacks it.
+- **Zip and shaft** (`shoeTrim.ts`): the picture of a shaft follows the outline that the photo shows, row by row, so the zip of 602 runs its full height.
+- **Ankle boots** (`ANKLE_BOOT`, `least`): the hue of black leather is that of the trousers above it, and 601 got a red cuff on her boots. Lightness decides now.
+- `build/shoes/kv.sh keys` = kept input from the newest feet (`rf_`), then pictures `sh_<key>.png`; `renew.sh` first.

@@ -57,6 +57,8 @@ const ROWS = 40
 const SOCK = 0.1
 /** From this height on it is a boot. */
 export const BOOT = 0.15
+/** The same when nothing else explains it. */
+const ANKLE_BOOT = 0.128
 /** Boots that reach beyond this height get a shaft with the folds of the photo. Up to here the shaft is a part of the shoe: a tube of its own around the leg, which ends in a clean edge where the photo shows it. */
 export const SHAFT = 0.275
 /** So high goes the boot itself below such a shaft. */
@@ -66,6 +68,8 @@ const LOW_BOOT = 0.12
 /** Share of a shoe below the ankle that must be skin before it is open, and the least number of places that tell. */
 const BARE = 0.15
 const ENOUGH = 40
+/** Up to here a cuff lies on a low shoe. Trousers that begin higher only fall onto a boot. */
+const CUFF = 0.1
 /** Tights end a little inside of a boot. */
 const INTO = 0.008
 
@@ -154,16 +158,18 @@ export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, 
     return cut ? Math.min(plain + 0.03, Math.max(plain - 0.025, top)) : plain
   })
   // the cuff hides the collar and was taken from the trousers with the shoe: it stays a part of the shoe, in its own cloth, and reaches up into the trousers
-  if (cuff && seen.flat().some((v) => v.cuff)) {
+  if (cuff && seen.flat().filter((v) => v.cuff && v.y < CUFF).length > 5 + 0.15 * seen.flat().filter((v) => v.vote > 0 && v.y > 0.05 && v.y < CUFF).length) {
     const hem = hemOn(seen[1]) ?? hemOn(seen[0]) ?? 0.07
     return { opening: { front: 0.116, side: 0.112, back: 0.12 }, top, hidden, open, cuff, hem: { front: Math.max(hem, hemOn(seen[0]) ?? 0) + 0.006, side: hem, back: hem + 0.004 } }
   }
-  const sock = top > SOCK ? sockFrom(seen) : null
+  const sock = top > SOCK ? sockFrom(seen, cuff?.least ?? -Infinity) : null
   if (sock) {
     // the higher the tongue, the higher the sides, or the collar gets a beak
     const side = clamp(sock.from - 0.024, 0.052, usual.side + 0.014)
     return { opening: { front: Math.max(0.07, sock.from), side, back: Math.max(usual.back - 0.015, side + 0.004) }, top, hidden, open, sock }
   }
+  // no low shoe goes so high without a sock in it. The front of an ankle boot shines, or trousers fall onto it, and it seems to end lower
+  if (top > ANKLE_BOOT) return { opening: { front: top, side: top - 0.006, back: top }, top, hidden, open }
   return { opening: { front, side: Math.min(side, front - 0.01, back - 0.005), back }, top, hidden, open, cuff }
 }
 
@@ -241,13 +247,20 @@ function shaftOf(front: Seen[], from: number): number | undefined {
   return y > from + 0.012 ? y + 0.005 : undefined
 }
 
+/** From this much on, as a log, a shoe is so dark that its lightness tells it from the trousers better than its hue. */
+const DARKER = 0.9
+
 /** Hues of shoe and trousers, when the trousers are the more colourful of the two. Shine and shadows only ever make a hue weaker. */
 function cuffOn(seen: Seen[]): Surroundings['cuff'] {
   const hue = (list: Seen[]) => [0, 2].map((k) => list.map(({ color }) => color[k] - color[1]).sort((a, b) => a - b)[list.length >> 1])
   const [low, high] = [seen.filter((v) => v.vote > 0 && v.y < 0.05), seen.filter((v) => v.cloth && v.y > 0.08)]
   if (low.length < 20 || high.length < 20) return undefined
   const [shoe, cloth] = [hue(low), hue(high)]
-  return Math.hypot(...cloth) > Math.hypot(...shoe) + 0.25 ? { shoe, cloth } : undefined
+  if (Math.hypot(...cloth) <= Math.hypot(...shoe) + 0.25) return undefined
+  // black leather takes on the hue of the trousers above it, but never their lightness
+  const level = (list: Seen[]) => list.map(({ color }) => (color[0] + color[1] + color[2]) / 3).sort((a, b) => a - b)[list.length >> 1]
+  const [dark, light] = [level(low), level(high)]
+  return { shoe, cloth, least: light - dark > DARKER ? (light + dark) / 2 : -Infinity }
 }
 
 /** The height above which the cuff lies on the shoe. */
@@ -264,9 +277,9 @@ function hemOn(seen: Seen[]): number | null {
   return clamp(at, 0.055, 0.085)
 }
 
-/** Where on the instep a sock of another colour begins, if there is one. Laces and highlights differ in lightness, socks in hue. */
-function sockFrom(seen: Seen[][]): { from: number; hue: number[]; limit: number } | null {
-  const hues = (list: Seen[]) => list.filter((v) => v.vote > 0).map(({ y, color: [r, g, b] }) => ({ y, hue: [r - g, b - g] }))
+/** Where on the instep a sock of another colour begins, if there is one. Laces and highlights differ in lightness, socks in hue. What is darker than `least` is black leather, whose hue tells nothing. */
+function sockFrom(seen: Seen[][], least: number): { from: number; hue: number[]; limit: number } | null {
+  const hues = (list: Seen[]) => list.filter((v) => v.vote > 0).map(({ y, color: [r, g, b] }) => ({ y, hue: [r - g, b - g], dark: r + g + b < 3 * least }))
   // the front half of the shoe is never sock
   const low = hues(seen.flat()).filter((v) => v.y < 0.05)
   if (low.length < 20) return null
@@ -280,7 +293,7 @@ function sockFrom(seen: Seen[][]): { from: number; hue: number[]; limit: number 
     const below = list.filter((v) => v.y < y)
     const above = list.filter((v) => v.y >= y)
     if (below.length < 12 || above.length < 8) continue
-    const strange = (part: typeof list) => part.filter((v) => off(v) > limit).length / part.length
+    const strange = (part: typeof list) => part.filter((v) => !v.dark && off(v) > limit).length / part.length
     const step = strange(above) - strange(below)
     if (step > best) [best, at] = [step, y]
   }
