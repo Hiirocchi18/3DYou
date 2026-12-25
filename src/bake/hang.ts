@@ -29,7 +29,7 @@ const BLADES = [0.14, 0.45]
 const INWARD = 0.08
 const OFF = 0.075
 /** How much of the hollow of the back a shirt and a dress span. An open jacket spans all of it. */
-const SPANS = { top: 0.5, dress: 0.3 }
+const SPANS = { top: 0.5, dress: 0.3, outer: 1 }
 /** Share of the front around its middle that tells whether a jacket is open, and how different the shirt in it has to be. */
 const MIDDLE = 0.1
 const OTHER = 25
@@ -174,7 +174,7 @@ export function hiddenSides({ roll: { columns: W, rows: H, triangle }, known }: 
 /** How much of the hollow of the back each garment spans: open jackets show their shirt in the middle of the chest. */
 export function spanOf(garments: { slot: string }[], usual: number[][], { roll: { columns: W, rows: H } }: { roll: Pick<Roll, 'columns' | 'rows'> }, { label, tone }: Back): number[] {
   return garments.map(({ slot }, g) => {
-    if (slot !== 'top' && slot !== 'dress') return 0
+    if (slot !== 'top' && slot !== 'dress' && slot !== 'outer') return 0
     let [worn, other] = [0, 0]
     for (let r = Math.floor(H * 0.25); r < H * 0.7; r++) {
       if (label[r * W + Math.floor(W * 0.3)] !== g && label[r * W + Math.floor(W * 0.7)] !== g) continue

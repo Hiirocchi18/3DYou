@@ -59,13 +59,18 @@ legs from `fitSkirt`. `openCoat` cuts the tube open in front between two calm li
 **Pale trousers below a pale top:** beside a bare arm the fitted arm covers a little of the hip; that no longer counts as sleeve (`sleeves` in `fit/garments.ts`, 604).
 **Rose stays rose:** light cloth that is warm in the photo is not icy blue in the studio (`paleDye` in `whites.ts`, 604's satin top).
 
+**Open shirt over a top (new):** `openShirt` in `fit/garments.ts` finds a printed or paler shirt that is worn open over another top and makes it a garment of its own
+(slot `outer`). `bake/openShirt.ts`: on the trunk it begins where the top in it ends, and its print is repeated, mirrored, from the largest whole piece in the photo. The top in it is baked a second time as if there were no shirt (606).
+**Open coat, not dress (new):** `overTrousers` in `fit/garments.ts`: when the colour of the shins shows on the thighs up to the crotch, it is a coat over trousers (601 was a dress over tights).
+**A leg that the photo does not show at all** wears the trousers of the other one (`hiddenLeg`: 402 had one bare leg).
+**A drawn edge ends at the hem** (`finish` in `cuts.ts`), or it leaves tabs below it.
+
 **Quick look without a browser:** `q8.sh <key>` in the scratch folder `build/clothes` bakes the clothes and draws `c_<key>o.png`.
 
 **Copied cloth:** `sew.ts` darkens copied cloth without a limit: threads of the white scarf stayed grey on the black sleeve of 402 and 601.
 
 **Still gives the avatar away:** whitish scraps of the scarf on their right collar, the front of the coat on the hidden side
-ends higher than the rest; the scarf is painted on the coat. A printed open shirt over a black top (606, half a person in the photo) turns black on the arms. 604: `findGarments` gives pale jeans at the left hip to the pale satin top,
-so a white strip runs around that hip (the mask is wrong already, see `walk` in `fit/garments.ts`), and the top is icy blue in the studio instead of rose. The lower edge of the belt of 102 is a little
+ends higher than the rest; the scarf is painted on the coat. 604: a pale blue patch on the right thigh in the studio, a red shade on the satin. The lower edge of the belt of 102 is a little
 ragged at one side; the sleeves of 141 differ and their stripes are muddled at the armpit; a small spike on the collar of 102; the bare neck of 405 above its roll neck; small notches at cuffs.
 The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only proven by tests, not yet by pictures.
 

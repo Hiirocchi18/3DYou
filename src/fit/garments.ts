@@ -49,6 +49,8 @@ const BOTTOM = 1
 const SHOES = 2
 /** Tights, leggings and trousers under a skirt. */
 const LEGS = 3
+/** An open shirt or jacket over another top. */
+const OUTER = 4
 const COLOURS = 14
 /** How far below the crotch cloth has to hang across the legs to need a shape of its own, and to be a dress (metres). */
 const HANGS = 0.05
@@ -56,7 +58,7 @@ const DRESS = 0.09
 /** Metres above and below the hem within which the picture decides what is skirt and what is worn below. */
 const BORDER = 0.03
 
-type Piece = 'top' | 'bottom' | 'shoes' | 'dress' | 'legs'
+type Piece = 'top' | 'bottom' | 'shoes' | 'dress' | 'legs' | 'outer'
 
 export const SLOTS: Record<Piece, { label: string; slot: GarmentSlot; layer: number }> = {
   legs: { label: 'Legwear from the photo', slot: 'socks', layer: 0 },
@@ -64,6 +66,7 @@ export const SLOTS: Record<Piece, { label: string; slot: GarmentSlot; layer: num
   bottom: { label: 'Bottom from the photo', slot: 'bottom', layer: 2 },
   top: { label: 'Top from the photo', slot: 'top', layer: 3 },
   dress: { label: 'Dress from the photo', slot: 'dress', layer: 3 },
+  outer: { label: 'Open shirt from the photo', slot: 'outer', layer: 4 },
 }
 
 export function findGarments({ view, mask, materials, camera, points, triangles, first, partOf, height, crotch }: GarmentInput): GarmentMap {
@@ -171,9 +174,19 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
   // a short skirt over bare legs ends where its cloth ends
   const lowestHere = lowestOf(part, high, Uint8Array.from(label, (l) => (l === TOP || l === BOTTOM ? 1 : 0)), crotch)
   if (lowestHere > hem - 0.05) hem = Math.min(hem, lowestHere)
-  const skirt = crotch - hem > (lowestHere > hem - 0.05 ? HANGS - 0.02 : HANGS)
+  let skirt = crotch - hem > (lowestHere > hem - 0.05 ? HANGS - 0.02 : HANGS)
   let dress = false
   let legwear = false
+  // an open coat spans both legs as well, but the trousers show in it up to the crotch
+  const coat = skirt ? overTrousers({ best, pixels, size, lab, groups, part, high }, hem, crotch, chest) : null
+  if (coat) {
+    skirt = false
+    hem = crotch
+    coat.forEach((g, k) => {
+      if (g >= 0) best[k] = g ? BOTTOM : TOP
+    })
+    tidy(best, pixels, at, size, high)
+  }
   if (skirt) {
     // below the hem begins what is worn on the legs. The last centimetres between the two are found in the picture
     const legs = pixels.map((i, k): number => (best[k] > BOTTOM ? -1 : part[i] === 3 || part[i] === 4 ? (high[i] > hem + BORDER ? 0 : high[i] < hem - BORDER ? 1 : 2) : part[i] < 0 ? 2 : 0))
@@ -194,8 +207,16 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
     tidy(best, pixels, at, size, high)
   }
 
-  const names: Piece[] = [...(dress ? (['dress'] as const) : (['top', 'bottom'] as const)), 'shoes', ...(legwear ? (['legs'] as const) : [])]
-  const pieceOf = (g: number) => (dress ? [0, 0, 1, 2] : [0, 1, 2, 3])[g]
+  // an open shirt that is no darker than the top in it is a garment of its own
+  const outer = dress || legwear ? null : openShirt({ best, pixels, size, lab, groups, part, high })
+  outer?.forEach((g, k) => {
+    if (g === 0) best[k] = OUTER
+  })
+  // both hang from the shoulders
+  if (outer && !best.includes(BOTTOM)) skirt = false
+
+  const names: Piece[] = [...(dress ? (['dress'] as const) : (['top', 'bottom'] as const)), 'shoes', ...(legwear ? (['legs'] as const) : []), ...(outer ? (['outer'] as const) : [])]
+  const pieceOf = (g: number) => (g === OUTER ? names.length - 1 : (dress ? [0, 0, 1, 2] : [0, 1, 2, 3])[g])
   const planes = names.map(() => plane(size, size))
   const total = names.map(() => 0)
   pixels.forEach((i, k) => {
@@ -246,6 +267,130 @@ export function corner(legs: number[], pixels: number[], at: Int32Array, size: n
       front.push(j)
     }
   return heights.length < 60 ? Infinity : heights.sort((a, b) => a - b)[Math.floor(heights.length * 0.03)]
+}
+
+/** Share of the width of the trunk in the middle of the chest, where an open shirt shows what is worn in it. */
+const MIDDLE = 0.17
+/** Share of the sleeves in colours that the middle hardly has: a print also has some of those. How far these are from it, in hue and in lightness alone. */
+const FOREIGN = 0.4
+const HUE = 10
+const PALER = 24
+/** How much lighter (Lab x 0.6) the inner one may be. */
+const LIGHTER = 4
+/** Fewest pixels that tell the colours of each, and the least share of the trunk that the open shirt has to cover beside the arms. */
+const TELLING = 200
+const FLAPS = 0.04
+/** Share of the middle that may have the colours of the sleeves: chains, a collar. */
+const STRAY = 0.15
+
+/** Share of the shins in colours that arms and chest hardly have, the least share of those on the thighs, and that of the bands of the thighs that show them. */
+const OWN = 0.35
+const SHOWS = 0.12
+const ALONG = 0.7
+
+/**
+ * A long coat worn open over trousers: the colour of the shins goes on beside the coat up to the crotch, which that of tights
+ * below a skirt never does. Returns 0 for the coat, 1 for the trousers and -1 for all else, or null.
+ */
+export function overTrousers({ best, pixels, size, lab, groups, part, high }: Opened, hem: number, crotch: number, chest: number): Int8Array | null {
+  const leg = (i: number) => part[i] === 3 || part[i] === 4
+  const must = pixels.map((i, k): number => (best[k] > BOTTOM ? -1 : part[i] === 1 || part[i] === 2 || high[i] > chest ? 0 : leg(i) && high[i] < hem - BORDER ? 1 : 2))
+  const count = (g: number) => must.reduce((n, m) => n + (m === g ? 1 : 0), 0)
+  if (count(0) < TELLING || count(1) < TELLING) return null
+  const [above, below] = histograms(groups, Int8Array.from(must, (g) => (g === 2 ? -1 : g)), 2)
+  const own = below.map((v, g) => (above[g] < 0.25 * v ? 1 : 0))
+  if (below.reduce((sum, v, g) => sum + own[g] * v, 0) < OWN) return null
+  const bands = Array.from({ length: 8 }, () => [0, 0])
+  pixels.forEach((i, k) => {
+    if (must[k] !== 2 || !leg(i) || high[i] < hem || high[i] > crotch - 0.02) return
+    const band = bands[Math.min(7, Math.floor(((high[i] - hem) / (crotch - 0.02 - hem)) * 8))]
+    band[0]++
+    if (own[groups[k]]) band[1]++
+  })
+  const [all, shown] = [0, 1].map((n) => bands.reduce((sum, band) => sum + band[n], 0))
+  if (shown < SHOWS * all || bands.filter(([n, yes]) => yes > 0.5 * SHOWS * n && yes > 2).length < ALONG * bands.length) return null
+  const sure = must.map((g, k): number => (g !== 2 || part[pixels[k]] < 0 ? g : above[groups[k]] > 4 * below[groups[k]] ? 0 : leg(pixels[k]) && below[groups[k]] > 4 * above[groups[k]] ? 1 : 2))
+  return divide(sure, 1, groups, pixels, size, lab)
+}
+
+interface Opened {
+  best: ArrayLike<number>
+  pixels: number[]
+  size: number
+  lab: Float32Array
+  groups: Uint8Array
+  part: Int8Array
+  high: Float32Array
+}
+
+/**
+ * A printed shirt worn open over a plain top: sleeves and sides are of one cloth, the middle of the chest is of another from the
+ * neck to the hem. Returns 0 for the open shirt, 1 for the top in it and -1 for all else, or null. The pale shirt in a dark
+ * jacket is told apart later, by its light (`bake/inner.ts`).
+ */
+export function openShirt({ best, pixels, size, lab, groups, part, high }: Opened): Int8Array | null {
+  const ends = Array.from({ length: size }, () => [size, -1])
+  part.forEach((p, i) => {
+    if (p !== TRUNK) return
+    const row = ends[Math.floor(i / size)]
+    row[0] = Math.min(row[0], i % size)
+    row[1] = Math.max(row[1], i % size)
+  })
+  const must = pixels.map((i, k): number => {
+    if (best[k] !== TOP) return -1
+    if (part[i] === 1 || part[i] === 2) return 0
+    const [left, right] = ends[Math.floor(i / size)]
+    return part[i] === TRUNK && Math.abs((i % size) - (left + right) / 2) < MIDDLE * (right - left) ? 1 : 2
+  })
+  const count = (g: number) => must.reduce((n, m) => n + (m === g ? 1 : 0), 0)
+  if (count(0) < TELLING || count(1) < TELLING) return null
+  const [sleeve, core] = histograms(groups, Int8Array.from(must, (g) => (g === 2 ? -1 : g)), 2)
+  const strange = sleeve.map((v, g) => (core[g] < 0.25 * v ? 1 : 0))
+  if (sleeve.reduce((sum, v, g) => sum + strange[g] * v, 0) < FOREIGN) return null
+  const mean = (g: number, some: (k: number) => boolean) => {
+    const sum = [0, 0, 0, 0]
+    must.forEach((m, k) => {
+      if (m !== g || !some(k)) return
+      sum[3]++
+      for (let c = 0; c < 3; c++) sum[c] += lab[pixels[k] * 3 + c]
+    })
+    return sum.map((v) => v / Math.max(1, sum[3]))
+  }
+  const [whole, middle, odd] = [mean(0, () => true), mean(1, () => true), mean(0, (k) => strange[groups[k]] > 0)]
+  if (middle[0] * 0.6 > whole[0] * 0.6 + LIGHTER) return null
+  // other light makes cloth lighter, but gives it hardly another hue
+  if (spreadOf(must, 0, pixels, lab, strange, groups) < HUE && Math.hypot(odd[1] - middle[1], odd[2] - middle[2]) < HUE && (odd[0] - middle[0]) * 0.6 < PALER) return null
+  // a print on the chest ends above the hem, where the cloth of the sleeves shows again
+  const heights = pixels.flatMap((i, k) => (must[k] === 1 ? [high[i]] : []))
+  const [low, top] = heights.reduce(([a, b], h) => [Math.min(a, h), Math.max(b, h)], [Infinity, -Infinity])
+  const bands = Array.from({ length: 8 }, () => [0, 0])
+  pixels.forEach((i, k) => {
+    if (must[k] !== 1) return
+    const band = bands[Math.min(7, Math.floor(((high[i] - low) / Math.max(1e-6, top - low)) * 8))]
+    band[core[groups[k]] > sleeve[groups[k]] ? 1 : 0]++
+  })
+  if (bands.some(([no, yes], n) => n < 4 && no > yes) || bands.reduce((sum, [no]) => sum + no, 0) > STRAY * count(1)) return null
+  // the fitted arm covers a little of the top beside it
+  const sure = must.map((g, k): number => (g === 0 && core[groups[k]] > sleeve[groups[k]] ? 2 : g === 1 && sleeve[groups[k]] > core[groups[k]] ? 2 : g))
+  const side = divide(sure, 1, groups, pixels, size, lab)
+  if (!side) return null
+  const trunk = pixels.reduce((n, i, k) => n + (part[i] === TRUNK && best[k] === TOP ? 1 : 0), 0)
+  const flaps = pixels.reduce((n, i, k) => n + (part[i] === TRUNK && side[k] === 0 ? 1 : 0), 0)
+  return flaps < FLAPS * trunk ? null : side
+}
+
+/** How far the colours of some pixels lie from their mean, without lightness: a print has many hues. */
+function spreadOf(must: number[], g: number, pixels: number[], lab: Float32Array, some: ArrayLike<number>, groups: Uint8Array): number {
+  let [n, a, b, all] = [0, 0, 0, 0]
+  must.forEach((m, k) => {
+    if (m !== g || !some[groups[k]]) return
+    const [x, y] = [lab[pixels[k] * 3 + 1], lab[pixels[k] * 3 + 2]]
+    n++
+    a += x
+    b += y
+    all += x * x + y * y
+  })
+  return n ? Math.sqrt(Math.max(0, all / n - (a / n) ** 2 - (b / n) ** 2)) : 0
 }
 
 const alike = (a: Float64Array, b: Float64Array) => a.reduce((s, v, g) => s + Math.sqrt(v * b[g]), 0)

@@ -52,11 +52,14 @@ const DYED = 7
 /** Strength of colour that light cloth may have on the other side of grey than in the photo, and the share of the photo's colour it gets instead. */
 const TURNED = 5
 const KEPT = 0.6
+/** How much more colourful than in the photo cloth of middle lightness may be, and where that begins (Lab): washed jeans are no ink. */
+const RICHER = 0.7
+const DARK = 22
 
 /**
  * Light cloth shows its dye in the photo, so without the light it cannot be more colourful than there: a pale blue shirt
  * would turn mint green. And what is rose or cream in the photo is not icy blue: the light on the skin is warmer than that on
- * the cloth when the sun is low. Changes `own`, `lit` and `lab`.
+ * the cloth when the sun is low. Darker cloth may gain some colour. Changes `own`, `lit` and `lab`.
  */
 export function paleDye(looks: Part[], garment: number): void {
   const [cloth, seen] = usualOf(looks, garment) ?? []
@@ -71,8 +74,9 @@ export function paleDye(looks: Part[], garment: number): void {
     return dyeBy(looks, garment, cloth.map((v, k) => ((grey * (shown[k] / grey) ** KEPT) / Math.max(1e-4, v)) ** share))
   }
   // where the two are no shades of the same colour, the light was strong and the photo does not tell
-  if (least < DYED || much <= least || a * c + b * d < 0.6 * much * least) return
-  if (share > 0) dyeBy(looks, garment, cloth.map((v, k) => (shown[k] / Math.max(1e-4, v)) ** share))
+  if (least < DYED || a * c + b * d < 0.6 * much * least || l < DARK) return
+  const most = least * (1 + RICHER * (1 - share))
+  if (much > most) dyeBy(looks, garment, cloth.map((v, k) => (shown[k] / Math.max(1e-4, v)) ** ((much - most) / (much - least))))
 }
 
 type Part = Pick<Look, 'known' | 'label' | 'own' | 'lit' | 'lab'>

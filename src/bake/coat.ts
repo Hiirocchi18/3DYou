@@ -55,10 +55,10 @@ export function coatIn(looks: Look[], garments: Pick<FoundGarment, 'slot'>[], cr
   return best
 }
 
-/** Takes the coat off the legs, so that the trousers go on below it. Changes `looks`. */
-export function underCoat(looks: Look[], garment: number): void {
+/** Takes the coat off the legs, so that the trousers go on below it, or an open shirt off everything. Changes `looks`. */
+export function underCoat(looks: Look[], garment: number, everywhere = false): void {
   for (const { roll, known, firm, mixed, label, hint, torn } of looks) {
-    if (!isLeg(roll.part)) continue
+    if (!isLeg(roll.part) && !everywhere) continue
     for (let i = 0; i < known.length; i++) {
       if (hint?.[i] === garment + 1) hint[i] = 0
       if (torn?.[i] === garment + 1) torn[i] = 0

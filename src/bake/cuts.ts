@@ -109,6 +109,8 @@ function tear(cut: Cut, look: Look, label: Int8Array, index: number): void {
 const EVEN = 4
 /** How far cloth is mirrored outwards over the uncertain cells at an edge, in cells. */
 const REACH = 12
+/** Columns to both sides of a drawn edge in which its cloth has to lie. */
+const DRAWN = 12
 /** How far off the border between two garments may lie, in cells. */
 const OFF = 4
 /** Difference (Lab) from which on cloth further inside is of another colour than that at the edge. */
@@ -127,7 +129,13 @@ function finish(cut: Cut, { roll, mixed, soft: calm, known, label, lab }: Look, 
   const there = blur(Float32Array.from(triangle, (t) => (t < 0 ? 0 : 1)), W, H, EVEN)
   const soft = blur(Float32Array.from(cut.cover, (v) => (v ? 1 : 0)), W, H, EVEN).map((v, i) => v / Math.max(1e-3, there[i]))
   cut.mask = evenEdge(soft, (i) => triangle[i] >= 0, W, H)
-  if (drawn?.garment === index) cut.mask = cut.mask.map((m, i) => m + (drawn.inside[i] - m) * drawn.sure[i])
+  // a drawn edge ends with the cloth: below the hem there is nothing to draw
+  const beyond = (i: number) => {
+    const row = i - (i % W)
+    for (let d = 0; d <= DRAWN; d++) if (cut.cover[row + ((i + d) % W)] || cut.cover[row + ((i + W - d) % W)]) return false
+    return true
+  }
+  if (drawn?.garment === index) cut.mask = cut.mask.map((m, i) => (drawn.sure[i] && !beyond(i) ? m + (drawn.inside[i] - m) * drawn.sure[i] : m))
   // beside another garment or skin the measured border may lie a few cells off, and would show the colour of that
   const { steps: beside } = ringsFrom(known.map((k, i) => (k && label[i] !== index ? 1 : 0)), (i) => known[i] > 0 && label[i] === index, W, H, OFF)
   // below the garment above, a cell is as good as the one that it was copied from

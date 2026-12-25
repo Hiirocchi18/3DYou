@@ -184,7 +184,7 @@ export function buildScan(source: ScanShape, form: Form, ease = 0): FittedGarmen
       own[i + c] = x
     }
   // where a shirt and the trousers below it both lie close to the body, the shirt is the outer one
-  pushOut(own, form.restTree, source.slot === 'top' || source.slot === 'dress' ? 0.0045 : 0.002)
+  pushOut(own, form.restTree, source.slot === 'outer' ? 0.0075 : source.slot === 'top' || source.slot === 'dress' ? 0.0045 : 0.002)
   if (source.slot === 'top' || source.slot === 'dress') lowerStraps(own, source, form)
   const positions = withHalves(own, halves)
   const whole: ClothMesh = { positions, normals: clothNormals(positions, indices), uvs: source.uvs, indices, bones: source.bones, weights: source.weights, shade: new Float32Array(positions.length / 3), bindIds, bindWeights }

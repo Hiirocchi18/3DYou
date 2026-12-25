@@ -49,6 +49,14 @@ describe('scraps of a leg behind the other one', () => {
     expect(legs[1].known.includes(1)).toBe(true)
   })
 
+  it('are missing altogether, or are taken for skin: the leg still wears the trousers', () => {
+    const legs = pair([33, 1, -28])
+    legs[0].known.fill(0)
+    legs[0].known.fill(1, 0, 300)
+    legs[0].label.fill(-1)
+    expect(hiddenLeg(legs as never, 0)).toBe(true)
+  })
+
   it('stay where they show the same cloth', () => {
     expect(hiddenLeg(pair([33, 1, -28]) as never, 0)).toBe(false)
   })

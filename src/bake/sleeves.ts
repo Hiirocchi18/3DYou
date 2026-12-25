@@ -2,7 +2,7 @@
  * Coats have two sleeves. When one arm lies outside the photo or behind the person, nothing tells that it is dressed, and it
  * would stay bare. It gets the sleeve of the other arm, mirrored.
  */
-import { ARM_L, ARM_R, normalsOf } from '@/fit/shell'
+import { ARM_L, ARM_R, isArm, normalsOf } from '@/fit/shell'
 import { apart, type Back } from './back'
 import type { ClothesBake } from './clothes'
 import type { Look } from './look'
@@ -69,8 +69,8 @@ export function mirrorSleeve(looks: Seen[], backs: Dressed[], lost: number, tops
     if (roll.triangle[i] < 0) continue
     const j = opposite(roll, looks[twin].roll, i)
     const garment = backs[twin].label[j]
-    // a hand that the photo shows stays as it is
-    if (!tops.has(garment) || (label[i] >= 0 && !tops.has(label[i])) || (known[i] && seen[i] < 0 && i > label.length * UPPER)) continue
+    // a hand that the photo shows stays as it is, but no leg is half bare
+    if (!tops.has(garment) || (label[i] >= 0 && !tops.has(label[i])) || (isArm(part) && known[i] && seen[i] < 0 && i > label.length * UPPER)) continue
     label[i] = garment
     tone.set(backs[twin].tone.subarray(j * 3, j * 3 + 3), i * 3)
     known[i] = firm[i] = 0

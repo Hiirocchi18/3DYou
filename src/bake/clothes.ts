@@ -16,6 +16,7 @@ import { borrow, cutsOf, seatOf } from './cuts'
 import { hang, spanOf } from './hang'
 import { calmHem, levelCuff } from './hem'
 import { openCoat } from './coat'
+import { continuePrint, openFront } from './openShirt'
 import type { Look } from './look'
 import { evenCollar } from './neck'
 import { compose, emptyFill, type Fill } from './quilt'
@@ -82,9 +83,13 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
     levelHem(trunk, [left, right], seam, over, dropped)
     calmHem(trunk.look, trunk.back, over)
   }
-  const tops = new Set(garments.flatMap((g, index) => (g.slot === 'top' || g.slot === 'dress' ? [index] : [])))
+  const wanted = input.wanted ?? (() => true)
+  const shirt = garments.findIndex((g) => g.slot === 'outer')
+  const inShirt = garments.findIndex((g) => g.slot === 'top')
+  if (shirt >= 0 && wanted(shirt) && inShirt >= 0) openFront(looks[TRUNK], backs[TRUNK], shirt, inShirt, usual[shirt])
+  const tops = new Set(garments.flatMap((g, index) => (g.slot === 'top' || g.slot === 'dress' || g.slot === 'outer' ? [index] : [])))
   const rolled = (part: number) => ({ look: looks[part], back: backs[part] })
-  hemAtHip(rolled(TRUNK), [LEG_L, LEG_R].map(rolled), new Set([...tops].filter((g) => garments[g].slot === 'top')))
+  hemAtHip(rolled(TRUNK), [LEG_L, LEG_R].map(rolled), new Set([...tops].filter((g) => garments[g].slot !== 'dress')))
   garments.forEach((g, index) => g.slot === 'bottom' && !unrolled.skirt && longLegs(rolled(TRUNK), [LEG_L, LEG_R].map(rolled), index, usual[index]))
   garments.forEach((g, index) => g.slot === 'bottom' && !unrolled.skirt && [LEG_L, LEG_R].forEach((part) => looks[part].known.length > 1 && levelCuff(looks[part], backs[part], index)))
   const lost = lostSleeve(looks, backs, tops)
@@ -127,7 +132,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   const slender = plainLegs({ ...input, outer: slim(input, backs, tights, bare, trousers) }, unrolled.skirt ? Infinity : input.shot.image.height - 3, bottoms)
   const folded = hang(input, closed({ ...input, outer: lost < 0 ? slender : widenSleeve(input, slender, lost) }, backs, fills), backs, fills, spanOf(garments, usual, looks[TRUNK], backs[TRUNK]))
   const points = shoe < 0 ? folded : shoesOn(input, folded)
-  const wanted = input.wanted ?? (() => true)
+  if (shirt >= 0 && wanted(shirt)) continuePrint(looks, backs, fills, garments[shirt], shirt, input.crop, input.shot, pixelsPerCell(looks))
   const cuts = garments.map((g, index) => !wanted(index) ? [] : cutsOf(index, g, garments, backs, fills, unrolled, looks, input.shell.crotch))
   const { shoes, light } = input
   const made = shoe >= 0 && wanted(shoe) && shoes && light ? bakeShoes(garments[shoe], garments, shoes, { shot: input.shot, light, share: garments[shoe].share, crop: input.crop }) : null
@@ -164,3 +169,11 @@ function placesOf({ triangle, b1, b2 }: Roll, { shell }: ClothesBake, points: Fl
 }
 
 const heightsOf = (roll: Roll, input: ClothesBake) => placesOf(roll, input, input.outer, 1)
+
+/** Length of one cell in pixels of the photo, where it is seen best. */
+function pixelsPerCell(looks: Look[]): number {
+  const steps: number[] = []
+  const { roll: { columns }, known, x, y } = looks[TRUNK]
+  for (let i = columns; i < known.length; i += 7) if (known[i] && known[i - columns]) steps.push(Math.hypot(x[i] - x[i - columns], y[i] - y[i - columns]))
+  return steps.sort((a, b) => a - b)[Math.floor(steps.length * 0.8)] ?? 1
+}

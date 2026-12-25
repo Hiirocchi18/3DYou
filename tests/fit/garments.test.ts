@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { corner, hemOf, sleeves, tidy } from '@/fit/garments'
+import { corner, hemOf, overTrousers, sleeves, tidy } from '@/fit/garments'
 
 const SIZE = 60
 const CROTCH = 0.8
@@ -80,5 +80,33 @@ describe('sleeves', () => {
     const worn = sleeves(part, high, cloth)
     expect(worn.filter((v) => v).length).toBe(90)
     expect(worn.some((v, i) => v && part[i] === 2)).toBe(false)
+  })
+})
+
+describe('a long coat', () => {
+  /** Sleeves in the first rows, then thighs and shins; `thigh` tells where the colour of the shins shows. */
+  const run = (thigh: (x: number) => boolean) => {
+    const pixels = Array.from({ length: 60 * 60 }, (_, i) => i)
+    const legs = (i: number) => i >= 20 * 60
+    const red = pixels.map((i) => (i >= 45 * 60 || (legs(i) && thigh(i % 60)) ? 1 : 0))
+    return overTrousers({
+      best: new Uint8Array(3600),
+      pixels,
+      size: 60,
+      lab: Float32Array.from({ length: 3 * 3600 }, (_, o) => (red[Math.floor(o / 3)] ? [35, 45, 15] : [8, 0, 0])[o % 3]),
+      groups: Uint8Array.from(red),
+      part: Int8Array.from(pixels, (i) => (legs(i) ? 3 + (i % 2) : 1)),
+      high: Float32Array.from(pixels, (i) => 1.2 - Math.floor(i / 60) * 0.02),
+    }, 0.4, 0.8, 1.3)
+  }
+
+  it('that is open shows the trousers up to the crotch', () => {
+    const found = run((x) => x > 35)
+    expect(found?.[30 * 60 + 50]).toBe(1)
+    expect(found?.[30 * 60 + 10]).toBe(0)
+  })
+
+  it('that is closed, or a skirt over tights, does not', () => {
+    expect(run(() => false)).toBeNull()
   })
 })
