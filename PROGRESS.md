@@ -11,29 +11,28 @@ Handcraft). Nothing leaves the visitor's device.
 
 | Part | State |
 | --- | --- |
-| Photo reading (networks, pose, outline, hands, close faces) | done |
-| Body, face, eyes, teeth, skin from the photo | done; heads that look aside, smiles, glasses and masks included |
-| Hair and beard from the photo | works; edges and loose locks are being refined |
-| Clothes and shoes from the photo | work; studio colours, smooth edges and laces are being refined |
-| Hats and beanies from the photo | first version, being looked at for the first time |
+| Photo reading (networks, pose, outline, hands, close faces) | done; lost arms and sleeves are mended, arms that a network makes up are left out |
+| Body, face, eyes, teeth, skin from the photo | done; heads that look aside, smiles, make-up, glasses and masks included |
+| Hair and beard from the photo | works; dyed hair, clipped hair and hidden temples are being refined |
+| Clothes and shoes from the photo | work; scarves, open shirts, zips, heels and laces are being refined |
+| Hats and beanies from the photo | work |
 | Wardrobe, fabrics, cloth movement | done |
 | Motion: clips, 64 hand animations, idle life | done |
-| Studio interface, saving, export (GLB, pictures, film, hair) | done; the walk through every control is under way |
+| Studio interface, saving, export (GLB, pictures, film, hair) | done; people can say how light their skin is |
 | Final check, release files, pull request | to do |
 
 ## Being worked on now
 
-Dec 25: everybody was rebuilt and looked at from all sides. Four helpers repair what gives the avatars away:
-[hair](docs/progress/hair.md) (cropped hair, short sides, beards on the side that the photo hides), [clothes](docs/progress/clothes.md)
-(belts, collars, hems, one dye per garment), [shoes](docs/progress/shoes.md) and [wrists](docs/progress/hands.md) (laces, watches,
-bracelets) and the [app](docs/progress/app.md) (the whole way from a photo, projects, export). An independent judge looks at each
-part afterwards. The lead works on [body, face and skin](docs/progress/person.md): people stand upright, plausible skin and lips in
-every light. Each of these pages is saved with the code after every step.
+Dec 25, from 16:17 UTC: photos that nobody had used before (601 to 607) went through the whole builder, and independent judges looked at
+everybody. Four helpers repair what they found: [clothes](docs/progress/clothes.md), [shoes, gloves and wrists](docs/progress/shoes.md),
+[hair](docs/progress/hair.md) and the [app](docs/progress/app.md) as a first visitor sees it. The lead goes through the new people one by one and
+works on [body, face and skin](docs/progress/person.md): eyes, make-up, teeth, hands on thick clothes, dark glasses.
+Each of these pages is saved with the code after every step.
 
 ## Next
 
-1. Repair what the judges find.
-2. Production build and the end-to-end test in a browser, with the newest code.
+1. Rebuild everybody with the code of all helpers, look at them once more, repair the worst.
+2. All tests, production build and the end-to-end test in a browser, with the newest code.
 3. `README.md`, `docs/ARCHITECTURE.md`, `docs/PHOTO.md`, `tools/README.md` brought up to date.
 4. Pull request. The repository has only one branch, so a pull request needs a second one as its base.
 
@@ -57,6 +56,10 @@ npm run build && node tests/e2e/studio.mjs
 
 ## Log
 
+- **Dec 25, 17:26 UTC** Eyes keep their darkness under film looks, smoky make-up stays dark in the studio, hands rest on thick clothes instead of
+  inside them, a question about the lightness of skin (one photo cannot tell), arms that a network made up are gone.
+- **Dec 25, 08:00 UTC** Cut-outs with lost arms are mended, round glasses stay round on turned heads, nobody gets a beard from a shadow, clothes and skin
+  stand in lights of their own, so white cloth stays white. The built site made an avatar of a new photo from start to finish.
 - **Dec 25, 01:33 UTC** The lens of a photo is worked out from the shoes and the floor, so people no longer lean when seen from the
   side; legs beyond the edge stand straight, forearms lie in front of the body. Own colours of skin follow what skin can be.
 - **Dec 24, 18:20 UTC** Everybody is being rebuilt with the newest code. Smiles end where the teeth begin, skirts have a dark
