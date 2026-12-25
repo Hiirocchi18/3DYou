@@ -304,6 +304,10 @@ const SETTLE = [0.08, 0.15, 0.08, 0.2, 0.4, 0.35, 0.35, 0.35]
 const OTHER_WAY = 0.6
 /** How far a wrist bends, twists and leans to the side, in radians. */
 const WRIST_RANGE = [0.7, 0.12, 0.28]
+/** Cloth between the body and an arm that lies on it, in metres. */
+const CLOTH = 0.012
+/** The elbow is taken for one on the other side of the shoulder, in depth, only when that explains so much more. */
+const OTHER_ELBOW = 0.7
 
 /**
  * Moves the arm of a hand that was found so that the whole hand, and not only its wrist, lies where the photo shows it.
@@ -323,8 +327,8 @@ export function settleHand({ model, reading, camera, mask, rig, posed, triangles
   const trust = marks.map((_, i) => (i < 21 ? 0.5 + 0.5 * smoothstep(0.1, 0.5, samplePlane(shown.skin, ...toWindow(found, i, view, camera))) : 0))
   const ways = [marks, away].map((from) => readHand(rig, world, camera, from, side, trust))
   let { bends, turn, sure } = ways[0]
-  const upper = world.q[shoulder]
-  const bend = qMul(qInv(upper), world.q[elbow])
+  const arms = armsThrough(world, side, depthAt(trunk, PIXELS / 2, PIXELS / 2))
+  let { upper, bend } = arms[0]
   const [elbowAt, wristAt] = [elbow, wrist].map((bone) => project(camera, world.p[bone]))
   // the outline of a bare arm has told exactly where it lies, but not where along it the hand begins
   const fore = [wristAt[0] - elbowAt[0], wristAt[1] - elbowAt[1]]
@@ -342,6 +346,10 @@ export function settleHand({ model, reading, camera, mask, rig, posed, triangles
     sleeve: limb.shares.map((t) => 1 - smoothstep(0.4, 0.8, skinAt(reading, ...inView(reading, ...project(camera, mix3(world.p[limb.from], world.p[limb.to], t)))))),
   }))
   const outside = limbs.some(({ sleeve }) => sleeve.some((s) => s > 0)) ? signedDistance(mask) : null
+  // Of an arm whose hand and elbow are seen, the forearm between them is seen as well, also when it wears a sleeve. The upper arm
+  // may go behind the chest, so there only its bare skin counts.
+  const whole = smoothstep(0.5, 0.8, reading.pose[WRIST - 2 + (side === 'l' ? 0 : 1)].visibility)
+  const before = limbs.map(({ from, sleeve }) => sleeve.map((s) => (from === elbow ? Math.max(1 - s, whole) : 1 - s)))
   const pixel = (2 * reading.body.crop.half) / reading.body.size / ppm
   const scratch: WorldPose = { q: [...world.q], p: [...world.p] }
   const place = (x: ArrayLike<number>): Vec3[] => {
@@ -362,12 +370,16 @@ export function settleHand({ model, reading, camera, mask, rig, posed, triangles
     out[n++] = (ev - elbowAt[1]) / ppm / held
     const [wu, wv] = project(camera, scratch.p[wrist])
     out[n++] = ((wu - wristAt[0]) * fore[1] - (wv - wristAt[1]) * fore[0]) / long / ppm / aside
-    for (const { from, to, shares, widths, sleeve } of limbs) {
+    for (const [j, { from, to, shares, widths, sleeve }] of limbs.entries()) {
       const [a, b] = [scratch.p[from], scratch.p[to]]
       const [[au, av], [bu, bv]] = [project(camera, a), project(camera, b)]
       const l = Math.max(1e-6, Math.hypot(bu - au, bv - av))
       shares.forEach((share, k) => {
-        const [u, v] = project(camera, mix3(a, b, share))
+        const at = mix3(a, b, share)
+        const [u, v] = project(camera, at)
+        // an arm that is seen lies in front of the body
+        const body = depthAt(trunk, ...project(cam, at))
+        out[n++] = Number.isNaN(body) ? 0 : (before[j][k] * Math.min(0, at[2] - body - widths[k] - CLOTH)) / 0.01
         for (const way of [-1, 1]) {
           const r = way * widths[k] * ppm
           out[n++] = !outside ? 0 : (sleeve[k] * Math.max(0, samplePlane(outside, ...inView(reading, u - ((bv - av) / l) * r, v + ((bu - au) / l) * r)) * pixel)) / 0.004
@@ -387,12 +399,20 @@ export function settleHand({ model, reading, camera, mask, rig, posed, triangles
     })
   }
   const limit = Float64Array.from(SETTLE, (s) => 4 * s)
-  const tries = ways.map((way) => {
+  const attempt = (way: (typeof ways)[number], arm: Arm) => {
     ;({ bends, turn, sure } = way)
-    return { way, ...levenbergMarquardt(residuals, new Float64Array(SETTLE.length), SETTLE.length + 6 + 2 * 7 + 21 * 3, { steps: new Float64Array(SETTLE.length).fill(3e-3), lower: limit.map((v) => -v), upper: limit, maxIterations: 40, damping: 1e-2, tolerance: 1e-4 }) }
-  })
-  const best = tries[1].cost < OTHER_WAY * tries[0].cost ? tries[1] : tries[0]
+    ;({ upper, bend } = arm)
+    return { way, arm, ...levenbergMarquardt(residuals, new Float64Array(SETTLE.length), SETTLE.length + 6 + 3 * 7 + 21 * 3, { steps: new Float64Array(SETTLE.length).fill(3e-3), lower: limit.map((v) => -v), upper: limit, maxIterations: 40, damping: 1e-2, tolerance: 1e-4 }) }
+  }
+  const tries = ways.map((way) => attempt(way, arms[0]))
+  let best = tries[1].cost < OTHER_WAY * tries[0].cost ? tries[1] : tries[0]
+  // a photo hardly tells whether an elbow is before or behind the shoulder, but a forearm that would go through the body does
+  if (arms[1]) {
+    const other = attempt(best.way, arms[1])
+    if (other.cost < OTHER_ELBOW * best.cost) best = other
+  }
   ;({ bends, turn } = best.way)
+  ;({ upper, bend } = best.arm)
   place(best.x)
   for (let i = 0; i < BONES.length; i++)
     if (i === shoulder || hangsOn(i, shoulder)) {

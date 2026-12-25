@@ -16,6 +16,7 @@ import { garmentOfHat, hairUnderHat, pressHair, shapeOfHat, spareHat, type HatPl
 import { behindHairline } from '@/bake/roots'
 import { bakeSkin, beardShare } from '@/bake/skin'
 import { unroll } from '@/bake/unroll'
+import { bakeWrists } from '@/bake/wrist'
 import { averageShape, SKIN_VERTS, type BodyModel, type Expression } from '@/body/BodyModel'
 import { eyeOf, PUPIL } from '@/body/eyes'
 import { BONE, BONES, skinMatrices, toPose, TWISTS } from '@/body/skeleton'
@@ -23,8 +24,9 @@ import { RenderSurface } from '@/body/surface'
 import { distanceTo, linearToLab, samplePlane, srgbToLinear, type Plane, type Rgba } from '@/core/image'
 import { skinPositions, triangulate } from '@/core/mesh'
 import { projectPoints, rasterTriangles, type PhotoCamera } from '@/core/raster'
-import { add, qFromVector, qInv, qMul, rotate, type Quat, type Vec3 } from '@/core/vec'
-import { fitBody, uprightOf } from '@/fit/body'
+import { add, mul, qFromVector, qInv, qMul, rotate, type Quat, type Vec3 } from '@/core/vec'
+import { fitBody, uprightOf, type BodyFit, type BodyOptions } from '@/fit/body'
+import { lensOf } from '@/fit/lens'
 import { fitCloth, type ClothFit } from '@/fit/cloth'
 import { fitFace, fitGaze, sightOf } from '@/fit/face'
 import { placeFeet, type FeetFit } from '@/fit/feet'
@@ -164,13 +166,14 @@ export class ScanBuilder {
 
   /** The body of the controls in the pose of the photo. */
   private fit(): Fit {
-    const { assets, answers, report } = this
+    const { assets, answers } = this
     const { model } = assets
     const reading = { ...this.reading, hands: distinctHands(this.reading.hands, this.reading.pose, pixelsPerMetre(this.reading.pose)) }
     const start = averageShape()
     start.macros.age = 0.55
     if (answers.frame !== null) start.macros.frame = answers.frame
-    const { camera, mask, state } = fitBody(model, reading, { start, frameSpread: answers.frame === null ? 0.3 : 0.12, height: answers.height, onRound: (round, rounds) => report((0.6 * round) / rounds) })
+    const options = { start, frameSpread: answers.frame === null ? 0.3 : 0.12, height: answers.height }
+    const { camera, mask, state } = this.throughRightLens(reading, options)
     let { shape, world, rig } = state
     let expression: Expression = {}
     let size = 1
@@ -188,6 +191,22 @@ export class ScanBuilder {
       return u < 0 || v < 0 || u >= side || v >= side ? 0 : 1.4 * samplePlane(classes.faceSkin, u, v) + 0.3 * (1 - samplePlane(mask, u, v))
     })
     return this.withFeet({ camera, mask, expression, closeUp, feet: null, offsets: joined.offsets, state: { ...state, shape, rig, world, matrices: skinMatrices(rig, world) } })
+  }
+
+  /** The body fit. When the file does not name the lens, the ground below the shoes tells it, and the fit goes on with that one. */
+  private throughRightLens(reading: Reading, options: Omit<BodyOptions, 'onRound'>): BodyFit {
+    const { model } = this.assets
+    const during = (from: number, to: number) => (round: number, rounds: number) => this.report(0.6 * (from + ((to - from) * round) / rounds))
+    if (reading.focal !== null) return fitBody(model, reading, { ...options, onRound: during(0, 1) })
+    const rough = fitBody(model, reading, { ...options, rounds: 4, onRound: during(0, 0.45) })
+    const { rig, world, shape } = rough.state
+    const [l, r] = [27, 28].map((i) => reading.pose[i]?.visibility ?? 0)
+    const person = groundOf(uprightOf(rough.state))
+    const feet = l > 0.5 && r > 0.5 ? placeFeet({ model, rest: model.shape(shape), rig, world: { q: world.q.slice(), p: world.p.slice() }, camera: rough.camera, view: reading.body, mask: rough.mask, triangles: this.triangles, up: person, seen: { l, r } }) : null
+    const lens = rough.camera.focal / Math.max(reading.width, reading.height)
+    const middle = mul(add(world.p[BONE.foot_l], world.p[BONE.foot_r]), 0.5)
+    const focal = feet?.feet.l && feet.feet.r ? lensOf({ feet: middle, floor: feet.up, person, lens }) : lens
+    return fitBody(model, { ...reading, focal }, { ...options, from: { x: rough.x, focal: rough.camera.focal }, onRound: during(0.6, 1) })
   }
 
   /** Sets the feet, in their shoes, on those in the photo. */
@@ -330,6 +349,7 @@ export class ScanBuilder {
     const shoes = shoesOn(this.garments, b.own.rest, rig, b.state.matrices)
     const placement = placeInWorld(rig, world, up, shoes.points.reduce(joined, b.points), shoes.lift)
     const glasses = this.glasses(shot)
+    const wrists = bakeWrists({ model, joints: rig.joints, rest: b.own.rest, points: b.points, triangles: this.triangles, shot, light: light.light })
     const hat = this.hat && this.hatShape && garmentOfHat(this.hatPlace(this.hat), this.hatShape, { shot, detail, light: light.light, model })
     // what sits on the head but cannot be copied comes from the wardrobe
     const spare = this.hat && !hat && spareHat(this.hatPlace(this.hat), this.hatShape?.kind ?? null, !!reading.face, { shot, detail, light: light.light })
@@ -349,7 +369,7 @@ export class ScanBuilder {
       eyes,
       ...(shade && { shade }),
       tones: { skin: tone, lips: lips ?? [tone[0] * 0.8, tone[1] * 0.55, tone[2] * 0.58], hair: hair ?? brows ?? DARK, brows: brows ?? hair ?? DARK },
-      garments: [...this.garments, ...(glasses ? [glasses] : []), ...(hat ? [hat] : [])],
+      garments: [...this.garments, ...wrists, ...(glasses ? [glasses] : []), ...(hat ? [hat] : [])],
       hair: strands.hair,
       beard: strands.beard,
       notes: remarksOn(reading, turnOf(rig, world, 'spine_03'), !!b.closeUp, this.covers),

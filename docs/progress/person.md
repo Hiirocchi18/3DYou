@@ -145,3 +145,10 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   the sun became pale in the studio (102, 402, 404). Tests in `tests/bake/light.test.ts`. The network can be sure of arms that are nowhere (504 had a hand in front of the
   face, 402 one in the air): where the photo shows face, hair or wall the arm counts as unseen and hangs down (`withoutImagined` in `src/fit/start.ts`, tests there).
   **Seen in the new gallery and next:** 141's forearm runs through the shirt, people lean forwards when seen from the side (141), cropped hair looks bald in the studio (102).
+- Dec 25, 01:31 UTC — People no longer lean when they are seen from the side. The reason was the lens: most photos do not name it, and a wrong one tilts the ground below the shoes.
+  `src/fit/lens.ts` works it out: portraits are expected to come from a longer lens (nobody steps up to half a metre), and shoes that say the ground leans away below an upright
+  person mean a longer lens still (`lensOf`; `throughRightLens` in `src/scan/build.ts` fits roughly, asks the shoes and goes on through the right lens). Large cameras that only
+  write the real focal length are understood too (`src/photo/exif.ts`). Leans before → after: 141 13° → 6°, 017 7° → 3°, 405 23° → 5°.
+  What is beyond the edge of a photo no longer counts as background (405 lay 54° forwards so that its legs were out of sight), and legs that the photo does not show stand
+  straight below the hips (`standUnseen` in `src/fit/start.ts`). A forearm whose hand and elbow are seen lies in front of the body (`settleHand` in `src/fit/tuck.ts`), 141's was
+  in the belly. Tests: `tests/fit/{lens,start,tuck}.test.ts`, `tests/photo/exif.test.ts`. Not yet looked at in pictures.

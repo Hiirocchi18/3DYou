@@ -12,7 +12,8 @@ import type { PosePoint, Reading, View } from '@/photo/types'
 import { pixelsPerMetre } from '@/photo/scale'
 import { signedDistance } from './evidence'
 import { Human, placeOf, project, skinPoints, type HumanState } from './human'
-import { handsInFront, hangUnseen, ON_ARM, startPose, toCamera, withoutImagined } from './start'
+import { usualLens } from './lens'
+import { handsInFront, hangUnseen, ON_ARM, standUnseen, startPose, toCamera, withoutImagined } from './start'
 import { isTucked, settleHand, tuckHand } from './tuck'
 
 export interface BodyFit {
@@ -32,6 +33,10 @@ export interface BodyOptions {
   frameSpread?: number
   /** Standing height in metres, or null when the person did not say. */
   height: number | null
+  /** A fit of the same photo through another lens, to go on from. */
+  from?: { x: Float64Array; focal: number }
+  /** So many rounds only, when a rough fit is enough. */
+  rounds?: number
   onRound?: (round: number, rounds: number) => void
 }
 
@@ -213,12 +218,21 @@ function spreadTriangles(model: BodyModel, positions: Float32Array, spacing: num
   return Uint32Array.from(out)
 }
 
-export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread = 0.12, height, onRound = () => {} }: BodyOptions): BodyFit {
+/** The same body in the same place of the photo, taken through a lens that is `by` times as long. */
+function throughLens(human: Human, x: Float64Array, by: number): Float64Array {
+  const out = x.slice()
+  out[human.at('tx')] /= by
+  out[human.at('ty')] /= by
+  out[human.at('logDepth')] += Math.log(by)
+  return out
+}
+
+export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread = 0.12, height, from, rounds, onRound = () => {} }: BodyOptions): BodyFit {
   const { body, width, height: tall } = reading
   const { crop, size } = body
   const ppm0 = pixelsPerMetre(reading.pose)
-  const pose = handsInFront(hangUnseen(withoutImagined(reading.pose, reading.hands, body, ppm0), reading.hands, ppm0), reading.hands, ppm0)
-  const focal = (reading.focal ?? 1.25) * Math.max(width, tall)
+  const pose = handsInFront(standUnseen(hangUnseen(withoutImagined(reading.pose, reading.hands, body, ppm0), reading.hands, ppm0), reading, ppm0), reading.hands, ppm0)
+  const focal = (reading.focal ?? usualLens(ppm0 / Math.max(width, tall))) * Math.max(width, tall)
   const camera: PhotoCamera = { width, height: tall, focal, cx: width / 2, cy: tall / 2 }
   const toView = (px: number, py: number): [number, number] => [((px - crop.cx) / crop.half + 1) * 0.5 * size, ((py - crop.cy) / crop.half + 1) * 0.5 * size]
   const mask = personMask(body, pose)
@@ -246,7 +260,7 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
   const depth = focal / ppm0
   const hip: Vec3 = [((hipX - camera.cx) / focal) * depth, (-(hipY - camera.cy) / focal) * depth, -depth]
   const first = human.evaluate(Float64Array.from(human.knobs, (k) => k.prior))
-  let x = human.encode(startPose(first.rig, pose, hip), hip)
+  let x = from ? throughLens(human, from.x, focal / from.focal) : human.encode(startPose(first.rig, pose, hip), hip)
 
   const handPoints = (['l', 'r'] as const).flatMap((s) => {
     const found = hands[s]
@@ -270,7 +284,7 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
     { surface: 1, outline: 1, landmarks: 0.6, limbs: 0.15, iterations: 6 },
     { surface: 1, outline: 1, landmarks: 0.5, limbs: 0.15, iterations: 6 },
     { surface: 1, outline: 1, landmarks: 0.5, limbs: 0.15, iterations: 6 },
-  ]
+  ].slice(from ? 2 : 0, rounds)
   plan.forEach((round, index) => {
     onRound(index, plan.length)
     const now = human.evaluate(x)
@@ -480,7 +494,9 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
         const [px, py] = project(camera, p, (spreadStart + k) * 3)
         const [vx, vy] = toView(px, py)
         const out_ = samplePlane(distance, vx, vy) / metre
-        out[n++] = out_ > 0 ? spreadWeight * robust(out_ / 0.008, 2) : 0
+        // nobody knows what is beyond the edge of the photo
+        const within = Math.min(1, Math.min(px, py, width - px, tall - py) / (0.02 * pxm))
+        out[n++] = out_ > 0 && within > 0 ? within * spreadWeight * robust(out_ / 0.008, 2) : 0
       }
     }
     x = levenbergMarquardt(residuals, x, total, { steps, lower, upper, maxIterations: round.iterations, damping: 1e-2, tolerance: 1e-4 }).x

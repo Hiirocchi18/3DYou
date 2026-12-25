@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { plane } from '@/core/image'
-import { hangUnseen, withoutImagined } from '@/fit/start'
+import { hangUnseen, standUnseen, withoutImagined } from '@/fit/start'
 import type { PosePoint, View } from '@/photo/types'
 
 const PPM = 500
@@ -72,5 +72,62 @@ describe('an arm that the network makes up', () => {
     const pose = person({ elbow: 0.94, wrist: 0.95 })
     expect(withoutImagined(pose, none, all('clothes'), PPM)).toBe(pose)
     expect(withoutImagined(pose, { l: new Float32Array(63), r: new Float32Array(63) }, all('faceSkin'), PPM)).toBe(pose)
+  })
+})
+
+describe('legs that the photo does not show', () => {
+  const photo = { width: 800, height: 1200 }
+  /** A portrait down to the hips: the network has the legs crossed, and far behind the person. */
+  function portrait(knee: number, ankle: number): PosePoint[] {
+    const pose = person({ elbow: 1, wrist: 1 })
+    for (const [k, s] of [[0, 1], [1, -1]] as const)
+      for (const [i, x, y, z, visibility] of [[25, -0.1, 0.35, 0.3, knee], [27, -0.2, 0.6, 0.6, ankle], [29, -0.2, 0.65, 0.65, ankle], [31, -0.2, 0.7, 0.55, ankle]] as const)
+        pose[i + k] = { x: 400 + s * x * PPM, y: 600 + y * PPM, world: [s * x, y, z], visibility }
+    return pose
+  }
+  const long = (a: number[], b: number[]) => Math.hypot(...a.map((v, c) => v - b[c]))
+
+  it('stand straight below the hips', () => {
+    const out = standUnseen(portrait(0.1, 0.05), photo, PPM)
+    for (const [k, s] of [[0, 1], [1, -1]] as const) {
+      const [hip, knee, ankle, heel, toe] = [23, 25, 27, 29, 31].map((i) => out[i + k])
+      // nearly plumb, not crossed, and as long as legs are
+      expect(Math.abs(ankle.world[2] - hip.world[2])).toBeLessThan(0.08)
+      expect(ankle.world[0] * s).toBeGreaterThan(0.08)
+      expect(ankle.world[0] * s).toBeLessThan(0.2)
+      expect(long(hip.world, knee.world)).toBeGreaterThan(0.35)
+      expect(long(knee.world, ankle.world)).toBeGreaterThan(0.35)
+      // toes ahead of the heel, which is towards the camera here
+      expect(toe.world[2]).toBeLessThan(heel.world[2] - 0.1)
+      // nothing is certain about them, and the marks in the photo are where they would be
+      expect(ankle.visibility).toBeLessThan(0.2)
+      expect(ankle.y - hip.y).toBeCloseTo((ankle.world[1] - hip.world[1]) * PPM, 3)
+    }
+  })
+
+  it('stand below the knees when those are seen', () => {
+    const out = standUnseen(portrait(0.9, 0.05), photo, PPM)
+    const [hip, knee, ankle] = [23, 25, 27].map((i) => out[i].world)
+    expect(out[25]).toEqual(portrait(0.9, 0.05)[25])
+    expect(ankle[1] - knee[1]).toBeGreaterThan(0.3)
+    // no knee bends forwards: the thigh points backwards here, away from the camera
+    const [thigh, calf] = [Math.atan2(knee[2] - hip[2], knee[1] - hip[1]), Math.atan2(ankle[2] - knee[2], ankle[1] - knee[1])]
+    expect(thigh).toBeGreaterThan(0.5)
+    expect(calf).toBeGreaterThan(thigh)
+    expect(calf).toBeLessThan(thigh + 0.1)
+  })
+
+  it('stand plumb below knees that are held forwards', () => {
+    const pose = portrait(0.9, 0.05)
+    for (const k of [0, 1]) pose[25 + k] = { ...pose[25 + k], world: [k ? -0.12 : 0.12, 0.15, -0.35] }
+    const out = standUnseen(pose, photo, PPM)
+    const [knee, ankle] = [25, 27].map((i) => out[i].world)
+    expect(Math.abs(ankle[2] - knee[2])).toBeLessThan(0.05)
+    expect(ankle[1] - knee[1]).toBeGreaterThan(0.35)
+  })
+
+  it('stay as they are in a photo of the whole body', () => {
+    const pose = portrait(0.9, 0.9)
+    expect(standUnseen(pose, photo, PPM)).toBe(pose)
   })
 })

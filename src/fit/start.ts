@@ -139,6 +139,48 @@ export function hangUnseen(pose: PosePoint[], hands: { l: Float32Array | null; r
   return out
 }
 
+/** How surely a knee or an ankle has to be seen for a leg to be where the network says. */
+const LEG_SEEN = 0.4
+
+/**
+ * The network also gives marks for legs below the edge of the photo, crossed or far behind the person. Legs, or lower legs, that
+ * the photo does not show stand straight below the hips: whatever is made up has to be the plainest thing.
+ */
+export function standUnseen(pose: PosePoint[], { width, height }: { width: number; height: number }, pixelsPerMetre: number): PosePoint[] {
+  const shown = (i: number) => pose[i].visibility >= LEG_SEEN && pose[i].x > 0 && pose[i].y > 0 && pose[i].x < width && pose[i].y < height
+  const legs = (['l', 'r'] as const).map((side) => ({ k: MIRRORED[side], knee: shown(25 + MIRRORED[side]), ankle: shown(27 + MIRRORED[side]) }))
+  if (legs.every(({ ankle }) => ankle)) return pose
+  const out = pose.map((p) => ({ ...p }))
+  const middle = (a: number): Vec3 => mul(add(pose[a].world, pose[a + 1].world), 0.5)
+  const trunk = sub(middle(23), middle(11))
+  const down = unit(add([0, 1, 0], mul(unit(trunk), 0.35)))
+  const left = across(sub(pose[23].world, pose[24].world), down)
+  // x right in the photo, y down, z away: this is forwards for the person
+  const ahead = cross(down, left)
+  // proportions of an upright person against the trunk between shoulders and hips
+  const [thigh, calf] = [0.86, 0.82].map((share) => share * len(trunk))
+  for (const { k, knee, ankle } of legs) {
+    if (ankle) continue
+    const hip = pose[23 + k]
+    const outwards = k ? -1 : 1
+    const place = (i: number, from: Vec3, way: Vec3, length: number, start: PosePoint = hip) => {
+      const world = add(from, mul(unit(way), length))
+      const [right, below] = sub(world, start.world)
+      out[i + k] = { world, x: start.x + right * pixelsPerMetre, y: start.y + below * pixelsPerMetre, visibility: 0.1 }
+      return world
+    }
+    const bent = knee ? pose[25 + k].world : place(25, hip.world, add(down, mul(left, 0.04 * outwards)), thigh)
+    // a lower leg hangs plumb, but no knee bends the wrong way: below a thigh that points backwards it points as far back
+    const thighs = sub(bent, hip.world)
+    const drop = Math.max(0.3 * len(thighs), dot(thighs, down))
+    const way = add(add(down, mul(ahead, Math.min(0, dot(thighs, ahead) / drop) - 0.03)), mul(left, (0.4 * dot(thighs, left)) / drop))
+    const foot = place(27, bent, way, calf, knee ? pose[25 + k] : hip)
+    place(29, foot, sub(down, mul(ahead, 0.7)), 0.06, knee ? pose[25 + k] : hip)
+    place(31, foot, add(add(mul(down, 0.4), ahead), mul(left, 0.15 * outwards)), 0.17, knee ? pose[25 + k] : hip)
+  }
+  return out
+}
+
 export function startPose(rig: Rig, pose: PosePoint[], hip: Vec3): WorldPose {
   const at = (i: number) => toCamera(pose[i])
   const side = (s: 'l' | 'r', left: number) => at(left + MIRRORED[s])

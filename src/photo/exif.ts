@@ -7,6 +7,12 @@
 const LONG_SIDE = { classic: 36, compact: 34.6 }
 const EXIF_IFD = 0x8769
 const FOCAL_35 = 0xa405
+/** The real focal length in millimetres, and how many pixels the sensor has to an inch or a centimetre. */
+const FOCAL = 0x920a
+const DENSITY = 0xa20e
+const DENSITY_UNIT = 0xa210
+/** Long sides of sensors, in millimetres, for which the real focal length is believed: from large compact cameras to the classic frame. */
+const SENSORS = [12, 45]
 const WIDTH = 0xa002
 const HEIGHT = 0xa003
 
@@ -51,9 +57,10 @@ function numbersOf(tiff: DataView): Map<number, number> {
     for (let i = 0; i < count; i++) {
       const entry = at + 2 + i * 12
       const tag = tiff.getUint16(entry, little)
-      // only short and long whole numbers matter here
+      // short and long whole numbers, and fractions
       const type = tiff.getUint16(entry + 2, little)
-      const value = type === 3 ? tiff.getUint16(entry + 8, little) : type === 4 ? tiff.getUint32(entry + 8, little) : null
+      const at4 = () => tiff.getUint32(entry + 8, little)
+      const value = type === 3 ? tiff.getUint16(entry + 8, little) : type === 4 ? at4() : type === 5 && at4() + 8 <= tiff.byteLength ? tiff.getUint32(at4(), little) / tiff.getUint32(at4() + 4, little) : null
       if (value === null) continue
       if (tag === EXIF_IFD && depth < 1) read(value, depth + 1)
       else out.set(tag, value)
@@ -63,19 +70,28 @@ function numbersOf(tiff: DataView): Map<number, number> {
   return out
 }
 
+/** Focal length against the longer side of the sensor. Many large cameras only write the real one, and how fine their pixels are. */
+function againstSensor(tags: Map<number, number>, { long, short }: { long: number; short: number }): number | null {
+  const focal = tags.get(FOCAL_35)
+  if (focal) return focal / (Math.abs(long / short - 1.5) < 0.02 ? LONG_SIDE.classic : LONG_SIDE.compact)
+  const [real, density] = [tags.get(FOCAL), tags.get(DENSITY)]
+  if (!real || !density) return null
+  const sensor = (long / density) * (tags.get(DENSITY_UNIT) === 3 ? 10 : 25.4)
+  return sensor > SENSORS[0] && sensor < SENSORS[1] ? real / sensor : null
+}
+
 /** Focal length as a multiple of the picture's longer side, or null when the file does not tell. */
 export function focalOf(bytes: ArrayBuffer, width: number, height: number): number | null {
   try {
     const tiff = tiffOf(new DataView(bytes))
     if (!tiff) return null
     const tags = numbersOf(tiff)
-    const focal = tags.get(FOCAL_35)
-    if (!focal || focal < 10 || focal > 400) return null
     const long = Math.max(width, height)
     const short = Math.min(width, height)
     const [w, h] = [tags.get(WIDTH) ?? width, tags.get(HEIGHT) ?? height]
     const taken = { long: Math.max(w, h), short: Math.min(w, h) }
-    const equivalent = focal / (Math.abs(taken.long / taken.short - 1.5) < 0.02 ? LONG_SIDE.classic : LONG_SIDE.compact)
+    const equivalent = againstSensor(tags, taken)
+    if (!equivalent || equivalent < 0.28 || equivalent > 11) return null
     // cut in an editor: the lens still belongs to the whole picture
     const cropped = Math.abs(long / short / (taken.long / taken.short) - 1) > 0.01 && taken.long > long
     return cropped ? (equivalent * taken.long) / long : equivalent
