@@ -44,7 +44,7 @@ export function seenOn(tube: Tube, shot: Shot, light: ArrayLike<number>, points:
   const places = placeTube(tube, points)
   const faces = facesOf(places)
   const n = tube.radius.length
-  const [colors, seen, skin, things] = [new Float32Array(n * 3), new Float32Array(n), new Float32Array(n), new Float32Array(n)]
+  const [colors, seen, skin, things, other] = [new Float32Array(n * 3), new Float32Array(n), new Float32Array(n), new Float32Array(n), new Float32Array(n)]
   const hidden = hiddenBy(points, triangles, shot.camera, places)
   const [at, rgb, lit, material] = [new Float64Array(3), [0, 0, 0], [0, 0, 0], new Float32Array(4)]
   const weakest = least(light)
@@ -67,7 +67,8 @@ export function seenOn(tube: Tube, shot: Shot, light: ArrayLike<number>, points:
     for (let k = 0; k < 3; k++) colors[i * 3 + k] = Math.max(0, rgb[k]) / Math.max(weakest, lit[k])
     seen[i] = sure
     skin[i] = material[SKIN] / person
+    other[i] = material[OTHER] / person
     things[i] = (material[CLOTH] + material[OTHER]) / person
   }
-  return { places, faces, colors, seen, skin, things }
+  return { places, faces, colors, seen, skin, things, other }
 }

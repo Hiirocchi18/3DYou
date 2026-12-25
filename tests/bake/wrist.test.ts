@@ -8,9 +8,9 @@ const SKIN = [0.42, 0.25, 0.17]
 const BLACK = [0.02, 0.02, 0.022]
 
 /** A bare arm of which a little less than half is seen. `paint` puts something else on it. */
-function arm(paint: (x: number, y: number) => { color: number[]; skin: number } | null): Shown {
+function arm(paint: (x: number, y: number) => { color: number[]; skin: number; other?: number } | null): Shown {
   const n = AROUND * ROWS
-  const shown: Shown = { colors: new Float32Array(n * 3), seen: new Float32Array(n), skin: new Float32Array(n), things: new Float32Array(n) }
+  const shown: Shown = { colors: new Float32Array(n * 3), seen: new Float32Array(n), skin: new Float32Array(n), things: new Float32Array(n), other: new Float32Array(n) }
   for (let y = 0; y < ROWS; y++)
     for (let x = 100; x < 270; x++) {
       const i = y * AROUND + x
@@ -20,6 +20,7 @@ function arm(paint: (x: number, y: number) => { color: number[]; skin: number } 
       shown.seen[i] = 1
       shown.skin[i] = other?.skin ?? 1
       shown.things[i] = 1 - shown.skin[i]
+      shown.other[i] = other?.other ?? 0
     }
   return shown
 }
@@ -31,6 +32,12 @@ describe('watches and bracelets', () => {
     expect(bandsOf(arm(() => null))).toHaveLength(0)
     expect(bandsOf(arm((_, y) => (y > 200 && y < 230 ? { color: SKIN.map((v) => v * 0.55), skin: 1 } : null)))).toHaveLength(0)
     expect(bandsOf(arm((_, y) => (y < 220 ? { color: BLACK, skin: 0 } : null)))).toHaveLength(0)
+  })
+
+  it('tells beads that touch a sleeve from a cuff', () => {
+    const below = (other: number) => arm((_, y) => (y < 200 ? { color: [0.5, 0.42, 0.3], skin: 0 } : y < 222 ? { color: BLACK, skin: 0.2, other } : null))
+    expect(bandsOf(below(0.45))).toHaveLength(1)
+    expect(bandsOf(below(0))).toHaveLength(0)
   })
 
   it('finds nothing in a spot that does not go around', () => {

@@ -9,7 +9,7 @@ export const AROUND = 384
 export const CELL = 0.0005
 /** The tube begins on the forearm this far from the wrist and ends on the hand, in metres. */
 const ABOVE = 0.13
-const BELOW = 0.05
+const BELOW = 0.066
 export const ROWS = Math.round((ABOVE + BELOW) / CELL)
 /** Farthest skin from the bone that still belongs to the arm. */
 const WIDEST = 0.075

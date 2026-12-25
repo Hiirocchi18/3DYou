@@ -7,6 +7,7 @@ and called in `paint` of `src/scan/build.ts`.
 
 - `wristTube.ts` lays the skin of the forearm out flat (384 columns around, half a millimetre per row, row 0 near the elbow).
 - `wristShown.ts` reads the photo on that sheet: colour without the light, skin or thing. Clothes do not hide the arm there, because arms often sink into them.
+  `other` is the part of the things that the network takes for no cloth: it tells beads right below a sleeve (145) from a cuff.
 - `wristFind.ts`: a band that crosses all of the arm that is seen, looks unlike the skin around it, and has bare skin on both sides.
   It tries many slants, takes the clearest band, and looks again at what is left. A sleeve or a glove has skin on one side only.
 - `wristRing.ts`: the ring all around; one long piece that is much taller than the rest is the case of a watch.
@@ -14,7 +15,12 @@ and called in `paint` of `src/scan/build.ts`.
 - Lab: `build/wrists` in the scratch folder: `prep.ts` keeps the fitted body, `find.ts` draws the sheets with the edges found (`f_<key>.png`), `put.ts`
   puts the rings into a finished scan (`lab/wr_<key>.pack`).
 
-Found: 102 watch, 141 both wrists, 017 both wrists. Not found: 145, whose beads touch the sleeve.
+- Rings go through the wardrobe on the `glass` path of the glasses (an empty lens), because `pushOut` lifts cloth 5-10 mm off the arm.
+- Next to a bracelet that was found others are looked for less strictly (`BESIDE`). `keepRound` keeps rings from going around the thumb.
+
+Found: 102 watch, 058 white watch, 141 both wrists (three on the left), 017 both wrists, 145 beads on the right. Rightly bare: 125, 174, 207,
+066, 183, 000, 014, 161, 062. Open: the case of 017's black watch shows only at the outline of the arm, so it is a plain black band;
+the bracelets on 058's other wrist are not found.
 
 ## Last round (Dec 24, from 13:20 UTC)
 

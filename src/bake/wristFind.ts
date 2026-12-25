@@ -16,6 +16,8 @@ export interface Shown {
   /** Shares of skin and of clothes and other things, as the networks see them. */
   skin: Float32Array
   things: Float32Array
+  /** The part of those things that is no cloth. */
+  other: Float32Array
 }
 
 /** One bracelet or watch. Edges are rows of the tube, one per column. */
@@ -26,6 +28,8 @@ export interface Band {
   known: Uint8Array
   /** How sure it is, 0 to 1. */
   proof: number
+  /** How unlike what lies beside it every cell is. */
+  strange: Float32Array
 }
 
 const rows = (metres: number) => Math.round(metres / CELL)
@@ -40,9 +44,16 @@ const WIDE = Math.round(AROUND * 0.2)
 /** Rings hang aslant, by so many rows to either side at most. */
 const SLANT = rows(0.016)
 const STEP = rows(0.004)
+/** The darkest shade on skin, and the differences in colour that are not skin whatever the networks say. */
+const USUAL = { shade: 0.4, clear: [13, 22] }
+/** The same next to a bracelet that was found: people wear several. */
+const BESIDE = { shade: 0.75, clear: [8, 14] }
 
-/** How unlike the skin around it every cell is, 0 to 1. */
-export function strangeness({ colors, seen, skin, things }: Shown): Float32Array {
+/**
+ * How unlike the skin around it every cell is, 0 to 1. Skin in shade is the same skin, down to the share `shade`
+ * of its usual brightness.
+ */
+export function strangeness({ colors, seen, skin, things }: Shown, { shade, clear } = USUAL): Float32Array {
   const out = new Float32Array(AROUND * ROWS)
   const [w, h] = [16, 10]
   const [W, H] = [AROUND / w, Math.ceil(ROWS / h)]
@@ -73,11 +84,10 @@ export function strangeness({ colors, seen, skin, things }: Shown): Float32Array
       const u = (((y / h) | 0) * W + ((x / w) | 0)) * 3
       if (!seen[i] || Number.isNaN(usual[u])) continue
       const [r, g, b] = [colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]]
-      // skin in shade is the same skin
-      const k = clamp(luminance(r, g, b) / Math.max(1e-4, luminance(usual[u], usual[u + 1], usual[u + 2])), 0.4, 1.25)
+      const k = clamp(luminance(r, g, b) / Math.max(1e-4, luminance(usual[u], usual[u + 1], usual[u + 2])), shade, 1.25)
       const [here, there] = [linearToLab(r, g, b), linearToLab(usual[u] * k, usual[u + 1] * k, usual[u + 2] * k)]
       const far = Math.hypot(here[0] - there[0], here[1] - there[1], here[2] - there[2])
-      out[i] = Math.max(smoothstep(6, 12, far) * smoothstep(0.3, 0.6, things[i]), smoothstep(13, 22, far))
+      out[i] = Math.max(smoothstep(6, 12, far) * smoothstep(0.3, 0.6, things[i]), smoothstep(clear[0], clear[1], far))
     }
   return out
 }
@@ -106,10 +116,40 @@ function profile(map: Float32Array, seen: Float32Array, shift: Int16Array): { va
 
 /** `strange` is what `strangeness` says about the same cells. */
 export function findBands(shown: Shown, strange: Float32Array): Band[] {
-  const { seen, skin } = shown
+  const left = shown.seen.slice()
+  const bands = search(shown, strange, left, 0.75)
+  if (!bands.length) return besideSleeve(shown, strange)
+  // a dark cord on dark skin looks like a shadow, but beside another bracelet it hardly is one
+  return bands.length ? [...bands, ...search(shown, strangeness(shown, BESIDE), left, 0.9)] : bands
+}
+
+/** Least share of things that are no cloth in a band that touches a sleeve, and how tall it is at least. Without them it is a cuff or a blurred hem. */
+const NO_CLOTH = 0.22
+const CLEAR = rows(0.0045)
+
+/** Beads right below a sleeve have skin on one side only, but unlike a cuff the networks see something else than cloth in them. */
+function besideSleeve(shown: Shown, strange: Float32Array): Band[] {
+  const { seen, skin, things, other } = shown
+  const sleeve = things.map((v, i) => smoothstep(0.5, 0.7, v - other[i]))
+  const beside: Shown = { ...shown, skin: skin.map((v, i) => Math.max(v, sleeve[i])) }
+  return search(beside, strange.map((v, i) => v * (1 - sleeve[i])), seen.slice(), 0.85).filter(({ top, bottom, known }) => {
+    let [sum, all, high, columns] = [0, 0, 0, 0]
+    for (let x = 0; x < AROUND; x++) {
+      if (!known[x]) continue
+      high += bottom[x] - top[x]
+      columns++
+      for (let y = top[x]; y < bottom[x]; y++) {
+        sum += other[y * AROUND + x]
+        all++
+      }
+    }
+    return columns > 0 && high / columns >= CLEAR && sum > NO_CLOTH * all
+  })
+}
+
+/** The clearest band first, then what remains. Cells that were looked at are taken out of `left`. */
+function search({ seen, skin }: Shown, strange: Float32Array, left: Float32Array, crossing: number): Band[] {
   const bands: Band[] = []
-  const left = seen.slice()
-  // the clearest one first, then what remains
   for (let round = 0; round < 6; round++) {
     let best: { score: number; from: number; to: number; shift: Int16Array } | null = null
     for (let a = -SLANT; a <= SLANT; a += STEP)
@@ -126,8 +166,7 @@ export function findBands(shown: Shown, strange: Float32Array): Band[] {
         }
       }
     if (!best || best.score <= 0) break
-    const band = edgesOf(best, strange, seen, skin)
-    // what was looked at does not count again
+    const band = edgesOf(best, strange, seen, skin, crossing)
     for (let x = 0; x < AROUND; x++) for (let y = Math.max(0, best.from + best.shift[x] - 2); y < Math.min(ROWS, best.to + best.shift[x] + 2); y++) left[y * AROUND + x] = 0
     if (band) bands.push(band)
   }
@@ -154,7 +193,7 @@ function runs(value: Float32Array, count: Float32Array): [number, number][] {
 }
 
 /** The edges of a band in every column, or null when it is no ring around a bare arm. */
-function edgesOf({ from, to, shift }: { from: number; to: number; shift: Int16Array }, strange: Float32Array, seen: Float32Array, skin: Float32Array): Band | null {
+function edgesOf({ from, to, shift }: { from: number; to: number; shift: Int16Array }, strange: Float32Array, seen: Float32Array, skin: Float32Array, crossing: number): Band | null {
   const [top, bottom] = [new Float32Array(AROUND).fill(NaN), new Float32Array(AROUND).fill(NaN)]
   const known = new Uint8Array(AROUND)
   const cell = (x: number, y: number) => (y < 0 || y >= ROWS ? -1 : y * AROUND + x)
@@ -197,8 +236,9 @@ function edgesOf({ from, to, shift }: { from: number; to: number; shift: Int16Ar
     while (b > a && !isThing(b)) b--
     top[x] = a
     bottom[x] = b + 1
-    known[x] = 1
     const [up, down] = [bare(x, a, -1), bare(x, b, 1)]
+    // a sleeve beside the arm has no skin next to it, and says nothing about edges
+    if (Math.max(up || 0, down || 0) > 0.5) known[x] = 1
     if (!Number.isNaN(up)) {
       aboveSeen++
       if (up > 0.6) above++
@@ -210,6 +250,6 @@ function edgesOf({ from, to, shift }: { from: number; to: number; shift: Int16Ar
   }
   if (columns < WIDE) return null
   const [across, upper, lower] = [crossed / columns, above / Math.max(1, aboveSeen), below / Math.max(1, belowSeen)]
-  if (across < 0.75 || upper < 0.6 || lower < 0.5 || aboveSeen < 0.5 * crossed || belowSeen < 0.3 * crossed) return null
-  return { top, bottom, known, proof: across * Math.min(upper, lower) }
+  if (across < crossing || upper < 0.6 || lower < 0.5 || aboveSeen < 0.5 * crossed || belowSeen < 0.3 * crossed) return null
+  return { top, bottom, known, proof: across * Math.min(upper, lower), strange }
 }

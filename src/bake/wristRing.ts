@@ -76,10 +76,10 @@ export function longest(is: (x: number) => boolean): { from: number; length: num
 
 export function ringOf({ top, bottom, known }: Band, seen: (x: number, y: number) => number): Ring | null {
   const shown = new Uint8Array(AROUND)
-  for (let x = 0; x < AROUND; x++) if (known[x] && seen(x, Math.round((top[x] + bottom[x]) / 2)) > 0.6) shown[x] = 1
+  for (let x = 0; x < AROUND; x++) if (known[x] && seen(x, Math.round((top[x] + bottom[x]) / 2)) > 0.8) shown[x] = 1
   const all = Array.from(shown.keys()).filter((x) => shown[x])
   if (all.length < AROUND * 0.14) return null
-  const [above, under] = [calm(top, shown, 6), calm(bottom, shown, 6)]
+  const [above, under] = [calm(top, shown, 9), calm(bottom, shown, 9)]
   const height = (x: number) => under[x] - above[x]
   const strap = middleOf(all.map(height), 0.15)
 
@@ -112,9 +112,9 @@ export function ringOf({ top, bottom, known }: Band, seen: (x: number, y: number
     let [m, h] = [way[x], usual]
     if (shown[x]) {
       // edges leave the way of the ring a little, and further only by mistake
-      const free = Math.max(4, usual * 0.22)
+      const free = Math.max(2.5, usual * 0.12)
       m += clamp(middle[x] - m, -free, free)
-      h = clamp(height(x), usual * 0.78, usual * 1.25)
+      h = clamp(height(x), usual * 0.85, usual * 1.15)
     }
     out.top[x] = m - h / 2
     out.bottom[x] = m + h / 2
@@ -123,10 +123,15 @@ export function ringOf({ top, bottom, known }: Band, seen: (x: number, y: number
   for (const edge of [out.top, out.bottom]) {
     const before = edge.slice()
     for (let x = 0; x < AROUND; x++) {
-      if (dial[x] > 0.02 && dial[x] < 0.98) continue
-      let sum = 0
-      for (let q = -5; q <= 5; q++) sum += before[(x + q + AROUND) % AROUND]
-      edge[x] = sum / 11
+      let [sum, all] = [0, 0]
+      for (let q = -24; q <= 24; q++) {
+        const other = (x + q + AROUND) % AROUND
+        // strap and case have edges of their own
+        const w = Math.exp(-(q * q) / 200) * (Math.abs(dial[other] - dial[x]) < 0.5 ? 1 : 0)
+        sum += w * before[other]
+        all += w
+      }
+      edge[x] = sum / all
     }
   }
   return out

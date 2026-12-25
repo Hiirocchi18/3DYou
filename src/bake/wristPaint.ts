@@ -26,13 +26,13 @@ const EDGE = 0.22
 const at = (x: number) => ((x % AROUND) + AROUND) % AROUND
 
 /** Mean of a map of logarithms along the ring, over the columns of the same piece that the photo shows. */
-function along(log: Float32Array, use: (x: number) => number, height: number, reach: number): Float32Array {
+function along(log: Float32Array, shareOf: (x: number) => number, height: number, reach: number): Float32Array {
   const out = new Float32Array(log.length)
   for (let y = 0; y < height; y++)
     for (let x = 0; x < AROUND; x++) {
       let [sum, all] = [0, 0]
       for (let q = -reach * 2; q <= reach * 2; q++) {
-        const w = use(at(x + q)) * Math.exp(-(q * q) / (2 * reach * reach))
+        const w = shareOf(at(x + q)) * Math.exp(-(q * q) / (2 * reach * reach))
         sum += w * log[y * AROUND + at(x + q)]
         all += w
       }
