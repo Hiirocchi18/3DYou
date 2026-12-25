@@ -22,6 +22,15 @@ describe('the own colour of lips', () => {
     expect(tone[0] / tone[2]).toBeGreaterThan(2)
   })
 
+  it('gives lips in deep shade their red back, but leaves pale ones in the light alone', () => {
+    // below a moustache, in the light of a cloudy sky
+    const shaded = lipTone([0.121, 0.06, 0.062], [0.62, 0.41, 0.29])!
+    expect(shaded[0] / shaded[1]).toBeGreaterThan(2.4)
+    expect(light(shaded) / light([0.62, 0.41, 0.29])).toBeCloseTo(Math.exp(-1.3), 1)
+    const pale = [0.33, 0.165, 0.12] as Vec3
+    lipTone(pale, FAIR)!.forEach((v, k) => expect(v).toBeCloseTo(pale[k], 6))
+  })
+
   it('knows a mask', () => {
     expect(lipTone([0.2, 0.35, 0.5], FAIR)).toBeNull()
   })

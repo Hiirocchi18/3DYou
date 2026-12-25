@@ -152,3 +152,6 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   What is beyond the edge of a photo no longer counts as background (405 lay 54° forwards so that its legs were out of sight), and legs that the photo does not show stand
   straight below the hips (`standUnseen` in `src/fit/start.ts`). A forearm whose hand and elbow are seen lies in front of the body (`settleHand` in `src/fit/tuck.ts`), 141's was
   in the belly. Tests: `tests/fit/{lens,start,tuck}.test.ts`, `tests/photo/exif.test.ts`. Not yet looked at in pictures.
+- Dec 25, 01:45 UTC — The lens is looked for with a rough look at the shoes (a third of the time, within a tenth of the careful one).
+  Lips in deep shade get their red back (`BARE` in `seen.ts`): below a moustache they mirror more of the white sky than they scatter,
+  which left 405 with grey-mauve lips in the studio (own colour before 47 13 9 in Lab, bare lips of others are 15 to 25 redder than grey).

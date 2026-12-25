@@ -60,7 +60,7 @@ npm run dev
 ## Publish it
 
 `dist/` is a folder of static files with relative links. Copy it to any host with HTTPS, at a domain root or in a
-sub-folder such as GitHub Pages. It is about 190 MB; no file is larger than 30 MB.
+sub-folder such as GitHub Pages. It is about 215 MB; no file is larger than 21 MB.
 
 - No special settings are needed. The networks are faster with several processor threads, which browsers allow only
   with two headers (`Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`). If the

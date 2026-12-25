@@ -202,7 +202,7 @@ export class ScanBuilder {
     const { rig, world, shape } = rough.state
     const [l, r] = [27, 28].map((i) => reading.pose[i]?.visibility ?? 0)
     const person = groundOf(uprightOf(rough.state))
-    const feet = l > 0.5 && r > 0.5 ? placeFeet({ model, rest: model.shape(shape), rig, world: { q: world.q.slice(), p: world.p.slice() }, camera: rough.camera, view: reading.body, mask: rough.mask, triangles: this.triangles, up: person, seen: { l, r } }) : null
+    const feet = l > 0.5 && r > 0.5 ? placeFeet({ model, rest: model.shape(shape), rig, world: { q: world.q.slice(), p: world.p.slice() }, camera: rough.camera, view: reading.body, mask: rough.mask, triangles: this.triangles, up: person, seen: { l, r }, quick: true }) : null
     const lens = rough.camera.focal / Math.max(reading.width, reading.height)
     const middle = mul(add(world.p[BONE.foot_l], world.p[BONE.foot_r]), 0.5)
     const focal = feet?.feet.l && feet.feet.r ? lensOf({ feet: middle, floor: feet.up, person, lens }) : lens

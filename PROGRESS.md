@@ -23,10 +23,12 @@ Handcraft). Nothing leaves the visitor's device.
 
 ## Being worked on now
 
-Four helpers since Dec 24, 18:12 UTC: [clothes](docs/progress/clothes.md), [hair](docs/progress/hair.md), [hats](docs/progress/hats.md) and after
-them [hands](docs/progress/hands.md) with [shoes](docs/progress/shoes.md), and the [app](docs/progress/app.md). The lead works on
-[body, face and skin](docs/progress/person.md). Each of these pages lists what is left and is saved with the code after every step.
-An independent judge looks at each part when its helper is done.
+Dec 25: everybody was rebuilt and looked at from all sides. Four helpers repair what gives the avatars away:
+[hair](docs/progress/hair.md) (cropped hair, short sides, beards on the side that the photo hides), [clothes](docs/progress/clothes.md)
+(belts, collars, hems, one dye per garment), [shoes](docs/progress/shoes.md) and [wrists](docs/progress/hands.md) (laces, watches,
+bracelets) and the [app](docs/progress/app.md) (the whole way from a photo, projects, export). An independent judge looks at each
+part afterwards. The lead works on [body, face and skin](docs/progress/person.md): people stand upright, plausible skin and lips in
+every light. Each of these pages is saved with the code after every step.
 
 ## Next
 
@@ -37,8 +39,8 @@ An independent judge looks at each part when its helper is done.
 
 ## Known faults
 
-- Skin beside something that hides it (mask, bracelet, sleeve) starts with a visible edge: in work.
-- Hands that the photo does not show end up on the chest (405) or at the shoulder (402).
+- Skin beside something that hides it (mask, bracelet, sleeve) can start with a visible edge.
+- What a photo hides is a plausible guess: legs below the edge, the far side of the head, the back.
 - Not tried yet: a real graphics card, WebGPU on hardware, Firefox, Safari.
 
 ## How to go on
@@ -55,6 +57,8 @@ npm run build && node tests/e2e/studio.mjs
 
 ## Log
 
+- **Dec 25, 01:33 UTC** The lens of a photo is worked out from the shoes and the floor, so people no longer lean when seen from the
+  side; legs beyond the edge stand straight, forearms lie in front of the body. Own colours of skin follow what skin can be.
 - **Dec 24, 18:20 UTC** Everybody is being rebuilt with the newest code. Smiles end where the teeth begin, skirts have a dark
   inside, sleek long hair stays long. Four helpers started on what still gives the avatars away.
 - **Dec 24, 03:20 UTC** All twelve test people rebuilt and looked at; the faults of each are in `docs/progress/`. The light of the
