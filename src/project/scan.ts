@@ -20,7 +20,7 @@ const FINE = 1e-6
 const HAIR = 2e-5
 
 const SLOTS: readonly GarmentSlot[] = ['top', 'bottom', 'dress', 'outer', 'shoes', 'socks', 'hat', 'glasses', 'accessory']
-const NOTES: readonly ScanNote[] = ['feet-hidden', 'legs-hidden', 'hands-hidden', 'face-small', 'face-hidden', 'side-view', 'back-view', 'low-resolution', 'hat', 'mask', 'dark-glasses', 'close-up-unused']
+const NOTES: readonly (ScanNote | 'shoes-guessed')[] = ['shoes-guessed', 'feet-hidden', 'legs-hidden', 'hands-hidden', 'face-small', 'face-hidden', 'side-view', 'back-view', 'low-resolution', 'hat', 'mask', 'dark-glasses', 'close-up-unused']
 const MOST = { garments: 16, vertices: 400_000, triangles: 800_000, strands: 150_000, points: 64 }
 
 function putStrands(strands: Strands, key: string, arrays: Arrays) {
@@ -216,6 +216,6 @@ export async function unpackScan(bytes: Uint8Array): Promise<Scan> {
     ...(Array.isArray(from.spare) && from.spare.length ? { spare: readOutfit(from.spare) } : null),
     hair: getStrands(from.hair, 'hair', arrays),
     beard: getStrands(from.beard, 'beard', arrays),
-    notes: Array.isArray(from.notes) ? NOTES.filter((note) => (from.notes as unknown[]).includes(note)) : [],
+    notes: Array.isArray(from.notes) ? NOTES.filter((note): note is ScanNote => (from.notes as unknown[]).includes(note)) : [],
   }
 }

@@ -169,7 +169,7 @@ export function Measure({ file, height, onHeight, skin, onSkin, onScan, onBack, 
             inputMode={units === 'metric' ? 'decimal' : 'text'}
             placeholder={units === 'metric' ? 'For example 172' : 'For example 5 ft 8 in'}
             error={wrong ? (units === 'metric' ? 'Enter a height between 120 and 230 cm.' : 'Enter a height between 3 ft 11 in and 7 ft 6 in.') : null}
-            hint={metres && !wrong ? `${heightText(metres, units)}, without shoes` : 'Without shoes. Leave it empty if you do not know.'}
+            hint={metres && !wrong ? `${heightText(metres, units)}, without shoes` : 'Without shoes. Optional.'}
             onChange={onHeight}
           />
           <Segmented label="Units" quietLabel value={units} options={[{ value: 'metric', label: 'cm' }, { value: 'imperial', label: 'ft, in' }]} onChange={(v) => changeSettings({ units: v })} />
@@ -183,7 +183,7 @@ export function Measure({ file, height, onHeight, skin, onSkin, onScan, onBack, 
           />
           <p className={css.small}>Only a starting point. The photo decides, and you can change everything later.</p>
         </div>
-        <div className={css.builds}>
+        <div className={css.skin}>
           <Swatches
             label="Your skin"
             value={tone?.hex ?? ''}
