@@ -74,8 +74,10 @@ sub-folder such as GitHub Pages. It is about 215 MB; no file is larger than 21 M
 ## Browsers
 
 The app needs a current browser with WebAssembly and WebGL 2, and uses WebGPU where it exists. It is developed and tested
-in Chromium; it uses nothing that Firefox or Safari lack on purpose, but has not been tested there yet. Without any
-graphics card, on four processor cores, a photo takes one to three minutes from choosing it to the finished avatar.
+in Chromium; it uses nothing that Firefox or Safari lack on purpose, but has not been tested there yet. A photo
+takes a few minutes, during which the page can stay in the background. Measured without any graphics card, on four
+processor cores that were busy with other work: eight minutes from the button to the avatar on the stage, with about
+five minutes of processor time.
 
 ## What you can take with you
 

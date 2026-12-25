@@ -4,7 +4,7 @@ Start page, measuring, studio, dialogs, saving, export, and the build.
 
 ## Works now
 
-Round nine (Dec 25, evening). In the middle of: walking the built app with photo 607, looking at every tab.
+Round nine (Dec 25, evening). In the middle of: checking hats over full hair, then the last walk of tests/e2e/studio.mjs.
 
 - Work in a worker that cannot start or breaks is refused instead of never answered (`src/core/rpc.ts`), so hair and shade never wait forever.
 - Fit, fabric and pattern are offered only for photo pieces made of cloth, not for glasses, watches, bracelets and gloves. The cards of
@@ -16,6 +16,10 @@ Round nine (Dec 25, evening). In the middle of: walking the built app with photo
 - Pictures wait until clothes and hair are on (`complete` in `src/studio/session.ts`). The list of projects had shown a person in the base layer.
 - Walked with 607 in the built app: every tab, a walk, a dance, three hand movements, a dress, blazer and beanie, picture, GLB (read back with a
   reader of its own: skeleton, weights, 52 expressions, clothes, hair), saved, page loaded again, opened again.
+- Photo 607 from choosing it to the stage in the built app: 8 minutes with a load of 15 on four cores, about 5 minutes of processor time.
+- Hats of the wardrobe press full hair flat (`src/studio/hats.ts`); hair itself knows nothing of hats.
+- The curtain waits up to 100 s for clothes and hair, so that nobody is seen in the base layer.
+- No tape is drawn along a leg or an arm outside the photo.
 - High heels (`stanceOf`) are wired into the studio and the test page.
 
 Repaired after the walk of a tester on Dec 25 (round eight):
