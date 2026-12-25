@@ -90,12 +90,14 @@ export function addKnot({ head, field }: Scene, roots: Roots, growth: Growth, ra
       const s = clamp(from + (reach * j) / (POINTS - 1), 0, 1)
       const turn = 2 * Math.PI * TURNS * s
       const ring = RING * (1 - s) ** 0.75
-      const rope = ROPE * (1 - 0.3 * s) * deep
+      // it comes out of the hair thin and flat, not like a cut end
+      const begins = smoothstep(0, 0.17, s)
+      const rope = ROPE * (1 - 0.3 * s) * deep * (0.35 + 0.65 * begins)
       const around = phase + 2 * Math.PI * TWIST * ((reach * j) / (POINTS - 1) / PIECE)
       const out = ring + aside * (1 - s) + rope * Math.cos(around)
       between += Math.abs(Math.cos(around)) / POINTS
       // the inner turns of the snail lie higher, and the whole is a little wider than high
-      const high = ROPE * 0.8 + 0.009 * smoothstep(0, 1, s) + up + rope * Math.sin(around)
+      const high = ROPE * 0.8 * begins + 0.009 * smoothstep(0, 1, s) + up + rope * Math.sin(around)
       const [x, y] = [out * Math.cos(turn) * 1.08, out * Math.sin(turn) * 0.94]
       const p = (count + k) * row + j * 3
       for (let c = 0; c < 3; c++) positions[p + c] = middle[c] + u[c] * x + w[c] * y + n[c] * Math.max(0.0008, high)

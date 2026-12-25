@@ -9,7 +9,7 @@
   the back of the head and a knot is added there. Of 15 people only 602 has such a lock; short hair combed back (405) has none.
 - No olive hair in the studio (`natural` in `groom.ts`): yellow without its red is an error of the measured light (601).
 - Hair keeps its height behind the outline that the photo shows (`reach` in `photoHead.ts`), which takes the crest from the crown (606, 405, 017).
-- In other light than the photo's the hue of hair is more even (0.8 in `StrandMesh.ts`): coloured patches of 606 and 017 came from the measured light.
+- In other light than the photo's the hue of hair is more even (0.75 in `StrandMesh.ts`): coloured patches of 606 and 017 came from the measured light.
 - Very dense places no longer turn black (`PACKED` in `openness.ts`).
 - Quick rounds in the scratch folder: `build/hair/ho.sh keys` (hair alone on a `b8` scan, writes `hairq_<key>`) and `build/hair/hs.sh keys` (hair and
   skin, writes `hair_<key>`); both draw the head from six sides without a browser, `build/hair/sj.sh out.jpg keys` puts these together.

@@ -307,13 +307,14 @@ function ownColors(points: Float32Array, colors: Uint8Array, behind: Uint8Array,
   // light hair in the shade takes the colour of what is around it, while the brightest parts of dark hair mirror the sky
   const blond = smoothstep(0.04, 0.14, middle)
   const sure = middle * 0.6 * blond
-  const rich = photo ? lerp(RICH, 1, blond) : 1
   const usualHue = (from: number[][], power: number): Vec3 => {
     const out = from.map((list) => (list.length ? Math.max(0.01, percentile(list.filter((_, i) => lights[i] >= sure), 0.5)) ** power : 1)) as Vec3
     const bright = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2]
     return out.map((v) => v / bright) as Vec3
   }
   const had = usualHue(shares, 1)
+  // dyed hair is vivid enough, more of it would glow
+  const rich = photo ? lerp(RICH, 1, Math.max(blond, smoothstep(1.7, 2.6, Math.max(had[0], had[2] / 2)))) : 1
   const doubt = blond * (sun ? smoothstep(1.1, 1.2, all[0] / Math.max(0.05, all[1])) : 0)
   const cast = sun ? (natural(withoutSun(usualHue(even, 1), doubt)).map((v, c) => clamp(v / had[c], 0.4, 2.5)) as Vec3) : ([1, 1, 1] as Vec3)
   const own = withoutSun(usualHue(sun ? even : shares, rich), doubt)
