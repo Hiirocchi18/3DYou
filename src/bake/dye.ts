@@ -407,6 +407,9 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
     }
   })
   sumUp()
+  // where two cloths run into each other without a step they are one: evened out apart from each other, they would get one
+  for (const [a, b] of softly(met, N, find, mean, size)) if (!parted(a, b) && sameDye(toneOf(a), toneOf(b), 1.5, 0.45)) join(a, b)
+  sumUp()
   // folds and the soft borders of shadows are narrow, and still the same cloth
   for (const g of heads.slice().reverse()) {
     if (find(g) !== g || thick(total[g * 2], total[g * 2 + 1]) >= NARROW) continue
@@ -422,8 +425,62 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
   // where nearly everything is one cloth, what is darker or brighter in the same hue is that cloth in other light
   const [main] = heads.filter((g) => find(g) === g)
   if (!striped && main && total[main * 2] > PLAIN * all) for (let g = 1; g < N; g++) if (find(g) !== main && size[g] && !parted(g, main) && sameDye(toneOf(g), toneOf(main), 1, 0.3)) root[g] = main
+  // between the legs it is so dark that nothing is left of the dye
+  if (!striped && main) {
+    const within = shareWithin(looks, areas.ids, N)
+    const bright = (g: number) => (tone[g * 3] + tone[g * 3 + 1] + tone[g * 3 + 2]) / 3
+    for (let g = 1; g < N; g++)
+      if (find(g) !== main && !parted(g, main) && within[g] > WITHIN && size[g] < 0.5 * total[main * 2] && bright(g) < bright(main) - DEEP && (bright(g) < BLACK || sameDye(toneOf(g), toneOf(main), 3, 0.6))) root[g] = main
+  }
   const out = Uint16Array.from(root, (_, g) => (striped && g ? 1 : g && find(g) === main ? main : narrow.includes(find(g)) ? 0 : find(g)))
   return areas.ids.map((ids) => ids && ids.map((g) => out[g]))
+}
+
+/** Fewest cells at the border of two cloths that tell how it looks, and the share of their usual difference that it has at least. */
+const BORDER = 60
+const STEPS = 0.5
+
+/** Pairs of cloths whose colours differ much less at their common border than on the whole. */
+export function softly(met: ReadonlyMap<number, readonly [count: number, jump: number]>, N: number, find: (g: number) => number, mean: ArrayLike<number>, size: ArrayLike<number>): [number, number][] {
+  const sums = new Map<number, number[]>()
+  for (let g = 1; g < N; g++) {
+    const own = sums.get(find(g)) ?? [0, 0, 0, 0]
+    for (let k = 0; k < 3; k++) own[k] += mean[g * 3 + k] * size[g]
+    own[3] += size[g]
+    sums.set(find(g), own)
+  }
+  const borders = new Map<number, [number, number]>()
+  for (const [q, [n, jump]] of met) {
+    const [a, b] = [find(Math.floor(q / N)), find(q % N)]
+    if (a === b) continue
+    const key = Math.min(a, b) * N + Math.max(a, b)
+    const [m, j] = borders.get(key) ?? [0, 0]
+    borders.set(key, [m + n, j + jump])
+  }
+  return [...borders].flatMap(([q, [n, jump]]): [number, number][] => {
+    const [a, b] = [Math.floor(q / N), q % N]
+    const [p, r] = [sums.get(a)!, sums.get(b)!]
+    const far = Math.hypot(...[0, 1, 2].map((k) => p[k] / p[3] - r[k] / r[3]))
+    return n >= BORDER && jump / n < STEPS * far ? [[a, b]] : []
+  })
+}
+
+/** Share of an area on the inside of the legs from which on it may lie in the shade between them, how much darker (in logs) it is than the cloth, and from where on it counts as black. */
+const WITHIN = 0.6
+const DEEP = 0.8
+const BLACK = -3.2
+
+/** Share of every area that lies on the inside of a leg. */
+function shareWithin(looks: Look[], ids: (Uint16Array | null)[], N: number): Float64Array {
+  const [inside, all] = [new Float64Array(N), new Float64Array(N)]
+  ids.forEach((list, p) => {
+    const { part, columns: W } = looks[p].roll
+    list?.forEach((g, i) => {
+      all[g]++
+      if (isLeg(part) && i % W < W / 2 === (part === LEG_L)) inside[g]++
+    })
+  })
+  return inside.map((v, g) => v / Math.max(1, all[g]))
 }
 
 /** Share of the visible other side of the trunk that has to be another cloth. */

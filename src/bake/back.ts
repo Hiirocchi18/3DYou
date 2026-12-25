@@ -165,7 +165,7 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
   const before = label.slice()
   evenLabels(look, label)
   retone(look, before, label, tone)
-  settle(look, label, tone)
+  settle(look, label, tone, usual)
   const { paint } = look
   const scarf = aroundNeck(look, label, tone, usual)
   if (!paint) return scarf ? { label, tone, painted: scarf } : { label, tone }
@@ -756,12 +756,13 @@ function retone({ roll: { columns: W, rows: H } }: Look, before: Int8Array, labe
   }
 }
 
-/** Takes the last steps between rows out of the hidden side. */
-export function settle({ roll, known }: Look, label: Int8Array, tone: Float32Array): void {
+/** Takes the last steps between rows out of the hidden side. What lies on the cloth, as a white scarf on a black coat, does not run into it. */
+export function settle({ roll, known }: Look, label: Int8Array, tone: Float32Array, usual: number[][] = []): void {
   const { columns: W, rows: H, triangle } = roll
   for (const g of new Set(label)) {
     if (g === -2) continue
-    const mask = Float32Array.from(label, (l, i) => (l === g && triangle[i] >= 0 ? 1 : 0))
+    const own = usual[g]
+    const mask = Float32Array.from(label, (l, i) => (l === g && triangle[i] >= 0 && !(own && known[i] && apart(tone.subarray(i * 3, i * 3 + 3), own) > OTHER) ? 1 : 0))
     const amount = blur(mask, W, H, 3, 4)
     for (let k = 0; k < 3; k++) {
       const sum = blur(

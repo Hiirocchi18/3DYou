@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { largest, mirrored, openFront } from '@/bake/openShirt'
-import { openShirt } from '@/fit/garments'
+import { openShirt } from '@/fit/layers'
 import { TRUNK } from '@/fit/shell'
 
 describe('a shirt worn open over a top', () => {

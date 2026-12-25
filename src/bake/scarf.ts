@@ -77,6 +77,8 @@ export function aroundNeck({ roll, known, own, lab }: Pick<Look, 'roll' | 'known
 const FOREIGN = 25
 const TALL = 15
 const LEVEL = 25
+/** Rows above and below it in which both colours mix. */
+const RIM = 8
 
 type Ended = { label: number; near: number[]; wide: number[] } | null
 
@@ -97,12 +99,18 @@ export function withoutScarf<T extends Ended>(sides: T[][], usual: number[][], a
     }
     return best
   })
+  const plain = (side: T[], r: number) => {
+    const end = side[r]
+    if (end && end.label >= 0 && usual[end.label]) side[r] = { ...end, near: usual[end.label], wide: usual[end.label] } as T
+  }
+  // where only one side shows it, it ends there as well
+  const alone = sides.map((side, n) => side.map((end, r) => {
+    const other = sides[1 - n][r]
+    return !!end && !!other && end.label >= 0 && end.label === other.label && !!usual[end.label] && apart(end.near, usual[end.label]) > FOREIGN && apart(other.near, usual[end.label]) < FOREIGN / 2 && apart(end.near, other.near) > FOREIGN
+  }))
   const [a, b] = runs
-  if (runs.some(([from, to]) => to - from < TALL) || (Math.abs(a[0] - b[0]) < LEVEL && Math.abs(a[1] - b[1]) < LEVEL)) return
+  const aslant = !(runs.some(([from, to]) => to - from < TALL) || (Math.abs(a[0] - b[0]) < LEVEL && Math.abs(a[1] - b[1]) < LEVEL))
   sides.forEach((side, n) => {
-    for (let r = runs[n][0]; r < runs[n][1]; r++) {
-      const end = side[r]
-      if (end) side[r] = { ...end, near: usual[end.label], wide: usual[end.label] } as T
-    }
+    for (let r = 0; r < side.length; r++) if (alone[n][r] || (aslant && r >= runs[n][0] - RIM && r < runs[n][1] + RIM)) plain(side, r)
   })
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { corner, hemOf, overTrousers, sleeves, tidy } from '@/fit/garments'
+import { corner, hemOf, sleeves, tidy } from '@/fit/garments'
+import { overTrousers } from '@/fit/layers'
 
 const SIZE = 60
 const CROTCH = 0.8

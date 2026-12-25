@@ -48,7 +48,7 @@ describe('the rim of what the photo shows', () => {
     expect(look.own[(30 * W + 32) * 3]).toBeCloseTo(0.85, 3)
   })
 
-  it('fades from the hidden side into the visible one', () => {
+  it.each([['into the same cloth', 0.3, true], ['but not from a white scarf into a black coat', 0.004, false]])('fades from the visible side %s', (_, coat, soft) => {
     const look = leg(() => [0.3, 0.3, 0.3])
     const fill = emptyFill(cells)
     for (let i = 0; i < cells; i++) {
@@ -56,8 +56,9 @@ describe('the rim of what the photo shows', () => {
       fill.r1[i] = (i / W) | 0
       fill.c1[i] = known(i % W) ? i % W : 60
     }
-    softenRim(look, look.label, fill)
+    softenRim(look, look.label, fill, Float32Array.from({ length: cells * 3 }, (_, o) => (known(((o / 3) | 0) % W) ? 0.3 : coat)))
     const shares = [30, 32, 34, 40].map((c) => fill.share[20 * W + c])
+    if (!soft) return expect(shares).toEqual([1, 1, 1, 1])
     expect(shares[0]).toBeLessThan(0.2)
     expect(shares[1]).toBeGreaterThan(shares[0])
     expect(shares[2]).toBeGreaterThan(shares[1])

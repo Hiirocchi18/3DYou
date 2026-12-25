@@ -68,7 +68,7 @@ export function compose(look: Look, back: Back): Fill {
   const [down, up] = hems(back.label, W, H)
   for (const garment of new Set(back.label)) if (garment >= 0) quilt({ look, label: back.label, garment, fill, detail, tone, down, up })
   spread(look, back.label, fill)
-  softenRim(look, back.label, fill)
+  softenRim(look, back.label, fill, back.tone)
   return fill
 }
 

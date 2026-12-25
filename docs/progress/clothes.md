@@ -63,6 +63,8 @@ legs from `fitSkirt`. `openCoat` cuts the tube open in front between two calm li
 (slot `outer`). `bake/openShirt.ts`: on the trunk it begins where the top in it ends, and its print is repeated, mirrored, from the largest whole piece in the photo. The top in it is baked a second time as if there were no shirt (606).
 **Open coat, not dress (new):** `overTrousers` in `fit/garments.ts`: when the colour of the shins shows on the thighs up to the crotch, it is a coat over trousers (601 was a dress over tights).
 **A leg that the photo does not show at all** wears the trousers of the other one (`hiddenLeg`: 402 had one bare leg).
+**A scarf on a coat ends where it ends (new):** `withoutScarf`, `settle` in `back.ts` and `softenRim` in `rim.ts` no longer blend a white scarf into the black cloth beside it.
+**Shade between the legs is no black cloth (new):** `kindsOf` in `dye.ts` counts black places on the inside of the legs as the dye of the trousers; and two cloths that run into each other without a step are one (`softly`, 604).
 **A drawn edge ends at the hem** (`finish` in `cuts.ts`), or it leaves tabs below it.
 
 **Quick look without a browser:** `q8.sh <key>` in the scratch folder `build/clothes` bakes the clothes and draws `c_<key>o.png`.

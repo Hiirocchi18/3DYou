@@ -12,6 +12,8 @@ import type { Fill } from './quilt'
 /** Width of the rim in cells, and of the soft border to the hidden side. */
 const RIM = 18
 const SOFT = 6
+/** Difference of tone (Lab) from which on two places show two cloths. */
+const OTHER = 25
 /** Radius in cells around which the cloth further inside is averaged. */
 const INSIDE = 16
 /** Keeps the noise of black cloth from counting. */
@@ -116,7 +118,8 @@ function evenKind({ roll: { columns: W, rows: H, triangle }, known, own, lit, la
 }
 
 /** Lets the picture of the hidden side begin a little within the visible one, so that no border shows between them. */
-export function softenRim({ roll: { columns: W, rows: H }, known, paint }: Look, label: Int8Array, fill: Fill): void {
+export function softenRim({ roll: { columns: W, rows: H }, known, paint }: Look, label: Int8Array, fill: Fill, tone: Float32Array): void {
+  const labOf = (i: number) => linearToLab(tone[i * 3], tone[i * 3 + 1], tone[i * 3 + 2])
   const hidden = Uint8Array.from(known, (k, i) => (!k && label[i] >= 0 && fill.share[i] > 0 && !fill.other[i] ? 1 : 0))
   const { steps, from } = ringsFrom(hidden, (i) => known[i] > 0 && label[i] >= 0, W, H, SOFT)
   for (let i = 0; i < W * H; i++) {
@@ -128,6 +131,9 @@ export function softenRim({ roll: { columns: W, rows: H }, known, paint }: Look,
     const c = Math.round((((fill.c1[j] + (mirrored ? -across : across)) % W) + W) % W) % W
     const r = Math.round(fill.r1[j] + down)
     if (r < 0 || r >= H || !known[r * W + c] || label[r * W + c] !== label[i]) continue
+    // a scarf ends where it ends: blended with the coat beside it, it would look like fog
+    const [p, q] = [labOf(i), labOf(j)]
+    if (Math.hypot(0.6 * (p[0] - q[0]), p[1] - q[1], p[2] - q[2]) > OTHER) continue
     fill.c2[i] = c
     fill.r2[i] = r
     fill.flips[i] = (fill.flips[i] & 1) | (mirrored << 1)
