@@ -16,7 +16,7 @@ import { BOOT, readCollar, SHAFT, type Collar } from './shoeCollar'
 import { paintCuffs } from './shoeCuff'
 import { findSeam, findStep } from './shoeSeam'
 import { shoeShare } from './shoeShare'
-import { bleed, closeSeam, copy, GAP, joinParts, layout, panelOf, paste, relief, shade, WIDE, type Built, type Id, type Made, type Slot } from './shoeSheet'
+import { bleed, clearLines, closeSeam, copy, GAP, joinParts, layout, paleness, panelOf, paste, relief, shade, WIDE, type Built, type Id, type Made, type Slot } from './shoeSheet'
 import { drawLight, evenLight, takeLight } from './shoeLight'
 import { completePair, middleOf, shootPanels, strapsOf, type Panel, type ShoePhoto, type Surroundings } from './shoeSkin'
 import { cutStraps, sideOf } from './shoeStraps'
@@ -84,6 +84,8 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
   const leather = middleOf(uppers) ?? known
   if (collar.hem) paintCuffs(uppers, pick('upper'), made, glows.upper, slots.upper, collar.hem)
   const rubber = middleOf(walls) ?? leather
+  const pale = collar.hem || collar.open ? 0 : paleness(leather)
+  for (const [list, id] of [[uppers, 'upper'], [walls, 'wall']] as const) for (const { color, width, height } of list) if (id === 'upper' || paleness(rubber) > 0) clearLines(color, width, height, pale)
 
   const height = Math.max(...Object.values(slots).map((s) => s.y + s.height)) + GAP
   const color = rgba(WIDE * 2, height)
@@ -112,9 +114,12 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
     const covered = collar.top > SHAFT
     const calm = leather.map((v) => (collar.open ? 0.9 * v : 0.6 * lerp(v, mean, 0.4) + 0.01))
     paste(color, x, slots.lining, (i, out) => copy(leather.map((v, k) => lerp(v, calm[k], collar.open ? 1 : covered ? 0 : smoothstep(0.1, 0.4, Math.floor(i / slots.lining.width) / slots.lining.height))), 0, out, 1))
-    relief(normal, x, slots.upper, uppers[side].color, uppers[side].width)
+    relief(normal, x, slots.upper, uppers[side].color, uppers[side].width, pale)
     shade(extra, x, slots.lining, (r) => (collar.open ? 0.8 : covered ? 1 : 1 - 0.75 * smoothstep(0.1, 0.9, r)))
     shade(extra, x, slots.ground, () => 0.7)
+    // dark rubber near the ground reflects the ground, not the sky, which would turn it grey
+    const dim = lerp(0.45, 1, smoothstep(0.03, 0.2, luminance(rubber[0], rubber[1], rubber[2])))
+    for (const id of ['wall', 'block'] as const) if (slots[id]) shade(extra, x, slots[id], () => dim)
   })
   bleed(color, slots)
 

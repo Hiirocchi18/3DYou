@@ -6,8 +6,9 @@ import { MOST_SEEN } from '@/bake/lit'
 import type { Rgba } from '@/core/image'
 import { garmentMaterial, type Surroundings } from './material'
 
-/** Refractive index that mirrors as little as coated glass does, a third of what bare glass would. */
+/** Refractive indices of lenses that mirror as little as coated ones do: a third of what bare glass would for reading glasses, half of it for dark ones. */
 const COATED = 1.26
+const TINTED = 1.33
 
 const shared = new WeakMap<Rgba, DataTexture>()
 
@@ -58,8 +59,8 @@ export function partMaterial(part: GarmentPart, around: Surroundings): MeshPhysi
   }
   // clear lenses are not there at all in the light of the photo, dark ones are what the photo shows
   const hidden = mix(float(fabric.opacity), float(isClear(part) ? 0 : 1), photo)
-  // glasses for reading are coated so that others see the eyes behind them
-  if (isClear(part)) material.ior = COATED
+  // others should see the eyes behind glasses for reading, and dark glass instead of a pale mirror
+  material.ior = isClear(part) ? COATED : TINTED
   material.transparent = true
   material.depthWrite = false
   // what shines on glass is as bright as on anything else, however little of the glass itself can be seen

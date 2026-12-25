@@ -134,3 +134,9 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   thick lashes stay a little darker (`src/render/eyes.ts`). Clear lenses no longer throw a shadow on the eyes (`isClear` in `src/wardrobe/glass.ts`), they looked like grey
   film. The usual skin behind the photo has no wrinkles of its own any more (`src/bake/neutral.ts`), young faces looked old from the side. Tests in `tests/bake/even.test.ts`,
   `tests/bake/{shot,layers}.test.ts` and `tests/render/reach.test.ts`. Being looked at in pictures: 404, 402, 058, 183, 174, 125 (`ey_` scans of the lab).
+- Dec 25, 00:50 UTC — Make-up is told from hard sun shadows by the deepest shadows beside the same eye (`src/bake/lids.ts`): 058, 174 and 183 had red patches on their lids,
+  125 keeps the eyeshadow. A dark hairline on one side is no tone of the skin for the other (`cover` in `src/bake/twins.ts`). The corners of an open mouth are dark red
+  and not black (`GLOW` in `src/render/mouthLight.ts`), sunglasses mirror the lamps of the studio less (`TINTED` in `src/wardrobe/glass.ts`), they looked like grey film.
+  **First person that nobody had tuned anything for (102):** face, clothes and pose are right, but the short beard was not found, because only its chin is dense and the
+  lip nearly bare. `beardOnChin` in `src/hair/photoBeard.ts` looks at the darkest quarter of the chin without the light of the photo; measured on 14 people, beards are
+  below 0.37 times the cheeks and colourless, bare chins above 0.45. Test in `tests/hair/beardOnChin.test.ts`. Left at 102: the belt is torn, a pink patch on one cheek.

@@ -2,7 +2,7 @@
 import type { ScanGarment } from '@/avatar/types'
 import { BONE, type Side } from '@/body/skeleton'
 import { gaussianBlur, luminance, type Rgba } from '@/core/image'
-import { lerp } from '@/core/linalg'
+import { lerp, smoothstep } from '@/core/linalg'
 import { normalizeAll } from '@/core/mesh'
 import { cross, dot, sub, type Vec3 } from '@/core/vec'
 import type { FoundGarment } from '@/fit/garments'
@@ -137,8 +137,23 @@ export function bleed(image: Rgba, slots: Record<Id, Slot>): void {
     }
 }
 
-/** Laces, seams and holes stand out a little: small differences in lightness become small differences in height. */
-export function relief(normal: Rgba, left: number, slot: Slot, color: Float32Array, wide: number): void {
+/** How pale the leather is, 0..1. A photo that shows white shoes in the sun has hardly any difference left between a lace and the leather below it. */
+export const paleness = (leather: number[]): number => smoothstep(0.2, 0.45, luminance(leather[0], leather[1], leather[2]))
+
+/** Gives the lines of white shoes back the contrast that the bright end of a photo takes away. Texels of `width` in a row. */
+export function clearLines(color: Float32Array, width: number, height: number, pale: number): void {
+  if (pale <= 0) return
+  const light = new Float32Array(width * height)
+  for (let i = 0; i < light.length; i++) light[i] = Math.log(luminance(color[i * 3], color[i * 3 + 1], color[i * 3 + 2]) + EPS)
+  const calm = gaussianBlur({ width, height, data: light }, 9).data
+  for (let i = 0; i < light.length; i++) {
+    const gain = Math.exp(0.35 * Math.tanh((3 * pale * (light[i] - calm[i])) / 0.35))
+    for (let k = 0; k < 3; k++) color[i * 3 + k] *= gain
+  }
+}
+
+/** Laces, seams and holes stand out a little: small differences in lightness become small differences in height, more so on `pale` leather. */
+export function relief(normal: Rgba, left: number, slot: Slot, color: Float32Array, wide: number, pale = 0): void {
   const [w, h] = [slot.width >> 1, slot.height >> 1]
   const light = new Float32Array(w * h)
   for (let y = 0; y < h; y++)
@@ -150,7 +165,7 @@ export function relief(normal: Rgba, left: number, slot: Slot, color: Float32Arr
   const calm = gaussianBlur({ width: w, height: h, data: light }, 5).data
   const at = (x: number, y: number) => {
     const i = Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))
-    return 0.0005 * Math.tanh(1.2 * (fine[i] - calm[i]))
+    return (0.0005 + 0.0003 * pale) * Math.tanh((1.2 + 2 * pale) * (fine[i] - calm[i]))
   }
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {

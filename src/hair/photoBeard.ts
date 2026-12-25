@@ -6,12 +6,13 @@
 import type { Strands } from '@/avatar/types'
 import { BONE } from '@/body/skeleton'
 import { byteToLinear, linearToLab, percentile } from '@/core/image'
-import { lerp, smoothstep } from '@/core/linalg'
+import { clamp, lerp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import { growBeard } from './beard'
 import { paintBeard } from './beardColor'
 import { Face, type BeardPlace } from './face'
 import { BodyField } from './field'
+import { lightAt } from './photoColor'
 import type { Scene } from './fromPhoto'
 import { headNormals, random } from './scalp'
 import { orderStrands, shorten } from './strands'
@@ -22,6 +23,37 @@ interface Spot {
   rgb: Vec3
   light: number
   red: number
+  own: Look
+}
+
+/** A colour without the light of the photo: its brightness, and how colourful it is for that. */
+export interface Look {
+  light: number
+  vivid: number
+}
+
+const look = (r: number, g: number, b: number): Look => {
+  const light = Math.max(1e-4, 0.2126 * r + 0.7152 * g + 0.0722 * b)
+  const [, a, yellow] = linearToLab(r, g, b)
+  return { light, vivid: (a + yellow) / Math.cbrt(light) }
+}
+
+/**
+ * How certainly there is a beard on a chin, whatever the lip shows: many people let it grow on the chin alone, and hardly on
+ * the lip. The darkest quarter of the chin counts, because the skin below the lip mostly is bare. On beards it was at most
+ * 0.37 times as bright as the cheeks and mostly without colour, on bare chins at least 0.45 times, and in shade skin gets
+ * more colourful, not less.
+ */
+export function beardOnChin(chin: readonly Look[], cheeks: Look): number {
+  if (chin.length < 12) return 0
+  const { light, vivid } = quarter(chin)
+  return smoothstep(-0.42, -0.25, -(light / cheeks.light + 0.25 * clamp(vivid / Math.max(1, cheeks.vivid) - 1, -1, 0.3)))
+}
+
+/** The middle of the darkest quarter. */
+function quarter(list: readonly Look[]): Look {
+  const dark = [...list].sort((a, b) => a.light - b.light).slice(0, Math.ceil(list.length / 4))
+  return { light: percentile(dark.map((c) => c.light), 0.5), vivid: percentile(dark.map((c) => c.vivid), 0.5) }
 }
 
 export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
@@ -33,6 +65,8 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
   const size = view.size
   const reference: Spot[] = []
   const spots: Spot[] = []
+  // hardly any light means hardly any colour, and dividing by it would make one up
+  const weakest = input.light ? 0.3 * 0.282095 * (0.2126 * input.light[0] + 0.7152 * input.light[1] + 0.0722 * input.light[2]) : 1
   for (const vertex of new Set(scalp.triangles)) {
     const [x, y, z] = [input.posed[vertex * 3], input.posed[vertex * 3 + 1], input.posed[vertex * 3 + 2]]
     const u = camera.cx - (camera.focal * x) / z
@@ -45,30 +79,38 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
     const rgb: Vec3 = [0, 0, 0]
     for (let dy = -4; dy <= 4; dy += 2) for (let dx = -4; dx <= 4; dx += 2) for (let c = 0; c < 3; c++) rgb[c] += byteToLinear(view.image.data[(i + dy * size + dx) * 4 + c]) / 25
     const p: Vec3 = [scalp.average[vertex * 3], scalp.average[vertex * 3 + 1], scalp.average[vertex * 3 + 2]]
-    const spot: Spot = { vertex, place: { ...face.beard(p) }, rgb, light: 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2], red: linearToLab(rgb[0], rgb[1], rgb[2])[1] }
+    const lit = input.light ? lightAt(input.light, normals[vertex * 3], normals[vertex * 3 + 1], normals[vertex * 3 + 2]) : [1, 1, 1]
+    const [r, g, b] = rgb.map((v, c) => v / Math.max(weakest, lit[c]))
+    const spot: Spot = { vertex, place: { ...face.beard(p) }, rgb, light: 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2], red: linearToLab(rgb[0], rgb[1], rgb[2])[1], own: look(r, g, b) }
     if (p[1] > marks[2 * 3 + 1] && p[1] < marks[159 * 3 + 1] - 0.012 && p[2] > marks[454 * 3 + 2] + 0.03) reference.push(spot)
     else spots.push(spot)
   }
   if (reference.length < 60) return null
   const middle = (list: number[]) => percentile(list, 0.5)
   const [light, red] = [middle(reference.map((s) => s.light)), middle(reference.map((s) => s.red))]
+  const typical = (list: Look[]): Look => ({ light: middle(list.map((c) => c.light)), vivid: middle(list.map((c) => c.vivid)) })
+  const [cheeks, shown] = [typical(reference.map((s) => s.own)), typical(reference.map((s) => look(...s.rgb)))]
   const looks = (l: number, r: number) => Math.max(smoothstep(-0.36, -0.22, -l / light), smoothstep(5, 9, red - r) * smoothstep(-0.65, -0.5, -l / light))
   const part = (name: keyof BeardPlace) => {
     const list = spots.filter((s) => s.place[name] > 0.7)
     return list.length < 12 ? null : { light: middle(list.map((s) => s.light)), red: middle(list.map((s) => s.red)) }
   }
   const [lip, chin] = [part('moustache'), part('chin')]
-  const onLip = lip ? looks(lip.light, lip.red) : 0
-  const onChin = chin ? looks(chin.light, chin.red) : 0
-  if (onLip < 0.45 && !(onChin > 0.7 && chin && red - chin.red > 7)) return null
+  const [above, below] = (['moustache', 'chin'] as const).map((name) => spots.filter((s) => s.place[name] > 0.7).map((s) => s.own))
+  const sure = beardOnChin(below, cheeks)
+  // where it gets thin, skin shines through: darker than the cheeks and with less colour
+  const thin = (c: Look, bare: Look) => sure * smoothstep(-0.85, -0.6, -c.light / bare.light) * smoothstep(-0.95, -0.7, -c.vivid / Math.max(1, bare.vivid))
+  const onLip = lip ? Math.max(looks(lip.light, lip.red), thin(typical(above), cheeks)) : 0
+  const onChin = Math.max(chin ? looks(chin.light, chin.red) : 0, sure)
+  if (onLip < 0.45 && sure < 0.45 && !(onChin > 0.7 && chin && red - chin.red > 7)) return null
 
-  const dark = Math.min(chin ? chin.light / light : 1, lip ? lip.light / light + 0.1 : 1)
+  const dark = Math.min(chin ? chin.light / light : 1, lip ? lip.light / light + 0.1 : 1, sure > 0.45 ? quarter(below).light / cheeks.light : 1)
   const full = smoothstep(-0.45, -0.2, -dark)
 
   // where the sun shines on a full beard it is only a little darker than the cheeks
   const hairy = (l: number, r: number) => Math.max(looks(l, r), 0.8 * full * smoothstep(-0.68, -0.42, -l / light))
   const seen = new Map<number, number>()
-  for (const s of spots) if (s.place.moustache + s.place.chin + s.place.cheeks + s.place.neck > 0.05) seen.set(s.vertex, hairy(s.light, s.red))
+  for (const s of spots) if (s.place.moustache + s.place.chin + s.place.cheeks + s.place.neck > 0.05) seen.set(s.vertex, Math.max(hairy(s.light, s.red), thin(s.own, cheeks)))
   const cells = [...seen].map(([v, k]) => ({ x: scalp.average[v * 3], y: scalp.average[v * 3 + 1], z: scalp.average[v * 3 + 2], k }))
   const where = (_: Vec3, p: Vec3) => {
     // where the photo shows nothing the beard fades out
@@ -96,7 +138,7 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
   }, seed + 11, where)
   if (!grown) return null
 
-  const bearded = (r: number, g: number, b: number) => hairy(0.2126 * r + 0.7152 * g + 0.0722 * b, linearToLab(r, g, b)[1])
+  const bearded = (r: number, g: number, b: number) => Math.max(hairy(0.2126 * r + 0.7152 * g + 0.0722 * b, linearToLab(r, g, b)[1]), thin(look(r, g, b), shown))
   const beard = full > 0.3 ? cutToOutline(scene, grown, bearded) : grown
   paintBeard(scene, beard, rest, full, (s) => Math.max(...[0, 1, 2].map((k) => seen.get(beard.roots[s * 3 + k]) ?? 0)), random(seed + 3))
   return beard

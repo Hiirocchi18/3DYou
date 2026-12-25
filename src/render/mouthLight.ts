@@ -21,6 +21,8 @@ export const inMouthMap = (u: number, v: number) => v < MOUTH_MAP.top && u > (v 
 const NEAR = 0.0012
 /** The tongue lies this far behind the edges of the teeth. */
 const TONGUE_BACK = 0.009
+/** Lips and cheeks are thin enough to let a trace of light through, so even the corners of a mouth are not black but dark red. */
+const GLOW = 0.015
 /** The corners of the mouth lie beyond the last line over the lips. */
 const CORNER = 0.002
 
@@ -105,7 +107,7 @@ export class MouthOpening {
         down = Math.min(down, rise(y - rows.lower, rows.front - z))
       }
       const aside = throughSlit(lines[last].x + CORNER - x, x - lines[0].x + CORNER, (topAt + bottomAt) / 2 - z)
-      out[i] = (Math.max(0, up + down) / 2) * aside
+      out[i] = Math.max(GLOW, (Math.max(0, up + down) / 2) * aside)
     }
     return out
   }

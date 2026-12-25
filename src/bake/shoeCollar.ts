@@ -97,7 +97,7 @@ export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, 
       const shoe = shareAt(photo, at[0], at[1])
       const height = rest[i * 3 + 1]
       shot.color(at[0], at[1], rgb)
-      const bare = around.skin && telling && (kinds[SKIN] > 0.1 || height > 0.055) ? 1 - likeness(rgb, around.shoe, around.skin) : kinds[SKIN]
+      const bare = around.skin && telling && (kinds[SKIN] > 0.1 || (height > 0.055 && hasHueOf(rgb, around.skin))) ? 1 - likeness(rgb, around.shoe, around.skin) : kinds[SKIN]
       if (height < 0.075) {
         show.all++
         if (kinds[SKIN] > 0.5 && (!telling || bare > 0.4)) show.skin++
@@ -154,6 +154,13 @@ export function readCollar(fit: FeetFit, rig: Rig, matrices: ArrayLike<number>, 
     return { opening: { front: Math.max(0.07, sock.from), side, back: Math.max(usual.back - 0.015, side + 0.004) }, top, hidden, open, sock }
   }
   return { opening: { front, side: Math.min(side, front - 0.01, back - 0.005), back }, top, hidden, open, cuff }
+}
+
+/** How far a colour may be from the hue of skin, as a log, to be skin where the network sees none: a bright sock is further from leather than skin is. */
+const HUE = 0.5
+const hasHueOf = (rgb: number[], skin: number[]): boolean => {
+  const off = rgb.map((v, k) => Math.log((v + EPS) / (skin[k] + EPS)))
+  return Math.hypot(off[0] - off[1], off[2] - off[1]) < HUE
 }
 
 /**

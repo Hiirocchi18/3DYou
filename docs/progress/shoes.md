@@ -98,3 +98,7 @@ pictures from all sides in photo light and studio.
 Known: under closed shoes the skin is pressed as far in as the leather (`shoeFoot.ts`), so a foot without its shoes has a deep
 hollow under the instep and a flat big toe (066 most, 183 less). It could keep its plain shape where the shoe hides it surely, but
 the wrapping of the upper (`makeRoom`), the anchors and the socks read the same skin and would have to use the tights instead.
+
+- Dec 25, 00:50 UTC, saved by the lead for the shoe helper (the usage limit came first): laces and seams of white shoes get back the contrast that the bright end of a photo
+  takes away (`clearLines`, `paleness` in `src/bake/shoeSheet.ts`: 174 and 183 had trainers without laces), dark soles near the ground no longer mirror the sky (125 had
+  grey ones), and a bright sock is no skin (`hasHueOf` in `src/bake/shoeCollar.ts`, 145). The 18 shoe tests pass; not seen in pictures yet.
