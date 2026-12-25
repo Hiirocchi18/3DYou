@@ -34,6 +34,7 @@ of the reading so that it stains nothing (`hideBelt`), and put back as a band of
 `plainLegs`: below the edge of the photo a leg is a straight tube. `hem.ts`: the hem of a shirt is a calm curve, and trouser legs end in a level ring (`levelCuff`). Trousers keep to the hips (`HIPS` in `shape.ts`), so a hand in a pocket pushes out no ledge.
 `ripped.ts`: dark skin in a hole of ripped trousers counts as seen, so the hole stays open. `marks.ts` finds a badge close to the edge of what the photo shows and keeps it out of the tone of the cloth beside it.
 `withoutThings` in `borders.ts`: something dark at the side of pale trousers (a rail) is no part of them.
+`plainWhite` in `whites.ts`: cloth that the photo itself shows as white is not cream in the studio.
 Made-up cloth takes no light from a watch or a road that shows there (`SHADOW` in `asShown.ts`). `dark.ts` compares dark cloth with the blackest other garment, so a dark green skirt stays green. `neck.ts`: no shards on collars. `glowing` in `look.ts`:
 the warm glow of an arm on white cloth is light. In `cuts.ts` a thin stripe beside a hem is not mirrored into the edge any more.
 Still open: the scarf of 402 is painted on the coat and not a loop of its own. The pin of 145 is only half there in studio light. The dark strap with its buckle on the dark shirt of 014 (following the strap as a straight band did not help, because it is not named as a thing of its own); the pocket square of 145 lies so close to the sleeve that it counts as sleeve and is missing in studio light; one strap of

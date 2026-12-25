@@ -40,8 +40,8 @@ export function withoutThings({ roll: { columns: W, rows: H }, known, firm, labe
   if (!drawn) return
   const bright = (i: number) => (own[i * 3] * lit[i * 3] + own[i * 3 + 1] * lit[i * 3 + 1] + own[i * 3 + 2] * lit[i * 3 + 2]) / Math.max(1e-3, drawn[i * 3] + drawn[i * 3 + 1] + drawn[i * 3 + 2])
   const mine = Array.from(known.keys()).filter((i) => known[i] && label[i] === garment)
-  const usual = mine.map(bright).sort((a, b) => a - b)[mine.length >> 1] ?? 0
-  if (usual < PALE) return
+  const [usual, dye] = [bright, (i: number) => own[i * 3 + 1]].map((of) => mine.map(of).sort((a, b) => a - b)[mine.length >> 1] ?? 0)
+  if (dye < PALE) return
   const dark = Uint8Array.from(known, (k, i) => ((k ? label[i] === garment : hint?.[i] === garment + 1) && bright(i) < DEEPEST * usual ? 1 : 0))
   for (const { cells } of piecesOf(dark, new Int8Array(dark.length), W, H).areas) {
     const open = cells.filter((i) => [i - (i % W) + ((i + 1) % W), i - (i % W) + ((i + W - 1) % W)].some((j) => !known[j])).length

@@ -20,6 +20,7 @@ import { openHoles } from './ripped'
 import { drawStripes } from './stripe'
 import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
 import type { Roll, Unrolled } from './unroll'
+import { plainWhite } from './whites'
 
 /** What the photo shows on one roll. */
 export interface Look {
@@ -120,6 +121,7 @@ export function readLook(input: LookInput): Look[] {
     // the plainest of the other dark things tells what black looks like in this photo
     const black = tints.reduce((best, t, n) => (n !== g && t && (!best || Math.hypot(...t) < Math.hypot(...best)) ? t : best), null)
     looks.forEach((look) => soberDark(look, g, black))
+    plainWhite(looks, g)
     if (slot !== 'bottom' || input.unrolled.skirt) return
     looks.forEach((look) => isLeg(look.roll.part) && withoutThings(look, g))
     oneDye(looks, g)

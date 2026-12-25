@@ -32,7 +32,7 @@ describe('something dark at the side of pale trousers', () => {
     const known = Uint8Array.from(cells, (i) => (i % W >= 20 && i % W < 80 ? 1 : 0))
     const spot = (i: number) => i % W >= left && i % W < left + 10 && i >= 20 * W && i < 50 * W
     const three = (of: (i: number) => number) => Float32Array.from(cells.flatMap((i) => [of(i), of(i), of(i)]))
-    withoutThings({ roll: rollOf(LEG_L, W, H), known, firm: known.slice(), label: new Int8Array(W * H).fill(1), hint: new Uint8Array(W * H), own: three(() => 0.8), lit: three((i) => (spot(i) ? light : 1)), drawn: three(() => 1) }, 1)
+    withoutThings({ roll: rollOf(LEG_L, W, H), known, firm: known.slice(), label: new Int8Array(W * H).fill(1), hint: new Uint8Array(W * H), own: three(() => 0.8), lit: three((i) => (spot(i) ? light : 1)), drawn: three(() => 3) }, 1)
     return known[35 * W + left + 5]
   }
   it('is no part of them, a shadow and a pocket in the middle are', () => {
