@@ -97,8 +97,8 @@ export function TapeSlider({ label, value, min, max, step = 0.01, unit, home, fo
       </div>
       {ends && (
         <span className={css.ends} aria-hidden>
-          <span>{ends[0]}</span>
-          <span>{ends[1]}</span>
+          <span>{ends[0].toLowerCase()}</span>
+          <span>{ends[1].toLowerCase()}</span>
         </span>
       )}
       {hint && <span className={css.hint}>{hint}</span>}

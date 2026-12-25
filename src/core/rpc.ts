@@ -15,7 +15,7 @@ type Reply = { id: number; progress: number; label?: string } | { id: number; re
 
 interface Port {
   postMessage(message: unknown, transfer?: Transferable[]): void
-  addEventListener(type: 'message' | 'error' | 'messageerror', listener: (event: MessageEvent) => void): void
+  addEventListener(type: 'message', listener: (event: MessageEvent) => void): void
 }
 
 const moved = new WeakMap<object, Transferable[]>()
@@ -73,8 +73,9 @@ export function connect<T extends Handlers>(port: Port): Client<T> {
     for (const { reject } of open.values()) reject(reason)
     open.clear()
   }
-  port.addEventListener('error', broken)
-  port.addEventListener('messageerror', broken)
+  const source = port as unknown as EventTarget
+  source.addEventListener('error', broken)
+  source.addEventListener('messageerror', broken)
   port.addEventListener('message', (event: MessageEvent<Reply>) => {
     alive = true
     const reply = event.data
