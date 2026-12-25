@@ -159,7 +159,8 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
   if (!grown) return null
 
   const bearded = (r: number, g: number, b: number) => Math.max(hairy(0.2126 * r + 0.7152 * g + 0.0722 * b, linearToLab(r, g, b)[1]), thin(look(r, g, b), shown))
-  const beard = full > 0.3 ? cutToOutline(scene, grown, bearded, (v) => ahead(v) < 0.3 && farther(v)) : grown
+  // on the neck shade and the outline of the chin count as before: hair there is rare
+  const beard = full > 0.3 ? cutToOutline(scene, grown, bearded, (v) => ahead(v) < 0.3 && scalp.average[v * 3 + 1] > marks[152 * 3 + 1] && farther(v)) : grown
   paintBeard(scene, beard, rest, full, (s) => Math.max(...[0, 1, 2].map((k) => seen.get(beard.roots[s * 3 + k]) ?? 0)), random(seed + 3))
   return beard
 }
