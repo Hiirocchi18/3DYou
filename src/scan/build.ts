@@ -120,6 +120,8 @@ export class ScanBuilder {
   /** The clothes in the pose of the photo, in camera space. */
   private worn: { points: Float32Array; triangles: Uint32Array } = { points: new Float32Array(0), triangles: new Uint32Array(0) }
   private garments: ScanGarment[] = []
+  /** The view of the body as the networks see it, before clothes and arms were told apart. */
+  private uncorrected: View | null = null
   private strands: { hair: Strands | null; beard: Strands | null } = { hair: null, beard: null }
   private readonly triangles: Uint32Array
   private readonly reading: Reading
@@ -268,7 +270,8 @@ export class ScanBuilder {
     const { crop, size } = reading.body
     const shoulder = (b.state.rig.joints.upperarm_l[1] + b.state.rig.joints.upperarm_r[1]) / 2
     const worn = readWorn({ view: reading.body, mask: b.mask, camera: viewCamera(b.camera, crop, size), points: b.points, triangles, height: (v) => b.own.rest[v * 3 + 1], bones: model.skinBones, crotch: b.state.rig.joints.thigh_l[1] - 0.07, shoulder })
-    // the later steps read the corrected classes as well
+    // the later steps read the corrected classes as well, except for wrists: to clothes a bracelet is a part of the arm
+    this.uncorrected = reading.body
     reading.body = worn.view
     const { view, mask } = worn
     this.cloth = this.wrap(worn)
@@ -349,7 +352,8 @@ export class ScanBuilder {
     const shoes = shoesOn(this.garments, b.own.rest, rig, b.state.matrices)
     const placement = placeInWorld(rig, world, up, shoes.points.reduce(joined, b.points), shoes.lift)
     const glasses = this.glasses(shot)
-    const wrists = bakeWrists({ model, joints: rig.joints, rest: b.own.rest, points: b.points, triangles: this.triangles, shot, light: light.light })
+    const wristShot = new Shot(detail, b.camera, { ...reading, body: this.uncorrected ?? reading.body }, b.points, [])
+    const wrists = bakeWrists({ model, joints: rig.joints, rest: b.own.rest, points: b.points, triangles: this.triangles, shot: wristShot, light: light.light })
     const hat = this.hat && this.hatShape && garmentOfHat(this.hatPlace(this.hat), this.hatShape, { shot, detail, light: light.light, model })
     // what sits on the head but cannot be copied comes from the wardrobe
     const spare = this.hat && !hat && spareHat(this.hatPlace(this.hat), this.hatShape?.kind ?? null, !!reading.face, { shot, detail, light: light.light })
