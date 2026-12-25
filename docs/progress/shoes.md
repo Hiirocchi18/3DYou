@@ -192,4 +192,7 @@ now runs through the middle of the flesh (`middleLine`).
 - `build/shoes/kv.sh keys` = kept input from the newest feet (`rf_`), then pictures `sh_<key>.png`; `renew.sh` first.
 - **Socks of many colours** (`asideOf` in `shoeSock.ts`): copies of a brick pattern go sideways from row to row, so they make no columns (145); checks stay in line.
 - Glove tests: dark skin with black gloves, unsure dark hands, the sheets of `gloveShape.ts` and a baked pair.
-- In the middle: the rule for high heels in `feet.ts` gives 207 (flat black boots, walking) a heel. Ground below the arch is being measured (`build/shoes/area.sh`).
+- **High heels** (`near`, `walks`, `HIGH` in `feet.ts`): a heel may win with a slightly worse outline when its cost is close, because its block is a small part of the
+  outline. Not when a flat shoe explains the outline and its lifted heel leaves the ground free: people who walk in flat black boots (207) got block heels.
+  Checked: 601 602 604 get heels; 017 066 174 183 207 stay flat. `build/shoes/area.sh` prints the ground below the arch.
+- **Stacked bracelets** repeat their beads on the hidden side (`wristPaint.ts`): 145 beads, 141 turquoise bands. A band low on the hand still sinks into the ball of the thumb (141 left).
