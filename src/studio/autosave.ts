@@ -2,7 +2,9 @@
 import { create } from 'zustand'
 import type { StoreApi } from 'zustand'
 import type { AvatarState } from '@/avatar/store'
+import type { Project } from '@/project'
 import { newId } from './documents'
+import { hairToKeep } from './hairMesh'
 import { services } from './services'
 import type { StudioSession } from './session'
 import { useSettings } from './settings'
@@ -52,6 +54,8 @@ export class Saver {
   private timer: ReturnType<typeof setTimeout> | undefined
   private running: Promise<boolean> | null = null
   private picture: { id: string; next: number; slow: boolean; blob: Blob | null } | null = null
+  private drawing: Promise<void> | null = null
+  private gone = false
   private readonly stop: (() => void)[] = []
 
   constructor(
@@ -83,41 +87,76 @@ export class Saver {
     if (useSettings.getState().autosave) this.timer = setTimeout(() => void this.save(), QUIET)
   }
 
-  /** The open avatar as a project, with a small picture of it. */
-  async project(fresh = false) {
-    const { id, spec, scan, hair } = this.store.getState()
+  /** Makes a new picture for the list of projects when it is time for one. True when there is one that is not saved yet. */
+  private async draw(fresh: boolean): Promise<boolean> {
+    const { id } = this.store.getState()
     const old = this.picture
     const session = this.session()
-    if (session && (old?.id !== id || (fresh && !old.slow) || Date.now() > old.next)) {
-      const from = Date.now()
-      const blob = await session.still({ width: 240, height: 320, exposures: old?.slow || session.stage.quality === 'low' ? 1 : 6 }).catch(() => old?.blob ?? null)
-      const now = Date.now()
-      this.picture = { id, next: now + Math.max(PICTURE_EVERY, (now - from) * PICTURE_REST), slow: now - from > SLOW, blob }
-    }
-    return { id, spec, scan, hair: { ...hair }, thumbnail: this.picture?.id === id ? this.picture.blob : null }
+    if (!session || (old?.id === id && !(fresh && !old.slow) && Date.now() <= old.next)) return false
+    const from = Date.now()
+    const blob = await session.still({ width: 240, height: 320, exposures: old?.slow || session.stage.quality === 'low' ? 1 : 6 }).catch(() => (old?.id === id ? old.blob : null))
+    // another avatar came on the stage meanwhile, and may be the one in the picture
+    if (this.store.getState().id !== id) return false
+    const now = Date.now()
+    this.picture = { id, next: now + Math.max(PICTURE_EVERY, (now - from) * PICTURE_REST), slow: now - from > SLOW, blob }
+    return blob !== null
   }
 
-  /** True when the newest version is in this browser. */
+  private snapshot(): Project {
+    const { id, spec, home, scan, hair } = this.store.getState()
+    return { id, spec, home, scan, hair: hairToKeep(hair, spec.hair.style), thumbnail: this.picture?.id === id ? this.picture.blob : null }
+  }
+
+  /** The open avatar as a project, with a small picture of it. */
+  async project(fresh = false): Promise<Project> {
+    await this.draw(fresh)
+    return this.snapshot()
+  }
+
+  /**
+   * True when the newest version is in this browser. The picture for the list follows by itself: it can take a minute
+   * without a graphics card, and an avatar that took many minutes must be safe before that.
+   */
   async save(fresh = false): Promise<boolean> {
     clearTimeout(this.timer)
     // two writes at the same time could end in the wrong order
     if (this.running) await this.running
-    this.running = this.write(fresh)
+    this.running = this.write()
+    let done: boolean
     try {
-      return await this.running
+      done = await this.running
+    } finally {
+      this.running = null
+    }
+    if (done) {
+      this.drawing ??= this.illustrate(fresh).finally(() => (this.drawing = null))
+      // somebody who asked for it may leave right after, unless that would take long
+      if (fresh && !this.picture?.slow) await this.drawing
+    }
+    return done
+  }
+
+  /** Adds a new picture to what was just saved. When there are newer changes, their saving takes it along. */
+  private async illustrate(fresh: boolean): Promise<void> {
+    if (!(await this.draw(fresh))) return
+    if (this.running) await this.running
+    if (this.gone || useSaving.getState().save.state !== 'saved') return
+    this.running = this.write(true)
+    try {
+      await this.running
     } finally {
       this.running = null
     }
   }
 
-  private async write(fresh: boolean): Promise<boolean> {
-    useSaving.setState({ save: { state: 'saving' } })
+  private async write(quiet = false): Promise<boolean> {
+    if (!quiet) useSaving.setState({ save: { state: 'saving' } })
     try {
       const { saveLocal, lastSaved } = await services.project()
       const { id } = this.store.getState()
       if (opened?.id === id && ((await lastSaved(id)) ?? 0) > opened.at) this.part()
       const { spec } = this.store.getState()
-      const { saved } = await saveLocal(await this.project(fresh))
+      const { saved } = await saveLocal(this.snapshot())
       opened = { id: this.store.getState().id, at: saved }
       useSaving.setState({ save: this.store.getState().spec === spec ? { state: 'saved', at: saved } : { state: 'dirty' } })
       return true
@@ -137,6 +176,7 @@ export class Saver {
   }
 
   dispose(): void {
+    this.gone = true
     clearTimeout(this.timer)
     for (const stop of this.stop) stop()
   }

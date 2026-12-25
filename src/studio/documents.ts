@@ -82,7 +82,8 @@ export async function openScan(scan: Scan): Promise<void> {
   load({ spec, home: spec, scan })
 }
 
-export async function openProject({ id, spec, scan, hair }: Project): Promise<void> {
-  const home = scan ? (await services.scan()).specFromScan(scan) : blankAvatar()
+export async function openProject({ id, spec, home: kept, scan, hair }: Project): Promise<void> {
+  // older projects do not know where they began, so they begin where they are
+  const home = scan ? calm((await services.scan()).specFromScan(scan)) : (kept ?? spec)
   load({ id, spec, home, scan, hair })
 }

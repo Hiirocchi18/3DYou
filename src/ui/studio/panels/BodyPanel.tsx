@@ -7,6 +7,7 @@ import { changeSettings, useSettings } from '@/studio/settings'
 import { useStudio } from '@/studio/state'
 import { feetAndInches, heightText, lengthText, readHeight } from '@/ui/format'
 import { Chips, Notice, Section, Segmented, TapeSlider } from '@/ui/kit'
+import { barefoot } from '../garments'
 import { useSession } from '../session'
 import { fromPercent, PanelHead, percent } from './common'
 import css from './panels.module.css'
@@ -41,7 +42,7 @@ export function BodyPanel() {
   const hasPhoto = useAvatar((s) => s.scan !== null)
   return (
     <>
-      <PanelHead title="Body" sections={['body', 'likeness']} stretch={78 + weight * 68} />
+      <PanelHead title="Body" sections={['likeness']} shape="body" stretch={78 + weight * 68} />
       <Remarks />
       <Tapes />
       <Section title="Shape">
@@ -196,7 +197,8 @@ let dismissed = ''
 function Remarks() {
   const scan = useAvatar((s) => s.scan)
   const [, refresh] = useState(0)
-  if (!scan?.notes.length || dismissed === scan.id) return null
+  const missing = useAvatar((s) => s.scan !== null && barefoot(s.home.outfit, s.scan))
+  if (!scan || !(scan.notes.length || missing) || dismissed === scan.id) return null
   return (
     <div className={css.remarkBox}>
     <Notice
@@ -217,6 +219,7 @@ function Remarks() {
         {scan.notes.map((note) => (
           <li key={note}>{REMARKS[note]}</li>
         ))}
+        {missing && <li>No shoes could be taken from the photo, so the avatar is barefoot. You find some under Outfit.</li>}
       </ul>
     </Notice>
     </div>

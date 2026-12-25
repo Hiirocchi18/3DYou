@@ -13,7 +13,7 @@ import type { FittedGarment, GarmentPart, Performance, Scan } from '@/avatar/typ
 import { averageShape, type BodyModel, type BodyShape, type Expression } from '@/body/BodyModel'
 import { BONE_COUNT, SIDES, type Pose, type Side } from '@/body/skeleton'
 import type { FaceUnit } from '@/body/sliders'
-import type { Vec3 } from '@/core/vec'
+import { add, type Vec3 } from '@/core/vec'
 import { BAREFOOT, stanceOf, standIn } from '@/fit/shoeStance'
 import type { HairView } from '@/hair'
 import { copyPose, newPose } from '@/motion/fk'
@@ -23,6 +23,7 @@ import { adjustToPose, changesBetween, sameCut, type Shown } from './changes'
 import { farEnough, fitPerson, photographerView, portraitView, shownPart, type Fit } from './framing'
 import { photoPart, type PhotoPart, type PhotoSquare } from './photoParts'
 import type { Engine } from './engine'
+import { standUp } from './standing'
 import { measureBody } from '@/body/measure'
 import type { Part, StudioState } from './state'
 
@@ -30,6 +31,8 @@ import type { Part, StudioState } from './state'
 const REST = 260
 /** Nothing is worth keeping the curtain closed longer than this, in milliseconds. */
 const PATIENCE = 25_000
+
+const NOWHERE: Vec3 = [0, 0, 0]
 
 type Cloth = ReturnType<Engine['cloth']>
 
@@ -39,6 +42,16 @@ export interface SessionOptions {
   engine: Engine
   /** Aborted when the page no longer wants this session. */
   signal?: AbortSignal
+}
+
+/** Waits for something that is good to have. A worker that never answers must not keep the curtain closed. */
+async function inTime(work: Promise<unknown>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([work, new Promise((resolve) => (timer = setTimeout(resolve, PATIENCE)))])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 const isAbort = (error: unknown) => error instanceof DOMException && error.name === 'AbortError'
@@ -65,6 +78,8 @@ export class StudioSession {
   private lift = 0
   /** How high heels are. Clips are made for flat feet. */
   stance = BAREFOOT
+  /** How far the chest is from where the photo has it, because the legs below it were a guess. */
+  private raised: Vec3 = NOWHERE
   /** How the photo is framed while comparing, and what for. */
   private framed: { key: string; fit: Fit } | null = null
 
@@ -140,15 +155,13 @@ export class StudioSession {
   private async settled(): Promise<void> {
     const parts = this.first ?? []
     this.first = null
-    let timer: ReturnType<typeof setTimeout> | undefined
-    await Promise.race([Promise.allSettled(parts), new Promise((resolve) => (timer = setTimeout(resolve, PATIENCE)))])
-    clearTimeout(timer)
+    await inTime(Promise.allSettled(parts))
     this.options.signal?.throwIfAborted()
     if (this.disposed) return
     this.performer.finish()
     this.frame(0)
     this.welcome(false)
-    await this.view.shaded()
+    await inTime(this.view.shaded())
   }
 
   // --- following the document ---
@@ -270,7 +283,11 @@ export class StudioSession {
     this.track('motion', () => {
       if (motion.clip === 'pose') return this.performer.hold(adjustToPose(motion.adjust), atOnce ? 0 : 0.35)
       if (motion.clip === 'photo') {
-        if (scan && scan.pose.q.length === BONE_COUNT) return this.performer.hold(scan.pose, atOnce ? 0 : 0.45)
+        if (scan && scan.pose.q.length === BONE_COUNT) {
+          const standing = standUp(this.view.rig, scan.pose, scan.camera)
+          this.raised = standing?.shift ?? NOWHERE
+          return this.performer.hold(standing?.pose ?? scan.pose, atOnce ? 0 : 0.45)
+        }
         return this.performer.play('pose-relaxed', { fade: atOnce ? 0 : 0.45 })
       }
       return this.performer.play(motion.clip, { speed: motion.speed, fade: atOnce ? 0 : 0.45 })
@@ -495,10 +512,11 @@ export class StudioSession {
     this.showFrom(portraitView(camera, marks), animate)
   }
 
-  /** The camera of the photo while the avatar stands as in the photo. */
+  /** The camera of the photo while the avatar stands as in the photo. It goes along when unseen legs are stood upright. */
   private photographer(): Scan['camera'] | null {
     const { scan, spec } = this.options.store.getState()
-    return scan && spec.motion.clip === 'photo' ? this.view.photoCamera : null
+    const camera = scan && spec.motion.clip === 'photo' ? this.view.photoCamera : null
+    return camera && { ...camera, position: add(camera.position, this.raised) }
   }
 
   private showFrom(camera: Scan['camera'], animate: boolean): void {

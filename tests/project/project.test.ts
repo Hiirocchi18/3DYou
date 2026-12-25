@@ -1,6 +1,6 @@
 import { strToU8, unzipSync, zipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
-import { newAvatar } from '@/avatar/spec'
+import { newAvatar, wear } from '@/avatar/spec'
 import { parsePack, writePack, type PackArray } from '@/core/pack'
 import { specFromScan } from '@/scan'
 import { packProject, packScan, packStrands, ProjectError, readProject, unpackScan, unpackStrands, type Project } from '@/project'
@@ -103,6 +103,9 @@ describe('project files', () => {
   })
   it('work without a scan', async () => {
     const back = await readProject(await packProject({ ...project(), scan: null, hair: {} }))
+    expect(back.home).toBeNull()
+    const home = { ...changedSpec(), outfit: [wear('hoodie')] }
+    expect((await readProject(await packProject({ ...project(), scan: null, hair: {}, home }))).home).toEqual(home)
     expect([back.scan, back.spec.scan]).toEqual([null, null])
   })
   it('are told apart from other files', async () => {

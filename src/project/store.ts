@@ -5,7 +5,7 @@
 import type { Strands } from '@/avatar/types'
 import { fields, isName, readSpec, text } from './check'
 import { damaged, ProjectError } from './errors'
-import { hairBytes, hairFrom, ownHair, scanBytes, scanFrom, thumbnailFrom, type Project } from './file'
+import { hairBytes, hairFrom, homeFrom, ownHair, scanBytes, scanFrom, thumbnailFrom, type Project } from './file'
 
 export interface ProjectInfo {
   id: string
@@ -23,6 +23,8 @@ interface Row {
   bytes: number
   thumbnail: Uint8Array<ArrayBuffer> | null
   scan: string | null
+  /** Missing in projects that were saved before it was kept. */
+  home?: unknown
   /** Style id and name of the part. */
   hair: [style: string, part: string][]
 }
@@ -147,7 +149,7 @@ export async function saveLocal(project: Project): Promise<ProjectInfo> {
   const thumbnail = project.thumbnail && new Uint8Array(await project.thumbnail.arrayBuffer())
   let bytes = JSON.stringify(spec).length + (thumbnail?.length ?? 0)
   for (const part of parts.values()) bytes += part.length
-  const row: Row = { id: project.id, name: text(spec.name, 120, '').trim() || 'My avatar', saved: Date.now(), bytes, thumbnail, scan, hair }
+  const row: Row = { id: project.id, name: text(spec.name, 120, '').trim() || 'My avatar', saved: Date.now(), bytes, thumbnail, scan, hair, ...(project.home && !project.scan && { home: structuredClone(project.home) }) }
   await transact('readwrite', async (store) => {
     for (const [key, part] of parts) if ((await done(store('parts').getKey(key))) === undefined) await done(store('parts').put(part, key))
     await done(store('documents').put(spec, project.id))
@@ -186,7 +188,7 @@ export async function openLocal(id: string): Promise<Project> {
   if (scan === undefined) throw damaged('The scan is missing')
   const own: Record<string, Strands> = {}
   for (const [style, bytes] of hair) if (bytes && isName(style)) own[style] = await hairFrom(bytes)
-  return { id, spec: readSpec(fields(spec)), scan: scan && (await scanFrom(scan)), hair: own, thumbnail: thumbnailFrom(row.thumbnail) }
+  return { id, spec: readSpec(fields(spec)), home: homeFrom(row.home), scan: scan && (await scanFrom(scan)), hair: own, thumbnail: thumbnailFrom(row.thumbnail) }
 }
 
 /** Removes the project and everything only it used. */

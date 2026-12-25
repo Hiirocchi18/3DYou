@@ -35,3 +35,6 @@ export function moveLayer(outfit: readonly OutfitItem[], garment: string, by: 1 
   ;[next[at], next[to]] = [next[to], next[at]]
   return next
 }
+
+/** Whether an outfit leaves the feet bare. Nobody notices that by themselves until they look down. */
+export const barefoot = (outfit: readonly OutfitItem[], scan: Scan | null): boolean => !outfit.some((item) => garmentSlot(item.garment, scan) === 'shoes')

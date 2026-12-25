@@ -3,7 +3,7 @@ import { wear } from '@/avatar/spec'
 import { WARDROBE } from '@/wardrobe'
 import { EXAMPLES } from '@/studio/documents'
 import { HAIR_STYLES } from '@/hair'
-import { garmentInfo, moveLayer, putOn, takeOff } from '@/ui/studio/garments'
+import { barefoot, garmentInfo, moveLayer, putOn, takeOff } from '@/ui/studio/garments'
 
 const ids = (outfit: { garment: string }[]) => outfit.map((i) => i.garment)
 const start = [wear('crew-socks'), wear('classic-tee'), wear('straight-jeans'), wear('leather-sneakers')]
@@ -38,4 +38,9 @@ it('offers examples that can be worn', () => {
     for (const { garment } of spec.outfit) expect(garmentInfo(garment), garment).toBeDefined()
     expect(HAIR_STYLES.map((s) => s.id)).toContain(spec.hair.style)
   }
+})
+
+it('tells when nothing is on the feet', () => {
+  expect(barefoot(start, null)).toBe(false)
+  expect(barefoot(takeOff(start, 'leather-sneakers'), null)).toBe(true)
 })

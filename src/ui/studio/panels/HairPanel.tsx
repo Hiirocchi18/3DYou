@@ -4,7 +4,7 @@ import { patch, useAvatar } from '@/avatar/store'
 import type { Hex } from '@/avatar/spec'
 import { assetUrl } from '@/core/load'
 import { HAIR_KINDS, HAIR_STYLES, type HairKind, type HairStyleInfo } from '@/hair'
-import { convertHairMesh } from '@/studio/hairMesh'
+import { convertHairMesh, hairToKeep, useRemovedHair } from '@/studio/hairMesh'
 import { useStudio } from '@/studio/state'
 import { HAIR_COLOURS } from '@/ui/colours'
 import { Button, Cards, Chips, Disclosure, Section, Swatches, TapeProgress, Toggle, type CardItem } from '@/ui/kit'
@@ -33,13 +33,14 @@ function Lock({ thumbnail, color }: { thumbnail: string; color: string }) {
 export function HairPanel() {
   const hair = useAvatar((s) => s.spec.hair)
   const scan = useAvatar((s) => s.scan)
-  const own = useAvatar((s) => s.hair)
+  const strands = useAvatar((s) => s.hair)
+  const removed = useRemovedHair((s) => s.ids)
   const [filter, setFilter] = useState(lastFilter)
   const styles = HAIR_STYLES.filter((s) => s.kind === 'hair' && (filter === 'all' || s.length === filter))
   const bald = hair.style === 'none'
   const items: CardItem<string>[] = [
     ...(scan?.hair ? [{ value: 'photo', label: 'From your photo', picture: <PhotoPiece part="hair" /> }] : []),
-    ...Object.keys(own).map((id) => ({ value: id, label: 'From your mesh', picture: <span className={css.photoCard}>Your mesh</span> })),
+    ...Object.keys(hairToKeep(strands, hair.style, removed)).map((id) => ({ value: id, label: 'From your mesh', picture: <span className={css.photoCard}>Your mesh</span> })),
     { value: 'none', label: 'No hair', picture: <span className={css.noneCard} /> },
     ...styles.map(card),
   ]
@@ -128,7 +129,8 @@ function MeshHair() {
   const running = useRef<AbortController | null>(null)
   const [share, setShare] = useState<number | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
-  const own = useAvatar((s) => Object.keys(s.hair).length)
+  const removed = useRemovedHair((s) => s.ids)
+  const own = useAvatar((s) => Object.keys(hairToKeep(s.hair, s.spec.hair.style, removed)).length)
 
   const convert = async (file: File) => {
     if (!session) return
@@ -170,7 +172,7 @@ function MeshHair() {
         <Button kind="quiet" icon={Trash2} onClick={() => {
           const { hair, spec, home } = useAvatar.getState()
           if (hair[spec.hair.style]) patch('hair', { style: home.hair.style.startsWith('mesh:') ? 'none' : home.hair.style })
-          useAvatar.setState({ hair: {} })
+          useRemovedHair.setState({ ids: new Set(Object.keys(hair)) })
         }}>
           Remove hair from meshes
         </Button>

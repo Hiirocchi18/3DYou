@@ -9,7 +9,7 @@ import type { StudioSession } from '@/studio/session'
 import { useStudio } from '@/studio/state'
 
 /** Stands in for the database that all tabs share. */
-const kept = new Map<string, { at: number; name: string }>()
+const kept = new Map<string, { at: number; name: string; picture?: boolean }>()
 let clock = 1000
 const project = services.project
 const spec = newAvatar()
@@ -21,7 +21,7 @@ beforeEach(() => {
   const fake = {
     lastSaved: async (id: string) => kept.get(id)?.at ?? null,
     saveLocal: async (p: Project) => {
-      kept.set(p.id, { at: ++clock, name: p.spec.name })
+      kept.set(p.id, { at: ++clock, name: p.spec.name, picture: p.thumbnail !== null })
       return { saved: clock }
     },
   }
@@ -46,6 +46,21 @@ describe('saving by itself', () => {
     await vi.advanceTimersByTimeAsync(3000)
     expect([...kept.keys()]).toEqual(['a'])
     expect(useSaving.getState().save.state).toBe('saved')
+    saver.dispose()
+  })
+
+  it('is done before the picture for the list, which can take a minute', async () => {
+    const still = vi.fn(() => new Promise((resolve) => setTimeout(() => resolve(new Blob(['picture'])), 60_000)))
+    const { saver } = open('slow', {} as Scan, { still, stage: { quality: 'low' } } as unknown as StudioSession)
+    saver.first()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(kept.has('slow')).toBe(true)
+    expect(useSaving.getState().save.state).toBe('saved')
+    expect(kept.get('slow')?.picture).toBe(false)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(kept.get('slow')?.picture).toBe(true)
+    expect(useSaving.getState().save.state).toBe('saved')
+    expect(still).toHaveBeenCalledTimes(1)
     saver.dispose()
   })
 

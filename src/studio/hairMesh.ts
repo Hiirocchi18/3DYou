@@ -1,4 +1,5 @@
 /** Hands a person's own hair mesh to Mesh2Hair and returns strands on the body the project started with. */
+import { create } from 'zustand'
 import { useAvatar } from '@/avatar/store'
 import type { Strands } from '@/avatar/types'
 import { averageShape, type BodyModel } from '@/body/BodyModel'
@@ -19,3 +20,10 @@ export async function convertHairMesh(file: File, model: BodyModel, options: Con
   options.signal.throwIfAborted()
   return strands
 }
+
+/** Hair from meshes that somebody removed. The strands stay in memory, so that undo can bring them back. */
+export const useRemovedHair = create<{ ids: ReadonlySet<string> }>()(() => ({ ids: new Set() }))
+
+/** The hair from meshes that still counts: what was not removed, and what undo put back on the head. */
+export const hairToKeep = (hair: Readonly<Record<string, Strands>>, style: string, removed = useRemovedHair.getState().ids): Record<string, Strands> =>
+  Object.fromEntries(Object.entries(hair).filter(([id]) => !removed.has(id) || id === style))

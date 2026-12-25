@@ -35,7 +35,7 @@ export function FacePanel() {
   const current = EXPRESSIONS.find((e) => matches(e.units, expression))?.id
   return (
     <>
-      <PanelHead title="Face" sections={['face']} />
+      <PanelHead title="Face" sections={['face']} shape="face" />
       <Section title="Expression">
         <div className={css.words} role="group" aria-label="Expression">
           {EXPRESSIONS.map((e) => (

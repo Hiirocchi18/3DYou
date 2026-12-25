@@ -276,6 +276,11 @@
   background: var(--paper-3);
 }
 
+.faceDrop[data-over],
+.frame[data-over] {
+  box-shadow: 0 0 0 1px var(--ink), 0 0 0 5px var(--tape), 0 0 0 6px var(--ink);
+}
+
 .faceDrop img {
   width: 100%;
   height: 100%;

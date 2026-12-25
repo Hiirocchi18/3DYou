@@ -35,6 +35,9 @@ const neighbour = (outfit: OutfitItem[], item: OutfitItem, scan: Scan | null, by
   return other !== undefined && garmentSlot(other.garment, scan) === garmentSlot(item.garment, scan)
 }
 
+/** Pieces from a photo that no fabric can be chosen for: frames, watches, leather. */
+const NOT_CLOTH: ReadonlySet<GarmentSlot> = new Set(['glasses', 'accessory', 'shoes', 'socks'])
+
 /** Cloth a pattern is printed on when the garment keeps its own. */
 const GROUND: Partial<Record<GarmentSlot, string>> = { top: 'jersey', bottom: 'twill', dress: 'poplin', outer: 'wool' }
 
@@ -154,7 +157,9 @@ function Tag({ item, scan, inner, outer }: { item: OutfitItem; scan: Scan | null
   const { garment, colors, ease } = item
   const info = garmentInfo(garment)
   const home = useAvatar((s) => s.home.outfit.find((i) => i.garment === garment))
-  const canEase = info ? info.ease : !['shoes', 'socks'].includes(garmentSlot(garment, scan))
+  const slot = garmentSlot(garment, scan)
+  const cloth = info ? Boolean(info.fabrics) : !NOT_CLOTH.has(slot)
+  const canEase = info ? info.ease : !['shoes', 'socks'].includes(slot)
   return (
     <SwingTag className={css.garmentTag}>
       <div className={css.tagBody}>
@@ -168,12 +173,12 @@ function Tag({ item, scan, inner, outer }: { item: OutfitItem; scan: Scan | null
           ))
         ) : (
           <>
-            <p className={css.note}>Cut from your photo, with its own colour and print.</p>
+            <p className={css.note}>{cloth ? 'Cut from your photo, with its own colour and print.' : 'Taken from your photo, with its own shape and colour.'}</p>
             <Toggle label="Tint it" checked={colors.main !== undefined} onChange={(on) => adjust('dye', garment, () => ({ colors: on ? { main: '#2f5d8a' as Hex } : ({} as OutfitItem['colors']) }))} />
             {colors.main && <Swatches label="Colour" quietLabel value={colors.main} colours={named(['#f2efe9', '#1d1e21', '#8b8f96', '#2f5d8a', '#b3322b', '#d29a3c', '#4d5a3f', '#c98a93'])} onChange={(hex, done) => adjust('colour main', garment, () => ({ colors: { main: hex as Hex } }), done)} />}
           </>
         )}
-        {(info?.fabrics ?? canEase) && <Cloth item={item} slot={garmentSlot(garment, scan)} />}
+        {cloth && <Cloth item={item} slot={slot} />}
         {canEase && <TapeSlider label="Fit" value={ease} home={home?.ease ?? 0} min={-1} max={1} ends={['tighter', 'looser']} format={percent} parse={fromPercent} onChange={(v, done) => adjust('ease', garment, () => ({ ease: v }), done)} />}
         {info?.adjustments.map((a) => (
           <TapeSlider

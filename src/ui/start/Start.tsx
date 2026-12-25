@@ -1,5 +1,5 @@
 import { FolderOpen, ImageUp, Sparkles, UserRound } from 'lucide-react'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useDrops } from '@/ui/drop'
 import { Button, Notice, SwingTag } from '@/ui/kit'
 import { Curtain } from './Curtain'
 import { useCanDraw } from './graphics'
@@ -7,33 +7,12 @@ import { StandingFigure } from './StandingFigure'
 import css from './Start.module.css'
 
 export function Start({ onPhoto, onBlank, onExample, onProject, onCredits }: { onPhoto: (file: File) => void; onBlank: () => void; onExample: () => void; onProject: () => void; onCredits: () => void }) {
-  const [over, setOver] = useState(false)
   const drawable = useCanDraw()
   const take = (files: FileList | null) => {
     const file = files?.[0]
     if (file) onPhoto(file)
   }
-  // a photo that misses the frame still counts; without this the browser would leave the page and show the file
-  const dropped = useEffectEvent((e: DragEvent) => {
-    e.preventDefault()
-    setOver(false)
-    take(e.dataTransfer?.files ?? null)
-  })
-  useEffect(() => {
-    const drag = (e: DragEvent) => {
-      if (!e.dataTransfer?.types.includes('Files')) return
-      e.preventDefault()
-      setOver(e.type === 'dragover')
-    }
-    window.addEventListener('dragover', drag)
-    window.addEventListener('dragleave', drag)
-    window.addEventListener('drop', dropped)
-    return () => {
-      window.removeEventListener('dragover', drag)
-      window.removeEventListener('dragleave', drag)
-      window.removeEventListener('drop', dropped)
-    }
-  }, [])
+  const over = useDrops(onPhoto) !== null
   return (
     <div className={css.start}>
       <div className={css.booth}>

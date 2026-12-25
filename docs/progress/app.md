@@ -4,6 +4,20 @@ Start page, measuring, studio, dialogs, saving, export, and the build.
 
 ## Works now
 
+Repaired after the walk of a tester on Dec 25 (round eight):
+
+- Legs that the photo does not show stand upright on the floor (`src/studio/standing.ts`): chest, head and arms stay as in the photo, the hips
+  come upright, the feet lie flat below. Only when neither knee is inside the photo. Comparing still shows the pose of the scan unchanged, and
+  the camera of the photo goes along with the chest (`session.raised`).
+- A note in Body tells when no shoes came out of the photo (`barefoot` in `src/ui/studio/garments.ts`).
+- Files can be dropped anywhere (`src/ui/drop.ts`): on the questions page a face lands in the close-up, a file on the picture is another photo;
+  a .3dyou file opens on the start page and in the studio.
+- A project without a photo keeps what "Undo all changes here" leads back to (`Project.home`). Older projects begin where they were opened.
+- Body and Face each take back only the sliders on their own tab (`src/studio/features.ts`).
+- An avatar is written first and its small picture is added afterwards (`Saver.illustrate`).
+- Hair from meshes that was removed comes back with undo (`useRemovedHair`). Fabric is offered for cloth only, not for glasses, watches or shoes.
+- The curtain opens after 25 s at the latest even when the worker for the shade never answers.
+
 - The build has no file above 21 MB. The runtime for graphics processors (29 MB) is served in two halves and put
   together by a small module that `vite.config.ts` writes. The library's own files stay as they are. Checked in the
   browser with helper threads.

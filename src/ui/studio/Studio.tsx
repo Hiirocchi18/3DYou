@@ -12,6 +12,7 @@ import type { Shot } from '@/render'
 import { Button, Notice } from '@/ui/kit'
 import { Credits } from '@/ui/dialogs/Credits'
 import { Projects } from '@/ui/dialogs/Projects'
+import { isProjectFile, useDrops } from '@/ui/drop'
 import { useLeaveWarning } from '@/ui/leave'
 import { ExportDialog } from './dialogs/ExportDialog'
 import { FilmDialog } from './dialogs/FilmDialog'
@@ -125,10 +126,21 @@ export default function Studio({ onLeave }: { onLeave: () => void }) {
     choose(TABS[to], true)
   }
 
+  // a file dropped here must not make the browser leave the page
+  const [projectFile, setProjectFile] = useState<File | null>(null)
+  useDrops((file) => {
+    if (!isProjectFile(file)) return useStudio.getState().say('To use another photo, choose “Start over” in the menu first.')
+    setProjectFile(file)
+    setDialog('projects')
+  })
+
   useShortcuts({ session, onTab: choose, onDialog: setDialog, blocked: dialog !== null })
 
   const Panel = TAB[tab].panel
-  const close = () => setDialog(null)
+  const close = () => {
+    setDialog(null)
+    setProjectFile(null)
+  }
 
   return (
     <SessionContext value={session}>
@@ -160,13 +172,14 @@ export default function Studio({ onLeave }: { onLeave: () => void }) {
       <SaveDialog open={dialog === 'save'} onClose={close} saver={saver} onProjects={() => setDialog('projects')} />
       <Projects
         open={dialog === 'projects'}
+        file={projectFile}
         onClose={close}
         current={useAvatar.getState().id}
         before={<Unsaved saver={saver} />}
         onOpen={async (project) => {
           await keepBefore(saver, fromPhoto)
           await openProject(project)
-          setDialog(null)
+          close()
           session?.welcome(false)
         }}
       />

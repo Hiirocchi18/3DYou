@@ -1,6 +1,6 @@
 /** Projects kept in this browser, and opening one from a file. */
 import { FolderOpen, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import type { Project, ProjectInfo } from '@/project'
 import { deletedFromBrowser, openedFromBrowser } from '@/studio/autosave'
 import { services } from '@/studio/services'
@@ -27,7 +27,7 @@ export function Projects(props: Parameters<typeof ProjectList>[0]) {
   return props.open ? <ProjectList {...props} /> : null
 }
 
-function ProjectList({ open, onClose, onOpen, current, before }: { open: boolean; onClose: () => void; onOpen: (project: Project) => Promise<void>; current?: string; before?: ReactNode }) {
+function ProjectList({ open, onClose, onOpen, current, before, file }: { /** A project file that was dropped on the page, opened at once. */ file?: File | null; open: boolean; onClose: () => void; onOpen: (project: Project) => Promise<void>; current?: string; before?: ReactNode }) {
   const [list, setList] = useState<ProjectInfo[] | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -59,6 +59,13 @@ function ProjectList({ open, onClose, onOpen, current, before }: { open: boolean
       setBusy(null)
     }
   }
+  const read = (chosen: File) => load('file', async () => (await services.project()).readProject(chosen))
+  const dropped = useEffectEvent(read)
+  useEffect(() => {
+    if (!file) return
+    const timer = setTimeout(() => void dropped(file))
+    return () => clearTimeout(timer)
+  }, [file])
   const remove = async (id: string) => {
     setProblem(null)
     try {
@@ -88,9 +95,9 @@ function ProjectList({ open, onClose, onOpen, current, before }: { open: boolean
             hidden
             data-project-file
             onChange={(e) => {
-              const file = e.target.files?.[0]
+              const chosen = e.target.files?.[0]
               e.target.value = ''
-              if (file) void load('file', async () => (await services.project()).readProject(file))
+              if (chosen) void read(chosen)
             }}
           />
         </>

@@ -2,7 +2,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import type { AvatarSpec } from '@/avatar/spec'
 import type { Scan, Strands } from '@/avatar/types'
-import { fields, isName, readSpec } from './check'
+import { fields, isFields, isName, readSpec } from './check'
 import { damaged, ProjectError } from './errors'
 import { pictureSize } from './pictures'
 import { packScan, packStrands, unpackScan, unpackStrands } from './scan'
@@ -11,6 +11,8 @@ export interface Project {
   id: string
   spec: AvatarSpec
   scan: Scan | null
+  /** What undoing every change leads back to. An avatar from a photo gets it from its scan. */
+  home?: AvatarSpec | null
   /** Hair made from a person's own mesh, by the style id the document uses for it ("mesh:…"). */
   hair: Record<string, Strands>
   /** Small picture for the list, WebP or PNG. */
@@ -33,6 +35,7 @@ interface Header {
   format: string
   version: number
   spec: AvatarSpec
+  home?: AvatarSpec
   scan: boolean
   /** Style ids; the hair of the first one is in hair-0.pack. */
   hair: string[]
@@ -64,6 +67,9 @@ export async function hairFrom(bytes: Uint8Array<ArrayBuffer>): Promise<Strands>
   return hair
 }
 
+/** Projects from before it was kept have none. */
+export const homeFrom = (v: unknown): AvatarSpec | null => (isFields(v) ? readSpec(v) : null)
+
 /** A picture for the list, if the bytes really are a small one. */
 export function thumbnailFrom(bytes: Uint8Array | null | undefined): Blob | null {
   const size = bytes && pictureSize(bytes)
@@ -76,7 +82,7 @@ export const ownHair = (hair: Record<string, Strands>): [string, Strands][] => O
 
 export async function packProject(project: Project): Promise<Blob> {
   const hair = ownHair(project.hair)
-  const header: Header = { format: FORMAT, version: FILE_VERSION, spec: project.spec, scan: project.scan !== null, hair: hair.map(([style]) => style) }
+  const header: Header = { format: FORMAT, version: FILE_VERSION, spec: project.spec, ...(project.home && !project.scan && { home: project.home }), scan: project.scan !== null, hair: hair.map(([style]) => style) }
   // everything but the document is compressed already
   const files: Parameters<typeof zipSync>[0] = { 'project.json': [strToU8(JSON.stringify(header)), { level: 6 }] }
   if (project.scan) files['scan.pack'] = await scanBytes(project.scan)
@@ -126,5 +132,5 @@ export async function readProject(file: Blob): Promise<Project> {
   const scan = header.scan === true ? await scanFrom(own('scan.pack')) : null
   const hair: Record<string, Strands> = {}
   if (Array.isArray(header.hair)) for (const [i, style] of header.hair.slice(0, MOST_HAIR).entries()) if (isName(style)) hair[style] = await hairFrom(own(`hair-${i}.pack`))
-  return { id: newId(), spec: { ...spec, scan: scan?.id ?? null }, scan, hair, thumbnail: thumbnailFrom(files.thumbnail) }
+  return { id: newId(), spec: { ...spec, scan: scan?.id ?? null }, home: homeFrom(header.home), scan, hair, thumbnail: thumbnailFrom(files.thumbnail) }
 }

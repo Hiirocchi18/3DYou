@@ -6,6 +6,7 @@ import type { PersonBox } from '@/photo/types'
 import type { ScanAnswers, ScanFailure, ScanMarks, ScanProgress, ScanStep } from '@/scan'
 import { services } from '@/studio/services'
 import { changeSettings, useSettings } from '@/studio/settings'
+import { useDrops } from '@/ui/drop'
 import { bytesText, heightText, readHeight } from '@/ui/format'
 import { Button, IconButton, Notice, Segmented, SwingTag, TapeProgress, TextField } from '@/ui/kit'
 import { useLeaveWarning } from '@/ui/leave'
@@ -70,6 +71,13 @@ export function Measure({ file, height, onHeight, onScan, onBack, onPhoto }: { f
   const [frame, setFrame] = useState<FrameChoice>('auto')
   const [face, setFace] = useState<File | null>(null)
   const [stage, setStage] = useState<Stage>({ is: 'check' })
+  // on the picture it is another photo, anywhere else the close-up that this page asks for
+  const onPicture = (at: Element | null) => at?.closest('[data-photo]') !== null
+  const under = useDrops((dropped, at) => {
+    if (stage.is === 'failed' || (stage.is === 'check' && onPicture(at))) onPhoto(dropped)
+    else if (stage.is === 'check') setFace(dropped)
+  })
+  const over = under && (stage.is === 'failed' || stage.is === 'check') ? (stage.is === 'failed' || onPicture(under) ? 'photo' : 'face') : null
   const running = useRef<AbortController | null>(null)
   const title = useRef<HTMLHeadingElement>(null)
   const metres = height.trim() ? readHeight(height, units) : null
@@ -161,7 +169,7 @@ export function Measure({ file, height, onHeight, onScan, onBack, onPhoto }: { f
           />
           <p className={css.small}>Only a starting point. The photo decides, and you can change everything later.</p>
         </div>
-        <FaceSlot file={face} onFile={setFace} />
+        <FaceSlot file={face} over={over === 'face'} onFile={setFace} />
         <div className={css.go}>
           <Button kind="primary" icon={Ruler} type="submit" wide disabled={wrong}>
             Take my measurements
@@ -216,7 +224,7 @@ export function Measure({ file, height, onHeight, onScan, onBack, onPhoto }: { f
           <IconButton label="Back to the start" icon={ArrowLeft} onClick={onBack} />
         </div>
         <div className={css.columns}>
-          <div className={css.frame} style={{ '--aspect': aspect } as CSSProperties}>
+          <div className={css.frame} data-photo data-over={over === 'photo' || undefined} style={{ '--aspect': aspect } as CSSProperties}>
             {marks.photo?.width ? (
               <Bitmap image={marks.photo} />
             ) : broken || !url ? (
@@ -272,19 +280,24 @@ function PhotoButton({ primary, onPhoto }: { primary: boolean; onPhoto: (file: F
   )
 }
 
-function FaceSlot({ file, onFile }: { file: File | null; onFile: (file: File | null) => void }) {
+function FaceSlot({ file, over, onFile }: { file: File | null; over: boolean; onFile: (file: File | null) => void }) {
   const url = useObjectUrl(file)
   const id = useId()
   return (
     <div className={css.face}>
-      <label className={css.faceDrop} htmlFor={id}>
+      <label className={css.faceDrop} data-over={over || undefined} htmlFor={id}>
         {url ? <img src={url} alt="" /> : <ImageUp aria-hidden />}
       </label>
       <div>
         <label className={css.faceLabel} htmlFor={id}>{file ? 'Close-up added' : 'Add a close-up of your face'}</label>
         <p className={css.small}>{file ? file.name : 'Optional, but it helps most: relaxed face, eyes on the camera, soft light.'}</p>
       </div>
-      <input id={id} className="visually-hidden" type="file" accept="image/*" onChange={(e) => onFile(e.target.files?.[0] ?? null)} />
+      <input id={id} className="visually-hidden" type="file" accept="image/*" onChange={(e) => {
+        const chosen = e.target.files?.[0]
+        // an emptied field reports the same file again after it was removed here
+        e.target.value = ''
+        if (chosen) onFile(chosen)
+      }} />
       {file && <IconButton label="Remove the close-up" icon={X} onClick={() => onFile(null)} />}
     </div>
   )

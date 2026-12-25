@@ -5,6 +5,7 @@ import { openBlank, openExample, openProject, openScan } from '@/studio/document
 import type { Project } from '@/project'
 import { followTheme } from '@/studio/settings'
 import { useStudio } from '@/studio/state'
+import { isProjectFile } from '@/ui/drop'
 import { bytesText } from '@/ui/format'
 import { SwingTag, TapeProgress } from '@/ui/kit'
 import { Credits } from './dialogs/Credits'
@@ -28,12 +29,14 @@ export function App() {
   const [height, setHeight] = useState('')
   const [gone, setGone] = useState(false)
   const [dialog, setDialog] = useState<'examples' | 'projects' | 'credits' | null>(null)
+  const [projectFile, setProjectFile] = useState<File | null>(null)
   const phase = useStudio((s) => s.phase)
 
   useEffect(followTheme, [])
 
   const enter = useCallback(() => {
     setDialog(null)
+    setProjectFile(null)
     setHeight('')
     setOpen(false)
     setGone(false)
@@ -45,6 +48,12 @@ export function App() {
   useEffect(() => useStudio.subscribe((now, before) => now.phase !== 'loading' && before.phase === 'loading' && setOpen(true)), [])
 
   const photo = (file: File) => {
+    if (isProjectFile(file)) {
+      setProjectFile(file)
+      setDialog('projects')
+      return
+    }
+    setDialog(null)
     // the studio is needed next, whatever the answers are
     void loadStudio().catch(() => undefined)
     setPlace({ at: 'measure', file, key: ++keys })
@@ -98,7 +107,15 @@ export function App() {
           enter()
         }}
       />
-      <Projects open={dialog === 'projects'} onClose={() => setDialog(null)} onOpen={project} />
+      <Projects
+        open={dialog === 'projects'}
+        file={projectFile}
+        onClose={() => {
+          setDialog(null)
+          setProjectFile(null)
+        }}
+        onOpen={project}
+      />
       <Credits open={dialog === 'credits'} onClose={() => setDialog(null)} />
     </>
   )

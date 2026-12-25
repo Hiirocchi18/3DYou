@@ -2,18 +2,23 @@ import { RotateCcw } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
 import { differs, patch, useAvatar, type Section } from '@/avatar/store'
 import type { AvatarSpec } from '@/avatar/spec'
+import { shapeAtHome, type Tab } from '@/studio/features'
 import { Button, TapeSlider } from '@/ui/kit'
 import css from './panels.module.css'
 
 /** Heading of a tab, with a way back for its sections when they have changed. */
-export function PanelHead({ title, sections, stretch, children }: { title: string; sections?: Section[]; stretch?: number; children?: ReactNode }) {
-  const changed = useAvatar((s) => sections !== undefined && differs(s.spec, s.home, ...sections))
+export function PanelHead({ title, sections, shape, stretch, children }: { title: string; sections?: Section[]; /** Whose sliders of the shape lie on this tab. */ shape?: Tab; stretch?: number; children?: ReactNode }) {
+  const changed = useAvatar((s) => (sections !== undefined && differs(s.spec, s.home, ...sections)) || (shape !== undefined && shapeAtHome(s.spec, s.home, shape) !== s.spec.body))
+  const restore = () => {
+    const { edit, home } = useAvatar.getState()
+    edit(`restore ${title}`, (spec) => ({ ...Object.fromEntries((sections ?? []).map((s) => [s, home[s]])), ...(shape && { body: shapeAtHome(spec, home, shape) }) }))
+  }
   const hasPhoto = useAvatar((s) => s.scan !== null)
   return (
     <div className={css.head}>
       <h2 style={stretch === undefined ? undefined : ({ fontStretch: `${stretch}%` } as CSSProperties)}>{title}</h2>
       {changed && (
-        <Button kind="quiet" icon={RotateCcw} className={css.backTo} onClick={() => useAvatar.getState().restore(...sections!)}>
+        <Button kind="quiet" icon={RotateCcw} className={css.backTo} onClick={restore}>
           {hasPhoto ? 'Back to the photo' : 'Undo all changes here'}
         </Button>
       )}
