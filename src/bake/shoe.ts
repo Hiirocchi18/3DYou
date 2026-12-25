@@ -86,7 +86,7 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
   const rubber = middleOf(walls) ?? leather
   const pale = collar.hem || collar.open ? 0 : paleness(leather)
   const dark = collar.open ? 0 : darkness(leather)
-  for (const [list, id] of [[uppers, 'upper'], [walls, 'wall']] as const) for (const { color, width, height } of list) if (id === 'upper' || paleness(rubber) > 0) clearLines(color, width, height, Math.max(pale, 0.5 * dark), dark)
+  for (const [list, id] of [[uppers, 'upper'], [walls, 'wall']] as const) for (const { color, width, height } of list) if (id === 'upper' || paleness(rubber) > 0) clearLines(color, width, height, Math.max(pale, 0.75 * dark), dark)
   for (const [id, list] of [['upper', uppers], ['wall', walls], ['block', blocks]] as const)
     pick(id).forEach((p, side) => {
       const glow = glows[id][side]

@@ -15,6 +15,8 @@ and called in `paint` of `src/scan/build.ts`.
 - Lab: `build/wrists` in the scratch folder: `prep.ts` keeps the fitted body, `find.ts` draws the sheets with the edges found (`f_<key>.png`), `put.ts`
   puts the rings into a finished scan (`lab/wr_<key>.pack`).
 
+- `build.ts` hands `bakeWrists` the view as it was before `readWorn` corrected it (`uncorrected`): `carriedThings` and the sleeves had taken
+  the bracelets for a bag or a part of the arm, and a whole build lost most of them.
 - Rings go through the wardrobe on the `glass` path of the glasses (an empty lens), because `pushOut` lifts cloth 5-10 mm off the arm.
 - Next to a bracelet that was found others are looked for less strictly (`BESIDE`). `keepRound` keeps rings from going around the thumb.
 
@@ -28,6 +30,9 @@ the bracelets on 058's other wrist are not found.
   more relief, and their gaps are closed to the light of the room (`extra.b` in `relief`). `aboveNoise` holds the grain back.
 - `settleLight` in `shoeLight.ts`: after both shoes shared their colours, the light map is set so that own colour x light is the photo again.
   `Panel.shown` is the colour against the unclipped smooth light: the clipped one had made soles and stripes of 141 pink.
+- The grey band on the lower half of soles (125, 017, 066) is no colour: while the photo is compared the avatar stands at height 0 and its
+  soles reach through the see-through floor. `root.position.y = lift` cures it, as the camera of the photo goes up with the avatar
+  (tried in a copy of `src/dev/scan.ts`). To be changed there and in `src/studio/session.ts`, which are not files of this part.
 - Open: 141's shoes are fitted too short and too tall at the toe (`feet.ts`, miss 0.13); its laces are as the photo shows them, 45 pixels wide.
 
 ## Last round (Dec 24, from 13:20 UTC)

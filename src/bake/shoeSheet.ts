@@ -157,8 +157,9 @@ export function clearLines(color: Float32Array, width: number, height: number, s
   const light = new Float32Array(width * height)
   for (let i = 0; i < light.length; i++) light[i] = Math.log(luminance(color[i * 3], color[i * 3 + 1], color[i * 3 + 2]) + EPS)
   const calm = gaussianBlur({ width, height, data: light }, 9).data
+  const most = 0.35 + 0.3 * dark
   for (let i = 0; i < light.length; i++) {
-    const gain = Math.exp(0.35 * Math.tanh((3 * strength * aboveNoise(light[i] - calm[i], noiseOf(dark))) / 0.35))
+    const gain = Math.exp(most * Math.tanh((3 * strength * aboveNoise(light[i] - calm[i], noiseOf(dark))) / most))
     for (let k = 0; k < 3; k++) color[i * 3 + k] *= gain
   }
 }
@@ -185,7 +186,7 @@ export function relief(normal: Rgba, extra: Rgba, left: number, slot: Slot, colo
       const n: Vec3 = [-(at(x + 1, y) - at(x - 1, y)) / (4 * TEXEL), (at(x, y + 1) - at(x, y - 1)) / (4 * TEXEL), 1]
       const l = Math.hypot(...n)
       normal.data.set([...n.map((v) => Math.round(127.5 + (127.5 * v) / l)), 255], ((y + (slot.y >> 1)) * normal.width + (left >> 1) + (slot.x >> 1) + x) * 4)
-      const gap = Math.max(0.35, Math.exp(1.1 * dark * Math.min(0, lines[y * w + x])))
+      const gap = Math.max(0.35, Math.exp(1.7 * dark * Math.min(0, lines[y * w + x])))
       extra.data[((y + (slot.y >> 1)) * extra.width + (left >> 1) + (slot.x >> 1) + x) * 4 + 2] = Math.round(255 * gap)
     }
 }
