@@ -22,6 +22,9 @@ const NEARLY = 0.12
 /** Seen from closer than this many times its height, a whole figure has a huge head and tiny feet. */
 const CLOSE = 1.5
 
+/** Room for hair above the crown, in metres. From close by it matters. */
+const HAIR = 0.04
+
 /** Where in the photo a place on the figure is, in pixels. Places beside or behind the lens lie far outside. */
 function onPhoto(camera: Scan['camera'], z: number) {
   const eye = new Vector3(...camera.position)
@@ -45,7 +48,7 @@ export function shownPart(camera: Scan['camera'], figure: Figure): { figure: Fig
   const { top, centre, chin = centre } = figure
   // elbows may leave a portrait at the sides, as they do in the photo
   const halfWidth = Math.min(figure.halfWidth, (tall * (1 - share)) / 2)
-  return { whole: false, figure: { floor: figure.floor + tall * share, top, halfWidth, centre: { x: (centre.x + chin.x) / 2, z: (centre.z + chin.z) / 2 } } }
+  return { whole: false, figure: { floor: figure.floor + tall * share, top: top + HAIR, halfWidth, centre: { x: (centre.x + chin.x) / 2, z: chin.z } } }
 }
 
 /** Whether a whole figure looks natural from where the photographer stood. Portraits are taken from much closer. */
@@ -99,7 +102,7 @@ export function fitPerson(camera: Scan['camera'], whole: Figure, canvas: { width
   const middle = (figure.floor + figure.top) / 2
   const across = (v: number) => Math.min(camera.width, Math.max(0, v))
   const down = (v: number) => Math.min(camera.height, Math.max(0, v))
-  const [top, low, left, right] = [down(at(x, figure.top)[1]), down(at(x, figure.floor)[1]), across(at(x - halfWidth, middle)[0]), across(at(x + halfWidth, middle)[0])]
+  const [top, low, left, right] = [down(at(x, whole.top)[1]), down(at(x, figure.floor)[1]), across(at(x - halfWidth, middle)[0]), across(at(x + halfWidth, middle)[0])]
   const room = Math.max(80, canvas.height - BARS.top - BARS.bottom)
   const scale = Math.min(4, Math.max(0.5, Math.min(room / Math.max(1, (low - top) * unit), (canvas.width * 0.9) / Math.max(1, Math.abs(right - left) * unit))))
   return {

@@ -3,7 +3,8 @@
  * Walks through the built site the way a visitor would. Run after `npm run build`:
  *   node tests/e2e/studio.mjs [folder] [photo]
  * The folder is dist by default. With the path of a full-body photo the photo is measured as well, which takes
- * minutes without a graphics card. Pictures of the photo run go to the folder in SHOTS, if that is set.
+ * minutes without a graphics card. Pictures of the photo run go to the folder in SHOTS, if that is set. With ONLY=photo
+ * nothing but the way from the photo to the studio is walked.
  * Needs Playwright with Chromium installed globally.
  *
  * The server below behaves like GitHub Pages: a sub-path, and no special headers. Fails when a request leaves the
@@ -98,17 +99,6 @@ try {
     step = name
     console.log(`- ${name}`)
   }
-  const tab = async (name) => {
-    begin(name)
-    await page.getByRole('tab', { name }).click()
-    await page.getByRole('heading', { level: 2, name }).waitFor()
-  }
-  const tape = async (name, value) => {
-    const field = page.getByRole('textbox', { name: new RegExp(`^${name}`) }).first()
-    await field.fill(String(value))
-    await field.press('Enter')
-  }
-  const undo = page.getByRole('button', { name: 'Undo', exact: true })
   const stage = page.locator('[aria-roledescription="3D view"]')
 
   begin('first load')
@@ -121,6 +111,44 @@ try {
   const heavy = served.filter(({ path }) => /^(models|runtime|assets\/.*\.pack)/.test(path))
   assert.deepEqual(heavy, [], 'Large files were loaded before they were needed')
   console.log(`  ${code.length} files of code, ${Math.round(served.reduce((sum, f) => sum + f.size, 0) / 1000)} kB with the copies for offline use`)
+
+  if (!photo || process.env.ONLY !== 'photo') await withoutPhoto({ page, begin, stage })
+
+  if (photo) await withPhoto({ page, begin, stage })
+
+  begin('offline')
+  server.close()
+  server.closeAllConnections()
+  await page.goto(`${origin}${BASE}?webgl=1`)
+  await page.getByRole('button', { name: 'Open a project' }).click()
+  await page.getByRole('dialog').getByRole('listitem').first().getByRole('button').first().click()
+  await stage.waitFor()
+  assert.doesNotMatch((await page.locator('body').textContent()) ?? '', /could not be/, 'Something is missing offline')
+
+  assert.deepEqual(strangers, [], 'Requests left the site')
+  assert.deepEqual(errors, [], 'Errors were logged')
+  console.log('Everything works.')
+} catch (error) {
+  console.error(`Failed at "${step}"`, errors)
+  throw error
+} finally {
+  await browser.close()
+  server.close()
+}
+
+/** Every tab once with a plain avatar, then saving and opening. */
+async function withoutPhoto({ page, begin, stage }) {
+  const tab = async (name) => {
+    begin(name)
+    await page.getByRole('tab', { name }).click()
+    await page.getByRole('heading', { level: 2, name }).waitFor()
+  }
+  const tape = async (name, value) => {
+    const field = page.getByRole('textbox', { name: new RegExp(`^${name}`) }).first()
+    await field.fill(String(value))
+    await field.press('Enter')
+  }
+  const undo = page.getByRole('button', { name: 'Undo', exact: true })
 
   await page.getByRole('button', { name: 'Start without a photo' }).click()
   await stage.waitFor()
@@ -190,27 +218,6 @@ try {
   assert.match((await stage.getAttribute('aria-label')) ?? '', /hoodie/i)
 
   assert.deepEqual(served.filter(({ path }) => path.startsWith('models')), [], 'The networks were loaded without a photo')
-
-  if (photo) await withPhoto({ page, begin, stage })
-
-  begin('offline')
-  server.close()
-  server.closeAllConnections()
-  await page.goto(`${origin}${BASE}?webgl=1`)
-  await page.getByRole('button', { name: 'Open a project' }).click()
-  await page.getByRole('dialog').getByRole('listitem').first().getByRole('button').first().click()
-  await stage.waitFor()
-  assert.doesNotMatch((await page.locator('body').textContent()) ?? '', /could not be/, 'Something is missing offline')
-
-  assert.deepEqual(strangers, [], 'Requests left the site')
-  assert.deepEqual(errors, [], 'Errors were logged')
-  console.log('Everything works.')
-} catch (error) {
-  console.error(`Failed at "${step}"`, errors)
-  throw error
-} finally {
-  await browser.close()
-  server.close()
 }
 
 /** The way from a photo to the studio, and back again from the saved file. */
