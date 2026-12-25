@@ -137,3 +137,17 @@ the wrapping of the upper (`makeRoom`), the anchors and the socks read the same 
 - Dec 25, 00:50 UTC, saved by the lead for the shoe helper (the usage limit came first): laces and seams of white shoes get back the contrast that the bright end of a photo
   takes away (`clearLines`, `paleness` in `src/bake/shoeSheet.ts`: 174 and 183 had trainers without laces), dark soles near the ground no longer mirror the sky (125 had
   grey ones), and a bright sock is no skin (`hasHueOf` in `src/bake/shoeCollar.ts`, 145). The 18 shoe tests pass; not seen in pictures yet.
+
+## Gloves
+
+A gloved hand used to become a bare hand with stains, or a coat that ran down over the fingers. Now it is a garment of its own
+(`photo:gloves`), which can be taken off and leaves the hand in the person's own skin.
+
+- `src/bake/gloveFind.ts` tells from the photo whether the hands are gloved. It looks at the pose marks of wrist and fingers, not at
+  the fitted mesh, which can be off by centimetres for a hand the network could not read. The middle of the hand has to be cloth of
+  a colour far from the skin of the face, an outline of the size of a hand has to come free of its surroundings, and it has to end
+  at the wrist or differ from the sleeve. A bare hand on either side, a pocket, a bag or thin evidence: no gloves at all. A hidden
+  hand follows the one that is seen. `withHands` then gives those pixels to the hand, so that the clothes no longer take them.
+- `src/bake/gloveShape.ts` makes the sheet: hand and wrist of the render mesh, smoothed (no nails, no wrinkles) and lifted 1.4 mm.
+- `src/bake/glove.ts` paints it: the photo where the mesh lies on the glove in the photo, the plain colour of the glove elsewhere,
+  creases as quick changes only, slow ones as light. `src/scan/build.ts` calls it; with gloves there are no watches.
