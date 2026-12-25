@@ -28,6 +28,8 @@ const STILL = 0.8
 const LONG = 0.4
 /** Fastest swing against the groom in m/s. Faster hair is an error of the simulation, not a movement. */
 const SWING = 3
+/** Metres per second that no head moves. Faster means that another pose was set, which must not whip the hair either. */
+const JUMP = 5
 
 /** The two bones that hair collides with, and the change of their directions over which the pose of the photo is left behind. */
 const HAIR_NEAR = [BONE.head, BONE.spine_03]
@@ -166,6 +168,12 @@ export class HairSim {
     if (dt <= 0) return false
     this.goalBefore.set(this.goal)
     this.pose(skin)
+    if (this.moved() > JUMP * Math.max(dt, 1 / 60)) {
+      this.settle(skin)
+      this.calm = 0
+      this.awake = true
+      return true
+    }
     const steps = clamp(Math.ceil(Math.min(dt, 0.1) / STEP), 1, 6)
     const h = Math.min(dt, 0.1) / steps
     let fastest = 0
@@ -195,6 +203,17 @@ export class HairSim {
       }
     })
     return Number.isFinite(most) ? most : 1
+  }
+
+  /** Metres that the roots moved in this frame, on average. */
+  private moved(): number {
+    const { goal, goalBefore, count } = this
+    let sum = 0
+    for (let g = 0; g < count; g++) {
+      const o = g * NODES * 3
+      sum += Math.hypot(goal[o] - goalBefore[o], goal[o + 1] - goalBefore[o + 1], goal[o + 2] - goalBefore[o + 2])
+    }
+    return sum / count
   }
 
   /** Lays the hair where the skeleton carries it, outside the body. */

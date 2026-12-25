@@ -236,7 +236,9 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
     rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
       const far = b0 * at[pointTris[t * 3]] + b1 * at[pointTris[t * 3 + 1]] + b2 * at[pointTris[t * 3 + 2]]
       const known = color.data[pixel * 4 + 3] / 255
-      cover[pixel] = Math.round(cover[pixel] * known + 255 * coverOf(grows(far), covers(far)) * (1 - known))
+      // the fade below the line goes with the hair, when somebody tries another cut or none
+      const fades = coverOf(Math.min(1, 3 * coated(pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2], b0, b1, b2)), 0)
+      cover[pixel] = Math.round(cover[pixel] * known + 255 * Math.min(fades, coverOf(grows(far), covers(far))) * (1 - known))
     })
   else if (coat) rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => void (cover[pixel] = Math.round(255 * coverOf(coated(pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2], b0, b1, b2), 0))))
   for (let i = 0; i < cover.length; i++) color.data[i * 4 + 3] = at || coat ? cover[i] : 255

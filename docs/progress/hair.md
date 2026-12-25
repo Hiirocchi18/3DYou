@@ -9,7 +9,11 @@
 - Short coils and curls stand up and wind in small tufts (`stand` in `tracer.ts`, `short` in `locks.ts`), sides cut short get shorter towards the nape (`faded`).
 - The far side of a turned head follows the near side for hairline and sideburn (`clearer` in `hairline.ts`); hairs of a beard on the far
   cheek are no longer cut by what the photo shows in front of them (`turnedAway` in `photoBeard.ts`).
-- Quick rounds with skin and hair: `lab/hairskin.ts` and `build/hair/rounds.sh` in the scratch folder.
+- Beards reach the ear (`face.ts`) and the far cheek is a mirror of the near one (`farther` in `photoBeard.ts`); on the neck the photo still decides.
+- Quick rounds in the scratch folder: `lab/hairskin.ts` (hair and skin on a finished scan), `lab/soft.ts` (draws the head from six sides without a
+  browser in seconds), `build/hair/build.sh` and `shoot.sh` (many people, gallery pages in `build/gallery/hair`).
+- Seen: 141 in the browser from all sides (short coils, faded sides), 102 and 017 drawn by `soft.ts`: dark even head, beard up to the ear.
+- Left: skin of the hidden cheek of 017 keeps two brown spots, a gap of a centimetre between hidden sideburn and beard.
 
 **Works:** strands grown from the photo, kinds of hair read from the photo (straight, wavy, curly, coily, braids, locs), growing
 them again as another kind (`src/hair/regrow.ts`, chooser in the Hair tab), soft hairline together with the hair painted in the

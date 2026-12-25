@@ -92,7 +92,7 @@ const angleOf = (x: number, z: number) => Math.abs(Math.atan2(x, z)) * (180 / Ma
 
 /** How far a fade reaches down on the skin below the last strands, in metres, and how dense it still is at the strands. */
 const FADED = 0.024
-const AT_LINE = 0.68
+const AT_LINE = 0.82
 
 /**
  * How much the hair darkens the skin, 0 to 1 per skin vertex: every head of short hair shows its colour down to the skin, in full
@@ -106,7 +106,7 @@ export function undercoat(model: BodyModel, behind: Float32Array): Float32Array 
     if (b <= NOWHERE || ears[v]) continue
     const back = smoothstep(62, 88, angleOf(places[v * 3], places[v * 3 + 2]))
     const sharp = smoothstep(0, 0.004, b)
-    const soft = b > 0 ? AT_LINE + (1 - AT_LINE) * smoothstep(0, 0.022, b) : AT_LINE * smoothstep(-FADED, 0, b) ** 1.5
+    const soft = b > 0 ? AT_LINE + (1 - AT_LINE) * smoothstep(0, 0.015, b) : AT_LINE * smoothstep(-FADED, 0, b) ** 1.25
     out[v] = sharp + (soft - sharp) * back
   }
   return out
