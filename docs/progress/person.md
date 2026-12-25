@@ -203,3 +203,7 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 - Dec 25, 16:16 UTC — People can say how light their skin is: a row of eight tones on the questions page ("From the photo" is chosen at first), kept for the next photo
   like the height (`src/scan/tones.ts`, `ScanAnswers.skin`). `lightOn(view, mask, said)` gives the skin that lightness and the light the rest, so the avatar looks the
   same in the photo's light and right in every other; cloth never gets whiter than white. In Finish the slider "Tone" says what it is for. Tests: `tests/scan/tones.test.ts`, `tests/bake/light.test.ts`.
+- Dec 25, 16:32 UTC — Two things that a warm film look did to 601. Her skin came out orange in the studio: hue and chroma of everybody's skin now lie a third of the way
+  towards the middle of what skin can be (`TRUST` in `src/bake/light.ts`), and the rest counts as light, so nothing changes in the photo's light. Dark lenses were one flat
+  brown: their tint may now go from nearly black at the top to brown at the bottom like in the photo, in steps that only ever get lighter downwards, because the
+  sky on the upper half is no tint (`gradient` in `src/bake/glasses.ts`), and they hide 97 % instead of 93 %. Tests: `tests/bake/{light,glasses}.test.ts`.

@@ -116,6 +116,22 @@ describe('glasses to wear', () => {
     expect(clear.glass!.opacity).toBeLessThan(0.2)
   })
 
+  it('have dark lenses that get lighter towards the cheek when the photo shows it, and never towards the sky', async () => {
+    for (const tint of ['graded', 'sky'] as const) {
+      const { garment, glasses } = await baked({ aside: 0, tint })
+      const { width, data } = garment.maps.color
+      // brightness of the middle column of a lens, from the top to the bottom
+      const column = Math.round(0.25 * width)
+      const rows = Math.round((glasses.high - glasses.low) / (2 * glasses.half + 0.002) * width)
+      const level = Array.from({ length: rows }, (_, y) => data[(y * width + column) * 4])
+      const [top, bottom] = [level[Math.round(0.3 * rows)], level[Math.round(0.8 * rows)]]
+      if (tint === 'graded') {
+        expect(top).toBeLessThan(255 * linearToSrgb(0.035))
+        expect(bottom).toBeGreaterThan(255 * linearToSrgb(0.12))
+      } else expect(top).toBeLessThanOrEqual(bottom)
+    }
+  })
+
   it('can be stored and opened again', async () => {
     const { garment } = await baked({ aside: 0 })
     const back = (await unpackScan(await packScan({ ...madeUpScan(), garments: [garment] }))).garments[0]

@@ -77,11 +77,17 @@ describe('the colour of skin', () => {
     expect(fair.hue).toBeGreaterThan(51)
   })
 
-  it('may be rich in brown skin and stays as it is when it is possible', () => {
-    expect(own(48, labToLinear(48, 26, 32)).chroma).toBeGreaterThan(29)
+  it('may be rich in brown skin and hardly moves when it is possible', () => {
+    expect(own(48, labToLinear(48, 26, 32)).chroma).toBeGreaterThan(26)
     const tanned = own(60, labToLinear(60, 13, 19))
-    expect(tanned.chroma).toBeCloseTo(Math.hypot(13, 19), 0)
-    expect(tanned.hue).toBeCloseTo((Math.atan2(19, 13) * 180) / Math.PI, 0)
+    expect(Math.abs(tanned.chroma - Math.hypot(13, 19))).toBeLessThan(1)
+    expect(Math.abs(tanned.hue - (Math.atan2(19, 13) * 180) / Math.PI)).toBeLessThan(1)
+  })
+
+  it('is less orange than a warm film look makes it', () => {
+    const orange = own(67, labToLinear(67, 17, 20))
+    expect(orange.chroma).toBeLessThan(24)
+    expect(orange.hue).toBeGreaterThan(53)
   })
 })
 

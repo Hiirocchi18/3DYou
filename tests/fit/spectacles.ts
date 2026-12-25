@@ -23,7 +23,7 @@ export const lensAt = (u: number, v: number) => box(Math.abs(u), v, LENS)
 export const outlineAt = (u: number, v: number) => Math.max(lensAt(u, v) + RIM * MM, box(u, v, [0, 3, 13, 2.4, 1]), box(Math.abs(u), v, [HALF - 6, 6, 6, 3.6, 1]))
 
 /** With `shadow`, the arm throws one on the cheek, which the network takes for a part of the glasses. */
-export async function wearing({ aside = 0, dark = true, shadow = false, front: placed = {} as Partial<Front> } = {}) {
+export async function wearing({ aside = 0, dark = true, shadow = false, tint = 'even' as 'even' | 'graded' | 'sky', front: placed = {} as Partial<Front> } = {}) {
   const model = await loadBody()
   const rest = model.shape(averageShape())
   const triangles = triangulate(model.quads.filter((_, i, all) => all.slice(i - (i % 4), i - (i % 4) + 4).every((v) => v < SKIN_VERTS)))
@@ -87,6 +87,11 @@ export async function wearing({ aside = 0, dark = true, shadow = false, front: p
     // no surface has only one colour
     const grain = 1 + 0.06 * Math.sin(x * 1.7) * Math.cos(y * 2.3)
     for (let i = 0; i < 3; i++) out[i] = own[i] * grain
+    if (tint === 'even' || what(x, y) !== 'lens') return
+    // brown at the bottom, or the sky mirrored at the top
+    const v = meets(x, y)[1] / MM
+    const share = Math.min(1, Math.max(0, tint === 'graded' ? -v / 8 : (v + 2) / 6))
+    for (let i = 0; i < 3; i++) out[i] += ((tint === 'graded' ? [0.25, 0.09, 0.05] : [0.3, 0.4, 0.5])[i] - out[i]) * share
   }
   const input: GlassesInput = { rest, triangles, eyes, ears: { l: EARS.l.map(at), r: EARS.r.map(at) }, sight, towards, shown, color, dark }
   return { model, input, front, rest, at }

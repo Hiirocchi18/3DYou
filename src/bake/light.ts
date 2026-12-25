@@ -182,6 +182,11 @@ const RANGE = [
   { depth: 66, hue: [52, 64], chroma: [14, 25.5] },
   { depth: 74, hue: [53, 65], chroma: [14, 23] },
 ]
+/**
+ * How far the photo is believed about hue and strength of colour, against what is usual at that depth. Warm film looks and evening
+ * light make everybody orange, so what lies at the edge of the range is more likely the photo than the person.
+ */
+const TRUST = 0.65
 const rangeAt = (l: number) => {
   let k = 1
   while (k < RANGE.length - 1 && l > RANGE[k].depth) k++
@@ -286,10 +291,10 @@ export function balance({ light, albedo, exposure }: MeasuredLight, depth = line
   const chroma = Math.hypot(a, b)
   // grey skin comes from a photo without colours and gets the middle hue
   const range = rangeAt(l)
-  const middle = (range.hue[0] + range.hue[1]) / 2
+  const [middle, usual] = [range.hue, range.chroma].map(([from, to]) => (from + to) / 2)
   const off = ((((Math.atan2(b, a) * 180) / Math.PI - middle + 540) % 360) - 180) * Math.min(1, chroma / 4)
-  const hue = ((middle + clamp(off, range.hue[0] - middle, range.hue[1] - middle)) * Math.PI) / 180
-  const vivid = clamp(chroma, range.chroma[0], range.chroma[1])
+  const hue = ((middle + TRUST * clamp(off, range.hue[0] - middle, range.hue[1] - middle)) * Math.PI) / 180
+  const vivid = lerp(usual, clamp(chroma, range.chroma[0], range.chroma[1]), TRUST)
   const skin = labToLinear(l, vivid * Math.cos(hue), vivid * Math.sin(hue))
   const gain = skin.map((v, c) => Math.max(0.002, v) / albedo[0][c])
   return { light: light.map((v, i) => v / gain[i % 3]), albedo: albedo.map((own) => own.map((v, c) => v * gain[c]) as Vec3), exposure: (exposure * luminance(...albedo[0])) / luminance(...skin) }

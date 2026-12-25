@@ -28,7 +28,7 @@ const AROUND = 14
 const WIDE = 1024
 /** How much of what is behind them clear and dark lenses hide. */
 const CLEAR = 0.05
-const DARK = 0.93
+const DARK = 0.97
 
 export interface GlassesBake {
   glasses: Glasses
@@ -419,21 +419,33 @@ function usualColour(image: FloatImage, weight: (k: number) => number, from: num
   return [0, 1, 2].map((c) => part.reduce((sum, k) => sum + image.data[k * 3 + c], 0) / part.length) as Vec3
 }
 
-/** Own colour of dark lenses for each row: what is left without the reflections. */
+/**
+ * Own colour of dark lenses for each row: what is left without the reflections. Many are nearly black at the top and let the
+ * cheek shine through at the bottom, none is the other way round.
+ */
 function gradient(image: FloatImage, what: Uint8Array, weight: Float32Array, rows: number): Vec3[] | null {
-  const found: (Vec3 | null)[] = []
   const band = Math.max(4, Math.round(rows / 24))
-  for (let y = 0; y < rows; y += band) found.push(usualColour(image, (k) => (what[k] === 2 && k >= y * WIDE && k < (y + band) * WIDE ? weight[k] : 0), 0.1, 0.45))
-  const known = found.flatMap((v, i) => (v ? [{ i, v }] : []))
-  if (!known.length) return null
-  // a straight line through the bands is all that a tint can be
-  const mean = (of: (e: (typeof known)[number]) => number) => known.reduce((sum, e) => sum + of(e), 0) / known.length
-  const middle = mean((e) => e.i)
-  const spread = known.reduce((sum, e) => sum + (e.i - middle) ** 2, 0) || 1
-  const lines = [0, 1, 2].map((c) => {
-    const base = mean((e) => e.v[c])
-    return { base, slope: known.reduce((sum, e) => sum + (e.i - middle) * (e.v[c] - base), 0) / spread }
+  /** Bands with the same colour, from the top: where they begin and end, and that colour. */
+  const steps: { from: number; to: number; colour: Vec3 }[] = []
+  for (let y = 0; y < rows; y += band) {
+    const colour = usualColour(image, (k) => (what[k] === 2 && k >= y * WIDE && k < (y + band) * WIDE ? weight[k] : 0), 0.1, 0.45)
+    if (!colour) continue
+    steps.push({ from: y, to: y + band, colour })
+    // the sky on the upper half of a lens is no lighter tint: bands that get darker on the way down belong together
+    for (let n = steps.length - 1; n > 0 && luminance(...steps[n - 1].colour) > luminance(...steps[n].colour); n--) {
+      const [above, below] = steps.splice(n - 1, 2)
+      const share = (below.to - below.from) / (below.to - below.from + above.to - above.from)
+      steps.splice(n - 1, 0, { from: above.from, to: below.to, colour: above.colour.map((v, c) => lerp(v, below.colour[c], share)) as Vec3 })
+    }
+  }
+  if (!steps.length) return null
+  // a tint has no steps: from the middle of one to the middle of the next
+  const middle = (n: number) => (steps[n].from + steps[n].to) / 2
+  return Array.from({ length: rows }, (_, y) => {
+    let n = 0
+    while (n < steps.length - 1 && middle(n + 1) < y) n++
+    const next = Math.min(steps.length - 1, n + 1)
+    const t = next === n ? 0 : smoothstep(middle(n), middle(next), y)
+    return steps[n].colour.map((v, c) => clamp(lerp(v, steps[next].colour[c], t), 0.004, 0.45)) as Vec3
   })
-  return Array.from({ length: rows }, (_, y) => lines.map(({ base, slope }) => clamp(base + slope * (y / band - 0.5 - middle), base * 0.4, Math.min(0.4, base * 2.2))) as Vec3)
 }
-
