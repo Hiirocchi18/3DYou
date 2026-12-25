@@ -18,6 +18,7 @@ import { innerSkin } from './inner'
 import { linkOutline, matchSurface, outlineOf, photoIn, pullInside, signedDistance, targetOf, type Target } from './evidence'
 import { partLips, settleMouth, shut } from './mouth'
 import { unpose } from './patch'
+import { keepLips } from './profile'
 import { displace, Planes } from './register'
 import { seat, type SeatInput } from './seat'
 import type { MeasuredSurface } from './surface'
@@ -144,6 +145,10 @@ export function fitSkin({ model, rest, posed, expression, matrices, triangles, c
     const fade = (length / 0.12) ** 2
     const hold = edges.area.map((a, i) => a * ((rest[i * 3 + 1] > free[1] && rest[i * 3 + 2] > free[2] ? 0 : fade + 4 * (1 - share[i])) + (kept ? 12 * kept[i] : 0)))
     offset = displace(start, edges, planes, { length, bend: 0.2 }, offset, hold)
+    points = start.map((v, i) => v + offset![i])
+  }
+  if (face) {
+    keepLips(model, edges, inner, start, offset!)
     points = start.map((v, i) => v + offset![i])
   }
   // back to rest and to a neutral face

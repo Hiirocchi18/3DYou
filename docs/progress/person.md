@@ -173,4 +173,6 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   **Beards:** the shade below the chin gave two people a beard who have none. Only what lies above the edge of the chin tells now (`EDGE`), and beards that merely follow the jaw are told by both halves of the
   jaw being dark and colourless (`beardAlongJaw`, measured on 18 people; `src/hair/photoBeard.ts`, tests in `tests/hair/beardOnChin.test.ts`). **Shine:** a photo shows skin and cloth together with what they mirror, and the
   lamps of every other scene added that again: dark skin looked dusted with ash, black cloth grey. It is taken out of the colour there (`MIRRORED` in `src/render/SkinMaterial.ts` and `src/wardrobe/material.ts`), and matt cloth mirrors less.
-  In the middle of: lips that stand out like a beak when seen from the side (602; `src/fit/profile.ts`).
+- Dec 25, 06:59 UTC — Lips no longer stand out like a beak when the avatar is seen from the side (602: 15 mm in front of the lower lip, because lipstick and a mouth that is a little open lead the measured surface
+  astray). `keepLips` in `src/fit/profile.ts` holds both lips within a millimetre of what the skin around the mouth says, only along the line of sight, so nothing changes in the photo's own view. Test: `tests/fit/profile.test.ts`.
+  In the middle of: how light a skin really is. 606 (brown) came out fair and 604 (lightly tanned) very dark in the studio; 601 (fair) salmon red.
