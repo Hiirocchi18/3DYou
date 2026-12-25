@@ -21,6 +21,7 @@ import type { Performer } from '@/motion'
 import type { AvatarView, Shot, Stage } from '@/render'
 import { adjustToPose, changesBetween, sameCut, type Shown } from './changes'
 import { farEnough, fitPerson, photographerView, portraitView, shownPart, type Fit } from './framing'
+import { volumeUnder } from './hats'
 import { photoPart, type PhotoPart, type PhotoSquare } from './photoParts'
 import type { Engine } from './engine'
 import { standUp } from './standing'
@@ -78,6 +79,8 @@ export class StudioSession {
   private heights: { key: string; at: number[] } | null = null
   private cloths: Cloth[] = []
   private lift = 0
+  /** Volume that the hair was last asked for. */
+  private volume = 0
   /** How high heels are. Clips are made for flat feet. */
   stance = BAREFOOT
   /** How far the chest is from where the photo has it, because the legs below it were a guess. */
@@ -191,7 +194,7 @@ export class StudioSession {
 
   /** Brings the view up to date with the document. Called before every picture; costs nothing when nothing changed. */
   sync(): void {
-    const { spec, scan } = this.options.store.getState()
+    const { spec, scan, home } = this.options.store.getState()
     const before = this.shown
     if (this.disposed || (before && before.spec === spec && before.scan === scan)) return
     const to = { spec, scan }
@@ -218,7 +221,7 @@ export class StudioSession {
         this.view.setLook(spec)
         return before?.spec.skin.source === spec.skin.source && !c.scan ? undefined : this.view.ready
       }, 'This skin could not be loaded.')
-    if (c.hair) this.groom(spec)
+    if (c.hair || (c.outfit && this.volume !== volumeUnder(spec.outfit, home.outfit, scan, spec.hair.volume))) this.groom(spec)
     if (c.scene) this.light(spec)
     if (c.life) this.performer.setLife({ breathing: spec.motion.breathing, blink: spec.face.blink })
     if (c.playing) this.performer.playing = spec.motion.playing
@@ -253,8 +256,10 @@ export class StudioSession {
   }
 
   private groom(spec: AvatarSpec): void {
-    const { scan, hair } = this.options.store.getState()
-    const look: HairSpec = { ...spec.hair, physics: spec.hair.physics && spec.motion.physics }
+    const { scan, hair, home } = this.options.store.getState()
+    const volume = volumeUnder(spec.outfit, home.outfit, scan, spec.hair.volume)
+    this.volume = volume
+    const look: HairSpec = { ...spec.hair, volume, physics: spec.hair.physics && spec.motion.physics }
     const own = hair[look.style]
     this.track('hair', () => {
       if (look.style.startsWith('mesh:')) {

@@ -22,7 +22,10 @@ These three are made-up examples from the app, not people.
    strands along the hair in the photo. The light of the photo is measured and taken out of the colours, so that the
    avatar can stand in any other light.
 4. **The studio.** three.js draws the avatar with WebGPU, or with WebGL 2 where there is no WebGPU. The first thing you
-   see is the pose, the light and the standpoint of the photo, with the photo one tap away for comparison.
+   see is the pose and the light of the photo, with the photo one tap away for comparison.
+
+Three questions come before the measuring: height, build and skin tone. All can be left out. They help where a photo can
+only guess, and so does a close-up of the face.
 
 What it cannot do: one photo shows one side. The back, hidden hands or feet and everything under loose clothes are
 estimates, and the app says so. It works best with a sharp photo from head to shoes, arms a little away from the body.
