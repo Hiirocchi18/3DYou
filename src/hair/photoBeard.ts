@@ -133,8 +133,8 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
   for (const s of spots) if (!s.far && s.place.moustache + s.place.chin + s.place.cheeks + s.place.neck > 0.05) seen.set(s.vertex, Math.max(hairy(s.light, s.red), thin(s.own, cheeks)))
   const cells = [...seen].map(([v, k]) => ({ x: scalp.average[v * 3], y: scalp.average[v * 3 + 1], z: scalp.average[v * 3 + 2], k }))
   const where = (_: Vec3, p: Vec3) => {
-    // where the photo shows nothing the beard fades out
-    let sum = 0.01 * onChin
+    // where the photo shows nothing the beard fades out, and nobody expects one on the throat
+    let sum = 0.01 * onChin * smoothstep(-0.014, 0, p[1] - marks[152 * 3 + 1])
     let weight = 0.02
     for (const c of cells) {
       // the far side of a turned face mirrors the near side, and so does its skin, see bake/twins.ts
@@ -143,7 +143,7 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
       weight += w
     }
     // a full beard goes on where the light makes it bright, such as below the lip
-    return smoothstep(lerp(0.3, 0.15, full), lerp(0.75, 0.55, full), sum / weight) * lerp(0.6, 1, full)
+    return smoothstep(lerp(0.18, 0.12, full), lerp(0.75, 0.6, full), sum / weight) * lerp(0.6, 1, full)
   }
   const rest = BodyField.build(input.model, input.rest, { below: 0.4, step: 0.006 })
   // the skin already shows the beard, the hairs only give it depth and an outline

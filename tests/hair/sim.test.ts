@@ -81,6 +81,20 @@ describe('hair in motion', () => {
     expect(Math.max(...hair.offsets.map(Math.abs))).toBeLessThan(0.3)
   })
 
+  it('is still when the pose jumps to one with the head in another place', async () => {
+    const hair = await sim('french-bob')
+    const leaning = (degrees: number) => {
+      const pose = restPose(rig)
+      pose.q[BONE.pelvis] = qAxis([0, 0, 1], (degrees * Math.PI) / 180)
+      return skinMatrices(rig, solvePose(rig, pose))
+    }
+    const goal = await sim('french-bob')
+    goal.update(1 / 30, leaning(18))
+    hair.update(1 / 30, leaning(0))
+    hair.update(1 / 30, leaning(18))
+    expect(Math.max(...hair.offsets.map((v, i) => Math.abs(v - goal.offsets[i])))).toBeLessThan(1e-4)
+  })
+
   it('swings softly in a walk, without a jump from frame to frame', async () => {
     const hair = await sim('sleek-long')
     const clip = decodeClip(await readPack<ClipData>(new Uint8Array(readFileSync('public/assets/motion/clip-walk.pack'))))

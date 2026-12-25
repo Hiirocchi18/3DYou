@@ -59,7 +59,7 @@ export class Face {
     const front = 1 - smoothstep(wide * 0.95, wide * 1.35, x)
     out.chin = (p[1] < corner[1] ? face : 0) * front
     out.cheeks = face * (1 - front) * (1 - out.moustache) * back
-    out.neck = neck * smoothstep(-0.045, -0.02, p[1] - chin[1]) * smoothstep(ear[2] - 0.004, ear[2] + 0.004, p[2])
+    out.neck = neck * smoothstep(-0.032, -0.012, p[1] - chin[1]) * smoothstep(ear[2] - 0.004, ear[2] + 0.004, p[2])
     return out
   }
 
