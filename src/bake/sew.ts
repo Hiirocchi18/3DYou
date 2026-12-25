@@ -136,8 +136,8 @@ export function sew(input: ClothesBake, garment: FoundGarment, cuts: Cut[], back
             rgb[k] = got.lit[k] * calmest * Math.exp(calm * Math.tanh(weave / calm) + (painted ? 0 : STAIN * calm * Math.tanh(stain / calm)))
           }
           if (as < 0) continue
-          const most = painted ? 200 : 6
-          rgb[k] *= Math.min(most, Math.max(1 / most, backs[part].tone[as * 3 + k] / calmest))
+          // brighter only up to a limit, because that enlarges the noise. Threads of a white scarf on a black sleeve have to be black
+          rgb[k] *= Math.min(painted ? 200 : 6, Math.max(1 / 200, backs[part].tone[as * 3 + k] / calmest))
         }
       }
       sum0 += (share * rgb[0]) / got.lit[0]

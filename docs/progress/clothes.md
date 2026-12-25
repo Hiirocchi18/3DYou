@@ -58,7 +58,9 @@ legs from `fitSkirt`. `openCoat` cuts the tube open in front between two calm li
 
 **Quick look without a browser:** `q8.sh <key>` in the scratch folder `build/clothes` bakes the clothes and draws `c_<key>o.png`.
 
-**Still gives the avatar away:** grey patch on the inside of the hidden arm of 402 and 601, whitish scraps of the scarf on their right collar, the front of the coat on the hidden side
+**Copied cloth:** `sew.ts` darkens copied cloth without a limit: threads of the white scarf stayed grey on the black sleeve of 402 and 601.
+
+**Still gives the avatar away:** whitish scraps of the scarf on their right collar, the front of the coat on the hidden side
 ends higher than the rest; the scarf is painted on the coat. A printed open shirt over a black top (606, half a person in the photo) turns black on the arms. The lower edge of the belt of 102 is a little
 ragged at one side; the sleeves of 141 differ and their stripes are muddled at the armpit; a small spike on the collar of 102; the bare neck of 405 above its roll neck; small notches at cuffs.
 The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only proven by tests, not yet by pictures.
