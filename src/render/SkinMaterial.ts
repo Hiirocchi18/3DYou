@@ -47,6 +47,9 @@ const spots = Fn(([p, density]: [Node<'vec2'>, Node<'float'>]) => {
   return float(1).sub(smoothstep(size.mul(0.35), size, d)).mul(present)
 })
 
+/** What the layers of oil and skin mirror on average in the light of a studio, as a colour. */
+const MIRRORED = 0.022
+
 /**
  * Skin. charbaby's graph supplies zone roughness, the oil layer, pores and light through thin tissue; this
  * class adds diffuse scattering, everything the "Finish" tab changes, and colour that stays true to a photo.
@@ -130,11 +133,15 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     const map = texture(blank.color, at)
     const soft = texture(blank.color, at).bias(float(3.2))
     this.colorNodes.push(map, soft)
+    // A photo shows skin together with the light that its surface mirrors from everywhere. Lamps bring that back in every
+    // other scene, so it is taken out of the colour there, or dark skin would look as if it were dusted with ash.
+    const fromPhoto = u.normalStrength.greaterThan(0).select(float(1), float(0))
+    const bare = (color: Node<'vec3'>) => mix(color, color.mul(color).div(color.add(MIRRORED)), studio.mul(fromPhoto))
     // the photo leaves the beginning of the hair on the skin, which only fits to the hair of the photo
     const hairline = smoothstep(0.98, 0.75, map.a).mul(u.ownScalp)
     const redrawn = mix(u.tone, u.scalp, hairline.mul(clamp(u.scalpAmount, 0, 1)).mul(0.5))
-    const seen = mix(map.rgb, redrawn, hairline.mul(u.otherHair))
-    const lit = mix(soft.rgb, redrawn, smoothstep(0.98, 0.75, soft.a).mul(u.ownScalp).mul(u.otherHair))
+    const seen = mix(bare(map.rgb), redrawn, hairline.mul(u.otherHair))
+    const lit = mix(bare(soft.rgb), redrawn, smoothstep(0.98, 0.75, soft.a).mul(u.ownScalp).mul(u.otherHair))
     // evening out removes marks and pores but keeps lips, lids and brows drawn
     const drawnParts = max(max(lips, brow), liner)
     const even = mix(seen, mix(lit, seen, 0.12), u.smooth.mul(0.92).mul(float(1).sub(drawnParts.mul(0.85))))
@@ -211,7 +218,7 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     const sheltering = mix(min(zone.g, reach), attribute<'float'>('inside', 'float'), inMouth)
     const bounced = (open: Node<'float'>) => pow(vec3(open), vec3(0.82, 1.02, 1.08))
     // in its own light, the photo shows where its shadows lie. They stay out of the colours, so that they vanish in other light.
-    const held = extra.g.mul(u.normalStrength.greaterThan(0).select(float(1), float(0)))
+    const held = extra.g.mul(fromPhoto)
     const share = extra.b.mul(255 / 128)
     const [warmer, rosier] = [extra.a, measured.a].map((byte) => byte.mul(255).sub(191).div(100))
     const cast = share.mul(share).mul(exp(vec3(rosier.add(warmer), rosier.negate(), rosier.sub(warmer))))

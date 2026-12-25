@@ -169,3 +169,8 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   photo, so its hue comes from its middle tones; until now that also made the light of the whole photo bluer, and white trousers came out cream, a navy shirt grey (102, 402, 404). Clothes, hair, eyes and
   teeth now stand in the light in which white cloth is white, and only the skin keeps its warmer hue, with the difference in its own light maps. Moles have to have lighter skin all around them in
   the photo (`besideSpot` in `src/bake/even.ts`). Tests in `tests/bake/{light,settle,even}.test.ts`.
+- Dec 25, 06:52 UTC — Seven photos that nobody had used before (601 to 607) go through the whole builder now; the built site made an avatar of one of them from start to finish (`tests/e2e/studio.mjs`, "Everything works").
+  **Beards:** the shade below the chin gave two people a beard who have none. Only what lies above the edge of the chin tells now (`EDGE`), and beards that merely follow the jaw are told by both halves of the
+  jaw being dark and colourless (`beardAlongJaw`, measured on 18 people; `src/hair/photoBeard.ts`, tests in `tests/hair/beardOnChin.test.ts`). **Shine:** a photo shows skin and cloth together with what they mirror, and the
+  lamps of every other scene added that again: dark skin looked dusted with ash, black cloth grey. It is taken out of the colour there (`MIRRORED` in `src/render/SkinMaterial.ts` and `src/wardrobe/material.ts`), and matt cloth mirrors less.
+  In the middle of: lips that stand out like a beak when seen from the side (602; `src/fit/profile.ts`).

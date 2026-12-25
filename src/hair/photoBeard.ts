@@ -52,6 +52,23 @@ export function beardOnChin(chin: readonly Look[], cheeks: Look): number {
   return smoothstep(-0.42, -0.25, -(light / cheeks.light + 0.25 * clamp(vivid / Math.max(1, cheeks.vivid) - 1, -1, 0.3)))
 }
 
+/**
+ * Some beards only follow the edge of the jaw and leave the front of the chin bare. They are dark and have lost the colour of
+ * skin below the chin and on both halves of the jaw, above its edge, where the chin throws no shade: beards had at most 0.54
+ * times the colour of the cheeks there, shade and hair beside a bare jaw at least 0.75 times.
+ */
+export function beardAlongJaw(halves: readonly (readonly Look[])[], chin: readonly Look[], cheeks: Look): number {
+  const seen = halves.filter((half) => half.length >= 12)
+  if (!seen.length || chin.length < 12) return 0
+  return Math.min(...[...seen, chin].map((list) => {
+    const { light, vivid } = quarter(list)
+    return smoothstep(-0.42, -0.3, -light / cheeks.light) * smoothstep(-0.72, -0.58, -vivid / Math.max(1, cheeks.vivid))
+  }))
+}
+
+/** Metres above the lowest point of the chin. What lies deeper is in its shade, whoever it is, and that is as dark as a beard. */
+const EDGE = 0.004
+
 /** The middle of the darkest quarter. */
 function quarter(list: readonly Look[]): Look {
   const dark = [...list].sort((a, b) => a.light - b.light).slice(0, Math.ceil(list.length / 4))
@@ -116,7 +133,12 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
   }
   const [lip, chin] = [part('moustache'), part('chin')]
   const [above, below] = (['moustache', 'chin'] as const).map((name) => spots.filter((s) => s.place[name] > 0.7).map((s) => s.own))
-  const sure = beardOnChin(below, cheeks)
+  const front = spots.filter((s) => s.place.chin > 0.7 && scalp.average[s.vertex * 3 + 1] > marks[152 * 3 + 1] + EDGE).map((s) => s.own)
+  const jaw = [1, -1].map((half) => spots.filter((s) => {
+    const above = scalp.average[s.vertex * 3 + 1] - marks[152 * 3 + 1]
+    return s.place.cheeks > 0.6 && scalp.average[s.vertex * 3] * half > 0 && above > EDGE && above < 0.03
+  }).map((s) => s.own))
+  const sure = Math.max(beardOnChin(front, cheeks), beardAlongJaw(jaw, below, cheeks))
   // where it gets thin, skin shines through: darker than the cheeks and with less colour
   const thin = (c: Look, bare: Look) => sure * smoothstep(-0.85, -0.6, -c.light / bare.light) * smoothstep(-0.95, -0.7, -c.vivid / Math.max(1, bare.vivid))
   const onLip = lip ? Math.max(looks(lip.light, lip.red), thin(typical(above), cheeks)) : 0

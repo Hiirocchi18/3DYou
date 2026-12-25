@@ -62,6 +62,11 @@ const CREASES: Record<string, number> = { linen: 0.26, plain: 0.2, twill: 0.13, 
 /** Tangents come from the texture layout, triangle by triangle, so that true anisotropy would show facets. */
 const LUSTRE: Record<string, number> = { satin: 0.35, ripstop: 0.12 }
 
+/** Weaves without a gloss of their own. */
+const MATT = new Set(['linen', 'plain', 'twill', 'denim', 'jersey', 'suede', 'wool', 'corduroy'])
+/** What cloth and leather mirror on average in the light of a studio, as a colour. */
+const MIRRORED = { matt: 0.011, smooth: 0.022 }
+
 /** What the avatar around a garment does to its light. */
 export interface Surroundings {
   /** 1 in the light of the photo. */
@@ -174,13 +179,20 @@ export function garmentMaterial(part: GarmentPart, around?: Surroundings): MeshP
   if (around) open = open.mul(maps && !('packed' in maps) ? mix(float(1), around.reach, oneMinus(around.photo).mul(0.6)) : around.reach)
   const dry = tint.mul(mix(float(0.72), float(1), outside))
   const lit = around && part.exposed ? dry.mul(mix(float(1), float(part.exposed), around.photo)) : dry
-  material.colorNode = glow ? lit.mul(glow) : lit
+  // The photo shows cloth together with what it mirrors from everywhere, and the lamps of every other scene add that again:
+  // it leaves the colour there, or black and navy would turn grey. The fibres of matt cloth mirror little anyway.
+  const matt = MATT.has(fabric.weave)
+  if (glow && around) {
+    const bare = lit.mul(lit).div(lit.add(matt ? MIRRORED.matt : MIRRORED.smooth))
+    material.colorNode = mix(bare, lit, around.photo).mul(glow)
+    if (matt) material.specularIntensity = 0.4
+  } else material.colorNode = lit
   material.roughnessNode = saturate(max(rough, 0.03))
   material.aoNode = open
   material.normalNode = normalMap(vec3(slope.mul(0.5).add(0.5), 1))
   material.metalness = fabric.metalness
   if (fabric.sheen > 0) {
-    material.sheenNode = tint.mul(0.75).add(0.12).mul(fabric.sheen * 0.55).mul(open)
+    material.sheenNode = tint.mul(0.75).add(0.12).mul(fabric.sheen * (glow && matt ? 0.28 : 0.55)).mul(open)
     material.sheenRoughness = fabric.weave === 'velvet' ? 0.3 : 0.55
   }
   const lustre = LUSTRE[fabric.weave] ?? 0
