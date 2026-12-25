@@ -92,7 +92,7 @@ const angleOf = (x: number, z: number) => Math.abs(Math.atan2(x, z)) * (180 / Ma
 
 /** How far a fade reaches down on the skin below the last strands, in metres, and how dense it still is at the strands. */
 const FADED = 0.024
-const AT_LINE = 0.55
+const AT_LINE = 0.68
 
 /**
  * How much the hair darkens the skin, 0 to 1 per skin vertex: every head of short hair shows its colour down to the skin, in full

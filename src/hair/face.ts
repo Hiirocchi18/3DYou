@@ -40,7 +40,7 @@ export class Face {
     out.moustache = out.chin = out.cheeks = out.neck = 0
     const x = Math.abs(p[0])
     const wide = Math.abs(corner[0])
-    if (p[2] < ear[2] - 0.004 || p[1] > ear[1] + 0.012 || p[1] < chin[1] - 0.05) return out
+    if (p[2] < ear[2] - 0.019 || p[1] > ear[1] + 0.022 || p[1] < chin[1] - 0.05) return out
     // lips: an almond between the corners of the mouth
     const middle = p[1] > corner[1] ? top[1] + 0.0025 : low[1] - 0.001
     const half = Math.max(0, 1 - (x / (wide * 1.08)) ** 2) ** 0.6
@@ -48,7 +48,9 @@ export class Face {
     const off = x > wide * 1.06 ? 1 : smoothstep(0.98, 1.15, lips)
     // upper edge: under the nose, down around the mouth, then up along the cheek to the ear
     const s = smoothstep(wide * 1.15, Math.abs(ear[0]) * 0.97, x)
-    const lift = corner[1] + 0.004 + (ear[1] - corner[1] - 0.004) * s ** 1.7
+    const lift = corner[1] + 0.004 + (ear[1] + 0.012 - corner[1] - 0.004) * s ** 1.7
+    // it thins out right before the ear instead of ending in a straight line on the cheek
+    const back = smoothstep(ear[2] - 0.019, ear[2] - 0.009, p[2])
     const under = nose[1] - 0.004 - 0.45 * Math.max(0, x - 0.008)
     if (p[1] > corner[1] - 0.004 && x < wide * 1.45) out.moustache = off * smoothstep(-0.0008, 0.0016, under - p[1]) * (1 - smoothstep(wide * 1.12, wide * 1.4, x))
     const below = chin[1] - 0.004 - 0.25 * Math.max(0, chin[2] - p[2])
@@ -56,8 +58,8 @@ export class Face {
     const face = off * smoothstep(-0.002, 0.004, lift - p[1]) * (1 - neck)
     const front = 1 - smoothstep(wide * 0.95, wide * 1.35, x)
     out.chin = (p[1] < corner[1] ? face : 0) * front
-    out.cheeks = face * (1 - front) * (1 - out.moustache)
-    out.neck = neck * smoothstep(-0.045, -0.02, p[1] - chin[1])
+    out.cheeks = face * (1 - front) * (1 - out.moustache) * back
+    out.neck = neck * smoothstep(-0.045, -0.02, p[1] - chin[1]) * smoothstep(ear[2] - 0.004, ear[2] + 0.004, p[2])
     return out
   }
 

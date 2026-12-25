@@ -190,7 +190,7 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
   const blond = smoothstep(0.03, 0.25, light(table[(RANKS >> 1) * 3], table[(RANKS >> 1) * 3 + 1], table[(RANKS >> 1) * 3 + 2]))
   // between very short hairs the camera sees skin: where the photo shows them the mixture stays, elsewhere the darker colours are hair
   const cropped = scene.head.cropped
-  const dim = cropped ? 0.8 : 1
+  const dim = cropped ? 0.62 : 1
   // streaks run along long hair; on short hair whole locks of one tone would be spots
   const streak = Math.min(0.6, 0.25 + (percentile(Array.from({ length: Math.min(count, 500) }, (_, s) => along[(Math.floor((s * count) / 500) + 1) * points - 1] || 0), 0.5) / 0.3) * 0.35)
   for (let s = 0; s < count; s++) {

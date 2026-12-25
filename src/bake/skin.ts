@@ -176,7 +176,7 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
     const under = coated(a, b, c, b0, b1, b2)
     if (shortHair && under > 0.9 && drawn[pixel] > 180) {
       // skin shines through in between, so the dark places count more
-      const sure = (0.02 * color.data[o + 3]) / 255 / (0.02 + luminance(rgb[0], rgb[1], rgb[2]))
+      const sure = ((0.02 / (0.02 + luminance(rgb[0], rgb[1], rgb[2]))) ** 2 * color.data[o + 3]) / 255
       for (let k = 0; k < 4; k++) clipped[k] += sure * (k < 3 ? rgb[k] : 1)
     }
     // a highlight that ends here must not run on, and neither must a brow or the hair
@@ -194,7 +194,7 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
   const usual = usualBrows(map, model, (pixel) => color.data[pixel * 4 + 3] / 255, dark)
   const ofBrows = browTone(hair ?? [0.05, 0.03, 0.02])
   // clipped hair has the colour of the photo, where that shows enough of it
-  const scalpTone = clipped[3] > 60 ? clipped.map((v) => v / clipped[3]) : (hair ?? [0.05, 0.03, 0.02])
+  const scalpTone = clipped[3] > 8 ? clipped.map((v) => v / clipped[3]) : (hair ?? [0.05, 0.03, 0.02])
   const covered = new Uint8Array(size * size)
   rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
     // a texel on the edge between two triangles is drawn by both
