@@ -3,7 +3,7 @@ import { Quaternion, Vector3 } from 'three/webgpu'
 import type { GarmentSlot, Scan } from '@/avatar/types'
 import { BONE, BONE_COUNT, solvePose, type Rig } from '@/body/skeleton'
 
-export type PhotoPart = GarmentSlot | 'hair' | 'beard' | 'brows'
+export type PhotoPart = GarmentSlot | 'hair' | 'beard' | 'brows' | 'wrist-l' | 'wrist-r' | 'gloves'
 
 /** A square of the photo, in its pixels. */
 export interface PhotoSquare {
@@ -21,6 +21,9 @@ const PARTS: Record<PhotoPart, { joints: string[]; beyond: number; up?: number }
   glasses: { joints: FACE, beyond: 0.09, up: 0.07 },
   brows: { joints: FACE, beyond: 0.08, up: 0.1 },
   beard: { joints: FACE, beyond: 0.1, up: 0 },
+  'wrist-l': { joints: ['hand_l'], beyond: 0.09 },
+  'wrist-r': { joints: ['hand_r'], beyond: 0.09 },
+  gloves: { joints: BOTH('hand', 'middle_01'), beyond: 0.1 },
   accessory: { joints: ['head', 'spine_03'], beyond: 0.1 },
   top: { joints: ['neck_01', 'pelvis', ...BOTH('upperarm')], beyond: 0.08 },
   outer: { joints: ['neck_01', 'pelvis', ...BOTH('upperarm')], beyond: 0.08 },
@@ -28,6 +31,12 @@ const PARTS: Record<PhotoPart, { joints: string[]; beyond: number; up?: number }
   bottom: { joints: BOTH('thigh', 'foot'), beyond: 0.06 },
   shoes: { joints: BOTH('foot', 'ball'), beyond: 0.08 },
   socks: { joints: BOTH('foot', 'ball'), beyond: 0.1 },
+}
+
+/** The part of the photo that a garment of it is on. Things on the arms say so in their id ("photo:wrist-l"). */
+export function partOf(garment: string, slot: GarmentSlot): PhotoPart {
+  const name = garment.replace('photo:', '')
+  return name === 'wrist-l' || name === 'wrist-r' || name === 'gloves' ? name : slot
 }
 
 /** The square around one part of the person, from the pose and the camera of the photo. Null without them. */

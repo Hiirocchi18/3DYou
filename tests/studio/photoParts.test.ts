@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { BONE, restPose, solvePose } from '@/body/skeleton'
-import { photoPart } from '@/studio/photoParts'
+import { partOf, photoPart } from '@/studio/photoParts'
 import { body } from '../motion/setup'
 
 describe('parts of the photo', () => {
@@ -24,6 +24,17 @@ describe('parts of the photo', () => {
     const [, y, z] = solvePose(rig, pose).p[BONE.head]
     expect(s.x + s.size / 2).toBeCloseTo(300, 0)
     expect(s.y + s.size / 2).toBeCloseTo((900 - ((y - 0.9) * 3000) / (3.5 - z)) / 2, 0)
+  })
+  it('show a watch and gloves where the hands are', () => {
+    expect(partOf('photo:gloves', 'accessory')).toBe('gloves')
+    expect(partOf('photo:top', 'top')).toBe('top')
+    const at = (part: Parameters<typeof photoPart>[2]) => photoPart(scan, rig, part)!
+    const [left, right, both] = [at(partOf('photo:wrist-l', 'accessory')), at('wrist-r'), at('gloves')]
+    // the avatar's left is on the right of the picture
+    expect(left.x).toBeGreaterThan(right.x)
+    expect(left.y + left.size / 2).toBeCloseTo(right.y + right.size / 2, 0)
+    expect(both.x).toBeLessThan(right.x + right.size)
+    expect(both.x + both.size).toBeGreaterThan(left.x)
   })
   it('are unknown without a pose', () => {
     expect(photoPart({ ...scan, pose: { ...pose, q: [] } }, rig, 'top')).toBeNull()

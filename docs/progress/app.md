@@ -4,6 +4,14 @@ Start page, measuring, studio, dialogs, saving, export, and the build.
 
 ## Works now
 
+Round nine (Dec 25, evening):
+
+- Work in a worker that cannot start or breaks is refused instead of never answered (`src/core/rpc.ts`), so hair and shade never wait forever.
+- Fit, fabric and pattern are offered only for photo pieces made of cloth, not for glasses, watches, bracelets and gloves. The cards of
+  watches and gloves show the wrist and the hands in the photo (`partOf` in `src/studio/photoParts.ts`).
+- The text for the note `shoes-guessed` is written in the Body tab; `ScanNote` and `src/project/scan.ts` (NOTES) need the id once the scan gives it.
+- High heels (`stanceOf`) are wired into the studio and the test page.
+
 Repaired after the walk of a tester on Dec 25 (round eight):
 
 - Legs that the photo does not show stand upright on the floor (`src/studio/standing.ts`): chest, head and arms stay as in the photo, the hips

@@ -15,7 +15,7 @@ type Reply = { id: number; progress: number; label?: string } | { id: number; re
 
 interface Port {
   postMessage(message: unknown, transfer?: Transferable[]): void
-  addEventListener(type: 'message', listener: (event: MessageEvent) => void): void
+  addEventListener(type: 'message' | 'error' | 'messageerror', listener: (event: MessageEvent) => void): void
 }
 
 const moved = new WeakMap<object, Transferable[]>()
@@ -64,7 +64,19 @@ export type Client<T extends Handlers> = <K extends keyof T & string>(method: K,
 export function connect<T extends Handlers>(port: Port): Client<T> {
   let next = 1
   const open = new Map<number, { resolve: (value: never) => void; reject: (reason: unknown) => void; onProgress?: CallOptions['onProgress'] }>()
+  let alive = false
+  let dead: Error | null = null
+  // a worker that cannot start, or breaks outside of a call, never answers: nobody should wait for it
+  const broken = () => {
+    const reason = new Error('A background task stopped unexpectedly. Reload the page to try again.')
+    if (!alive) dead = reason
+    for (const { reject } of open.values()) reject(reason)
+    open.clear()
+  }
+  port.addEventListener('error', broken)
+  port.addEventListener('messageerror', broken)
   port.addEventListener('message', (event: MessageEvent<Reply>) => {
+    alive = true
     const reply = event.data
     const call = open.get(reply.id)
     if (!call) return
@@ -79,6 +91,7 @@ export function connect<T extends Handlers>(port: Port): Client<T> {
   return (method, input, { onProgress, signal } = {}) =>
     new Promise((resolve, reject) => {
       if (signal?.aborted) return reject(new DOMException('Cancelled', 'AbortError'))
+      if (dead) return reject(dead)
       const id = next++
       open.set(id, { resolve, reject, onProgress })
       signal?.addEventListener('abort', () => port.postMessage({ id, cancel: true }), { once: true })

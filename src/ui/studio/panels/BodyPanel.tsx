@@ -178,7 +178,7 @@ function Tapes() {
   )
 }
 
-const REMARKS: Record<ScanNote, string> = {
+const REMARKS: Record<ScanNote | 'shoes-guessed', string> = {
   'feet-hidden': 'Your feet are outside the photo, so your legs are an estimate.',
   'legs-hidden': 'Your legs are hidden in the photo, so their shape is an estimate.',
   'hands-hidden': 'Your hands are hidden in the photo, so their shape is an estimate.',
@@ -190,6 +190,7 @@ const REMARKS: Record<ScanNote, string> = {
   hat: 'Your hat hides part of your hair, so the rest is an estimate. Other styles are under Hair.',
   mask: 'A mask hides part of your face, so that part is an estimate.',
   'dark-glasses': 'Dark glasses hide your eyes, so their colour is a guess. You can choose yours under Finish.',
+  'shoes-guessed': 'Your shoes are hard to make out in the photo, so their shape is an estimate. Other shoes are under Outfit.',
   'close-up-unused': 'The close-up could not be matched to your face. Look straight at the camera, with nothing in front of your face.',
 }
 let dismissed = ''

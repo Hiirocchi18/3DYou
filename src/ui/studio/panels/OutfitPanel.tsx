@@ -9,6 +9,7 @@ import { Button, Chips, IconButton, Section, Select, Swatches, SwingTag, TapeSli
 import { FABRICS, PRINTS, WARDROBE } from '@/wardrobe'
 import { garmentInfo, garmentLabel, garmentSlot, moveLayer, putOn, takeOff } from '../garments'
 import { fromPercent, PanelHead, percent } from './common'
+import { partOf } from '@/studio/photoParts'
 import { PhotoPiece } from './PhotoPiece'
 import css from './panels.module.css'
 
@@ -35,7 +36,7 @@ const neighbour = (outfit: OutfitItem[], item: OutfitItem, scan: Scan | null, by
   return other !== undefined && garmentSlot(other.garment, scan) === garmentSlot(item.garment, scan)
 }
 
-/** Pieces from a photo that no fabric can be chosen for: frames, watches, leather. */
+/** Pieces from a photo that neither a fabric nor a fit can be chosen for: frames, watches, gloves, leather. */
 const NOT_CLOTH: ReadonlySet<GarmentSlot> = new Set(['glasses', 'accessory', 'shoes', 'socks'])
 
 /** Cloth a pattern is printed on when the garment keeps its own. */
@@ -149,7 +150,7 @@ function Cloth({ item: { garment, fabric, colors }, slot }: { item: OutfitItem; 
 function Picture({ id, scan }: { id: string; scan: Scan | null }) {
   const info = garmentInfo(id)
   if (info) return <img src={assetUrl(LATER.has(id) ? `assets/previews/garment-${id}.webp` : info.thumbnail)} alt="" loading="lazy" draggable={false} />
-  return <PhotoPiece part={garmentSlot(id, scan)} className={css.cloth} />
+  return <PhotoPiece part={partOf(id, garmentSlot(id, scan))} className={css.cloth} />
 }
 
 /** Everything that can be changed about one piece, printed on its tag. */
@@ -159,7 +160,7 @@ function Tag({ item, scan, inner, outer }: { item: OutfitItem; scan: Scan | null
   const home = useAvatar((s) => s.home.outfit.find((i) => i.garment === garment))
   const slot = garmentSlot(garment, scan)
   const cloth = info ? Boolean(info.fabrics) : !NOT_CLOTH.has(slot)
-  const canEase = info ? info.ease : !['shoes', 'socks'].includes(slot)
+  const canEase = info ? info.ease : cloth
   return (
     <SwingTag className={css.garmentTag}>
       <div className={css.tagBody}>
