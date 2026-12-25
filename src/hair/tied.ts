@@ -3,10 +3,10 @@
  * and a lock or two that have come loose and hang below the ears, far longer than the hair on the head seems to be. Without
  * the knot that person would have short hair from behind.
  */
-import { clamp, smoothstep } from '@/core/linalg'
+import { smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import type { Growth, Scene } from './fromPhoto'
-import type { Random, Roots } from './scalp'
+import { hash, type Random, type Roots } from './scalp'
 import { POINTS } from './strands'
 
 /** Direction of the knot on the skull: low at the back, where it stays hidden behind the head from the front. */
@@ -15,9 +15,12 @@ const KNOT: Vec3 = [0, -0.16, -0.987]
 const LOOSE = 0.00012
 const LOW = -0.68
 
+/** Square metres of hair high above the head from which on it is tied up there, where the photo shows it. */
+const PILED = 0.0008
+
 /** Where hair is tied, as a direction on the skull, or null. Asked for hair that does not hang down as a whole, after `readComb`. */
 export function tiedAt({ views: [view], head, grain }: Scene): Vec3 | null {
-  if (head.cropped || head.comb.forward > -2) return null
+  if (head.cropped || head.comb.forward > -2 || head.piled > PILED) return null
   const { size, camera, mask, depth } = view
   const q: Vec3 = [0, 0, 0]
   let loose = 0
@@ -38,14 +41,16 @@ export function tiedAt({ views: [view], head, grain }: Scene): Vec3 | null {
 /** Radians around the middle of the knot in which strands end below it. */
 export const UNDER = 0.13
 
-/** The knot: a rope of hair wound up like a snail, 3 cm in radius. */
-const HAIRS = 4200
-const TURNS = 2
-const RING = 0.0235
-const ROPE = 0.0092
-/** Share of the rope that one hair follows, and how often it winds around it on that way. */
-const PIECE = 0.42
-const TWIST = 0.55
+/** The knot: locks wound around each other to a ball that is flat towards the head. Half its width, height and depth in metres. */
+const HAIRS = 6500
+const LOCKS = 64
+const SIZE: Vec3 = [0.034, 0.031, 0.023]
+/** How far its middle stands off the head, and how far locks lean from the way around it: nobody winds a knot evenly. */
+const OFF = 0.012
+const LEAN = 1.25
+/** Radians that a lock is wide on the ball, and how much of the ball's radius it stands out. */
+const BAND = 0.17
+const ROUND = 0.11
 
 /** Adds the knot to strands in the space of the camera. */
 export function addKnot({ head, field }: Scene, roots: Roots, growth: Growth, rand: Random): void {
@@ -73,38 +78,38 @@ export function addKnot({ head, field }: Scene, roots: Roots, growth: Growth, ra
     for (let k = 0; k < HAIRS; k++) out[count + k] = value(k)
     return out as T
   }
-  const locks = Int32Array.from({ length: HAIRS }, () => Math.floor(rand() * 90))
+  const locks = Int32Array.from({ length: HAIRS }, () => Math.floor(rand() * LOCKS))
   const own = new Int32Array(HAIRS)
   const shade = new Float32Array(HAIRS)
   for (let k = 0; k < HAIRS; k++) {
-    // hairs of one lock lie side by side around the rope, a few leave it
     const lock = locks[k]
-    const from = ((lock * 0.618) % 1) * (1.25 - PIECE) - 0.2 + (rand() - 0.5) * 0.12
-    const phase = lock * 2.4 + (rand() - 0.5) * 0.7
-    const deep = 1 - 0.35 * rand() ** 2 + (rand() < 0.04 ? 0.12 * rand() : 0)
-    const reach = PIECE * (0.75 + 0.5 * rand())
-    // nobody winds it evenly
-    const [aside, up] = [(((lock * 0.755) % 1) - 0.5) * 0.004, (((lock * 0.57) % 1) - 0.5) * 0.003]
-    let between = 0
+    const its = (n: number) => hash(lock * 17 + n)
+    // the way around which this lock is wound: mostly outwards from the head
+    const [tilt, turn] = [LEAN * its(1), 6.283 * its(2)]
+    const pole: Vec3 = [Math.sin(tilt) * Math.cos(turn), Math.sin(tilt) * Math.sin(turn), Math.cos(tilt)]
+    const long = Math.hypot(pole[2], pole[0])
+    const e: Vec3 = [pole[2] / long, 0, -pole[0] / long]
+    const f: Vec3 = [pole[1] * e[2], pole[2] * e[0] - pole[0] * e[2], -pole[1] * e[0]]
+    const aside = Math.sin((rand() - 0.5) * Math.PI)
+    const up = -0.25 + 1.5 * its(3) ** 1.4 + aside * BAND
+    // locks that began earlier lie deeper, and each is round
+    const high = 1 - 0.16 * its(4) + ROUND * (Math.sqrt(1 - aside * aside) * (1 - 0.5 * rand() ** 2) - 0.5) + (rand() < 0.03 ? 0.08 * rand() : 0)
+    const from = 6.283 * its(5) + 0.5 * rand()
+    const way = (1.7 + 2 * its(6)) * (0.8 + 0.4 * rand())
     for (let j = 0; j < POINTS; j++) {
-      const s = clamp(from + (reach * j) / (POINTS - 1), 0, 1)
-      const turn = 2 * Math.PI * TURNS * s
-      const ring = RING * (1 - s) ** 0.75
-      // it comes out of the hair thin and flat, not like a cut end
-      const begins = smoothstep(0, 0.17, s)
-      const rope = ROPE * (1 - 0.3 * s) * deep * (0.35 + 0.65 * begins)
-      const around = phase + 2 * Math.PI * TWIST * ((reach * j) / (POINTS - 1) / PIECE)
-      const out = ring + aside * (1 - s) + rope * Math.cos(around)
-      between += Math.abs(Math.cos(around)) / POINTS
-      // the inner turns of the snail lie higher, and the whole is a little wider than high
-      const high = ROPE * 0.8 * begins + 0.009 * smoothstep(0, 1, s) + up + rope * Math.sin(around)
-      const [x, y] = [out * Math.cos(turn) * 1.08, out * Math.sin(turn) * 0.94]
+      const t = j / (POINTS - 1)
+      const at = from + way * t
+      const lies = up + 0.12 * Math.sin(at * 2 + 6 * its(7))
+      // both ends go under the other locks
+      const r = high * (1 - 0.3 * (1 - smoothstep(0, 0.16, Math.min(t, 1 - t))))
+      const [c1, s1, c2, s2] = [Math.cos(at), Math.sin(at), Math.cos(lies), Math.sin(lies)]
+      const [x, y, z] = [0, 1, 2].map((c) => (e[c] * c1 * c2 + f[c] * s1 * c2 + pole[c] * s2) * r * SIZE[c])
       const p = (count + k) * row + j * 3
-      for (let c = 0; c < 3; c++) positions[p + c] = middle[c] + u[c] * x + w[c] * y + n[c] * Math.max(0.0008, high)
+      for (let c = 0; c < 3; c++) positions[p + c] = middle[c] + u[c] * x + w[c] * y + n[c] * (OFF + z)
       field.push(positions, p, 0.0008)
     }
-    // hair between two turns lies in their shade, which shows how the rope runs
-    shade[k] = smoothstep(0.35, 0.95, between)
+    // hair at the side of a lock lies in the shade of the next one
+    shade[k] = Math.abs(aside)
     own[k] = nearest(positions, (count + k) * row, roots.positions)
   }
   growth.positions = positions

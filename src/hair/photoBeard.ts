@@ -173,9 +173,10 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
   // the skin already shows the beard, the hairs only give it depth and an outline
   const length = lerp(0.002, 0.0068, full)
   const grown = growBeard(scalp, face, input.rest, rest, {
-    parts: { moustache: onLip, chin: 1, cheeks: 1, neck: 0.8 },
-    lengths: { moustache: Math.min(length, 0.009), chin: length * 1.1, cheeks: length * 0.8, neck: length * 0.5 },
-    count: Math.round(lerp(8000, 17000, full)),
+    // the skin of the lip is bare in other light than that of the photo, so a full moustache has to cover it by itself
+    parts: { moustache: onLip, chin: lerp(1, 0.75, full), cheeks: lerp(1, 0.6, full), neck: lerp(0.8, 0.5, full) },
+    lengths: { moustache: Math.min(length * lerp(1, 1.35, full), 0.0095), chin: length * 1.1, cheeks: length * 0.8, neck: length * 0.5 },
+    count: Math.round(lerp(8000, 20000, full)),
     curl: 0.3 + 0.4 * full,
     radius: lerp(0.00005, 0.00008, full),
     stand: 0.6,

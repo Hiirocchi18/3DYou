@@ -71,6 +71,11 @@ export function hangBack(scene: Scene, view: PhotoHair): void {
     }
 }
 
+/** Height over the ear, in half heights of the skull, up to which roots before it belong to the sideburn and not to the temple. */
+const SIDEBURN = 0.12
+/** Metres from the root on which hair falls before it has gone back to the ear. */
+const DRAPE = [0.012, 0.075] as const
+
 /** Whether a root lies in front of the ear on the side of the head that is turned away from the camera. */
 export function beforeEar({ head, input, views }: Scene, p: Vec3): boolean {
   const { posed } = input
@@ -79,7 +84,7 @@ export function beforeEar({ head, input, views }: Scene, p: Vec3): boolean {
   head.place(posed[MARK.ear * 3], posed[MARK.ear * 3 + 1], posed[MARK.ear * 3 + 2], q)
   const [, height, ear] = q
   head.place(p[0], p[1], p[2], q)
-  if (q[1] > height + 0.35 || q[2] < ear + 0.12) return false
+  if (q[1] > height + SIDEBURN || q[2] < ear + 0.12) return false
   const d = views[0].project(p[0], p[1], p[2], px)
   const front = views[0].nearest(views[0].front, px[0], px[1])
   return front > 0 && front < d - 0.012
@@ -105,9 +110,11 @@ export function besideFace({ head, field, input, views }: Scene, positions: Floa
   for (let o = 0; o < positions.length; o += POINTS * 3) {
     let any = false
     move.fill(0)
+    let along = Math.hypot(positions[o + 3] - positions[o], positions[o + 4] - positions[o + 1], positions[o + 5] - positions[o + 2])
     for (let i = 2; i < POINTS; i++) {
       const a = o + i * 3
       const [x, y, z] = [positions[a], positions[a + 1], positions[a + 2]]
+      along += Math.hypot(x - positions[a - 3], y - positions[a - 2], z - positions[a - 1])
       head.place(x, y, z, q)
       const over = beyond()
       if (over <= 0) continue
@@ -115,8 +122,11 @@ export function besideFace({ head, field, input, views }: Scene, positions: Floa
       const front = views[0].covers(px[0], px[1]) ? views[0].nearest(views[0].front, px[0], px[1]) : 0
       const hidden = front > 0 && samplePlane(views[0].mask, px[0], px[1]) < 0.5 && d > front + 0.004
       for (let c = 0; c < 3; c++) p[c] = positions[a + c]
+      const fall = smoothstep(DRAPE[0], DRAPE[1], along)
       if (hidden) {
-        for (let c = 0; c < 3; c++) p[c] -= axes[2][c] * over * skull.radii[2]
+        // it falls on its way back, like the hair of the other temple. Sent back at once it would run level over bare skin
+        const back = over * skull.radii[2] * fall
+        for (let c = 0; c < 3; c++) p[c] -= axes[2][c] * back
         // around the neck to its back, the shortest way out would lead to the throat again
         const side = Math.abs(q[0]) > 0.35 ? Math.sign(q[0]) : averted
         for (let step = 0; step < 45 && field.at(p[0], p[1], p[2]) < 0.005; step++) for (let c = 0; c < 3; c++) p[c] += (axes[0][c] * side * 0.8 - axes[2][c] * 0.6) * 0.004
@@ -131,6 +141,8 @@ export function besideFace({ head, field, input, views }: Scene, positions: Floa
           head.place(p[0], p[1], p[2], q)
           if (beyond() <= 0) break
         }
+        // near its root it cannot leave the skin, or it would stand out from the temple like a spike
+        for (let c = 0; c < 3; c++) p[c] = positions[a + c] + (p[c] - positions[a + c]) * fall
       }
       for (let c = 0; c < 3; c++) move[i * 3 + c] = p[c] - positions[a + c]
       any = true

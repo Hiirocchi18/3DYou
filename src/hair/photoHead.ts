@@ -2,7 +2,7 @@
 import type { PhotoHairInput } from '@/avatar/types'
 import { BONE } from '@/body/skeleton'
 import { percentile, plane } from '@/core/image'
-import { smoothstep } from '@/core/linalg'
+import { lerp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import type { BodyField } from './field'
 import type { PhotoHair } from './photoView'
@@ -23,6 +23,8 @@ const RIM = 72
 const CLIPPED = 0.006
 const HANGS = 0.05
 const SLEEK = 0.007
+/** Metres above the head from which on hair is not a hairstyle's height any more. */
+const HIGH_UP = 0.055
 
 export class PhotoHead {
   readonly skull: Skull
@@ -40,6 +42,8 @@ export class PhotoHead {
   comb: Comb = { part: 0, sides: 1.2, forward: 0 }
   /** Direction on the skull in which the hair is tied together, see tied.ts. */
   knot: Vec3 | null = null
+  /** Square metres of hair in the photo that stand high above the head: a bun or a high pony tail. */
+  piled = 0
   /** Typical distance of the hair's outer surface from the skin, in metres. */
   height = 0.01
 
@@ -99,7 +103,7 @@ export class PhotoHead {
     const near = { gap: 0 }
     const around: number[][] = Array.from({ length: RIM }, () => [])
     const high: number[] = []
-    let [all, hanging] = [0, 0]
+    let [all, hanging, piles] = [0, 0, 0]
     for (let y = 0; y < size; y += 2)
       for (let x = 0; x < size; x += 2) {
         if (mask.data[y * size + x] < 0.5) continue
@@ -108,19 +112,24 @@ export class PhotoHead {
         const l = this.place(p[0], p[1], -d, q)
         all++
         if (l > 1.6) hanging++
+        if (near.gap > HIGH_UP && q[1] / l > 0.25) piles++
         if (near.gap < 0.001 || near.gap > 0.12 || q[1] / l < -0.35) continue
         const turn = Math.atan2(p[1] - middle[1], p[0] - middle[0]) / (2 * Math.PI) + 1
         around[Math.floor(turn * RIM) % RIM].push(near.gap)
         if (q[1] / l > 0) high.push(near.gap)
       }
+    this.piled = piles * (2 * (shift[2] / -camera.focal)) ** 2
     // The outline covers a rim of hair, so its outer part tells the height.
     this.height = high.length > 12 ? percentile(high, 0.8) : 0.002
     if (hanging > HANGS * all) this.height = Math.max(this.height, SLEEK)
     // The outermost hairs are strays. Where no hair passes the outline of the head it lies close.
     let rim = around.map((list, i) => (list.length > 3 ? Math.min(0.07, percentile(list, 0.88)) : i / RIM > 0.5 ? Math.min(this.height * 0.6, 0.012) : 0.002))
     for (let round = 0; round < 3; round++) rim = rim.map((v, i) => (rim[(i + RIM - 1) % RIM] + 2 * v + rim[(i + 1) % RIM]) / 4)
-    const top = rim.slice(Math.round(RIM * 0.07), Math.round(RIM * 0.43))
-    const pole = (top.reduce((a, b) => a + b, 0) / top.length) * 0.85
+    // Clipped sides and high hair on top belong to one shape: away from the outline each height above the ears keeps the hair that
+    // the outline shows at that height, or the crown would be a crest between a low front and a low back
+    const mean = (from: number, to: number) => rim.slice(Math.round(RIM * from), Math.round(RIM * to)).reduce((a, b, _, list) => a + b / list.length, 0)
+    const crown = mean(0.16, 0.34)
+    const sides = mean(0.07, 0.43)
     for (let y = 0; y < UP; y++)
       for (let x = 0; x < AROUND; x++) {
         const turn = ((x + 0.5) / AROUND) * 2 * Math.PI
@@ -133,6 +142,7 @@ export class PhotoHead {
         const side = rim[i % RIM] + (rim[(i + 1) % RIM] - rim[i % RIM]) * (at - i)
         // the nape is cut closer than the crown
         const low = 1 - 0.55 * smoothstep(0.1, -0.6, Math.sin(rise))
+        const pole = lerp(sides * 0.85, Math.max(crown, sides * 0.85), smoothstep(0.2, 0.75, Math.sin(rise)))
         // towards the camera it lies flatter, otherwise it would stand over the face like a visor
         const deep = c[2] > 0 ? Math.min(pole, 0.8 * pole + 0.003) * low : pole * low
         // at the hairline of the forehead every hair starts from the skin
@@ -156,7 +166,9 @@ export class PhotoHead {
     const ty = v - y0
     const at = (x: number, y: number) => this.lift.data[y * AROUND + ((x + AROUND) % AROUND)]
     const least = Math.max(0.001, this.height * 0.2)
-    return Math.max(least, flat * ((at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty) + (at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty))
+    // hair that is tied does not bulge at the nape either: it goes up from there
+    const nape = this.knot ? 1 - 0.7 * smoothstep(0.15, -0.35, q[1] / l) * smoothstep(0.1, -0.35, q[2] / l) : 1
+    return Math.max(least, nape * flat * ((at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty) + (at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty))
   }
 
   /** Finds the way of combing that best explains the lines in the photo, and turns it into expected directions. */

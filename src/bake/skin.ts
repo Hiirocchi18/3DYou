@@ -82,6 +82,8 @@ export function bakeSkin({ model, surface, photo, light, closeUp, base: painted,
     behind: behind && !shortHair ? applyStencil(surface.stencil, behind.map((v) => Math.max(0, v)), 1) : null,
   }
   const coat = behind && hair ? applyStencil(surface.stencil, undercoat(model, behind), 1) : null
+  /** Where clipped hair is full, some millimetres behind the line. */
+  const inside = coat && shortHair && behind ? applyStencil(surface.stencil, behind.map((v) => smoothstep(0.003, 0.013, v)), 1) : null
   const seenSkin = seeSkin(map, photo, growth)
   const { color, relief, shadow, shown, lamp, matte, sheen, plain, brows, drawn, cover } = seenSkin
   /** How far hair colours the skin at a place, and the colour that short hair has there: the photo's own where it shows enough. */
@@ -202,6 +204,8 @@ export function bakeSkin({ model, surface, photo, light, closeUp, base: painted,
   const ofBrows = browTone(usualHair)
   // clipped hair has the colour of the photo, where that shows enough of it. It is seen between the strands, so it is never lighter or warmer than they are: skin that shines through in the photo is no hair
   const scalpTone = clipped[3] > 8 ? usualHair.map((v, k) => Math.min(clipped[k] / clipped[3], v * BETWEEN)) : usualHair
+  /** Colour of a texel of scalp between short hairs: they lie together in small bunches, a grain of single texels would not be seen from a step away. */
+  const bristle = (pixel: number) => 0.45 + 0.35 * hash(pixel * 2) + 0.75 * hash(((pixel % size) >> 1) + ((pixel / size) >> 1) * size)
   const covered = new Uint8Array(size * size)
   rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
     // a texel on the edge between two triangles is drawn by both
@@ -219,13 +223,29 @@ export function bakeSkin({ model, surface, photo, light, closeUp, base: painted,
       if (under > 0.01) {
         const grain = hash(pixel * 2 + 1)
         const hairs = 0.95 * speckled(under, grain)
-        // hairs lie together in small bunches, a grain of single texels would not be seen from a step away
-        const bunch = hash(((pixel % size) >> 1) + ((pixel / size) >> 1) * size)
-        const darker = 0.45 + 0.35 * hash(pixel * 2) + 0.75 * bunch
+        const darker = bristle(pixel)
         for (let k = 0; k < 3; k++) fill[k] += (scalpTone[k] * darker - fill[k]) * hairs
       }
       if (usual?.[pixel]) for (let k = 0; k < 3; k++) fill[k] += (ofBrows[k] - fill[k]) * (usual[pixel] / 255)
       for (let k = 0; k < 3; k++) color.data[o + k] = toByte(w > 0 ? linear[color.data[o + k]] * w + fill[k] * (1 - w) : fill[k])
+    }
+    if (inside && w > 0) {
+      // Clipped hair has one colour on the whole head. What the photo shows of it is a blurred mixture with the skin and with shine,
+      // which would be a brown strip in other light. Only how much of a texel is hair is taken from it; `settleLight` gives the
+      // photo back in its own light
+      const [a, b, c] = [pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2]]
+      const under = coated(a, b, c, b0, b1, b2)
+      if (under > 0.01) {
+        filled(from(pixel), a, b, c, b0, b1, b2, null)
+        const dark = Math.log((fill[1] + EPS) / (linear[color.data[o + 1]] + EPS)) / Math.max(0.3, Math.log((fill[1] + EPS) / (scalpTone[1] + EPS)))
+        const hairs = Math.max(smoothstep(0.15, 0.7, dark) * Math.min(1, under * 1.5), b0 * inside[a] + b1 * inside[b] + b2 * inside[c])
+        const darker = bristle(pixel)
+        for (let k = 0; k < 3; k++) {
+          const own = linear[color.data[o + k]]
+          // the skin between the first hairs is skin, without the haze of the hairs around it
+          color.data[o + k] = toByte(own + (fill[k] + (scalpTone[k] * darker - fill[k]) * hairs - own) * Math.max(hairs, 0.6 * under))
+        }
+      }
     }
     // what the light of the photo does not explain
     if (!sheen.data[pixel]) return

@@ -1,5 +1,22 @@
 # Hair
 
+**New (Dec 25, evening round), what changed and why:**
+
+- Dyed hair keeps its hues (`EVEN_DYED`, `dyed` in `groom.ts`, uniform `even` in `StrandMesh.ts`): its usual hue is read from the lit half of the
+  hair, because the shades of a photo are a dull purple haze, and only 30 % of each strand's hue is replaced by it.
+- Short hair has one height (`evenHeight.ts`): strands led through pixels of the outline reach the full height, strands from the scalp only two
+  thirds of it (606: 30 against 19 mm). That was the crest on the crown. The lift map also has the height of the crown before and behind the outline.
+- Tied hair: the knot is a ball of wound locks, hair is flat at the nape and goes up from there, a loose lock is as long as in the photo
+  (`HANGS` in `tracer.ts`), and nobody gets a second knot below a bun that the photo shows on top (`piled` in `photoHead.ts`).
+- Hair of a hidden temple falls over it and then goes behind the ear (`DRAPE` in `besideFace.ts`); it was sent back at once and ran level.
+- Single hairs over throat and collar are taken out (`wisps.ts`).
+- A full moustache has more and longer hairs (`photoBeard.ts`): the skin below it is bare in studio light. What is still grey there is the gloss
+  of the skin (`SkinMaterial.ts`: clearcoat, specular and sheen do not know hair), not the hair.
+- Clipped hair (102): below the strands the scalp has one colour also where the photo shows it (`inside` in `src/bake/skin.ts`); `settleLight`
+  keeps the photo in the photo's light.
+- Tools: `build/hair/inputs.ts keys` keeps the input of the hair step (`lab/hin_<key>.bin`), `build/hair/hs.sh keys` grows hair and draws it from six
+  sides without a browser (`build/hair/s_hq_<key>.jpg`), `build/hair/hl.sh hq key "90 180"` draws it in the browser, `build/hair/prof.ts` measures height.
+
 **New (Dec 25, 07:10 UTC):**
 
 - Clipped hair (102) is one head of hair: the same short strands everywhere (`cropped` in `fromPhoto.ts`), only the first ones at the

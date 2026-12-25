@@ -12,6 +12,7 @@ import { clamp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import { behindBody, closeBack } from './behindBody'
 import { besideFace, hangBack } from './besideFace'
+import { evenHeight } from './evenHeight'
 import { BodyField } from './field'
 import { finish, pick, thicken } from './finish'
 import { Hairline } from './hairline'
@@ -31,6 +32,7 @@ import { clearance, hairLevels, poseStrands, restStrands, type HairLevels } from
 import { despike, multiply, orderStrands, POINTS, refine, resample, shuffled, smoothStrands, strandLength } from './strands'
 import { addKnot, tiedAt } from './tied'
 import { fillGaps, lowerPeaks, MAX_STEPS, strays, Tracer, trim } from './tracer'
+import { dropWisps } from './wisps'
 
 /** Share of the strands that start from the scalp. The others close gaps that the photo does not have. */
 const ROOTED = 0.62
@@ -76,6 +78,8 @@ export interface Growth {
   edge: Float32Array
   /** Strands at rest, when they were laid in both poses. */
   rest?: Float32Array
+  /** Hair that stands on the head, neither long nor tied. */
+  short?: boolean
   /** Strands beside which `thicken` has put the ones at the end. */
   from?: number[]
 }
@@ -110,6 +114,9 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
   const growth = head.cropped ? cropped(scene, hairline, roots, rand) : styled(scene, roots, rand, wanted, Math.round((wanted * (1 - ROOTED)) / EACH), options)
   if (!head.cropped && !growth.rest) {
     finish(scene, hairline, roots, growth, rand, wanted)
+    // closing gaps at the outline of the photo has raised hair there again
+    if (growth.short) evenHeight(growth.positions, head, field)
+    lowerPeaks(scene, growth.positions, 0.0025)
     addKnot(scene, roots, growth, rand)
   }
   const { positions } = growth
@@ -131,7 +138,8 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
     const kept = new Set(keepOutline(scene, hair, levels))
     closeBack(scene, poseStrands(levels, hair.positions, POINTS, input.matrices), hair.positions)
     settle(hair, settled, levels, margin)
-    hair = closeGaps(scene, hair, growth, [...cutStrays(scene, hair, levels, kept)], levels, wanted, rand)
+    const strands = [...cutStrays(scene, hair, levels, kept)]
+    hair = closeGaps(scene, hair, growth, dropWisps(hair.positions, strands, levels.head, levels.ridge), levels, wanted, rand)
   }
   // colours come from where the strands lie in the end, and count on the shade that they will have there
   const between = paintFromPhoto(scene, { ...hair, positions: poseStrands(levels, hair.positions, POINTS, input.matrices) }, growth, rand, { positions: hair.positions, field: settled, levels })
@@ -244,11 +252,14 @@ function styled(scene: Scene, roots: Roots, rand: Random, wanted: number, extra:
   positions = new Float32Array(chosen.length * POINTS * 3)
   chosen.forEach((s, k) => positions.set(every.subarray(s * POINTS * 3, (s + 1) * POINTS * 3), k * POINTS * 3))
   if (texture.kind === 'coily') coil(positions, field, texture.size, rand)
+  // tied hair and long hair lie the way they are led, short hair stands
+  if (!free) evenHeight(positions, head, field)
   for (let i = 0; i < positions.length; i += 3) if ((i / 3) % POINTS) field.push(positions, i, 0.0015)
   const count = positions.length / (POINTS * 3)
   const of = (list: ArrayLike<number>) => Int32Array.from(chosen, (s) => list[Math.floor(s / each)])
   return {
     positions,
+    short: !free,
     radii: Float32Array.from({ length: count }, () => (cut.long ? 0.000102 : 0.0001) * (0.8 + 0.4 * rand())),
     root: of(rootOf),
     lock: of(lockOfGuide),
@@ -334,9 +345,9 @@ function cropped(scene: Scene, hairline: Hairline, roots: Roots, rand: Random): 
     const place: Vec3 = [roots.places[i * 3], roots.places[i * 3 + 1], roots.places[i * 3 + 2]]
     const full = smoothstep(0.1, 0.85, hairline.density(place, p))
     const cut = taper(place[0], place[1], place[2])
-    radii[i] = (0.00004 + 0.00012 * full) * (0.8 + 0.4 * rand()) * cut
+    radii[i] = (0.00004 + 0.00016 * full) * (0.8 + 0.4 * rand()) * cut
     const length = (0.6 + 0.4 * full) * cut * clamp(head.liftAt(q) * 1.25, 0.0018, 0.0065) * (0.65 + 0.5 * rand())
-    const lean = [0, 1, 2].map((c) => n[c] * 0.62 + (t[c] / l) * 0.5 + (rand() - 0.5) * 0.35)
+    const lean = [0, 1, 2].map((c) => n[c] * 0.62 + (t[c] / l) * 0.5 + (rand() - 0.5) * 0.55)
     for (let j = 0; j < POINTS; j++) {
       const f = j / (POINTS - 1)
       for (let c = 0; c < 3; c++) positions[(i * POINTS + j) * 3 + c] = p[c] + (lean[c] + (t[c] / l) * 0.18 * f) * length * f

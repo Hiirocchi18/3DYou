@@ -62,6 +62,7 @@ export class StrandMesh {
     mean: uniform(0.1),
     hue: uniform(new Vector3(1, 1, 1)),
     cast: uniform(new Vector3(1, 1, 1)),
+    even: uniform(0.75),
     paint: uniform(0),
     color: uniform(new Color()),
     tips: uniform(new Color()),
@@ -228,7 +229,7 @@ export class StrandMesh {
         // the photo has its own light in its colours; other light finds the hair as it is by itself, without the coloured patches
         // that come from dividing by a light which was measured without one of its colours on some side
         const plain = measured.mul(exp2(behind.w.mul(255).sub(128).div(32))).mul(u.cast).toVar()
-        const base = mix(mix(plain, u.hue.mul(dot(plain, vec3(0.2126, 0.7152, 0.0722))), 0.75), measured, light.photo).toVar()
+        const base = mix(mix(plain, u.hue.mul(dot(plain, vec3(0.2126, 0.7152, 0.0722))), u.even), measured, light.photo).toVar()
         const lum = dot(base, vec3(0.2126, 0.7152, 0.0722))
         const vary = pow(max(lum.div(u.mean), 0.02), 0.75).clamp(0.25, 3)
         const end = smoothstep(0.35, 0.95, raw.w.add(info.z.sub(0.5).mul(0.25))).mul(u.tipped)
@@ -302,6 +303,7 @@ export class StrandMesh {
     u.mean.value = Math.max(0.002, hair.mean)
     u.hue.value.set(...hair.hue)
     u.cast.value.set(...hair.cast)
+    u.even.value = hair.even
     this.count = hair.count
     let sum = 0
     for (let i = 0; i < hair.count; i++) sum += hair.info[i * 4]

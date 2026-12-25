@@ -14,6 +14,8 @@ import { UNDER } from './tied'
 
 /** Most steps of one way; a strand from a hair pixel has two. */
 export const MAX_STEPS = 220
+/** Distance from the middle of the head, in head sizes, from which on hair hangs that is tied otherwise. */
+const HANGS = 1.45
 
 /**
  * Cuts a path where it would lie in front of something that the photo shows uncovered. Returns the new number of
@@ -135,6 +137,11 @@ export class Tracer {
     return null
   }
 
+  /** Whether a point so far from the head, in head sizes, belongs to hair that hangs loose beside tied hair. */
+  private hangs(l: number): boolean {
+    return l > HANGS && this.q[1] < 0
+  }
+
   /** From a root to the tip. Returns the number of points written to `line`. */
   down(roots: Roots, i: number, rand: Random, line: Float32Array): number {
     const { head, field } = this.scene
@@ -160,9 +167,11 @@ export class Tracer {
   through(seed: Vec3, roots: Roots, rand: Random, line: Float32Array): { count: number; root: number } {
     const { head } = this.scene
     const up = new Float32Array(MAX_STEPS * 3)
-    let back = this.walk([...seed], [0, 0, 0], -1, 1, this.cut.long ? 1 : 0.12, -Infinity, rand, up, 1)
+    // a lock that has come loose from tied hair is as long as the photo shows it
+    const long = this.cut.long || (!!head.knot && this.hangs(head.place(seed[0], seed[1], seed[2], this.q)))
+    let back = this.walk([...seed], [0, 0, 0], -1, 1, long ? 1 : 0.12, -Infinity, rand, up, 1)
     // a way back that turns down again would make a loop
-    if (this.cut.long) {
+    if (long) {
       let top = 0
       for (let j = 1; j < back; j++) if (up[j * 3 + 1] > up[top * 3 + 1]) top = j
       back = top + 1
@@ -172,7 +181,7 @@ export class Tracer {
     let root = 0
     let least = Infinity
     // a strand that rises to a root beside it would stand off like a handle
-    const rise = this.cut.long ? 0.02 : 0
+    const rise = long ? 0.02 : 0
     for (let k = 0; k < roots.count; k++) {
       const [dx, dy, dz] = [roots.positions[k * 3] - up[e], roots.positions[k * 3 + 1] - up[e + 1], roots.positions[k * 3 + 2] - up[e + 2]]
       const d = dx * dx + dy * dy + dz * dz + (dy < rise ? 6 * (rise - dy) ** 2 : 0)
@@ -185,7 +194,7 @@ export class Tracer {
     const to: Vec3 = [up[e], up[e + 1], up[e + 2]]
     const reach = Math.hypot(from[0] - to[0], from[1] - to[1], from[2] - to[2])
     // a way back that got lost would need a long detour to the scalp
-    if (reach > Math.max(this.cut.long ? 0.055 : 0.03, head.height * 2.2)) return { count: 0, root }
+    if (reach > Math.max(long ? 0.055 : 0.03, head.height * 2.2)) return { count: 0, root }
     let n = 0
     const put = (x: number, y: number, z: number) => {
       line[n * 3] = x
@@ -211,7 +220,7 @@ export class Tracer {
     }
     for (let j = back - 1; j > 0; j--) put(up[j * 3], up[j * 3 + 1], up[j * 3 + 2])
     const rest = new Float32Array(MAX_STEPS * 3)
-    const down = this.walk([...seed], [0, 0, 0], 1, 1, this.cut.long ? 1 : head.knot ? 0.35 : 0.05, Math.min(this.cut.end, seed[1] - 0.02) + rand() * rand() * this.cut.ragged * 0.7 - 0.015, rand, rest, 1)
+    const down = this.walk([...seed], [0, 0, 0], 1, 1, long ? 1 : head.knot ? 0.35 : 0.05, Math.min(this.cut.end, seed[1] - 0.02) + rand() * rand() * this.cut.ragged * 0.7 - 0.015, rand, rest, 1)
     // beside the face hair only falls; where the lines in the photo were read upside down it would make a loop
     if (this.cut.long && head.place(seed[0], seed[1], seed[2], this.q) && this.q[1] < 0.2) for (let j = 1; j < down; j++) if (rest[j * 3 + 1] > seed[1] + 0.004) return { count: 0, root }
     for (let j = 0; j < down && n < MAX_STEPS * 2; j++) put(rest[j * 3], rest[j * 3 + 1], rest[j * 3 + 2])
@@ -244,7 +253,7 @@ export class Tracer {
       const l = head.place(p[0], p[1], p[2], q)
       const lift = head.liftAt(q)
       // hair that is tied goes up from the nape as well, only what has come loose hangs
-      const onHead = head.knot ? 1 - smoothstep(1.25, 1.45, l) : smoothstep(-0.75, -0.25, q[1] / l) * (1 - smoothstep(1.5, 2, l))
+      const onHead = head.knot ? Math.max(1 - smoothstep(HANGS - 0.2, HANGS, l), smoothstep(0.02, 0.012, h) * smoothstep(-1.5, -1.2, q[1])) : smoothstep(-0.75, -0.25, q[1] / l) * (1 - smoothstep(1.5, 2, l))
       if (way < 0 && h < 0.004 && l < 1.35 && q[1] > -0.5) break
       if (way > 0 && head.knot && l < 1.6 && (q[0] * head.knot[0] + q[1] * head.knot[1] + q[2] * head.knot[2]) / l > Math.cos(UNDER)) break
 
@@ -331,7 +340,7 @@ export class Tracer {
               p[2] -= back
             } else if (e < -3) break
           }
-          if (way > 0 && e < -4 && !cut.long && travelled > length * 0.3) break
+          if (way > 0 && e < -4 && !cut.long && (travelled > length * 0.3 || (head.knot && this.hangs(l)))) break
           if (way < 0 && e < -5 && !(cut.long && p[1] < this.shoulder && samplePlane(view.screen, u, w) * s * 384 > -14)) break
         } else inside = 1
       }

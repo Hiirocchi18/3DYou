@@ -196,7 +196,7 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
   for (let s = 0; s < count; s++) {
     // a strand is as light or dark as its lock, with a little of its own; that makes streaks instead of noise
     const own = rand()
-    const rank = clamp((hash(lock[s] * 7 + 3) * streak + own * (1 - streak)) * 1.1 - 0.05, 0, 1) * (cropped ? 0.35 : 1) * (RANKS - 1)
+    const rank = clamp((hash(lock[s] * 7 + 3) * streak + own * (1 - streak)) * 1.1 - 0.05, 0, 1) * (cropped ? 0.55 : 1) * (RANKS - 1)
     // strands at the edge of a lock lie in the shade of the next one
     const place = 1.1 - 0.35 * edge[s] ** 2
     const lo = Math.min(RANKS - 2, Math.floor(rank))
