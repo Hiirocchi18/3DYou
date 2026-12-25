@@ -181,7 +181,7 @@ export function renameLegs(looks: Look[]): void {
 }
 
 /** Connected cells of one label. */
-function piecesOf(known: Uint8Array, label: Int8Array, W: number, H: number): { areas: { label: number; cells: number[]; top: number }[]; of: Int32Array } {
+export function piecesOf(known: Uint8Array, label: Int8Array, W: number, H: number): { areas: { label: number; cells: number[]; top: number }[]; of: Int32Array } {
   const of = new Int32Array(known.length).fill(-1)
   const areas: { label: number; cells: number[]; top: number }[] = []
   for (let start = 0; start < known.length; start++) {
