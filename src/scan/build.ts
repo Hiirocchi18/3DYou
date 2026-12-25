@@ -3,7 +3,8 @@
  * worker of its own and, for tests, in Node.
  */
 import type { Glint, PhotoHairInput, Scan, ScanGarment, Strands } from '@/avatar/types'
-import { bakeClothes } from '@/bake/clothes'
+import { bakeClothes, type ClothesBake } from '@/bake/clothes'
+import { coatIn, underCoat } from '@/bake/coat'
 import { least, lightOn, shade, turnLight, type PersonLight } from '@/bake/light'
 import { underLight } from '@/bake/whites'
 import { readLook } from '@/bake/look'
@@ -45,7 +46,7 @@ import { fitPortrait, type CloseUp } from '@/fit/portrait'
 import { shodFeet } from '@/fit/shoeFoot'
 import { fitSkin, OPENINGS } from '@/fit/skin'
 import type { Lean } from '@/fit/complete'
-import { fitSkirt } from '@/fit/skirt'
+import { fitSkirt, type SkirtFit } from '@/fit/skirt'
 import { materialMap, measureSurface, viewCamera, type MeasuredSurface } from '@/fit/surface'
 import { loose, steadyEars, unfold } from '@/fit/unfold'
 import { readWorn, type Worn } from '@/fit/worn'
@@ -290,15 +291,29 @@ export class ScanBuilder {
 
     // what hangs across both legs gets a shape of its own
     const hung = skirt < 0 ? null : fitSkirt({ model, shell: plain, cloth: this.cloth, body: smooth, outer, rest: b.rest, matrices: b.state.matrices, worn, camera, share: garments[skirt].share, hem })
-    const { shell, body, outer: cloth, points: posed } = hung ?? { shell: plain, body: smooth, outer, points }
-    this.worn = { points: posed, triangles: shell.triangles }
+    const dim = light.light.map((v) => v / light.exposure)
+    const common = { garments, crop, rest: b.own.rest, skin: triangles, light: dim }
+    const shoes = b.feet && !b.feet.bare ? { fit: b.feet, rig: b.state.rig, matrices: b.state.matrices, rest: b.own.rest, model, skinVertices: SKIN_VERTS, points: b.points, triangles } : null
+    /** What the photo shows on one surface, and the garments that are cut from it. */
+    const layer = ({ shell, body, outer, points: posed }: Omit<SkirtFit, 'from'>, skirt: { from: number; garment: number; coat?: boolean } | null) => {
+      const unrolled = unroll(shell, body, outer, skirt)
+      const shot = new Shot(reading.detail, b.camera, reading, joined(b.points, posed), joinedTriangles(triangles, shell.triangles, b.points.length / 3))
+      const looks = readLook({ shell, unrolled, points: posed, normals: normalsOf(shell, posed), shot, light: dim, garments, crop, hands: this.aroundHands(shot), limbs: worn.limbs })
+      return { looks, bake: (more: Partial<ClothesBake>) => bakeClothes({ ...common, shell, unrolled, looks, shot, body, outer, pose: (at) => skinPositions(at, shell.bones, shell.weights, b.state.matrices), ...more }) }
+    }
+    const first = hung ?? { shell: plain, body: smooth, outer, points }
+    this.worn = { points: first.points, triangles: first.shell.triangles }
     report(0.45)
 
-    const unrolled = unroll(shell, body, cloth, hung && { from: hung.from, garment: skirt })
-    const shot = new Shot(reading.detail, b.camera, reading, joined(b.points, posed), joinedTriangles(triangles, shell.triangles, b.points.length / 3))
-    const looks = readLook({ shell, unrolled, points: posed, normals: normalsOf(shell, posed), shot, light: light.light.map((v) => v / light.exposure), garments, crop, hands: this.aroundHands(shot), limbs: worn.limbs })
+    const { looks, bake } = layer(first, hung && { from: hung.from, garment: skirt })
+    // an open coat hangs around the legs in a layer of its own, and what is worn below it is whole
+    const coat = hung ? null : coatIn(looks, garments, plain.crotch)
+    const tails = coat && fitSkirt({ model, shell: plain, cloth: this.cloth, body: smooth, outer, rest: b.rest, matrices: b.state.matrices, worn, camera, share: garments[coat.garment].share, hem: coat.hem })
+    if (coat && tails) underCoat(looks, coat.garment)
     report(0.6)
-    this.garments = bakeClothes({ shell, unrolled, looks, shot, garments, crop, rest: b.own.rest, skin: triangles, body, outer: cloth, pose: (at) => skinPositions(at, shell.bones, shell.weights, b.state.matrices), light: light.light.map((v) => v / light.exposure), shoes: b.feet && !b.feet.bare ? { fit: b.feet, rig: b.state.rig, matrices: b.state.matrices, rest: b.own.rest, model, skinVertices: SKIN_VERTS, points: b.points, triangles } : null }).map((g) => underLight(g, light.exposure))
+    const made = bake({ shoes, ...(coat && tails ? { wanted: (g: number) => g !== coat.garment } : {}) })
+    if (coat && tails) made.push(...layer(tails, { from: tails.from, garment: coat.garment, coat: true }).bake({ shoes: null, wanted: (g) => g === coat.garment }))
+    this.garments = made.map((g) => underLight(g, light.exposure))
     report(1)
   }
 

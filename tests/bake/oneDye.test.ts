@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { linearToLab } from '@/core/image'
 import { oneDye, twoCloths } from '@/bake/oneDye'
 import { LEG_L, LEG_R } from '@/fit/shell'
 
@@ -27,6 +28,19 @@ describe('the legs of trousers', () => {
     expect(blue.own[at + 2]).toBeGreaterThan(0.17)
     expect(grey.own[at + 2] * grey.lit[at + 2]).toBeCloseTo(0.045, 4)
     expect(blue.own[at + 2] * blue.lit[at + 2]).toBeCloseTo(0.3, 4)
+  })
+
+  it('leave worn denim pale instead of tinting it', () => {
+    const [dull, blue] = [leg(LEG_L, [0.04, 0.08, 0.14]), leg(LEG_R, [0.05, 0.13, 0.3])]
+    for (const part of [dull, blue]) for (let i = 0; i < W * H; i++) part.lab.set(linearToLab(part.own[i * 3], part.own[i * 3 + 1], part.own[i * 3 + 2]), i * 3)
+    const worn = 80 * W + 30
+    for (let i = worn - 10; i < worn + 10; i++) {
+      dull.own.set([0.42, 0.44, 0.46], i * 3)
+      dull.lab.set(linearToLab(0.42, 0.44, 0.46), i * 3)
+    }
+    oneDye([dull, blue] as never, 0)
+    const [r, , b] = dull.own.subarray(worn * 3, worn * 3 + 3)
+    expect(b / r).toBeLessThan(1.25)
   })
 
   it('keep two colours that somebody chose', () => {

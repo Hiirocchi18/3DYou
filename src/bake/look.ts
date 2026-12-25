@@ -19,6 +19,7 @@ import { evenRim } from './rim'
 import { openHoles } from './ripped'
 import { drawStripes } from './stripe'
 import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
+import { wholeTights } from './tights'
 import type { Roll, Unrolled } from './unroll'
 import { plainWhite } from './whites'
 
@@ -51,6 +52,8 @@ export interface Look {
   belt?: Belt
   /** 1 on the legs where the photo shows something for which the networks have no name. */
   dim?: Uint8Array
+  /** 1 on a tube where the photo shows something else than its garment: the opening of a coat. */
+  open?: Uint8Array
   /** 1 where a badge or a print is that says nothing about the cloth around it. */
   marks?: Uint8Array
   /** Light that falls on the place in the photo. */
@@ -105,6 +108,7 @@ export function readLook(input: LookInput): Look[] {
   sortBorder(looks, input.garments.length, input.garments.findIndex((g) => g.slot === 'shoes'))
   looks.forEach(rename)
   renameLegs(looks)
+  wholeTights(looks, input.garments.findIndex((g) => g.slot === 'socks'))
   openHoles(looks, input.unrolled.skirt ? -1 : input.garments.findIndex((g) => g.slot === 'bottom'))
   findBelt(looks, input)
   input.garments.forEach(({ slot }, g) => {
@@ -320,6 +324,9 @@ function brighten(looks: Look[], garment: number): void {
     }
 }
 
+/** What can be on the legs below a skirt or a dress. The corner of a coat that hangs lower lies in front of them. */
+const below = (slot: FoundGarment['slot']) => slot === 'socks' || slot === 'shoes'
+
 function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, garments, crop, hands }: LookInput, arms: Uint8Array): Look {
   const { columns, rows, triangle, b1, b2 } = roll
   const cells = columns * rows
@@ -430,7 +437,8 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
     out.label[i] = mine
     if (out.label[i] < 0 && (hands[(at[1] | 0) * shot.image.width + (at[0] | 0)] || share[SKIN] < 0.5)) continue
     // a skirt is nothing but skirt: what else shows up there hangs in front of it, and none of it is on the legs
-    if (skirt && (roll.part === TRUNK ? i >= skirt.row * columns && out.label[i] !== skirt.garment : isLeg(roll.part) && out.label[i] === skirt.garment)) {
+    if (skirt && (roll.part === TRUNK ? i >= skirt.row * columns && out.label[i] !== skirt.garment : isLeg(roll.part) && out.label[i] >= 0 && !below(garments[out.label[i]].slot))) {
+      if (skirt.coat && roll.part === TRUNK && (out.label[i] >= 0 || !hands[(at[1] | 0) * shot.image.width + (at[0] | 0)])) (out.open ??= new Uint8Array(cells))[i] = 1
       out.label[i] = -1
       continue
     }

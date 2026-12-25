@@ -33,8 +33,8 @@ export interface Unrolled {
   corners: Float32Array
   /** One roll per part. Those of missing parts are empty. */
   rolls: Roll[]
-  /** From this row on the trunk is a skirt, which consists of nothing but this garment. */
-  skirt: { row: number; garment: number } | null
+  /** From this row on the trunk is a skirt, which consists of nothing but this garment. That of a coat may be open. */
+  skirt: { row: number; garment: number; coat?: boolean } | null
 }
 
 /**
@@ -42,10 +42,10 @@ export interface Unrolled {
  * measured on the outside, while its middle comes from the body, which has no folds. A skirt begins at the height
  * `from`.
  */
-export function unroll({ triangles, partOf }: Shell, body: Float32Array, outer: Float32Array, skirt?: { from: number; garment: number } | null): Unrolled {
+export function unroll({ triangles, partOf }: Shell, body: Float32Array, outer: Float32Array, skirt?: { from: number; garment: number; coat?: boolean } | null): Unrolled {
   const corners = new Float32Array(triangles.length * 2)
   const rolls = PARTS.map((_, part) => rollOf(part, triangles, partOf, body, outer, corners))
-  return { corners, rolls, skirt: skirt ? { row: Math.round(rowAt(rolls[TRUNK], skirt.from)), garment: skirt.garment } : null }
+  return { corners, rolls, skirt: skirt ? { row: Math.round(rowAt(rolls[TRUNK], skirt.from)), garment: skirt.garment, coat: skirt.coat } : null }
 }
 
 /** Row at a height, for trunk, seat and legs. */

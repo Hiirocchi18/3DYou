@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hollows } from '@/bake/hang'
+import { falls, hollows, spanOf } from '@/bake/hang'
 
 const [W, H] = [200, 60]
 
@@ -29,5 +29,36 @@ describe('cloth over the seat', () => {
 
   it('does not touch trousers', () => {
     expect(Math.max(...hollows(seat(), W, H, () => false))).toBe(0)
+  })
+})
+
+describe('the back of a jacket', () => {
+  /** A profile with shoulder blades, a hollow above the seat, the seat and the thighs below it. */
+  const depth = (r: number) => 0.13 + 0.03 * Math.exp(-(((r - 60) / 30) ** 2)) + 0.05 * Math.exp(-(((r - 210) / 30) ** 2))
+  const tall = 300
+  const off = Float32Array.from({ length: W * tall }, (_, i) => depth((i / W) | 0))
+
+  it('falls straight from the shoulder blades over the seat to the hem', () => {
+    const out = falls(off, W, tall, () => 1)
+    const at = (r: number) => depth(r) + out[r * W]
+    expect(at(135)).toBeGreaterThan(depth(135) + 0.025)
+    // no place lies further in than the line between its neighbours above and below
+    for (let r = 90; r < 200; r += 10) expect(at(r)).toBeGreaterThan((at(r - 20) + at(r + 20)) / 2 - 0.002)
+    expect(at(290)).toBeGreaterThan(depth(210) - 0.02)
+    // the front stays as the photo shows it
+    expect(out[135 * W + W / 2]).toBe(0)
+  })
+
+  it('spans less where the cloth does', () => {
+    expect(falls(off, W, tall, () => 0.5)[135 * W]).toBeCloseTo(falls(off, W, tall, () => 1)[135 * W] / 2, 3)
+  })
+
+  it('knows an open jacket by the shirt in it', () => {
+    const roll = { columns: W, rows: H }
+    const label = new Int8Array(W * H)
+    const tone = (open: boolean) => Float32Array.from({ length: W * H * 3 }, (_, o) => (open && Math.abs((((o / 3) | 0) % W) - W / 2) < 18 ? 0.8 : 0.1))
+    expect(spanOf([{ slot: 'top' }], [[0.1, 0.1, 0.1]], { roll }, { label, tone: tone(true) })[0]).toBe(1)
+    expect(spanOf([{ slot: 'top' }], [[0.1, 0.1, 0.1]], { roll }, { label, tone: tone(false) })[0]).toBeLessThan(1)
+    expect(spanOf([{ slot: 'bottom' }], [[0.1, 0.1, 0.1]], { roll }, { label, tone: tone(false) })[0]).toBe(0)
   })
 })

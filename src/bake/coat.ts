@@ -1,0 +1,121 @@
+/**
+ * Coats, open jackets and long cardigans hang from the shoulders and the hips and stand open in front. Painted onto the
+ * legs they would look like a leotard, so below the hips they get a tube of their own, as a skirt does (`fitSkirt`), which
+ * is cut open where the photo shows what is worn under it. The clothes below it are made as if there were no coat.
+ */
+import { smoothstep } from '@/core/linalg'
+import type { FoundGarment } from '@/fit/garments'
+import { isLeg, TRUNK } from '@/fit/shell'
+import { apart, usualTones, type Back } from './back'
+import type { Look } from './look'
+import { CELL } from './unroll'
+
+/** How far below the crotch a garment has to reach to hang as a coat, in metres. */
+const REACH = 0.07
+/** Fewest cells of it on the legs, and the least difference to what is worn there. */
+const SHOWN = 400
+const TWINS = 24
+/** Rows over which the edge of an opening is evened out, and those that a single look at it may miss. */
+const CALM = 24
+/** Fewest cells in a row that make an opening. */
+const WIDE = 4
+/** Distance over which the drawn edge is certain, in cells. */
+const SURE = 7
+
+export interface Coat {
+  garment: number
+  /** Its lowest seen point at rest, in metres. */
+  hem: number
+}
+
+/** The top that the photo shows hanging in front of or beside the legs, or null. */
+export function coatIn(looks: Look[], garments: Pick<FoundGarment, 'slot'>[], crotch: number): Coat | null {
+  const usual = usualTones(looks, garments.length)
+  const bottom = garments.findIndex((g) => g.slot === 'bottom')
+  if (bottom < 0) return null
+  let best: Coat | null = null
+  let most = SHOWN
+  garments.forEach(({ slot }, garment) => {
+    if (slot !== 'top' || apart(usual[garment], usual[bottom]) < TWINS) return
+    const heights: number[] = []
+    for (const { roll, known, label } of looks) {
+      if (!isLeg(roll.part)) continue
+      const { columns, rows, high, low } = roll
+      for (let i = 0; i < known.length; i++) if (known[i] && label[i] === garment) heights.push(high - ((high - low) * (((i / columns) | 0) + 0.5)) / rows)
+    }
+    if (heights.length < most) return
+    const hem = heights.sort((a, b) => a - b)[Math.floor(heights.length * 0.02)]
+    if (hem > crotch - REACH) return
+    most = heights.length
+    best = { garment, hem }
+  })
+  return best
+}
+
+/** Takes the coat off the legs, so that the trousers go on below it. Changes `looks`. */
+export function underCoat(looks: Look[], garment: number): void {
+  for (const { roll, known, firm, mixed, label, hint, torn } of looks) {
+    if (!isLeg(roll.part)) continue
+    for (let i = 0; i < known.length; i++) {
+      if (hint?.[i] === garment + 1) hint[i] = 0
+      if (torn?.[i] === garment + 1) torn[i] = 0
+      if (label[i] !== garment) continue
+      label[i] = -1
+      known[i] = firm[i] = mixed[i] = 0
+    }
+  }
+}
+
+/** Left and right edge of the opening per row, in columns, or null where nothing below the coat was ever seen. */
+export function openingOf(open: Uint8Array, W: number, H: number, from: number): { left: Float32Array; right: Float32Array } | null {
+  const found: ([number, number] | null)[] = Array.from({ length: H }, (_, r) => {
+    if (r < from) return null
+    const columns: number[] = []
+    for (let c = W >> 3; c < W - (W >> 3); c++) if (open[r * W + c]) columns.push(c)
+    // what shows through once is noise
+    return columns.length < WIDE ? null : [columns[Math.floor(columns.length * 0.03)], columns[Math.ceil(columns.length * 0.97) - 1] + 1]
+  })
+  const rows = found.flatMap((f, r) => (f ? [r] : []))
+  if (rows.length < CALM) return null
+  const [left, right] = [0, 1].map((side) => {
+    const near = found.map((_, r) => {
+      // rows that show nothing take the closest ones that do
+      const list = rows.filter((q) => Math.abs(q - r) <= CALM)
+      const few = list.length > 4 ? list : [...rows].sort((a, b) => Math.abs(a - r) - Math.abs(b - r)).slice(0, 9)
+      return few.map((q) => found[q]![side]).sort((a, b) => a - b)[few.length >> 1]
+    })
+    return Float32Array.from(near, (_, r) => {
+      let [sum, n] = [0, 0]
+      for (let q = Math.max(from, r - CALM); q <= Math.min(H - 1, r + CALM); q++) {
+        const w = CALM + 1 - Math.abs(q - r)
+        sum += w * near[q]
+        n += w
+      }
+      return n ? sum / n : near[r]
+    })
+  })
+  return { left, right }
+}
+
+/** Opens the tube of a coat in front, with a drawn edge. `row` is the first one of the tube. */
+export function openCoat({ roll, known, firm, open }: Pick<Look, 'roll' | 'known' | 'firm' | 'open'>, back: Back, garment: number, row: number): boolean {
+  const { columns: W, rows: H, triangle } = roll
+  const edges = roll.part === TRUNK && open ? openingOf(open, W, H, row) : null
+  if (!edges) return false
+  const { label } = back
+  const edge = (back.edge ??= { garment, inside: new Float32Array(W * H), sure: new Float32Array(W * H) })
+  for (let r = row; r < H; r++)
+    for (let c = 0; c < W; c++) {
+      const i = r * W + c
+      if (triangle[i] < 0) continue
+      // positive inside the cloth
+      const off = Math.max(edges.left[r] - c - 0.5, c + 0.5 - edges.right[r])
+      if (off < 0) {
+        label[i] = -1
+        known[i] = firm[i] = 0
+      }
+      edge.inside[i] = Math.min(1, Math.max(0, 0.5 + off / 4))
+      edge.sure[i] = smoothstep(SURE + 3, SURE, Math.abs(off)) * smoothstep(row, row + 0.01 / CELL, r)
+    }
+  return true
+}

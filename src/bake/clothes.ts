@@ -13,8 +13,9 @@ import { wearBelt } from './belt'
 import { dropHem, levelHem, seamOf } from './borders'
 import { hemAtHip, longLegs, plainLegs } from './cutOff'
 import { borrow, cutsOf, seatOf } from './cuts'
-import { hang } from './hang'
+import { hang, spanOf } from './hang'
 import { calmHem, levelCuff } from './hem'
+import { openCoat } from './coat'
 import type { Look } from './look'
 import { evenCollar } from './neck'
 import { compose, emptyFill, type Fill } from './quilt'
@@ -51,6 +52,8 @@ export interface ClothesBake {
   shoes?: ShoesInput | null
   /** The photo's light without its exposure. */
   light?: Float32Array
+  /** Garments that are made. Those left out are made elsewhere, as a coat is, but still hide what lies below them. */
+  wanted?: (garment: number) => boolean
   /** Brings points of the shell from rest into the pose and the place in front of the camera that they have in the photo. */
   pose?: (points: Float32Array) => Float32Array
 }
@@ -95,6 +98,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   for (const pair of [[ARM_L, ARM_R], [LEG_L, LEG_R]]) garments.forEach((g, index) => g.slot !== 'shoes' && runBands(pair.map((p) => looks[p]), pair.map((p) => backs[p]), index))
   for (const g of tops) runBands([looks[TRUNK]], [backs[TRUNK]], g, true)
   withoutPeeps(looks[TRUNK], backs[TRUNK], usual)
+  if (unrolled.skirt?.coat) openCoat(looks[TRUNK], backs[TRUNK], unrolled.skirt.garment, unrolled.skirt.row)
   if (tights >= 0) for (const leg of [LEG_L, LEG_R]) if (looks[leg].known.length > 1) withoutPeeps(looks[leg], backs[leg], usual, true)
   backs.forEach((back, part) => {
     const look = looks[part]
@@ -116,15 +120,16 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   borrow(looks, backs, fills)
   const bottoms = (part: number, cell: number) => garments[backs[part].label[cell]]?.slot === 'bottom'
   const slender = plainLegs({ ...input, outer: slim(input, backs, tights, bare, unrolled.skirt ? -1 : garments.findIndex((g) => g.slot === 'bottom')) }, unrolled.skirt ? Infinity : input.shot.image.height - 3, bottoms)
-  const folded = hang(input, closed({ ...input, outer: lost < 0 ? slender : widenSleeve(input, slender, lost) }, backs, fills), backs, fills, tops)
+  const folded = hang(input, closed({ ...input, outer: lost < 0 ? slender : widenSleeve(input, slender, lost) }, backs, fills), backs, fills, spanOf(garments, usual, looks[TRUNK], backs[TRUNK]))
   const points = shoe < 0 ? folded : shoesOn(input, folded)
-  const cuts = garments.map((g, index) => cutsOf(index, g, garments, backs, fills, unrolled, looks, input.shell.crotch))
+  const wanted = input.wanted ?? (() => true)
+  const cuts = garments.map((g, index) => !wanted(index) ? [] : cutsOf(index, g, garments, backs, fills, unrolled, looks, input.shell.crotch))
   const { shoes, light } = input
-  const made = shoe >= 0 && shoes && light ? bakeShoes(garments[shoe], garments, shoes, { shot: input.shot, light, share: garments[shoe].share, crop: input.crop }) : null
+  const made = shoe >= 0 && wanted(shoe) && shoes && light ? bakeShoes(garments[shoe], garments, shoes, { shot: input.shot, light, share: garments[shoe].share, crop: input.crop }) : null
   // shoes that nobody saw are not made up
   const unseen = shoes === null && shoe >= 0 && !shaftsSeen(looks, looks.map(({ roll }) => heightsOf(roll, input)), shoe)
   return garments.flatMap((g, index) => {
-    if (index === shoe && unseen) return []
+    if ((index === shoe && unseen) || !wanted(index)) return []
     if (index !== shoe || !made) return sew(input, g, cuts[index], backs, points) ?? []
     if (made.socks) return tights >= 0 ? [made.shoes] : [made.socks, made.shoes]
     const rest = besideShoes(cuts[index], looks, looks.map(({ roll }) => heightsOf(roll, input)), made.collar, { body: input.body, outer: folded })

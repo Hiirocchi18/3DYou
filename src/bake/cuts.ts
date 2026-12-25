@@ -82,7 +82,7 @@ export function cutsOf(index: number, garment: FoundGarment, all: FoundGarment[]
   for (const [part, i, from] of tones) cuts[part].as[i] = from
   cuts.forEach((cut, part) => {
     finish(cut, looks[part], fills[part], index, backs[part].edge)
-    if (garment.slot !== 'shoes') tear(cut, looks[part], backs[part].label, index)
+    if (garment.slot !== 'shoes' && garment.slot !== 'socks') tear(cut, looks[part], backs[part].label, index)
   })
   return cuts
 }

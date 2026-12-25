@@ -1,13 +1,14 @@
 /**
- * Shirts, jackets and coats hang from the shoulders and the seat. They span the hollow between the buttocks instead of
- * following it, and no cloth ever dips into the skin it lies on.
+ * Shirts, jackets and coats hang from the shoulders and the seat. They span the hollow between the buttocks and that of the
+ * back instead of following them, and no cloth ever dips into the skin it lies on.
  */
 import { smoothstep } from '@/core/linalg'
 import { edgesOfShell, FOOT_L, FOOT_R, TRUNK, type Shell } from '@/fit/shell'
 import { contactTree } from '@/wardrobe/tree'
-import type { Back } from './back'
+import { apart, type Back } from './back'
+import { blur } from './look'
 import type { Fill } from './quilt'
-import { cellAt, type Roll, type Unrolled } from './unroll'
+import { CELL, cellAt, type Roll, type Unrolled } from './unroll'
 
 /** Columns to both sides from which cloth can span a hollow, and those that are left out in between. */
 const SPAN = 34
@@ -15,10 +16,23 @@ const STRIDE = 3
 /** Share of the trunk above which the back is not touched, and where all of it hangs. */
 const FROM = 0.5
 const FULL = 0.62
+/** Most that cloth is brought out of a hollow, in metres. */
+const DEEPEST = 0.09
 /** Least distance from the skin in metres. */
 const CLEAR = 0.0025
 /** Depth in metres up to which cloth is brought out of the skin. */
 const DEEP = 0.03
+
+/** Shares of the trunk between which the shoulder blades lie, from which the back of a jacket falls. */
+const BLADES = [0.14, 0.45]
+/** How much closer to the body cloth comes per metre below its widest place, and the most it stands off in metres. */
+const INWARD = 0.08
+const OFF = 0.075
+/** How much of the hollow of the back a shirt and a dress span. An open jacket spans all of it. */
+const SPANS = { top: 0.5, dress: 0.3 }
+/** Share of the front around its middle that tells whether a jacket is open, and how different the shirt in it has to be. */
+const MIDDLE = 0.1
+const OTHER = 25
 
 interface Dressed {
   shell: Shell
@@ -47,6 +61,7 @@ function placed({ columns, rows, triangle, b1, b2 }: Roll, triangles: Uint32Arra
 /** How far (in metres) every cell of the back has to come out to lie on the lines that span it from side to side. */
 export function hollows(at: Float32Array, W: number, H: number, hangs: (i: number) => boolean): Float32Array {
   const out = new Float32Array(W * H)
+  let middle: [number, number] | null = null
   for (let r = Math.floor(H * FROM); r < H; r++) {
     const row = r * W
     let [x, z, n] = [0, 0, 0]
@@ -56,13 +71,15 @@ export function hollows(at: Float32Array, W: number, H: number, hangs: (i: numbe
       z += at[(row + c) * 3 + 2]
       n++
     }
-    if (n < W * 0.8) continue
+    // the last rows end raggedly where the legs begin, and have the middle of those above
+    if (n >= W * 0.8) middle = [x / n, z / n]
+    if (!middle || n < W * 0.3) continue
     for (let c = 0; c < W; c++) {
       // the front lies on belly and thighs as the photo shows it
       const aside = Math.abs(c + 0.5 - W / 2) / W
       if (aside < 0.3 || !hangs(row + c)) continue
       const o = (row + c) * 3
-      const [ox, oz] = [at[o] - x / n, at[o + 2] - z / n]
+      const [ox, oz] = [at[o] - middle[0], at[o + 2] - middle[1]]
       const l = Math.hypot(ox, oz)
       let most = 0
       for (let d = STRIDE; d <= SPAN; d += STRIDE) {
@@ -72,12 +89,77 @@ export function hollows(at: Float32Array, W: number, H: number, hangs: (i: numbe
         const [dx, dz] = [qx - px, qz - pz]
         const cross = (ox * dz - oz * dx) / l
         const way = Math.abs(cross) < 1e-6 ? 0 : (px * dz - pz * dx) / cross
-        if (way > most && way < 0.05) most = way
+        if (way > most && way < DEEPEST) most = way
       }
       out[row + c] = most * smoothstep(FROM, FULL, r / H) * smoothstep(0.3, 0.38, aside)
     }
   }
   return out
+}
+
+/**
+ * How far (in metres) every cell of the back has to come out, so that the cloth falls from the shoulder blades to the seat
+ * and from there straight to the hem. From the front nobody sees the profile of a back, so it is not measured but hung.
+ * `off` is the distance from the axis of the body per cell, NaN outside, `spans` how much of the hollow this cloth spans.
+ */
+export function falls(off: Float32Array, W: number, H: number, spans: (i: number) => number): Float32Array {
+  const out = new Float32Array(W * H)
+  for (let c = 0; c < W; c++) {
+    const aside = Math.abs(c + 0.5 - W / 2) / W
+    const share = smoothstep(0.29, 0.4, aside)
+    if (!share) continue
+    let blade = -1
+    for (let r = Math.floor(H * BLADES[0]); r < H * BLADES[1]; r++) if (off[r * W + c] > (blade < 0 ? 0 : off[blade * W + c])) blade = r
+    if (blade < 0) continue
+    // the line that a thread would take from there: the upper hull of the profile, which then hangs
+    const rows: number[] = []
+    let widest = blade
+    for (let r = blade; r < H; r++) {
+      const i = r * W + c
+      if (Number.isNaN(off[i])) continue
+      if (off[i] >= off[widest * W + c]) widest = r
+      while (rows.length > 1) {
+        const [a, b] = [rows[rows.length - 2], rows[rows.length - 1]]
+        if ((off[b * W + c] - off[a * W + c]) * (r - a) > (off[i] - off[a * W + c]) * (b - a)) break
+        rows.pop()
+      }
+      rows.push(r)
+    }
+    for (let r = blade, k = 0; r < H; r++) {
+      const i = r * W + c
+      const span = spans(i)
+      if (Number.isNaN(off[i])) {
+        // so that the last cells of the hem do not lean towards nothing
+        out[i] = out[i - W]
+        continue
+      }
+      if (!span) continue
+      while (k < rows.length - 2 && rows[k + 1] < r) k++
+      const [a, b] = [rows[k], rows[Math.min(rows.length - 1, k + 1)]]
+      const line = b > a ? off[a * W + c] + ((off[b * W + c] - off[a * W + c]) * (r - a)) / (b - a) : off[a * W + c]
+      const straight = r > widest ? off[widest * W + c] - INWARD * CELL * (r - widest) : 0
+      out[i] = share * span * Math.min(OFF, Math.max(0, Math.max(line, straight) - off[i]))
+    }
+  }
+  return blur(out, W, H, 6)
+}
+
+/** How much of the hollow of the back each garment spans: open jackets show their shirt in the middle of the chest. */
+export function spanOf(garments: { slot: string }[], usual: number[][], { roll: { columns: W, rows: H } }: { roll: Pick<Roll, 'columns' | 'rows'> }, { label, tone }: Back): number[] {
+  return garments.map(({ slot }, g) => {
+    if (slot !== 'top' && slot !== 'dress') return 0
+    let [worn, other] = [0, 0]
+    for (let r = Math.floor(H * 0.25); r < H * 0.7; r++) {
+      if (label[r * W + Math.floor(W * 0.3)] !== g && label[r * W + Math.floor(W * 0.7)] !== g) continue
+      for (let c = Math.floor(W * (0.5 - MIDDLE)); c < W * (0.5 + MIDDLE); c++) {
+        const i = r * W + c
+        if (label[i] < -1) continue
+        worn++
+        if (label[i] !== g || apart(tone.subarray(i * 3, i * 3 + 3), usual[g]) > OTHER) other++
+      }
+    }
+    return worn > 100 && other > 0.35 * worn ? 1 : SPANS[slot]
+  })
 }
 
 function meanOf(at: Float32Array, axis: number): number {
@@ -90,16 +172,18 @@ function meanOf(at: Float32Array, axis: number): number {
   return sum / Math.max(1, n)
 }
 
-/** Brings the resting shape of the clothes out of hollows and out of the skin. `tops` are the garments that hang. */
-export function hang({ shell, unrolled, rest, skin }: Dressed, outer: Float32Array, backs: Back[], fills: Fill[], tops: Set<number>): Float32Array {
+/** Brings the resting shape of the clothes out of hollows and out of the skin. `spans` tells for each garment how much of a hollow it spans. */
+export function hang({ shell, unrolled, rest, skin }: Dressed, outer: Float32Array, backs: Back[], fills: Fill[], spans: number[]): Float32Array {
   const out = outer.slice()
   const roll = unrolled.rolls[TRUNK]
   const { columns: W, rows: H } = roll
   const { label } = backs[TRUNK]
   const T = shell.triangles
   const at = placed(roll, T, outer)
-  const deep = hollows(at, W, H, (i) => tops.has(label[i]))
+  const deep = hollows(at, W, H, (i) => spans[label[i]] > 0)
   const [x, z] = [0, 2].map((axis) => meanOf(at, axis))
+  const off = deep.map((d, i) => Math.hypot(at[i * 3] - x, at[i * 3 + 2] - z) + d)
+  falls(off, W, H, (i) => spans[label[i]] ?? 0).forEach((d, i) => (deep[i] += d))
   const done = new Uint8Array(shell.count)
   for (let t = 0; t < shell.partOf.length; t++) {
     if (shell.partOf[t] !== TRUNK) continue

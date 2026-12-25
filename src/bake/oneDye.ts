@@ -3,6 +3,7 @@
  * alike. What makes one of them darker or greyer than the other in the photo is therefore light, and goes there.
  */
 import { linearToLab } from '@/core/image'
+import { smoothstep } from '@/core/linalg'
 import { isLeg, TRUNK } from '@/fit/shell'
 import type { Look } from './look'
 
@@ -40,6 +41,12 @@ export function twoCloths(a: Colour, b: Colour): boolean {
   return Math.abs(p[0] - q[0]) > LIGHTER || (Math.min(s, t) > COLOURED && cosine < HUES)
 }
 
+/** Whether these are the colours of blue denim, whose indigo wears off. */
+function fades(colours: Colour[]): boolean {
+  const [, a, b] = linearToLab(...([0, 1, 2].map((k) => Math.exp(median(colours.map((c) => c[k])))) as Colour))
+  return b < -8 && b < 1.3 * a
+}
+
 /** Moves what tells the legs of a garment apart from its own colour into the light. Changes `own`, `lit` and `lab`. */
 export function oneDye(looks: Part[], garment: number): void {
   const legs = looks.filter(({ roll, known, label }) => isLeg(roll.part) && known.some((k, i) => k && label[i] === garment))
@@ -57,8 +64,10 @@ export function oneDye(looks: Part[], garment: number): void {
   if (both.length < 3) return
   if (both.filter((n) => twoCloths(bands[0][n]!, bands[1][n]!)).length > both.length / 2) return
   const usual = [0, 1, 2].map((k) => median(both.map((n) => off[n]![k])))
+  // denim is worn pale in other places on each leg, so only what holds for the whole leg is light
+  const denim = fades(legs.flatMap((_, side) => both.map((n) => bands[side][n]!)))
   // tears and shoes make single bands differ
-  const even = heights.map((_, n) => [0, 1, 2].map((k) => {
+  const even = heights.map((_, n) => denim ? usual : [0, 1, 2].map((k) => {
     let [sum, weight] = [usual[k] * 0.15, 0.15]
     for (const m of both) {
       const w = Math.exp(-(((m - n) * STEP) ** 2) / (2 * 0.05 ** 2))
@@ -74,7 +83,7 @@ export function oneDye(looks: Part[], garment: number): void {
     const place = Math.min(heights.length - 1.001, Math.max(0, (high - heightOf(look, row)) / STEP))
     const n = Math.floor(place)
     return [0, 1, 2].map((k) => goes[side] * (even[n][k] + (even[Math.min(heights.length - 1, n + 1)][k] - even[n][k]) * (place - n)))
-  }))
+  }, denim))
   // the seat goes on where the legs begin
   const trunk = looks.find(({ roll }) => roll.part === TRUNK)
   const seat = trunk && trunk.known.length > 1 ? bandOf(trunk, garment, trunk.roll.low, trunk.roll.low + 0.12) : null
@@ -84,12 +93,27 @@ export function oneDye(looks: Part[], garment: number): void {
   if (!twoCloths(seat, thigh)) move(trunk, garment, () => thigh.map((v, k) => v - seat[k]))
 }
 
-/** Changes the own colour of a garment by factors (as logarithms) per row and keeps what the photo shows. */
-function move({ roll: { columns: W, rows: H }, known, label, hint, own, lit, lab }: Part, garment: number, change: (row: number) => number[]): void {
+/** Colour (Lab) from which on cloth counts as fully dyed. */
+const DYED = 22
+/** Lightness of threads that lost their dye. */
+const PALE = 58
+
+/**
+ * Changes the own colour of a garment by factors (as logarithms) per row and keeps what the photo shows. Where the dye has
+ * worn off (`worn`) the threads are white: they get brighter or darker with the rest, but no other hue.
+ */
+function move({ roll: { columns: W, rows: H }, known, label, hint, own, lit, lab }: Part, garment: number, change: (row: number) => number[], worn = false): void {
   for (let r = 0; r < H; r++) {
-    const factor = change(r).map(Math.exp)
+    const whole = change(r)
+    const grey = (whole[0] + whole[1] + whole[2]) / 3
+    let factor = whole.map(Math.exp)
     for (let i = r * W; i < (r + 1) * W; i++) {
       if (label[i] !== garment && (known[i] || hint?.[i] !== garment + 1)) continue
+      if (worn) {
+        // dark grey is indigo in the shade, pale grey has none left
+        const dyed = Math.max(1 - smoothstep(PALE - 25, PALE, lab[i * 3]), Math.min(1, Math.hypot(lab[i * 3 + 1], lab[i * 3 + 2]) / DYED))
+        factor = whole.map((v) => Math.exp(grey + (v - grey) * dyed))
+      }
       for (let k = 0; k < 3; k++) {
         const o = i * 3 + k
         const photo = own[o] * lit[o]
