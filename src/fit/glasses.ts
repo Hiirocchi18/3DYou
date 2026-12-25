@@ -107,8 +107,12 @@ const RIMS = [4 * MM, 3.4 * MM, 2.6 * MM]
 const RAYS = 96
 const STRIDE = 0.4 * MM
 const SPAN = [6 * MM, 46 * MM]
+/** Both sides of a front lie on each other as closely as this. */
+const ALIKE = 1.4 * MM
 /** Outlines are cut from one piece, so they have no wobble finer than this. */
 const EVEN = 1 * MM
+/** How much corners of the outline are rounded. */
+const ROUND = 1.2 * MM
 /** Rims thinner than this are made of wire. */
 const WIRE = 2.1 * MM
 /** What the network must see at least to call it a frame, and how much a picture changes at a plain edge. */
@@ -151,8 +155,13 @@ export function traceGlasses(input: GlassesInput): Glasses | null {
     further += before
     front = { ...front, depth: front.depth + before, shift: front.shift + before * slant }
   }
-  const half = halfOf(input, front)
-  return half && shapeOf(input, front, half, ears)
+  // sides that do not lie on each other well enough would take pieces from each other
+  for (const alike of [true, false]) {
+    const half = halfOf(input, front, alike)
+    const glasses = half && shapeOf(input, front, half, ears)
+    if (glasses) return glasses
+  }
+  return null
 }
 
 // ---------------------------------------------------------------- the photo on the sheet
@@ -421,11 +430,19 @@ function sharpened({ shown, color, trust }: Side, like: Likeness, dark: boolean)
   }
 }
 
-function halfOf(input: GlassesInput, front: Front): Half | null {
+/** Both sides of the front in one picture. Unless `alike`, it also has what only one of them shows. */
+function halfOf(input: GlassesInput, front: Front, alike: boolean): Half | null {
   const near = input.towards[0] >= 0 ? 1 : -1
   const [seen, other] = [near, -near].map((side) => sideOf(input, front, side))
   const like = likeness(seen)
-  const [a, b] = [seen, other].map((side) => sharpened(side, like, input.dark).data)
+  const sharp = [seen, other].map((side) => sharpened(side, like, input.dark))
+  const wide = sharp.map((side) => widest(side, ALIKE).data)
+  // a front looks the same on both sides: what only one of them shows is the shadow of an arm on the cheek, or a brow
+  const [a, b] = [0, 1].map((n) => {
+    const [mine, others] = n ? [other.trust.data, seen.trust.data] : [seen.trust.data, other.trust.data]
+    if (!alike) return sharp[n].data
+    return sharp[n].data.map((v, k) => v * lerp(1, smoothstep(0.08, 0.3, wide[1 - n][k]), smoothstep(0.1, 0.3, others[k] / (mine[k] + 1e-6))))
+  })
   const both = floatImage(COLUMNS, ROWS, 2)
   const trust = plane(COLUMNS, ROWS)
   const level = ({ color: { data } }: Side, k: number) => (data[k * 3] + 2 * data[k * 3 + 1] + data[k * 3 + 2]) / 4
@@ -606,25 +623,28 @@ function signed(cells: Plane): Signed {
   return (u, v) => samplePlane(field, Math.abs(u) / CELL, (HIGH - v) / CELL)
 }
 
-/** Glasses count as much where the network sees them only faintly, which happens along thin rims. */
-function evened(shown: Plane): Plane {
-  const r = Math.round((2.4 * MM) / CELL)
-  const top = plane(COLUMNS, ROWS)
-  const rows = plane(COLUMNS, ROWS)
-  // the largest value around each cell, first along the rows and then along the columns
+/** The largest value within so many metres of each cell, first along the rows and then along the columns. */
+function widest({ data }: Plane, radius: number): Plane {
+  const r = Math.round(radius / CELL)
+  const [rows, out] = [plane(COLUMNS, ROWS), plane(COLUMNS, ROWS)]
   for (let j = 0; j < ROWS; j++)
     for (let i = 0; i < COLUMNS; i++) {
       let best = 0
-      for (let a = -r; a <= r; a++) best = Math.max(best, shown.data[j * COLUMNS + Math.min(COLUMNS - 1, Math.abs(i + a))])
+      for (let a = -r; a <= r; a++) best = Math.max(best, data[j * COLUMNS + Math.min(COLUMNS - 1, Math.abs(i + a))])
       rows.data[j * COLUMNS + i] = best
     }
   for (let j = 0; j < ROWS; j++)
     for (let i = 0; i < COLUMNS; i++) {
       let best = 0
       for (let b = -r; b <= r; b++) best = Math.max(best, rows.data[clamp(j + b, 0, ROWS - 1) * COLUMNS + i])
-      top.data[j * COLUMNS + i] = best
+      out.data[j * COLUMNS + i] = best
     }
-  const around = gaussianBlur(top, r / 2)
+  return out
+}
+
+/** Glasses count as much where the network sees them only faintly, which happens along thin rims. */
+function evened(shown: Plane): Plane {
+  const around = gaussianBlur(widest(shown, 2.4 * MM), Math.round((2.4 * MM) / CELL) / 2)
   return { ...shown, data: shown.data.map((v, k) => Math.min(1, v / clamp(around.data[k], FAINT, 1))) }
 }
 
@@ -774,12 +794,14 @@ function shapeOf(input: GlassesInput, front: Front, half: Half, ears: GlassesInp
   const width = waves(widths, ways.map(([du], n) => (Math.abs(du) < 0.8 || widths[n] < 1.4 * rim ? 1 : 0)), 3)
   const [top, bottom] = extent(lens)
   const [bridge, high0, low0] = [bridgeOf(cut, nasal, rim), top - 0.55 * (top - bottom), middle[0] + 0.3 * (outmost - nasal)]
-  const shape = drawn((u, v) => {
+  const parts = drawn((u, v) => {
     const around = hole(u, v) + at(width, u - middle[0], v - middle[1])
     // wings and the pieces that hold the hinges stand out at the upper corners, more and more towards them
     const corner = outer(u, v) - 2.5 * MM * Math.max(1 - smoothstep(0, 12 * MM, u - low0), 1 - smoothstep(0, 7 * MM, v - high0))
     return joint(joint(around, bridge(u, v)), corner)
   })
+  // the parts of a real frame run into each other. Thin ones would vanish if their corners were rounded as much
+  const shape = gaussianBlur(parts, Math.min(ROUND, 0.35 * rim) / CELL)
   const edgeOf = signed(shape)
   const [high, low] = extent(shape)
   const thin = input.dark ? wire !== null : rim < WIRE

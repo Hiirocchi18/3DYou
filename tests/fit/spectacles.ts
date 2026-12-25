@@ -22,7 +22,8 @@ export const HALF = 68
 export const lensAt = (u: number, v: number) => box(Math.abs(u), v, LENS)
 export const outlineAt = (u: number, v: number) => Math.max(lensAt(u, v) + RIM * MM, box(u, v, [0, 3, 13, 2.4, 1]), box(Math.abs(u), v, [HALF - 6, 6, 6, 3.6, 1]))
 
-export async function wearing({ aside = 0, dark = true, front: placed = {} as Partial<Front> } = {}) {
+/** With `shadow`, the arm throws one on the cheek, which the network takes for a part of the glasses. */
+export async function wearing({ aside = 0, dark = true, shadow = false, front: placed = {} as Partial<Front> } = {}) {
   const model = await loadBody()
   const rest = model.shape(averageShape())
   const triangles = triangulate(model.quads.filter((_, i, all) => all.slice(i - (i % 4), i - (i % 4) + 4).every((v) => v < SKIN_VERTS)))
@@ -72,14 +73,15 @@ export async function wearing({ aside = 0, dark = true, front: placed = {} as Pa
   const what = (x: number, y: number) => {
     const [u, v] = meets(x, y)
     if (lensAt(u, v) > 0) return 'lens'
-    return outlineAt(u, v) > 0 || armAt(x, y) > 0 ? 'frame' : 'skin'
+    if (outlineAt(u, v) > 0 || armAt(x, y) > 0) return 'frame'
+    return shadow && near * u > 50 * MM && v < 1 * MM && v > -14 * MM ? 'shadow' : 'skin'
   }
   const shown = (x: number, y: number, out: Shown) => {
     const here = what(x, y)
-    out.glasses = here === 'frame' || (dark && here === 'lens') ? 0.95 : 0.03
+    out.glasses = here === 'frame' || (dark && here === 'lens') ? 0.95 : here === 'shadow' ? 0.75 : 0.03
     out.hair = 0
   }
-  const colours = { frame: [0.05, 0.03, 0.02], lens: dark ? [0.012, 0.012, 0.016] : [0.48, 0.31, 0.23], skin: [0.5, 0.32, 0.24] }
+  const colours = { frame: [0.05, 0.03, 0.02], lens: dark ? [0.012, 0.012, 0.016] : [0.48, 0.31, 0.23], skin: [0.5, 0.32, 0.24], shadow: [0.12, 0.07, 0.05] }
   const color = (x: number, y: number, out: number[]) => {
     const own = colours[what(x, y)]
     // no surface has only one colour

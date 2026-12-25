@@ -158,3 +158,7 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   avatar floated on it): what hangs below the edge of the photo is no longer pulled into the outline (`photoIn`, `pullInside` in
   `src/fit/evidence.ts`; used for skin, clothes and skirts). Test: `tests/fit/evidence.test.ts`. Seen in pictures: 141 stands upright and its
   forearm lies in front of the shirt. Next: outline of 405's glasses in the studio, coloured blotches of small faces in the light of the photo.
+- Dec 25, 02:20 UTC — Glasses no longer bulge where the photo shows the shadow of their arm on the cheek (405: the lenses were 8 mm too wide):
+  what only one half of the front shows is no part of it (`halfOf` in `src/fit/glasses.ts`, with the old way as a fallback), and the outline is
+  rounded a little where rim, bridge and hinge pieces meet. Test: a made-up photo with such a shadow. 404's far half is still about 6 mm off,
+  because its arm shows through the lens. Next: shine on dark skin and dark cloth in studio light, then 405's dots on the cheek.

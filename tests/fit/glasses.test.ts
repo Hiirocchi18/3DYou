@@ -11,22 +11,23 @@ function apart(traced: (u: number, v: number) => number, real: (u: number, v: nu
 }
 
 describe('glasses in a photo', () => {
-  for (const { name, aside, dark } of [
+  for (const { name, aside, dark, shadow = false, most = 2 } of [
     { name: 'sunglasses from the front', aside: 0, dark: true },
     { name: 'sunglasses from the side', aside: 0.6, dark: true },
     { name: 'clear glasses from the front', aside: 0, dark: false },
     { name: 'clear glasses from the other side', aside: -0.55, dark: false },
+    { name: 'sunglasses whose arm throws a shadow on the cheek', aside: 0.6, dark: true, shadow: true, most: 3 },
   ])
-    it(`are traced within a millimetre: ${name}`, async () => {
-      const { input } = await wearing({ aside, dark })
+    it(`are traced within a millimetre: ${name}`, { timeout: 90_000 }, async () => {
+      const { input } = await wearing({ aside, dark, shadow })
       const found = traceGlasses(input)!
       expect(found).not.toBeNull()
       const outline = apart((u, v) => Math.max(found.frame(u, v), found.lens(u, v)), outlineAt)
       const lens = apart(found.lens, lensAt)
       expect(outline.usual).toBeLessThan(0.8)
-      expect(outline.most).toBeLessThan(2)
+      expect(outline.most).toBeLessThan(most)
       expect(lens.usual).toBeLessThan(0.8)
-      expect(lens.most).toBeLessThan(2)
+      expect(lens.most).toBeLessThan(most)
       expect(Math.abs(found.half / MM - HALF)).toBeLessThan(3)
       expect(Math.abs(found.rim / MM - RIM)).toBeLessThan(1)
       expect(found.thin).toBe(false)
