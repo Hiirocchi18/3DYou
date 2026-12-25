@@ -67,15 +67,21 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
   const size = view.size
   const { axes: [side], shift } = scene.head
   /** How much the same place on the other half of the head faces the camera. */
-  const mirrored = (vertex: number, of: Float32Array): number => {
+  const mirrored = (vertex: number): number => {
     const at = (list: ArrayLike<number>, from: ArrayLike<number>) => {
       const v = [0, 1, 2].map((c) => list[vertex * 3 + c] - from[c])
       const across = v[0] * side[0] + v[1] * side[1] + v[2] * side[2]
       return v.map((k, c) => k - 2 * across * side[c] + from[c])
     }
-    const [n, p] = [at(of, [0, 0, 0]), at(input.posed, shift)]
+    const [n, p] = [at(normals, [0, 0, 0]), at(input.posed, shift)]
     return -(n[0] * p[0] + n[1] * p[1] + n[2] * p[2]) / Math.hypot(p[0], p[1], p[2])
   }
+  const ahead = (vertex: number): number => {
+    const [n, p] = [normals, input.posed].map((of) => of.subarray(vertex * 3, vertex * 3 + 3))
+    return -(n[0] * p[0] + n[1] * p[1] + n[2] * p[2]) / Math.hypot(p[0], p[1], p[2])
+  }
+  /** What the photo shows at the far cheek of a turned head lies partly before it and tells little about its beard. */
+  const farther = (vertex: number): boolean => mirrored(vertex) > ahead(vertex) + 0.2
   const reference: Spot[] = []
   const spots: Spot[] = []
   // hardly any light means hardly any colour, and dividing by it would make one up
@@ -85,7 +91,7 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
     const u = camera.cx - (camera.focal * x) / z
     const w = camera.cy + (camera.focal * y) / z
     if (!(u > 8 && w > 8 && u < size - 8 && w < size - 8)) continue
-    const facing = -(normals[vertex * 3] * x + normals[vertex * 3 + 1] * y + normals[vertex * 3 + 2] * z) / Math.hypot(x, y, z)
+    const facing = ahead(vertex)
     const i = Math.floor(w) * size + Math.floor(u)
     const skin = view.classes.faceSkin.data[i] + view.classes.bodySkin.data[i] + (scalp.average[vertex * 3 + 1] < marks[2 * 3 + 1] ? 1 : 0.5) * view.classes.hair.data[i]
     if (facing < 0.3 || skin < 0.6) continue
@@ -94,7 +100,7 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
     const p: Vec3 = [scalp.average[vertex * 3], scalp.average[vertex * 3 + 1], scalp.average[vertex * 3 + 2]]
     const lit = input.light ? lightAt(input.light, normals[vertex * 3], normals[vertex * 3 + 1], normals[vertex * 3 + 2]) : [1, 1, 1]
     const [r, g, b] = rgb.map((v, c) => v / Math.max(weakest, lit[c]))
-    const spot: Spot = { vertex, place: { ...face.beard(p) }, rgb, light: 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2], red: linearToLab(rgb[0], rgb[1], rgb[2])[1], own: look(r, g, b), far: facing < 0.6 && mirrored(vertex, normals) > facing + 0.2 }
+    const spot: Spot = { vertex, place: { ...face.beard(p) }, rgb, light: 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2], red: linearToLab(rgb[0], rgb[1], rgb[2])[1], own: look(r, g, b), far: facing < 0.6 && farther(vertex) }
     if (p[1] > marks[2 * 3 + 1] && p[1] < marks[159 * 3 + 1] - 0.012 && p[2] > marks[454 * 3 + 2] + 0.03) reference.push(spot)
     else spots.push(spot)
   }
@@ -153,7 +159,7 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
   if (!grown) return null
 
   const bearded = (r: number, g: number, b: number) => Math.max(hairy(0.2126 * r + 0.7152 * g + 0.0722 * b, linearToLab(r, g, b)[1]), thin(look(r, g, b), shown))
-  const beard = full > 0.3 ? cutToOutline(scene, grown, bearded) : grown
+  const beard = full > 0.3 ? cutToOutline(scene, grown, bearded, (v) => ahead(v) < 0.3 && farther(v)) : grown
   paintBeard(scene, beard, rest, full, (s) => Math.max(...[0, 1, 2].map((k) => seen.get(beard.roots[s * 3 + k]) ?? 0)), random(seed + 3))
   return beard
 }
@@ -162,20 +168,13 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
 const PAST = 0.0012
 
 /** The outline of a beard is trimmed, so hairs end where the photo shows the neck or the background again. */
-function cutToOutline({ input, scalp }: Scene, beard: Strands, bearded: (r: number, g: number, b: number) => number): Strands {
+function cutToOutline({ input }: Scene, beard: Strands, bearded: (r: number, g: number, b: number) => number, hidden: (vertex: number) => boolean): Strands {
   const { view, camera } = input.head
   const { size, image } = view
   const m = input.matrices
   const h = BONE.head * 16
   const { positions, points } = beard
   const p: Vec3 = [0, 0, 0]
-  const normals = headNormals(input.posed, scalp.triangles)
-  /** The far cheek of a turned head: what the photo shows at that place lies before it and tells nothing about its beard. */
-  const turnedAway = (s: number) => {
-    const v = beard.roots[s * 3] * 3
-    const [x, y, z] = [input.posed[v], input.posed[v + 1], input.posed[v + 2]]
-    return -(normals[v] * x + normals[v + 1] * y + normals[v + 2] * z) / Math.hypot(x, y, z) < 0.3
-  }
   let away = false
   const at = (i: number): number => {
     for (let r = 0; r < 3; r++) p[r] = m[h + r] * positions[i * 3] + m[h + 4 + r] * positions[i * 3 + 1] + m[h + 8 + r] * positions[i * 3 + 2] + m[h + 12 + r]
@@ -190,7 +189,7 @@ function cutToOutline({ input, scalp }: Scene, beard: Strands, bearded: (r: numb
   const kept: number[] = []
   for (let s = 0; s < beard.count; s++) {
     const o = s * points
-    away = turnedAway(s)
+    away = hidden(beard.roots[s * 3])
     // the far cheek lies behind the outline of the near one, and its hairs only must not pass that
     const root = away ? 1 : at(o)
     if (root < 0.12) continue
