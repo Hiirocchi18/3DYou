@@ -231,7 +231,7 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
   const { body, width, height: tall } = reading
   const { crop, size } = body
   const ppm0 = pixelsPerMetre(reading.pose)
-  const pose = handsInFront(standUnseen(hangUnseen(withoutImagined(reading.pose, reading.hands, body, ppm0), reading.hands, ppm0), reading, ppm0), reading.hands, ppm0)
+  const pose = handsInFront(standUnseen(hangUnseen(withoutImagined(reading.pose, reading.hands, body, ppm0), reading.hands, body, reading, ppm0), reading, ppm0), reading.hands, ppm0)
   const focal = (reading.focal ?? usualLens(ppm0 / Math.max(width, tall))) * Math.max(width, tall)
   const camera: PhotoCamera = { width, height: tall, focal, cx: width / 2, cy: tall / 2 }
   const toView = (px: number, py: number): [number, number] => [((px - crop.cx) / crop.half + 1) * 0.5 * size, ((py - crop.cy) / crop.half + 1) * 0.5 * size]

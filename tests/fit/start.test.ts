@@ -19,11 +19,19 @@ function person(seen: { elbow: number; wrist: number }): PosePoint[] {
   return pose
 }
 const none = { l: null, r: null }
+const photo = { width: 800, height: 1200 }
+
+const SIZE = 100
+/** A photo of 800 x 1200 in which one part of the person fills everything. */
+const all = (what: keyof View['classes']) => {
+  const classes = Object.fromEntries((['background', 'hair', 'bodySkin', 'faceSkin', 'clothes', 'other'] as const).map((name) => [name, plane(SIZE, SIZE, name === what ? 1 : 0)])) as unknown as View['classes']
+  return { crop: { cx: 400, cy: 600, half: 600 }, size: SIZE, matte: plane(SIZE, SIZE, what === 'background' ? 0 : 1), classes }
+}
 
 describe('an arm that the photo does not show', () => {
   it('hangs down beside the body', () => {
     const pose = person({ elbow: 0.03, wrist: 0.49 })
-    const out = hangUnseen(pose, none, PPM)
+    const out = hangUnseen(pose, none, all('background'), photo, PPM)
     const [shoulder, elbow, wrist, finger] = [11, 13, 15, 19].map((i) => out[i].world)
     expect(elbow[1] - shoulder[1]).toBeGreaterThan(0.2)
     expect(wrist[1] - elbow[1]).toBeGreaterThan(0.15)
@@ -44,26 +52,19 @@ describe('an arm that the photo does not show', () => {
   it('stays where the network has it when elbow, wrist or hand are seen', () => {
     for (const [seen, hands] of [[{ elbow: 0.6, wrist: 0.1 }, none], [{ elbow: 0.1, wrist: 0.8 }, none], [{ elbow: 0.1, wrist: 0.2 }, { l: new Float32Array(63), r: null }]] as const) {
       const pose = person(seen)
-      expect(hangUnseen(pose, hands, PPM)).toBe(pose)
+      expect(hangUnseen(pose, hands, all('background'), photo, PPM)).toBe(pose)
     }
   })
 })
 
 describe('an arm that the network makes up', () => {
-  const SIZE = 100
-  /** A photo of 800 x 1200 in which one part of the person fills everything. */
-  const all = (what: keyof View['classes']) => {
-    const classes = Object.fromEntries((['background', 'hair', 'bodySkin', 'faceSkin', 'clothes', 'other'] as const).map((name) => [name, plane(SIZE, SIZE, name === what ? 1 : 0)])) as unknown as View['classes']
-    return { crop: { cx: 400, cy: 600, half: 600 }, size: SIZE, classes }
-  }
-
   it('does not count when the photo shows the face or the wall where it should be', () => {
     for (const what of ['faceSkin', 'background', 'hair'] as const) {
       const pose = person({ elbow: 0.94, wrist: 0.95 })
       const out = withoutImagined(pose, none, all(what), PPM)
       expect([13, 15, 19].map((i) => out[i].visibility < 0.1)).toEqual([true, true, true])
       // and hangs down then
-      expect(hangUnseen(out, none, PPM)[15].world[1]).toBeGreaterThan(-0.1)
+      expect(hangUnseen(out, none, all(what), photo, PPM)[15].world[1]).toBeGreaterThan(-0.1)
       expect(pose[15].visibility).toBe(0.95)
     }
   })
@@ -76,7 +77,6 @@ describe('an arm that the network makes up', () => {
 })
 
 describe('legs that the photo does not show', () => {
-  const photo = { width: 800, height: 1200 }
   /** A portrait down to the hips: the network has the legs crossed, and far behind the person. */
   function portrait(knee: number, ankle: number): PosePoint[] {
     const pose = person({ elbow: 1, wrist: 1 })

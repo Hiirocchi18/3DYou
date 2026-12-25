@@ -2,6 +2,7 @@
 import { BONE, BONES, FINGERS, PARENT, type Rig, type WorldPose } from '@/body/skeleton'
 import { across, add, cross, dot, len, mul, qBasis, qIdentity, qInv, qMul, rotate, slerp, sub, unit, type Quat, type Vec3 } from '@/core/vec'
 import type { PosePoint, View } from '@/photo/types'
+import { armAtRim, armBeside } from './arms'
 
 /** MediaPipe's world axes (x right, y down, z away) to camera space (x right, y up, z towards the viewer). */
 export const toCamera = (p: PosePoint): Vec3 => [p.world[0], -p.world[1], -p.world[2]]
@@ -67,8 +68,10 @@ const [SHOWN, WIDE] = [0.3, 0.05]
 /**
  * The network can be sure of arms that are nowhere: at a wide hat it had a hand in front of the face, although the photo shows
  * the face there, and at a coat one in the air beside it. Marks without anything that can be an arm around them count as unseen.
+ * It can also doubt an arm that is there, such as a black sleeve on a dark wall. The cut-out of the person then decides.
  */
-export function withoutImagined(pose: PosePoint[], hands: { l: Float32Array | null; r: Float32Array | null }, { crop, size, classes }: Pick<View, 'crop' | 'size' | 'classes'>, pixelsPerMetre: number): PosePoint[] {
+export function withoutImagined(pose: PosePoint[], hands: { l: Float32Array | null; r: Float32Array | null }, view: Pick<View, 'crop' | 'size' | 'matte' | 'classes'>, pixelsPerMetre: number): PosePoint[] {
+  const { crop, size, classes } = view
   const scale = size / (2 * crop.half)
   const radius = Math.max(2, WIDE * pixelsPerMetre * scale)
   const shown = (x: number, y: number) => {
@@ -90,12 +93,19 @@ export function withoutImagined(pose: PosePoint[], hands: { l: Float32Array | nu
     if (hands[side]) continue
     const k = MIRRORED[side]
     const marks = HAND_MARKS.map((i) => out[i + k])
+    const elbow = out[13 + k]
+    if (armBeside(pose, side, view, pixelsPerMetre)) {
+      if (elbow.visibility >= ELBOW_SEEN && marks[0].visibility >= WRIST_SEEN) continue
+      changed = true
+      elbow.visibility = Math.max(elbow.visibility, ELBOW_SEEN)
+      for (const mark of marks) mark.visibility = Math.max(mark.visibility, WRIST_SEEN)
+      continue
+    }
     const middle = (c: 'x' | 'y') => marks.reduce((sum, p) => sum + p[c], 0) / marks.length
     if (shown(middle('x'), middle('y')) >= SHOWN) continue
     changed = true
     for (const mark of marks) mark.visibility = Math.min(mark.visibility, 0.05)
     // an elbow at the edge of a sleeve is half in front of the wall
-    const elbow = out[13 + k]
     if (shown(elbow.x, elbow.y) < SHOWN) elbow.visibility = Math.min(elbow.visibility, 0.05)
   }
   return changed ? out : pose
@@ -107,10 +117,11 @@ const [ELBOW_SEEN, WRIST_SEEN] = [0.3, 0.6]
 
 /**
  * The network gives marks for every arm, also for one behind the body or below the edge of the photo, and then it may put
- * a hand on the chest that is not in the picture. An arm of which neither elbow nor hand is seen hangs down, slightly bent.
+ * a hand on the chest that is not in the picture. An arm of which neither elbow nor hand is seen hangs down, slightly bent,
+ * unless the outline of the body is its sleeve: then only the hand is hidden.
  */
-export function hangUnseen(pose: PosePoint[], hands: { l: Float32Array | null; r: Float32Array | null }, pixelsPerMetre: number): PosePoint[] {
-  const unseen = (['l', 'r'] as const).filter((side) => !hands[side] && pose[13 + MIRRORED[side]].visibility < ELBOW_SEEN && pose[15 + MIRRORED[side]].visibility < WRIST_SEEN)
+export function hangUnseen(pose: PosePoint[], hands: { l: Float32Array | null; r: Float32Array | null }, view: Pick<View, 'crop' | 'size' | 'matte' | 'classes'>, photo: { width: number; height: number }, pixelsPerMetre: number): PosePoint[] {
+  const unseen = (['l', 'r'] as const).filter((side) => !hands[side] && pose[13 + MIRRORED[side]].visibility < ELBOW_SEEN && pose[15 + MIRRORED[side]].visibility < WRIST_SEEN && !armAtRim(pose, side, view, photo, pixelsPerMetre))
   if (!unseen.length) return pose
   const out = pose.map((p) => ({ ...p }))
   const long = (a: number, b: number) => Math.max(...[0, 1].map((k) => len(sub(pose[a + k].world, pose[b + k].world))))

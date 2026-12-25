@@ -10,6 +10,7 @@ import { lerp, levenbergMarquardt, smoothstep } from '@/core/linalg'
 import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
 import { across, add, cross, dot, len, mix3, mul, qBasis, qFromVector, qInv, qMul, qToVector, qUnit, rotate, sub, unit, type Quat, type Vec3 } from '@/core/vec'
 import type { Reading } from '@/photo/types'
+import { handInPocket } from './arms'
 import { signedDistance } from './evidence'
 import { fingersOf, looseBends, readHand } from './hands'
 import { project } from './human'
@@ -51,7 +52,8 @@ const skinAt = ({ body }: Reading, u: number, v: number) => samplePlane(body.cla
 
 /**
  * Whether cloth hides this hand, wholly or but for the thumb. A hand that was found is hidden when its long fingers all
- * lie where the photo shows cloth. One that was not found is, when the photo shows cloth beyond its wrist but skin beside it.
+ * lie where the photo shows cloth. One that was not found is, when the photo shows cloth beyond its wrist but skin beside it,
+ * or when nothing of it is to be seen although its arm is.
  */
 export function isTucked(reading: Reading, side: Side, ppm: number): boolean {
   const { classes } = reading.body
@@ -65,6 +67,7 @@ export function isTucked(reading: Reading, side: Side, ppm: number): boolean {
   const [wrist, pinky, index, thumb] = [0, 2, 4, 6].map((i) => reading.pose[WRIST + i + (side === 'l' ? 0 : 1)])
   // a hand behind the back is further away than the hips
   if (wrist.world[2] > 0.03) return false
+  if (handInPocket(reading.pose, side, reading.body, reading, ppm)) return true
   if ([pinky, index, thumb].filter((p) => clothAt(p.x, p.y)).length < 2) return false
   let skin = 0
   let all = 0

@@ -180,3 +180,7 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   Tried on 34 people and dropped, because they did not tell more than the rule there is (rms 7 in L, half of the people within 3.5): grey world and other estimates of the light's tint, the whites of the eyes
   against the skin beside them, lifted blacks, how bright the scene is, redness of the middle tones only. Still wrong: 606 (L 66, by eye 46), 058 (51 / 36), 102 (69 / 57), 604. The slider "Tone" under Finish corrects it.
   Tools: `S/lab/minis.ts` keeps the few pixels the rules look at, `skinrule.ts` and `depthparts.ts` then try a rule on everybody in seconds.
+- Dec 25, 07:20 UTC — Arms the pose network doubts (`src/fit/arms.ts`, tests in `tests/fit/arms.test.ts`). 601 lost her raised arm, a black sleeve on a dark column: elbow and wrist missed their limits by 0.01. Now the
+  cut-out of the person decides (`armBeside`): something of the person beside the trunk where the network has a forearm. And a hand that is wholly in a pocket used to hang out of the coat, bare: when the outline of the
+  body is that arm's sleeve (`armAtRim`) and nothing but cloth is where the network has the hand (`handInPocket`), the arm stays bent and `tuckHand` puts the hand below the cloth.
+  Tools: `S/lab/armcache.ts` and `armrules.ts` list the decisions for everybody in seconds; `matteview.ts` draws what the app sees of a body.
