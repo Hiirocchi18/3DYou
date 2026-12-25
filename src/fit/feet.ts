@@ -323,7 +323,9 @@ export function fitFeet(input: FeetInput): FeetFit | null {
     // a high heel has to show itself, a flat shoe is what people usually wear
     const high = attempt({ heel: 0.09, front: 0.018, block: 1 }, [0.014, 0.0055])
     // the block of a heel is a small part of the outline. Where the ground is seen in front of it, or the leather faces as on a heel, that tells more
-    const near = high.plan.heel - high.plan.front > HIGH && high.miss[1] < best.miss[1] + 0.025 && high.cost < 1.25 * best.cost
+    // the lifted heel of a walking foot leaves the ground free as well
+    const walks = best.miss[1] < FITS && best.arch() > FREE
+    const near = !walks && high.plan.heel - high.plan.front > HIGH && high.miss[1] < best.miss[1] + 0.025 && high.cost < 1.25 * best.cost
     const better = high.miss[1] < 0.85 * best.miss[1] || near
     if (better && high.arch() > FREE) best = high
     const { plan } = best
@@ -350,6 +352,8 @@ export function fitFeet(input: FeetInput): FeetFit | null {
 
 /** From this drop on a heel is a high one. Lower ones look like flat shoes, and flat shoes like them. */
 const HIGH = 0.055
+/** Up to this share of wrong pixels a flat shoe explains the outline by itself. */
+const FITS = 0.13
 /** Share of the place below the arch that has to be seen empty before a heel stands on its own. */
 const FREE = 0.6
 const PITCH = [0, -0.4, 0.4]

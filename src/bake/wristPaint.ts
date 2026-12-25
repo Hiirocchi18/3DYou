@@ -104,7 +104,7 @@ export function ringPicture(ring: Ring, { colors, seen }: Shown, strange: Float3
   }
   // where nobody looked the strap goes on, back and forth, and a case keeps its usual colour
   const run = longest(strapAt)
-  const spare = run.length > 40 && !ring.stack ? run : null
+  const spare = run.length > 40 ? run : null
   for (let x = 0; x < AROUND; x++) {
     let source = -1
     if (spare && dial[x] < 0.5) {
