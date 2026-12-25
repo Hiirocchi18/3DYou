@@ -15,7 +15,10 @@
 - Another pose set at once no longer whips the hair (`JUMP` in `sim.ts`): the standing pictures of 141 had tufts sticking out on one side.
 - Beards thin out on the throat and up into the sideburn, and have sparse hairs where the photo shows a thin beard (`where` in `photoBeard.ts`).
 - The fade below the hairline goes away with the hair (alpha of the skin texture), so another cut or none shows bare skin there.
-- Left: brown spots on the hidden cheek of 017 (they are in the skin texture), slightly bare half centimetre above the ear of 141.
+- Left: in studio light the clipped hair of 102 is browner and shinier than in the photo, with a step between the strip the photo shows and the rest;
+  brown spots on the hidden cheek of 017 (skin texture) and a few loose hairs below his far jaw, his beard is less red in studio light;
+  above the ear of 141 half a centimetre was still pale (`AT_LINE` was raised afterwards, not looked at); 161 may have grey hairs before the near ear.
+- Not looked at with this code: 402, 207, 174, 183, 066, 302, 501 to 506.
 
 **Works:** strands grown from the photo, kinds of hair read from the photo (straight, wavy, curly, coily, braids, locs), growing
 them again as another kind (`src/hair/regrow.ts`, chooser in the Hair tab), soft hairline together with the hair painted in the
