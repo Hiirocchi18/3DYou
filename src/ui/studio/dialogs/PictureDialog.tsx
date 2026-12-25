@@ -43,10 +43,11 @@ function Picture({ open, onClose }: { open: boolean; onClose: () => void }) {
     let here = true
     let url = ''
     const { clientWidth, clientHeight } = session.stage.canvas
+    // without a graphics card every exposure takes seconds, and the first few do most of the work
     // a breath first, so that the dialog is on screen before the renderer is busy
     const timer = setTimeout(() => {
       session
-        .still({ ...pictureSize(Number(size), RATIO[shape] ?? clientWidth / Math.max(1, clientHeight)), transparent })
+        .still({ ...pictureSize(Number(size), RATIO[shape] ?? clientWidth / Math.max(1, clientHeight)), transparent, ...(session.stage.quality === 'low' && { exposures: 8 }) })
         .then((blob) => {
           if (!here) return
           url = URL.createObjectURL(blob)
