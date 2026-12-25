@@ -22,6 +22,14 @@ const NAMES = { height: 'Height', shoulders: 'Shoulders', arm: 'Arm', leg: 'Leg'
 
 type Tape = ScanMarks['tapes'][number]
 
+/** Most of what is measured has to be inside the photo: a label on its rim, for a leg that nobody sees, looks like a mistake. */
+export function inPhoto({ id, points }: Pick<Tape, 'id' | 'points'>): boolean {
+  if (id === 'height') return true
+  let inside = 0
+  for (let i = 0; i < points.length; i += 2) if (points[i] > 0 && points[i] < 1 && points[i + 1] > 0 && points[i + 1] < 1) inside++
+  return inside >= points.length / 4
+}
+
 /** A tape with its label, placed so that face and body stay visible. */
 function laid({ id, points, metres }: Tape, w: number, h: number, units: Units) {
   const n = points.length / 2
@@ -53,7 +61,7 @@ function laid({ id, points, metres }: Tape, w: number, h: number, units: Units) 
 export function Marks({ marks, aspect, units }: { marks: ScanMarks; aspect: number; units: Units }) {
   const w = 1000 * Math.min(1, aspect)
   const h = w / aspect
-  const tapes = marks.tapes.map((tape) => laid(tape, w, h, units))
+  const tapes = marks.tapes.filter(inPhoto).map((tape) => laid(tape, w, h, units))
   return (
     <svg className={css.marks} viewBox={`0 0 ${w} ${h}`} aria-hidden>
       {marks.outline && (
