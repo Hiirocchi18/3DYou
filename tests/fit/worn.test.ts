@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { plane } from '@/core/image'
-import { withoutBackground } from '@/fit/worn'
+import { carriedThings, withoutBackground } from '@/fit/worn'
 import type { ClassMap } from '@/photo/types'
 
 describe('what the classes say about a person', () => {
@@ -27,5 +27,24 @@ describe('what the classes say about a person', () => {
     expect(out.clothes.data[8]).toBeCloseTo(0.8, 3)
     expect(out.clothes.data[15]).toBe(0)
     expect(out.background.data[15]).toBe(1)
+  })
+})
+
+describe('something that the networks have no name for', () => {
+  const n = 120
+  const at = (value: (x: number, y: number) => number) => ({ ...plane(n, n), data: Float32Array.from({ length: n * n }, (_, i) => value(i % n, Math.floor(i / n))) })
+  // a tan jacket ends in a tail beside black trousers
+  const tail = (x: number, y: number) => x >= 60 && x < 80 && y >= 70 && y < 95
+  const run = (colour: number[]) => {
+    const pixel = (x: number, y: number) => (tail(x, y) ? colour : y < 70 ? [170, 140, 100] : [25, 25, 30])
+    const zero = at(() => 0)
+    const classes: ClassMap = { background: zero, hair: zero, bodySkin: zero, faceSkin: zero, clothes: at((x, y) => (tail(x, y) ? 0.3 : 1)), other: at((x, y) => (tail(x, y) ? 0.7 : 0)) }
+    const image = { width: n, height: n, data: Uint8ClampedArray.from({ length: n * n * 4 }, (_, o) => pixel((o >> 2) % n, Math.floor((o >> 2) / n))[o % 4] ?? 255) }
+    return carriedThings({ size: n, classes, image } as never, { mask: at(() => 1), crotch: 0.8, shoulder: 1.4 }, new Uint8Array(n * n).fill(1), new Float32Array(n * n).fill(0.8), 400)
+  }
+
+  it('is the tail of a jacket below the same cloth, and a bag otherwise', () => {
+    expect(run([172, 141, 103])).toBeNull()
+    expect(run([150, 20, 30])?.[80 * n + 70]).toBe(1)
   })
 })

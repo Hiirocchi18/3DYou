@@ -132,7 +132,7 @@ export function withoutBackground(classes: ClassMap, mask: Plane, inside: Uint8A
   return { ...classes, ...planes, background: { ...classes.background, data: classes.background.data.map((v, i) => (inside[i] && mask.data[i] > 0.6 ? 0 : v)) } }
 }
 
-const labAt = ({ image }: View, i: number) => {
+const labAt = ({ image }: Pick<View, 'image'>, i: number) => {
   const c = [0, 1, 2].map((k) => srgbToLinear(image.data[i * 4 + k] / 255))
   return linearToLab(c[0], c[1], c[2])
 }
@@ -178,8 +178,11 @@ function legwear({ view, crotch }: WornInput, inside: Uint8Array, high: Float32A
   return { ...classes, bodySkin: { ...bodySkin, data: bare }, clothes: { ...classes.clothes, data: clothes } }
 }
 
+/** Largest difference in colour between the tail of a jacket and the cloth above it. */
+const TAIL = 12
+
 /** Bags, ropes and other things that are neither worn on the feet nor around the neck. */
-function carriedThings(view: View, { mask, crotch, shoulder }: WornInput, inside: Uint8Array, high: Float32Array, scale: number): Uint8Array | null {
+export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { mask, crotch, shoulder }: Pick<WornInput, 'mask' | 'crotch' | 'shoulder'>, inside: Uint8Array, high: Float32Array, scale: number): Uint8Array | null {
   const { size, classes } = view
   const { other, clothes, bodySkin } = classes
   const n = size * size
@@ -209,13 +212,19 @@ function carriedThings(view: View, { mask, crotch, shoulder }: WornInput, inside
     // a dark corner of a jacket is no bag: it looks like the cloth beside it
     const own = middleLab(island.filter((_, k) => k % 7 === 0).map((i) => labAt(view, i)))
     const beside: number[][] = []
+    const above: number[][] = []
     const reach = Math.round(0.03 * scale)
     for (let k = 0; k < island.length; k += 5)
       for (const d of [-reach, reach, -reach * size, reach * size]) {
         const j = island[k] + d
-        if (j >= 0 && j < n && clothes.data[j] > 0.7 && inside[j]) beside.push(labAt(view, j))
+        if (j < 0 || j >= n || !(clothes.data[j] > 0.7)) continue
+        const colour = labAt(view, j)
+        if (inside[j]) beside.push(colour)
+        if (d === -reach * size) above.push(colour)
       }
     if (beside.length > 20 && apart(own, middleLab(beside)) < 15) continue
+    // the tail of a jacket hangs beside trousers of another colour, and goes on what is above it
+    if (above.length > 12 && apart(own, middleLab(above)) < TAIL) continue
     any = true
     for (const i of island) out[i] = 1
     // the rest of the thing: what hangs beside the body and is not clearly something else
@@ -242,7 +251,7 @@ function carriedThings(view: View, { mask, crotch, shoulder }: WornInput, inside
 const OVER = 0.06
 
 /** The part of a carried thing that lies over the clothes looks like it and not like the clothes behind it. */
-function creep(view: View, out: Uint8Array, inside: Uint8Array, scale: number): void {
+function creep(view: Pick<View, 'size' | 'classes' | 'image'>, out: Uint8Array, inside: Uint8Array, scale: number): void {
   const { size, classes: { clothes } } = view
   const step = Math.max(1, Math.round(0.004 * scale))
   const reach = Math.round(OVER * scale)
