@@ -51,13 +51,15 @@ and the lens through which an upright person stands upright on that floor is use
 The size of a person cannot be seen in one photo: it is 1.70 m, or what the
 person says. `scan/frame.ts` moves everything from the camera's space to the avatar's world, where the soles stand on
 y = 0, and stores the way back in `Scan.camera`. Both soles stand on one floor: `fit/feet.ts` turns legs and feet until they
-do, `fit/shoeStance.ts` lifts the avatar into its shoes, and in the compare view it stands exactly where the photo has it.
+do, `fit/ground.ts` tilts the floor by the few degrees that no photo tells, `fit/shoeStance.ts` lifts the avatar into its shoes, and in the compare view it stands exactly where the photo has it.
 
 ### Body, face and hands
 
 `fit/start.ts` finds a first pose from the marks, `fit/body.ts` the build and the pose by least squares with outline,
 marks and what is usual. Parts of the body beyond the edge of the photo count neither for nor against a pose. `fit/face.ts` moves the controls of the face, and `fit/skin.ts` then every point of the skin onto the
-relief that the photo shows (`fit/depth.ts` integrates the surface directions). `fit/unfold.ts` smooths skin that folded over.
+relief that the photo shows (`fit/depth.ts` integrates the surface directions). Skin that lies outside of the person in the photo is pulled
+back to the outline (`fit/evidence.ts`), unless it hangs beyond the edge of the photo, where nobody knows. `fit/unfold.ts` smooths skin that
+folded over.
 `fit/tuck.ts` moves seen hands onto their marks and puts hidden ones into pockets or below the other arm.
 
 ## What the photo hides
@@ -90,8 +92,31 @@ An avatar turns around, a photo does not. Everything out of sight is completed f
 `skirt.ts` give each piece its shape around the body, `fit/register.ts` moves it onto the outline in the photo. `bake/unroll.ts` lays every
 sleeve, leg and trunk out flat; there `bake/look.ts` parts cloth from light, `bake/dye.ts` finds the one colour of each cloth, and
 `bake/stripe.ts` and `marks.ts` keep stripes, prints, buttons and seams. `bake/sew.ts` puts the pieces together again, with hems that
-follow the photo (`bake/borders.ts`, `edge.ts`, `rim.ts`). Shoes have their own way: `fit/shoe.ts` shapes a last around the foot,
-`bake/shoes.ts` and its neighbours give it upper, sole, laces, straps, socks and cuffs.
+follow the photo (`bake/borders.ts`, `edge.ts`, `rim.ts`).
+
+The networks know a dozen kinds of clothes and get many of their borders wrong. What they mix up has a step of its own:
+
+- **Between two pieces.** A belt is one level band around the waist (`bake/belt.ts`), a scarf goes on around the neck instead of
+  lifting the jumper up to the ears (`scarf.ts`), the shirt in an open jacket is told by its place and not by its brightness
+  (`inner.ts`), and straps of tops get smooth edges (`strapEdge.ts`).
+- **Holes.** Skin in ripped trousers lies in deep shade. It is found by what surrounds it (`ripped.ts`), and the frayed rim keeps the
+  photo (`fray.ts`).
+- **What the photo cuts off.** A top that goes on below the edge of the photo gets a level hem (`cutOff.ts`), a coat its second sleeve
+  (`sleeves.ts`), and `scan/outfit.ts` adds plain clothes for the parts of the person that the photo does not show, so that nobody
+  is ever undressed.
+- **Behind.** `quilt.ts` composes the back from pieces of the front: only the detail is copied, relative to the calm tone around it.
+
+What light does to cloth is told apart in the same way as on skin. White cotton has to come out white in the light that was found
+on the skin (`whites.ts`), both legs of trousers have one dye (`oneDye.ts`), and all that is missing to the photo then goes into the light
+of that place (`glow.ts`, `asShown.ts`), from where it spreads to the places nobody saw (`spread.ts`).
+
+Shoes have their own way. `fit/shoe.ts` shapes a last around the foot and `fit/shoeFoot.ts` pushes the foot back into it, because the
+outline in the photo is that of the shoe. `bake/shoeSheet.ts` lays upper, sole, tongue and laces out flat, `shoeSkin.ts` paints them, from
+the other shoe or the other side where one is hidden, and `shoeLight.ts` parts leather from shine. Straps, shafts, cuffs and socks
+have files of their own (`shoeStraps.ts`, `shoeCollar.ts`, `shoeCuff.ts`, `shoeSock.ts`).
+
+Watches and bracelets are found on the skin of the forearm laid out flat, as bands with skin on both sides (`bake/wristFind.ts`), and become
+things that can be taken off (`wrist.ts`).
 
 ## Hair and beard
 

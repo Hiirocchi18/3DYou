@@ -162,3 +162,6 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   what only one half of the front shows is no part of it (`halfOf` in `src/fit/glasses.ts`, with the old way as a fallback), and the outline is
   rounded a little where rim, bridge and hinge pieces meet. Test: a made-up photo with such a shadow. 404's far half is still about 6 mm off,
   because its arm shows through the lens. Next: shine on dark skin and dark cloth in studio light, then 405's dots on the cheek.
+- Dec 25, 02:26 UTC — Edges of shadows are no moles (`src/bake/even.ts`): 405 had three dark dots on the cheek where the shadow of the glasses ends. A mole has to be dark
+  in the photo itself, not only after its light was taken out. Test in `tests/bake/even.test.ts`. `docs/PHOTO.md` describes the newer steps for clothes, shoes and wrists.
+  Next: 102 — a warm hue of skin in the shade of a brick wall makes the light too blue, so white trousers come out cream and the navy shirt grey.

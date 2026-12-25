@@ -125,7 +125,7 @@ export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSki
   if (total < 255 * 200) return made
   const [w, h] = [x1 - x0 + 1, y1 - y0 + 1]
   const place = (pixel: number) => (((pixel / size) | 0) - y0) * w + (pixel % size) - x0
-  const [level, warm, rosy, plainly] = Array.from({ length: 4 }, () => plane(w, h))
+  const [level, warm, rosy, plainly, lit] = Array.from({ length: 5 }, () => plane(w, h))
   const own = [0, 0, 0]
   /** What is expected at a texel, as logs. */
   const expected = (pixel: number): Vec3 => {
@@ -138,16 +138,19 @@ export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSki
     for (let k = 0; k < 3; k++) own[k] = Math.log(linear[color.data[pixel * 4 + k]] + EPS) - usual[k]
     const i = place(pixel)
     ;[level.data[i], warm.data[i], rosy.data[i]] = split(own)
+    lit.data[i] = level.data[i] + 2 * Math.log(Math.max(4, shadow[pixel * 3]) / USUAL)
     if (share > 0.5 && drawn[pixel] < 80 && lipped[pixel] < 25) plainly.data[i] = 1
   })
 
   // dark things narrower than a mole are told apart from large ones, whose edges stay as they are
-  const closed = (metres: number) => morph(morph(level, metres / 2 / texel), -metres / 2 / texel).data
+  const closed = (metres: number, of = level) => morph(morph(of, metres / 2 / texel), -metres / 2 / texel).data
   const wide = closed(MOLE)
+  // a mole is dark in the photo itself. What is only dark once the light has been taken out is the edge of a shadow
+  const wideLit = closed(MOLE, lit)
   const found = plane(w, h)
   // small moles beside a fold are only alone when folds are not looked at
   for (const [largest, around] of [[MOLE, wide], [MOLE / 2, closed(MOLE / 2)]] as const) {
-    const { labels, list } = components({ ...level, data: level.data.map((v, i) => (plainly.data[i] && v - around[i] < -DARK ? 1 : 0)) })
+    const { labels, list } = components({ ...level, data: level.data.map((v, i) => (plainly.data[i] && v - around[i] < -DARK && lit.data[i] - wideLit[i] < -DARK / 2 ? 1 : 0)) })
     const sums = new Float64Array((list.length + 1) * 3)
     for (let i = 0; i < labels.length; i++) if (labels[i]) [warm.data, rosy.data, wide].forEach((of, k) => (sums[labels[i] * 3 + k] += of[i]))
     const spared = new Uint8Array(list.length + 1)
@@ -165,18 +168,18 @@ export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSki
 
   /** Stubble is too short for the hair of the scan, but its texture is finer and stronger than that of the cheeks above it. */
   function stubble(): void {
-    const lit = plane(w, h)
+    const even = plane(w, h)
     const places = new Uint8Array(w * h)
     over((pixel, share, bearded) => {
       const i = place(pixel)
       const light = shadow[pixel * 3] / USUAL
       if (!plainly.data[i] || share < 0.9 || color.data[pixel * 4 + 3] < 200 || light < 0.74 || light > 1.3) return
-      lit.data[i] = 1
+      even.data[i] = 1
       const here = bearded()
       places[i] = here > 0.8 ? 2 : here < 0.02 ? 1 : 0
     })
     const smooth = FINE.map((s) => {
-      const [sum, count] = [{ ...level, data: level.data.map((v, i) => v * lit.data[i]) }, lit].map((of) => gaussianBlur(of, s / texel).data)
+      const [sum, count] = [{ ...level, data: level.data.map((v, i) => v * even.data[i]) }, even].map((of) => gaussianBlur(of, s / texel).data)
       return { mean: sum.map((v, i) => v / Math.max(0.01, count[i])), count }
     })
     const energy = [0, 1].map((k) => {

@@ -23,11 +23,11 @@ const fill = (at: (x: number, y: number) => number[]): Rgba => {
   return out
 }
 
-function run(at: (x: number, y: number) => number[], change: (part: 'drawn' | 'plain', x: number, y: number) => number = (part) => (part === 'plain' ? 255 : 0), lids?: Lids) {
+function run(at: (x: number, y: number) => number[], change: (part: 'drawn' | 'plain', x: number, y: number) => number = (part) => (part === 'plain' ? 255 : 0), lids?: Lids, light: (x: number, y: number) => number = () => 1) {
   const color = fill(at)
   const part = (name: 'drawn' | 'plain') => Uint8Array.from({ length: SIZE * SIZE }, (_, i) => change(name, i % SIZE, Math.floor(i / SIZE)))
   const shadow = new Uint8Array(SIZE * SIZE * 3).fill(WHITE)
-  for (let i = 0; i < shadow.length; i += 3) shadow[i] = USUAL
+  for (let i = 0; i < SIZE * SIZE; i++) shadow[i * 3] = USUAL * Math.sqrt(light(i % SIZE, Math.floor(i / SIZE)))
   const map = { surface, xy, size: SIZE, base: fill(() => BASE) } as unknown as SkinMap
   evenOut(map, { color, shadow, plain: part('plain'), drawn: part('drawn'), lipped: new Uint8Array(SIZE * SIZE), lips: null }, { points, lids, head: new Float32Array(4).fill(1), beard: new Float32Array(4) })
   /** Logs against the tone of the skin at a place. */
@@ -47,6 +47,13 @@ it('keeps moles, and hair as dark as it is', () => {
   expect(at(40, 40)[1]).toBeLessThan(-1.3)
   expect(at(52, 40)[1]).toBeCloseTo(0, 1)
   expect(at(110, 64)[1]).toBeLessThan(-1.9)
+})
+
+it('takes nothing for a mole that the photo does not show', () => {
+  // at the edge of a hard shadow the light was not told rightly, and the skin seems dark in spots
+  const spot = (x: number, y: number) => Math.hypot(x - 40, y - 40) < 4
+  const at = run((x, y) => (spot(x, y) ? dark(0.45) : TONE), undefined, undefined, (x, y) => (spot(x, y) ? 1 / 0.45 : 1))
+  expect(at(40, 40)[1]).toBeGreaterThan(-0.25)
 })
 
 it('takes colours from skin that no skin has', () => {
