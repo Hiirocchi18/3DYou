@@ -9,6 +9,7 @@ import { smoothstep } from '@/core/linalg'
 import type { FoundGarment } from '@/fit/garments'
 import { isArm, TRUNK } from '@/fit/shell'
 import type { Crop } from '@/photo/types'
+import { piecesOf } from './borders'
 import type { Back } from './back'
 import { openingOf } from './coat'
 import { usualGlow } from './glow'
@@ -22,6 +23,9 @@ const SURE = 7
 const NECK = 90
 /** Rows below which there is no more collar beside the top, only skin at the armhole that the shirt covers. */
 const COLLAR = 36
+/** Rows over which the edge follows its outermost place, and those over which it is evened out. */
+const HIDDEN = 32
+const EVEN = 14
 
 /** Gives the trunk to the open shirt wherever the photo does not show the top in it. Changes both. */
 export function openFront({ roll, known, firm, label: seen, hint }: Pick<Look, 'roll' | 'known' | 'firm' | 'label' | 'hint'>, back: Back, shirt: number, inner: number, tone: number[]): boolean {
@@ -30,6 +34,14 @@ export function openFront({ roll, known, firm, label: seen, hint }: Pick<Look, '
   const inside = Uint8Array.from(known, (k, i) => (k && (seen[i] === inner || (seen[i] < 0 && i < NECK * W)) ? 1 : 0))
   const edges = openingOf(inside, W, H, 0)
   if (!edges) return false
+  // where hair, a hand or an armhole hides a piece of the top, the shirt does not jump in to the middle of the chest
+  for (const [list, outer] of [[edges.left, Math.min], [edges.right, Math.max]] as const) {
+    const wide = list.map((_, r) => list.subarray(Math.max(0, r - HIDDEN), r + HIDDEN + 1).reduce((a, b) => outer(a, b)))
+    list.set(wide.map((_, r) => {
+      const near = wide.subarray(Math.max(0, r - EVEN), r + EVEN + 1)
+      return near.reduce((a, b) => a + b, 0) / near.length
+    }))
+  }
   const { label } = back
   const edge = (back.edge ??= { garment: shirt, inside: new Float32Array(W * H), sure: new Float32Array(W * H) })
   // the shirt begins where the top did, or a little higher beside it
@@ -60,6 +72,12 @@ export function openFront({ roll, known, firm, label: seen, hint }: Pick<Look, '
 /** Share of a pixel of the view from which on it surely shows the shirt, and pixels of the view per step of the search. */
 const WHOLE = 0.9
 const COARSE = 4
+/** Places that a dot covers at most. */
+const SPOT = 9
+/** Difference in hue (a and b of Lab) that no light makes. */
+const TINGED = 9
+/** Places along each side of the piece at which its light is measured. */
+const GRID = 7
 /** Shortest side of a piece that can be repeated, in cells, and how much its colours (Lab) have to vary to be a print. */
 const LEAST = 25
 const PRINT = 9
@@ -92,6 +110,28 @@ export function largest(yes: Uint8Array, W: number, H: number): Piece | null {
   return best
 }
 
+/** Takes places out that are dark or have another hue over more than a dot, such as the strap of a bag and strands of hair. */
+function withoutStraps(yes: Uint8Array, n: number, size: number, data: ArrayLike<number>, crop: Crop, shot: Shot): void {
+  const [x0, y0] = shot.toPhoto(0, 0)
+  const zoom = 1 / (shot.toPhoto(1, 0)[0] - x0)
+  const [step, rgb] = [((2 * crop.half) / size) * COARSE, [0, 0, 0]]
+  const level = new Float32Array(n * n)
+  const hue = new Float32Array(n * n * 2)
+  const all: number[] = []
+  for (let i = 0; i < n * n; i++) {
+    if (data[Math.floor(i / n) * COARSE * size + (i % n) * COARSE] <= WHOLE) continue
+    shot.color((crop.cx - crop.half + ((i % n) + 0.5) * step - x0) * zoom, (crop.cy - crop.half + (Math.floor(i / n) + 0.5) * step - y0) * zoom, rgb)
+    const [light, a, b] = linearToLab(rgb[0], rgb[1], rgb[2])
+    level[i] = light
+    hue.set([a, b], i * 2)
+    all.push(i)
+  }
+  const middle = (value: (i: number) => number) => all.map(value).sort((a, b) => a - b)[all.length >> 1] ?? 0
+  const [usual, a, b] = [middle((i) => level[i]), middle((i) => hue[i * 2]), middle((i) => hue[i * 2 + 1])]
+  const dark = Uint8Array.from(level, (v, i) => (v && (v < usual - 25 || Math.hypot(hue[i * 2] - a, hue[i * 2 + 1] - b) > TINGED) ? 1 : 0))
+  for (const { cells } of piecesOf(dark, new Int8Array(dark.length), n, n).areas) if (cells.length > SPOT) for (const i of cells) for (const j of [i, i - 1, i + 1, i - n, i + n]) if (j >= 0 && j < n * n) yes[j] = 0
+}
+
 /** Back and forth between 0 and `size`, so that a repeated picture has no seams. */
 export const mirrored = (v: number, size: number) => {
   const t = ((v % (2 * size)) + 2 * size) % (2 * size)
@@ -102,7 +142,7 @@ export const mirrored = (v: number, size: number) => {
  * Lets every place of the shirt that the photo does not show point at the plain piece of its print. Returns false for cloth
  * without a print, which the quilting continues better. `cell` is the length of one cell in pixels. Changes looks, backs and fills.
  */
-export function continuePrint(looks: Look[], backs: Back[], fills: Fill[], garment: FoundGarment, shirt: number, crop: Crop, shot: Shot, cell: number): boolean {
+export function continuePrint(looks: Look[], backs: Back[], fills: Fill[], garment: FoundGarment, shirt: number, crop: Crop, shot: Shot, cell: number, dotted = false): boolean {
   const { width: size, data } = garment.share
   const n = Math.floor(size / COARSE)
   const yes = new Uint8Array(n * n)
@@ -112,6 +152,7 @@ export function continuePrint(looks: Look[], backs: Back[], fills: Fill[], garme
       for (let d = 0; d < COARSE * COARSE; d++) low = Math.min(low, data[(y * COARSE + Math.floor(d / COARSE)) * size + x * COARSE + (d % COARSE)])
       yes[y * n + x] = low > WHOLE ? 1 : 0
     }
+  if (dotted) withoutStraps(yes, n, size, data, crop, shot)
   const piece = largest(yes, n, n)
   if (!piece) return false
   // from the view to the detail image
@@ -136,15 +177,16 @@ export function continuePrint(looks: Look[], backs: Back[], fills: Fill[], garme
     }
   const mean = [0, 1, 2].map((k) => labs.reduce((s, l) => s + l[k], 0) / labs.length)
   const varies = Math.sqrt(labs.reduce((s, l) => s + (l[1] - mean[1]) ** 2 + (l[2] - mean[2]) ** 2, 0) / labs.length)
-  if (varies < PRINT) return false
+  if (varies < PRINT && !dotted) return false
   const glow = usualGlow(looks, shirt)
+  const even = dotted ? lightIn(looks, shirt, shot, left, top, wide, tall) : null
   looks.forEach((look, part) => {
     if ((part !== TRUNK && !isArm(part)) || look.known.length < 2) return
     const { roll: { columns: W, triangle }, known, firm, mixed, label, own, lit, lab, soft, drawn, x, y, around, along } = look
     const { label: worn, tone } = backs[part]
     const fill = fills[part]
     for (let i = 0; i < worn.length; i++) {
-      if (triangle[i] < 0 || worn[i] !== shirt || (known[i] && !mixed[i])) continue
+      if (triangle[i] < 0 || worn[i] !== shirt || (known[i] && !mixed[i] && (dotted || firm[i]))) continue
       const [c, r] = [i % W, Math.floor(i / W)]
       x[i] = left + mirrored((c - W / 2 + part * 37) * cell, wide)
       y[i] = top + mirrored((r + part * 53) * cell, tall)
@@ -153,6 +195,7 @@ export function continuePrint(looks: Look[], backs: Back[], fills: Fill[], garme
       firm[i] = mixed[i] = 0
       label[i] = shirt
       around[i] = along[i] = 0
+      even?.((x[i] - left) / wide, (y[i] - top) / tall, light)
       for (let k = 0; k < 3; k++) {
         const o = i * 3 + k
         lit[o] = light[k]
@@ -167,4 +210,28 @@ export function continuePrint(looks: Look[], backs: Back[], fills: Fill[], garme
     }
   })
   return true
+}
+
+/** The light within a piece of the photo, measured by the cloth between its dots. The result writes it for a place from 0 to 1 into `out`. */
+function lightIn(looks: Look[], garment: number, shot: Shot, left: number, top: number, wide: number, tall: number): (u: number, v: number, out: number[]) => void {
+  const middle = (list: number[]) => list.sort((a, b) => a - b)[list.length >> 1] ?? 1
+  const cloth = [0, 1, 2].map((k) => middle(looks.flatMap(({ known, label, own, marks }) => Array.from(known.keys()).filter((i) => i % 3 === 0 && known[i] && label[i] === garment && !marks?.[i]).map((i) => own[i * 3 + k]))))
+  const grid = new Float32Array(GRID * GRID * 3)
+  const rgb = [0, 0, 0]
+  for (let n = 0; n < GRID * GRID; n++) {
+    const found: number[][] = [[], [], []]
+    for (let q = 0; q < 144; q++) {
+      const [u, v] = [((n % GRID) + ((q % 12) - 5.5) / 8) / (GRID - 1), (Math.floor(n / GRID) + (Math.floor(q / 12) - 5.5) / 8) / (GRID - 1)]
+      if (u < 0 || u > 1 || v < 0 || v > 1) continue
+      shot.color(left + u * wide, top + v * tall, rgb)
+      found.forEach((list, k) => list.push(rgb[k]))
+    }
+    found.forEach((list, k) => (grid[n * 3 + k] = Math.max(0.02, middle(list) / Math.max(0.01, cloth[k]))))
+  }
+  return (u, v, out) => {
+    const [x, y] = [u, v].map((t) => Math.min(GRID - 1.001, Math.max(0, t * (GRID - 1))))
+    const [c, r] = [Math.floor(x), Math.floor(y)]
+    const at = (dc: number, dr: number, k: number) => grid[((r + dr) * GRID + c + dc) * 3 + k]
+    for (let k = 0; k < 3; k++) out[k] = (at(0, 0, k) * (1 - x + c) + at(1, 0, k) * (x - c)) * (1 - y + r) + (at(0, 1, k) * (1 - x + c) + at(1, 1, k) * (x - c)) * (y - r)
+  }
 }

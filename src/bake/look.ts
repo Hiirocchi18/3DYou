@@ -22,6 +22,7 @@ import { hiddenLeg, withoutGround } from './ground'
 import { openHoles } from './ripped'
 import { drawStripes } from './stripe'
 import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
+import { dotsOf } from './dots'
 import { wholeTights, withoutHem } from './tights'
 import type { Roll, Unrolled } from './unroll'
 import { paleDye, plainWhite } from './whites'
@@ -61,6 +62,8 @@ export interface Look {
   behind?: boolean
   /** 1 where a badge or a print is that says nothing about the cloth around it. */
   marks?: Uint8Array
+  /** Garments with polka dots or other small repeated spots. */
+  dotted?: Set<number>
   /** Light that falls on the place in the photo. */
   lit: Float32Array
   /** The light in which the avatar is drawn there: what the photo's light gives a surface that faces the same way. */
@@ -119,7 +122,9 @@ export function readLook(input: LookInput): Look[] {
   openHoles(looks, input.unrolled.skirt ? -1 : input.garments.findIndex((g) => g.slot === 'bottom'))
   findBelt(looks, input)
   input.garments.forEach(({ slot }, g) => {
-    const marks = slot === 'shoes' ? [] : looks.map((look) => keepMarks(look, g))
+    const dots = slot === 'shoes' ? null : dotsOf(looks, g)
+    if (dots) looks.forEach((look) => (look.dotted ??= new Set()).add(g))
+    const marks = slot === 'shoes' ? [] : looks.map((look, part) => keepMarks(look, g, dots?.[part]))
     brighten(looks, g)
     if (slot === 'shoes') return
     const kinds = settleCloth(looks, g)
@@ -552,13 +557,18 @@ export function direction(place: Float32Array, triangle: Int32Array, from: numbe
   return l > 1e-7 ? [x / l, y / l, z / l] : null
 }
 
+/** Kept between calls: the clothes of one person take thousands of blurs, and clearing away their arrays took as long as the sums. */
+let scratch = new Float32Array(0)
+
 /** Blur that wraps around the limb, with a radius around it and one along it, in cells. */
 export function blur(src: Float32Array, columns: number, rows: number, radius: number, tall = radius): Float32Array {
   let now = src
+  if (scratch.length < src.length) scratch = new Float32Array(src.length)
+  const across = scratch
+  const out = new Float32Array(src.length)
   const reach = Math.min(radius, (columns - 1) >> 1)
   const sums = new Float64Array(columns)
   for (let pass = 0; pass < 2; pass++) {
-    const across = new Float32Array(src.length)
     for (let o = 0; o < src.length; o += columns) {
       let sum = now[o]
       for (let k = 1; k <= reach; k++) sum += now[o + k] + now[o + columns - k]
@@ -572,7 +582,6 @@ export function blur(src: Float32Array, columns: number, rows: number, radius: n
         if (++last === columns) last = 0
       }
     }
-    const out = new Float32Array(src.length)
     sums.fill(0)
     let n = 0
     for (let r = 0; r < Math.min(rows, tall); r++, n++) for (let c = 0; c < columns; c++) sums[c] += across[r * columns + c]

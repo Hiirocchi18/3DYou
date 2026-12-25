@@ -431,6 +431,8 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
   // where nearly everything is one cloth, what is darker or brighter in the same hue is that cloth in other light
   const [main] = heads.filter((g) => find(g) === g)
   if (!striped && main && total[main * 2] > PLAIN * all) for (let g = 1; g < N; g++) if (find(g) !== main && size[g] && !parted(g, main) && sameDye(toneOf(g), toneOf(main), 1, 0.3)) root[g] = main
+  // denim is worn pale in places and lit by the sky in others, which `lightOf` tells apart only within one cloth
+  if (!striped && main && indigo(toneOf(main))) for (let g = 1; g < N; g++) if (find(g) !== main && size[g] && !parted(g, main) && indigo(toneOf(g)) && sameDye(toneOf(g), toneOf(main), 1.3, 0.55)) root[g] = main
   // shade on a leg can be so deep that nothing is left of the dye, but unlike a black panel it comes on in steps
   if (!striped && main) {
     const leg = onLegs(looks, areas.ids, N)
@@ -506,6 +508,12 @@ const PLAIN = 0.55
 const NARROW = 9
 const WIDE = 22
 const thick = (size: number, rim: number) => (2 * size) / Math.max(1, rim)
+
+/** Whether a colour in logs is that of blue denim. */
+function indigo(c: number[]): boolean {
+  const [light, a, b] = linearToLab(Math.exp(c[0]), Math.exp(c[1]), Math.exp(c[2]))
+  return light > 12 && light < 80 && b < -5 && b < 1.3 * a
+}
 
 /** Parts of a colour in logs: mean and what is left. */
 const parts = (c: number[]) => {

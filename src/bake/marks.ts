@@ -28,8 +28,8 @@ const FLOOR = 0.006
 
 type Part = Pick<Look, 'roll' | 'known' | 'label' | 'own' | 'lit' | 'lab' | 'marks'>
 
-/** Finds the marks of a garment and returns how to give them their colour back after its light was told from its dye. */
-export function keepMarks(look: Part, garment: number): () => void {
+/** Finds the marks of a garment, `dots` are some that are known already, and returns how to give them their colour back after its light was told from its dye. */
+export function keepMarks(look: Part, garment: number, dots: Uint8Array | null = null): () => void {
   const { roll: { columns: W, rows: H }, known, label, own, lit, lab } = look
   const mine = Float32Array.from(known, (k, i) => (k && label[i] === garment ? 1 : 0))
   if (mine.reduce((a, b) => a + b, 0) < 2000) return () => {}
@@ -52,7 +52,7 @@ export function keepMarks(look: Part, garment: number): () => void {
   const least = APART + 1.5 * usual[usual.length >> 1]
   const odd = Uint8Array.from(off, (v) => (v > least ? 1 : 0))
   const step = (i: number, j: number) => (j < 0 || j >= mine.length || !mine[i] || !mine[j] ? 0 : Math.hypot(tint[i * 2] - tint[j * 2], tint[i * 2 + 1] - tint[j * 2 + 1]))
-  const marks = new Uint8Array(mine.length)
+  const marks = dots?.slice() ?? new Uint8Array(mine.length)
   const seen = new Uint8Array(mine.length)
   for (let start = 0; start < odd.length; start++) {
     if (!odd[start] || seen[start]) continue

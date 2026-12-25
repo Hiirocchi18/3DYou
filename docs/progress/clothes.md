@@ -67,6 +67,9 @@ legs from `fitSkirt`. `openCoat` cuts the tube open in front between two calm li
 **Shade between the legs is no black cloth (new):** `kindsOf` in `dye.ts` counts black places on a leg as its dye when the dark comes on in steps; a panel has a sharp edge. `liftShade` evens out folds that glare once shade is lit; and two cloths that run into each other without a step are one (`softly`, 604).
 **A hem in front of a thigh is no patch on the tights (new):** `withoutHem` in `tights.ts` (602).
 **A coat hangs further out than the leg (new):** `openCoat` moves an edge at which no coat is seen outwards (`ASIDE`), or its flap would stick through a raised thigh (402).
+**Polka dots (new):** `dots.ts` finds small repeated spots; `keepMarks` keeps them, and `continuePrint` carries them around the body with an even light (603).
+**Denim is one cloth (new):** `kindsOf` in `dye.ts` joins all indigo places, or a pale blue patch with a hard border stands on a thigh (604).
+**Half a sleeve is a sleeve (new):** `lostSleeve` also counts the forearm (603 had lost the dots of one arm).
 **A drawn edge ends at the hem** (`finish` in `cuts.ts`), or it leaves tabs below it.
 
 **Quick look without a browser:** `q8.sh <key>` in the scratch folder `build/clothes` bakes the clothes and draws `c_<key>o.png`.
@@ -74,7 +77,7 @@ legs from `fitSkirt`. `openCoat` cuts the tube open in front between two calm li
 **Copied cloth:** `sew.ts` darkens copied cloth without a limit: threads of the white scarf stayed grey on the black sleeve of 402 and 601.
 
 **Still gives the avatar away:** whitish scraps of the scarf on their right collar, the front of the coat on the hidden side
-ends higher than the rest; the scarf is painted on the coat. 604: a pale blue patch on the right thigh in the studio, a red shade on the satin. The lower edge of the belt of 102 is a little
+ends higher than the rest; the scarf is painted on the coat. 604: a red shade on the satin in the studio. 603: the strap of the bag and strands of hair stay as dark lines on the chest, a hole at the left shoulder. The lower edge of the belt of 102 is a little
 ragged at one side; the sleeves of 141 differ and their stripes are muddled at the armpit; a small spike on the collar of 102; the bare neck of 405 above its roll neck; small notches at cuffs.
 The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only proven by tests, not yet by pictures.
 

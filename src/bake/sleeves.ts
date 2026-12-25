@@ -12,6 +12,8 @@ const UPPER = 0.45
 const SKIN = 0.04
 /** Share of the upper arm below which what the photo shows of its sleeve is only a glimpse, often of something else. */
 const GLIMPSE = 0.05
+/** What it has to show of the sleeve below that instead, as a share of the same area. */
+const HALF = 0.12
 /** The same where that shows quite another colour than the other sleeve: a scarf or a wall and no sleeve. */
 const STRANGE = 0.3
 const OTHER = 17
@@ -33,6 +35,8 @@ export function lostSleeve(looks: (Pick<Seen, 'roll' | 'known' | 'label'> & { ow
   const arms = [ARM_L, ARM_R].map((part) => {
     const { roll: { triangle, columns, rows }, known, label, own } = looks[part]
     let [all, skin, cloth, dressed] = [0, 0, 0, 0]
+    // of a bent arm the photo may show no more than the lower half of the sleeve
+    const lower = known.reduce((n, k, i) => n + (k && i >= columns * Math.floor(rows * UPPER) && tops.has(label[i]) ? 1 : 0), 0)
     const colours: number[][] = [[], [], []]
     for (let i = 0; i < columns * Math.floor(rows * UPPER); i++) {
       if (triangle[i] < 0) continue
@@ -45,12 +49,12 @@ export function lostSleeve(looks: (Pick<Seen, 'roll' | 'known' | 'label'> & { ow
         if (own) colours.forEach((list, k) => list.push(own[i * 3 + k]))
       }
     }
-    return { all, skin, cloth, dressed, colour: cloth && own ? colours.map((list) => list.sort((a, b) => a - b)[list.length >> 1]) : null }
+    return { all, skin, cloth, dressed, lower, colour: cloth && own ? colours.map((list) => list.sort((a, b) => a - b)[list.length >> 1]) : null }
   })
   return arms.findIndex((own, n) => {
     const other = arms[1 - n]
     const strange = !!own.colour && !!other.colour && own.cloth < STRANGE * own.all && own.cloth < 0.7 * other.cloth && apart(own.colour, other.colour) > OTHER
-    return own.all > 0 && (own.dressed < 0.3 * own.all || own.cloth < GLIMPSE * own.all || strange) && own.skin < SKIN * own.all && other.cloth > FEW && other.dressed > DRESSED * other.all
+    return own.all > 0 && (own.dressed < 0.3 * own.all || (own.cloth < GLIMPSE * own.all && own.lower < HALF * own.all) || strange) && own.skin < SKIN * own.all && other.cloth > FEW && other.dressed > DRESSED * other.all
   })
 }
 
