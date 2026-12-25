@@ -20,7 +20,7 @@ import { copyPose, newPose } from '@/motion/fk'
 import type { Performer } from '@/motion'
 import type { AvatarView, Shot, Stage } from '@/render'
 import { adjustToPose, changesBetween, sameCut, type Shown } from './changes'
-import { farEnough, fitPerson, photographerView, shownPart, type Fit } from './framing'
+import { farEnough, fitPerson, photographerView, portraitView, shownPart, type Fit } from './framing'
 import { photoPart, type PhotoPart, type PhotoSquare } from './photoParts'
 import type { Engine } from './engine'
 import { measureBody } from '@/body/measure'
@@ -488,11 +488,11 @@ export class StudioSession {
    */
   welcome(animate = true): void {
     const camera = this.photographer()
-    const shown = camera && shownPart(camera, this.view.landmarks())
-    if (!camera || !shown || shown.whole) return this.show('full', animate)
+    const marks = camera && this.view.landmarks()
+    if (!camera || !marks || shownPart(camera, marks).whole) return this.show('full', animate)
     this.options.status.setState({ shot: 'photo' })
     this.room()
-    this.showFrom(photographerView(camera, shown.figure), animate)
+    this.showFrom(portraitView(camera, marks), animate)
   }
 
   /** The camera of the photo while the avatar stands as in the photo. */

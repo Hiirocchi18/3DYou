@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Quaternion, Vector3 } from 'three/webgpu'
-import { farEnough, fitPerson, photographerView, shownPart } from '@/studio/framing'
+import { farEnough, fitPerson, photographerView, portraitView, shownPart } from '@/studio/framing'
 
 const figure = { floor: 0, top: 1.7, halfWidth: 0.4, centre: { x: 0.05, z: 0 } }
 const photo = { width: 1000, height: 1500, focal: 1600, cx: 500, cy: 750, position: [0.6, 1.5, 3.2] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number] }
@@ -55,6 +55,19 @@ describe('a portrait', () => {
     expect(farEnough({ ...photo, position: [0.05, 0.85, 4] }, figure)).toBe(true)
     // down to the knees, but from far away
     expect(farEnough({ ...photo, height: 1100, position: [0.05, 1.2, 3] }, figure)).toBe(true)
+  })
+  it('is seen first between the hair and the lower edge of the photo', () => {
+    const view = portraitView(near, { ...figure, chin: { x: 0.1, z: 0.05 } })
+    const [low, high] = [1, -1].map((sign) => {
+      const ray = new Vector3(0, (-sign * view.height) / 2, -1).applyQuaternion(new Quaternion(...view.rotation))
+      const t = -(near.position[2] - 0.05) / ray.z
+      return near.position[1] + ray.y * t
+    })
+    // some room above the hair, and the figure goes on below the picture
+    expect(high).toBeGreaterThan(1.74)
+    expect(high).toBeLessThan(1.85)
+    expect(low).toBeGreaterThan(1)
+    expect(low).toBeLessThan(shownPart(near, figure).figure.floor)
   })
   it('is compared where there is a photo', () => {
     const canvas = { width: 1000, height: 900 }

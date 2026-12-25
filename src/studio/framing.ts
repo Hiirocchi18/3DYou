@@ -44,11 +44,8 @@ export function shownPart(camera: Scan['camera'], figure: Figure): { figure: Fig
   let share = 0
   // from the feet upwards until the photo begins
   while (share < 0.8 && at(figure.centre.x, figure.floor + tall * share)[1] > camera.height) share += 0.005
-  if (share <= NEARLY) return { whole: true, figure }
-  const { top, centre, chin = centre } = figure
-  // elbows may leave a portrait at the sides, as they do in the photo
-  const halfWidth = Math.min(figure.halfWidth, (tall * (1 - share)) / 2)
-  return { whole: false, figure: { floor: figure.floor + tall * share, top: top + HAIR, halfWidth, centre: { x: (centre.x + chin.x) / 2, z: chin.z } } }
+  const whole = share <= NEARLY
+  return { whole, figure: whole ? figure : { ...figure, floor: figure.floor + tall * share } }
 }
 
 /** Whether a whole figure looks natural from where the photographer stood. Portraits are taken from much closer. */
@@ -80,6 +77,23 @@ export function photographerView(camera: Scan['camera'], figure: Figure): Scan['
   return { width: side * 2, height: half * 2, focal: 1, cx: side, cy: half, position: [eye.x, eye.y, eye.z], rotation: [turn.x, turn.y, turn.z, turn.w] }
 }
 
+/**
+ * The camera of a portrait, turned towards the person in it and zoomed until everything between the hair and the lower
+ * edge of the photo fills the picture. Shoulders may leave it at the sides, as they do in many photos.
+ */
+export function portraitView(camera: Scan['camera'], figure: Figure): Scan['camera'] {
+  const { chin = figure.centre } = figure
+  const [face, top] = onPhoto(camera, chin.z)(chin.x, figure.top + HAIR)
+  const body = onPhoto(camera, figure.centre.z)(figure.centre.x, shownPart(camera, figure).figure.floor)[0]
+  const u = (face + Math.min(camera.width, Math.max(0, body))) / 2
+  const tall = Math.max(camera.height * 0.2, camera.height - Math.max(-camera.height * 0.2, top))
+  const middle = new Vector3((u - camera.cx) / camera.focal, (camera.cy - camera.height + tall / 2) / camera.focal, -1).applyQuaternion(new Quaternion(...camera.rotation))
+  const turn = new Quaternion().setFromRotationMatrix(new Matrix4().lookAt(new Vector3(), middle, new Vector3(0, 1, 0)))
+  const half = tall / 2 / FILL / camera.focal / Math.hypot((u - camera.cx) / camera.focal, 1)
+  const side = half * 0.75
+  return { width: side * 2, height: half * 2, focal: 1, cx: side, cy: half, position: camera.position, rotation: [turn.x, turn.y, turn.z, turn.w] }
+}
+
 /** How the picture of a camera is enlarged about its middle and then moved, in CSS pixels. */
 export interface Fit {
   scale: number
@@ -96,13 +110,12 @@ const BARS = { top: 66, bottom: 112 }
  */
 export function fitPerson(camera: Scan['camera'], whole: Figure, canvas: { width: number; height: number }, unit: number): Fit {
   const { figure } = shownPart(camera, whole)
-  const { halfWidth } = whole
   const at = onPhoto(camera, figure.centre.z)
   const { x } = figure.centre
   const middle = (figure.floor + figure.top) / 2
   const across = (v: number) => Math.min(camera.width, Math.max(0, v))
   const down = (v: number) => Math.min(camera.height, Math.max(0, v))
-  const [top, low, left, right] = [down(at(x, whole.top)[1]), down(at(x, figure.floor)[1]), across(at(x - halfWidth, middle)[0]), across(at(x + halfWidth, middle)[0])]
+  const [top, low, left, right] = [down(at(x, figure.top)[1]), down(at(x, figure.floor)[1]), across(at(x - figure.halfWidth, middle)[0]), across(at(x + figure.halfWidth, middle)[0])]
   const room = Math.max(80, canvas.height - BARS.top - BARS.bottom)
   const scale = Math.min(4, Math.max(0.5, Math.min(room / Math.max(1, (low - top) * unit), (canvas.width * 0.9) / Math.max(1, Math.abs(right - left) * unit))))
   return {
