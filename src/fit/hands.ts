@@ -69,6 +69,14 @@ export function looseBends(rig: Rig, side: Side, curl = 1): Float64Array {
   return bends
 }
 
+/** A loose hand about which nothing is known. Its thumb lies beside the forefinger, while that of the rig at rest stands far away from it. */
+function hanging(rig: Rig, side: Side): Float64Array {
+  const bends = looseBends(rig, side)
+  bends[from(0)] += 0.25
+  bends[from(0) + 1] -= side === 'l' ? 0.25 : -0.25
+  return bends
+}
+
 /** Whether an earlier step has set the fingers of this hand already: the body fit leaves them exactly at rest. */
 export function fingersSet(rig: Rig, world: WorldPose, side: Side): boolean {
   const bone = BONE[`middle_02_${side}`]
@@ -229,7 +237,7 @@ export function fitHands(rig: Rig, world: WorldPose, camera: PhotoCamera, hands:
       continue
     }
     if (!marks) {
-      const start = looseBends(rig, side)
+      const start = hanging(rig, side)
       world.q[wrist] = looseWrist(rig, world, camera, side, start, wrong)
       fingersOf(rig, world.q[wrist], at, start, side, world, 1)
       continue

@@ -39,8 +39,9 @@ const FINE = 40
 /** Texels of the picture per pixel of the photo, and the least and the most of them from side to side. */
 const DENSITY = 1.3
 const SIZES = [24, 192]
-/** Hues of the light can differ so much from its brightness. */
+/** Hues of the light can differ so much from its brightness. Where the photo is as dark as the first of these, its hue says nothing. */
 const HUES = [0.6, 1.65]
+const TOO_DARK = [0.004, 0.04]
 const DARKEST = 0.05
 
 /** Null when the eye is closed, hidden or too small in the photo. */
@@ -102,8 +103,9 @@ export function lookOnEye({ shot, light, seen, glint, own, shade: past, eye, sig
     const level = clamp(luminance(photo[0], photo[1], photo[2]) / luminance(avatar[0], avatar[1], avatar[2]), DARKEST, most)
     const through = much[o] + much[o + 1] + much[o + 2]
     const shine = glint ? Math.exp(-((x - seen.at[0] - glint.at[0] * seen.radius) ** 2 + (y - seen.at[1] - glint.at[1] * seen.radius) ** 2) / soft) / (Math.PI * soft) : 0
+    const hue = smoothstep(TOO_DARK[0], TOO_DARK[1], luminance(photo[0], photo[1], photo[2]))
     for (let c = 0; c < 3; c++) {
-      const f = clamp(photo[c] / avatar[c], HUES[0] * level, HUES[1] * level)
+      const f = clamp(photo[c] / avatar[c], lerp(1, HUES[0], hue) * level, lerp(1, HUES[1], hue) * level)
       factor[pixel * 3 + c] = f
       gloss[pixel * 3 + c] = Math.max(0, photo[c] - avatar[c] * f - (glint ? glint.power[c] * shine : 0)) / Math.max(0.2 * share, through)
     }

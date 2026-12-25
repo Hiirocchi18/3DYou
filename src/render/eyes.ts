@@ -63,8 +63,8 @@ const SHRUNK = 0.914
 const WIDEST = 0.62
 /** The sparkle that shows reflections as they were in the photo. */
 const NATURAL = 0.7
-/** What eyes mirror of the main light in other light: how much lower than it hangs, how bright, and the cosine of its size. */
-const SPARK = { height: 0.62, bright: 0.75, size: 0.972 }
+/** What eyes mirror of the main light in other light: how much lower than it hangs, below usual lids and below low ones, how bright, and the cosine of its size. */
+const SPARK = { height: 0.62, lowest: 0.12, bright: 0.75, size: 0.972 }
 /** Fibres, crypts and the dark ring take light from the iris. This gives it back, so that all of it together has the colour that was asked for. */
 const AVERAGE = 1.78
 
@@ -187,7 +187,7 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
     }
     const seen = u.lampColor.mul(reflex(u.lamp, u.lampSize)).add(mirrors)
     // photographers hold a lamp so that it shows below the upper lid. Without it eyes look dead
-    const lowered = vec3(light.keyDir.x, light.keyDir.y.mul(SPARK.height), light.keyDir.z)
+    const lowered = vec3(light.keyDir.x, light.keyDir.y.mul(mix(float(SPARK.lowest), float(SPARK.height), smoothstep(0.55, 1, u.hooded))), light.keyDir.z)
     const spark = light.keyColor.mul(light.keyStrength.min(1.5).mul(SPARK.bright)).mul(reflex(lowered, float(SPARK.size)))
     this.emissiveNode = glow.add(mix(spark, seen, light.photo).mul(u.catchlight.div(NATURAL)))
     this.receivedShadowNode = warmShadow(float(0.5)) as unknown as typeof this.receivedShadowNode

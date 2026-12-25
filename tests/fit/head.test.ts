@@ -79,6 +79,17 @@ describe('the head', () => {
 })
 
 describe('hands', () => {
+  it('that were not found hang loosely, with the thumb beside the forefinger', () => {
+    const rig = makeRig(model.joints(model.shape(averageShape())))
+    const world = standing(rig)
+    fitHands(rig, world, camera, { l: null, r: null })
+    for (const side of ['l', 'r'] as const) {
+      const at = (bone: string) => world.p[BONE[`${bone}_${side}` as keyof typeof BONE]]
+      expect(dist(at('thumb_03'), at('index_02'))).toBeLessThan(0.045)
+      expect(dist(at('index_03'), at('middle_03'))).toBeLessThan(0.03)
+    }
+  })
+
   it('that were not found leave the face free', () => {
     const rig = makeRig(model.joints(model.shape(averageShape())))
     const world = standing(rig)

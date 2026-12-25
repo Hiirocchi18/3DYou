@@ -215,3 +215,10 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   behind cloth. Once the clothes layer is there, and again when skirts and coats have their own shapes, `armOnClothes` (`src/fit/onCloth.ts`) brings such an arm to the front:
   shoulder, elbow and wrist turn so that everything that the photo shows of hand and bare forearm lies in front of the clothes and stays at its place in the picture.
   Skin, sleeves and gloves move along (`armsForward` in `src/scan/build.ts`). Now 8 % are hidden, where the hand presses into the cloth. `clothlift.ts` measures it. Tests: `tests/fit/onCloth.test.ts`.
+- Dec 25, 17:00 UTC — Three small things. The light reflection in the eyes stood so high in the studio that lids which hang low hid it, and
+  such eyes looked dead (058): the lower the lid, the lower it sits now (`SPARK` in `src/render/eyes.ts`). Corners of dark eyes that are
+  nearly black in the photo gave the eye a blue hue: where the photo is that dark it says nothing about hue (`TOO_DARK` in
+  `src/scan/eyeLook.ts`). A hand that the network does not find hangs with its thumb beside the forefinger instead of far away from it
+  (`hanging` in `src/fit/hands.ts`). Tried and dropped: finding gloved hands in recoloured, turned or wider crops (0 of 18 found, and a
+  passer-by's face taken for a hand), and posing them by their outline (only one hand of all test photos stands free of the clothes).
+  Tests: `tests/scan/eyeLook.test.ts`, `tests/fit/head.test.ts`.

@@ -82,6 +82,14 @@ for (const size of [4.5, 12]) {
   })
 }
 
+it('takes no hue from a corner that is nearly black', () => {
+  const night: Vec3 = [0.004, 0.006, 0.0095]
+  const { shot, colour, place, opening } = eyeOf(12, (x, _, part) => (part === 'pupil' ? [0.002, 0.002, 0.002] : part === 'white' && x > 0 ? night : (OWN[part].map((v, c) => v * SHADE[c]) as Vec3)))
+  const { light } = read(lookOnEye({ ...base, shot, opening, seen: unmixEye(colour, place, usual) })!, 1.6, 0.1)
+  expect(luminance(...light)).toBeLessThan(0.15)
+  expect(light[2] / light[0]).toBeLessThan(1.25)
+})
+
 it('says nothing about closed or tiny eyes', () => {
   const { shot, colour, place, opening } = eyeOf(5, (_x, _y, part) => (part === 'pupil' ? [0.002, 0.002, 0.002] : OWN[part]))
   const seen = unmixEye(colour, place, usual)
