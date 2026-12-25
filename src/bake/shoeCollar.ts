@@ -49,6 +49,8 @@ interface Seen {
   foot: number
 }
 
+type Told = Pick<Seen, 'y' | 'vote' | 'color'>
+
 const COARSE = 4
 const TALL = 0.3
 const COLUMNS = 48
@@ -280,7 +282,7 @@ function hemOn(seen: Seen[]): number | null {
 }
 
 /** Where on the instep a sock of another colour begins, if there is one. Laces and highlights differ in lightness, socks in hue. */
-function sockFrom(where: Seen[], hues: Hues): { from: number; hue: number[]; limit: number } | null {
+export function sockFrom(where: Told[], hues: Hues): { from: number; hue: number[]; limit: number } | null {
   const list = where.filter((v) => v.vote > 0)
   let [best, at] = [0.4, 0]
   for (let y = 0.056; y < 0.112; y += 0.004) {
@@ -297,12 +299,12 @@ function sockFrom(where: Seen[], hues: Hues): { from: number; hue: number[]; lim
 interface Hues {
   usual: number[]
   limit: number
-  strange: (list: Seen[]) => number
+  strange: (list: Told[]) => number
 }
 
 /** What is darker than `least` is black leather, whose hue tells nothing. */
-function huesOf(seen: Seen[], least: number): Hues | null {
-  const hue = ({ color: [r, g, b] }: Seen) => [r - g, b - g]
+export function huesOf(seen: Told[], least: number): Hues | null {
+  const hue = ({ color: [r, g, b] }: Told) => [r - g, b - g]
   // the front half of the shoe is never sock
   const low = seen.filter((v) => v.vote > 0 && v.y < 0.05).map(hue)
   if (low.length < 20) return null
