@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { plane } from '@/core/image'
-import { armAtRim, armBeside, handInPocket } from '@/fit/arms'
-import { hangUnseen, withoutImagined } from '@/fit/start'
+import { armAtRim, armBeside, elbowOfHand, handInPocket } from '@/fit/arms'
+import { elbowsOfHands, hangUnseen, withoutImagined } from '@/fit/start'
 import type { PosePoint, View } from '@/photo/types'
 
 const PPM = 500
@@ -104,5 +104,75 @@ describe('a hand in a pocket', () => {
     const pose = person(bent, { elbow: 0.2, wrist: 0.04 })
     for (const [i, x] of [[11, 0.03], [12, -0.03]] as const) pose[i] = { ...pose[i], x: 400 + x * PPM }
     expect(armAtRim(pose, 'l', view(sleeve), photo, PPM)).toBe(false)
+  })
+})
+
+describe('a forearm below the edge of the photo', () => {
+  /** The elbow is at the edge of the picture, its hand is said to be on the chest. */
+  const folded = { elbow: [-0.3, -0.2] as Place, wrist: [-0.05, -0.3] as Place, hand: [0.05, -0.32] as Place }
+  const mirrored = (seen: { elbow: number; wrist: number }) => {
+    const pose = person({ elbow: [0.24, -0.25], wrist: [0.24, 0], hand: [0.24, 0.08] }, { elbow: 1, wrist: 1 })
+    const put = (i: number, [x, y]: Place, visibility: number) => (pose[i] = { x: 400 + x * PPM, y: 600 + y * PPM, world: [x, y, 0], visibility })
+    put(14, folded.elbow, seen.elbow)
+    put(16, folded.wrist, seen.wrist)
+    for (const i of [18, 20, 22]) put(i, folded.hand, seen.wrist)
+    return pose
+  }
+  const cutOff = { width: 800, height: 540 }
+  const upper = [{ from: [-0.18, -0.5] as Place, to: folded.elbow, wide: 0.055 }]
+
+  it('hangs across that edge when a hand on the chest shows no skin', () => {
+    const pose = mirrored({ elbow: 0.36, wrist: 0.79 })
+    const seen = view(upper)
+    const out = hangUnseen(withoutImagined(pose, none, seen, PPM), none, seen, cutOff, PPM)
+    // the elbow is where the network has it, and the hand below it, outside of the picture
+    expect(out[14].world).toEqual(pose[14].world)
+    expect(out[16].y).toBeGreaterThan(cutOff.height)
+    expect(Math.abs(out[16].world[0] - out[14].world[0])).toBeLessThan(0.08)
+    expect(out[20].world[1]).toBeGreaterThan(out[16].world[1])
+  })
+
+  it('is believed when the arm is seen as well as the hand, or the hand shows its skin', () => {
+    for (const [pose, skin] of [[mirrored({ elbow: 0.9, wrist: 0.95 }), 0], [mirrored({ elbow: 0.36, wrist: 0.79 }), 0.4]] as const) {
+      const seen = view(upper)
+      if (skin) seen.classes = { ...seen.classes, bodySkin: { ...plane(SIZE, SIZE), data: new Float32Array(SIZE * SIZE).fill(skin) } }
+      expect(hangUnseen(withoutImagined(pose, none, seen, PPM), none, seen, cutOff, PPM)[16].world).toEqual(pose[16].world)
+    }
+  })
+
+  it('stays where the network has it when it would be inside the picture', () => {
+    const pose = mirrored({ elbow: 0.36, wrist: 0.79 })
+    const seen = view(upper)
+    expect(hangUnseen(withoutImagined(pose, none, seen, PPM), none, seen, photo, PPM)[16].world).toEqual(pose[16].world)
+  })
+})
+
+describe('an elbow that would fold the hand back onto its own forearm', () => {
+  /** The forearm rests on a post and points at the viewer, the hand hangs down from it. */
+  const resting = { elbow: [0.32, -0.36] as Place, wrist: [0.3, -0.45] as Place, hand: [0.3, -0.36] as Place }
+  const hand = new Float32Array(63)
+  hand.set([400 + 0.3 * PPM, 600 - 0.46 * PPM, 0], 0)
+  hand.set([400 + 0.29 * PPM, 600 - 0.37 * PPM, 0], 27)
+  const end: Place = [0.46, -0.43]
+  const sleeve = [{ from: [0.18, -0.5] as Place, to: end, wide: 0.05 }]
+  const pose = person(resting, { elbow: 0.97, wrist: 0.99 })
+
+  it('goes to the end of the sleeve that the photo shows', () => {
+    const at = elbowOfHand(pose, 'l', hand, view(sleeve), PPM, [0.29, 0.25])
+    expect(at).not.toBeNull()
+    expect(Math.hypot((at![0] - 400) / PPM - end[0], (at![1] - 600) / PPM - end[1])).toBeLessThan(0.05)
+    const out = elbowsOfHands(pose, { l: hand, r: null }, view(sleeve), PPM)
+    // both bones keep about their lengths, and the wrist is nearer to the viewer than the elbow
+    expect(Math.abs(out[13].x - at![0])).toBeLessThan(0.02 * PPM)
+    expect(out[15].world[2]).toBeLessThan(out[13].world[2])
+    expect(out[14]).toEqual(pose[14])
+  })
+
+  it('stays where it is without such a sleeve, and when the hand continues the forearm', () => {
+    expect(elbowOfHand(pose, 'l', hand, view([]), PPM, [0.29, 0.25])).toBeNull()
+    const straight = Float32Array.from(hand)
+    straight.set([400 + 0.29 * PPM, 600 - 0.55 * PPM, 0], 27)
+    expect(elbowOfHand(pose, 'l', straight, view(sleeve), PPM, [0.29, 0.25])).toBeNull()
+    expect(elbowsOfHands(pose, { l: null, r: null }, view(sleeve), PPM)).toBe(pose)
   })
 })

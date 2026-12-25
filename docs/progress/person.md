@@ -207,3 +207,7 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   towards the middle of what skin can be (`TRUST` in `src/bake/light.ts`), and the rest counts as light, so nothing changes in the photo's light. Dark lenses were one flat
   brown: their tint may now go from nearly black at the top to brown at the bottom like in the photo, in steps that only ever get lighter downwards, because the
   sky on the upper half is no tint (`gradient` in `src/bake/glasses.ts`), and they hide 97 % instead of 93 %. Tests: `tests/bake/{light,glasses}.test.ts`.
+- Dec 25, 16:40 UTC — Two more ways in which the pose network makes arms up, both on 606 (looked at with `armdraw.ts`; of 34 people only this one changes). A hand without any
+  skin on the chest, at the end of an arm that is hardly seen, is made up (`withoutImagined`), and a forearm whose hand is not there hangs across the edge of the
+  photo if its elbow is close to that (`hangUnseen`). And no hand folds back onto its own forearm: then the elbow is at the end of the sleeve that leaves the
+  wrist beside the trunk (`elbowOfHand` in `src/fit/arms.ts`, `handturn.ts` lists the angles: 152° here, below 93° for everybody else). Tests: `tests/fit/arms.test.ts`.

@@ -2,7 +2,7 @@
 import { BONE, BONES, FINGERS, PARENT, type Rig, type WorldPose } from '@/body/skeleton'
 import { across, add, cross, dot, len, mul, qBasis, qIdentity, qInv, qMul, rotate, slerp, sub, unit, type Quat, type Vec3 } from '@/core/vec'
 import type { PosePoint, View } from '@/photo/types'
-import { armAtRim, armBeside } from './arms'
+import { armAtRim, armBeside, elbowOfHand } from './arms'
 
 /** MediaPipe's world axes (x right, y down, z away) to camera space (x right, y up, z towards the viewer). */
 export const toCamera = (p: PosePoint): Vec3 => [p.world[0], -p.world[1], -p.world[2]]
@@ -62,19 +62,49 @@ export function handsInFront(pose: PosePoint[], hands: { l: Float32Array | null;
   return out
 }
 
+/** Elbows that would fold a hand back onto its own forearm go to where the photo has the end of the sleeve, see `elbowOfHand`. */
+export function elbowsOfHands(pose: PosePoint[], hands: { l: Float32Array | null; r: Float32Array | null }, view: Pick<View, 'crop' | 'size' | 'matte' | 'classes'>, pixelsPerMetre: number): PosePoint[] {
+  const long = (a: number, b: number) => Math.max(...[0, 1].map((k) => len(sub(pose[a + k].world, pose[b + k].world))))
+  const [upper, fore] = [long(11, 13), long(13, 15)]
+  let out = pose
+  for (const side of ['l', 'r'] as const) {
+    const hand = hands[side]
+    const at = hand && elbowOfHand(pose, side, hand, view, pixelsPerMetre, [upper, fore])
+    if (!hand || !at) continue
+    const k = MIRRORED[side]
+    if (out === pose) out = pose.map((p) => ({ ...p }))
+    const [shoulder, elbow] = [pose[11 + k], pose[13 + k]]
+    /** How much further from the viewer or nearer something is that looks shorter than it is. */
+    const depth = (length: number, x: number, y: number) => Math.sqrt(Math.max(0, length * length - (x * x + y * y) / pixelsPerMetre ** 2))
+    const [x, y] = [at[0] - shoulder.x, at[1] - shoulder.y]
+    const back = depth(upper, x, y)
+    const behind = elbow.world[2] < shoulder.world[2] ? -back : back
+    const world: Vec3 = [shoulder.world[0] + x / pixelsPerMetre, shoulder.world[1] + y / pixelsPerMetre, shoulder.world[2] + behind]
+    out[13 + k] = { ...elbow, x: at[0], y: at[1], world }
+    // the forearm is the part in front: it hides the end of the sleeve
+    const wrist: Vec3 = [world[0] + (hand[0] - at[0]) / pixelsPerMetre, world[1] + (hand[1] - at[1]) / pixelsPerMetre, world[2] - depth(fore, hand[0] - at[0], hand[1] - at[1])]
+    const by = sub(wrist, pose[15 + k].world)
+    for (const i of HAND_MARKS) out[i + k].world = add(pose[i + k].world, by)
+  }
+  return out
+}
+
 /** Share of a hand's or an elbow's surroundings that has to be skin, cloth or a thing, and their radius in metres. */
 const [SHOWN, WIDE] = [0.3, 0.05]
+/** Share of skin that a hand in front of clothes shows at least, and how sure the network has to be of an elbow to be believed without it. */
+const [BARE, SURE] = [0.15, 0.5]
 
 /**
  * The network can be sure of arms that are nowhere: at a wide hat it had a hand in front of the face, although the photo shows
  * the face there, and at a coat one in the air beside it. Marks without anything that can be an arm around them count as unseen.
  * It can also doubt an arm that is there, such as a black sleeve on a dark wall. The cut-out of the person then decides.
+ * And no hand is better seen than its arm: at the end of one that is doubted, a hand on the chest without any skin is made up.
  */
 export function withoutImagined(pose: PosePoint[], hands: { l: Float32Array | null; r: Float32Array | null }, view: Pick<View, 'crop' | 'size' | 'matte' | 'classes'>, pixelsPerMetre: number): PosePoint[] {
   const { crop, size, classes } = view
   const scale = size / (2 * crop.half)
   const radius = Math.max(2, WIDE * pixelsPerMetre * scale)
-  const shown = (x: number, y: number) => {
+  const shown = (x: number, y: number, kinds: (keyof typeof classes)[] = ['bodySkin', 'clothes', 'other']) => {
     const [u, v] = [(x - crop.cx + crop.half) * scale, (y - crop.cy + crop.half) * scale]
     let [sum, count] = [0, 0]
     for (let j = Math.ceil(v - radius); j <= v + radius; j++)
@@ -83,7 +113,7 @@ export function withoutImagined(pose: PosePoint[], hands: { l: Float32Array | nu
         count++
         if (i < 0 || j < 0 || i >= size || j >= size) continue
         const o = j * size + i
-        sum += classes.bodySkin.data[o] + classes.clothes.data[o] + classes.other.data[o]
+        for (const kind of kinds) sum += classes[kind].data[o]
       }
     return count ? sum / count : 0
   }
@@ -101,8 +131,9 @@ export function withoutImagined(pose: PosePoint[], hands: { l: Float32Array | nu
       for (const mark of marks) mark.visibility = Math.max(mark.visibility, WRIST_SEEN)
       continue
     }
-    const middle = (c: 'x' | 'y') => marks.reduce((sum, p) => sum + p[c], 0) / marks.length
-    if (shown(middle('x'), middle('y')) >= SHOWN) continue
+    const [x, y] = [marks.reduce((sum, p) => sum + p.x, 0) / marks.length, marks.reduce((sum, p) => sum + p.y, 0) / marks.length]
+    const madeUp = elbow.visibility < SURE && marks[0].visibility > elbow.visibility && shown(x, y, ['clothes']) > 0.5 && shown(x, y, ['bodySkin', 'faceSkin', 'other']) < BARE
+    if (shown(x, y) >= SHOWN && !madeUp) continue
     changed = true
     for (const mark of marks) mark.visibility = Math.min(mark.visibility, 0.05)
     // an elbow at the edge of a sleeve is half in front of the wall
@@ -114,40 +145,54 @@ const HAND_MARKS = [15, 17, 19, 21]
 
 /** How surely a mark has to be seen for an arm to be where the network says. */
 const [ELBOW_SEEN, WRIST_SEEN] = [0.3, 0.6]
+/** Hands with less than this are not where the network has them. */
+const NOT_THERE = 0.1
 
 /**
  * The network gives marks for every arm, also for one behind the body or below the edge of the photo, and then it may put
  * a hand on the chest that is not in the picture. An arm of which neither elbow nor hand is seen hangs down, slightly bent,
- * unless the outline of the body is its sleeve: then only the hand is hidden.
+ * unless the outline of the body is its sleeve: then only the hand is hidden. Below an elbow near the edge of the photo a forearm
+ * whose hand is not in the picture hangs across that edge.
  */
 export function hangUnseen(pose: PosePoint[], hands: { l: Float32Array | null; r: Float32Array | null }, view: Pick<View, 'crop' | 'size' | 'matte' | 'classes'>, photo: { width: number; height: number }, pixelsPerMetre: number): PosePoint[] {
-  const unseen = (['l', 'r'] as const).filter((side) => !hands[side] && pose[13 + MIRRORED[side]].visibility < ELBOW_SEEN && pose[15 + MIRRORED[side]].visibility < WRIST_SEEN && !armAtRim(pose, side, view, photo, pixelsPerMetre))
-  if (!unseen.length) return pose
+  const inside = ({ x, y }: { x: number; y: number }) => x > 0 && y > 0 && x < photo.width && y < photo.height
+  const open = (['l', 'r'] as const).filter((side) => !hands[side])
+  const unseen = open.filter((side) => pose[13 + MIRRORED[side]].visibility < ELBOW_SEEN && pose[15 + MIRRORED[side]].visibility < WRIST_SEEN && !armAtRim(pose, side, view, photo, pixelsPerMetre))
+  const cut = open.filter((side) => !unseen.includes(side) && pose[15 + MIRRORED[side]].visibility < NOT_THERE && inside(pose[15 + MIRRORED[side]]) && inside(pose[13 + MIRRORED[side]]))
+  if (!unseen.length && !cut.length) return pose
+  let changed = false
   const out = pose.map((p) => ({ ...p }))
   const long = (a: number, b: number) => Math.max(...[0, 1].map((k) => len(sub(pose[a + k].world, pose[b + k].world))))
   const [upper, fore] = [long(11, 13), long(13, 15)]
   // the network's axes: x right, y down, z away from the viewer
   const middle = (a: number): Vec3 => mul(add(pose[a].world, pose[a + 1].world), 0.5)
   const down = unit(add([0, 1, 0], mul(unit(sub(middle(23), middle(11))), 0.5)))
-  for (const side of unseen) {
+  for (const side of [...unseen, ...cut]) {
     const k = MIRRORED[side]
-    const shoulder = pose[11 + k]
-    const aside = across(sub(shoulder.world, pose[12 - k].world), down)
+    const whole = unseen.includes(side)
+    const start = pose[(whole ? 11 : 13) + k]
+    const aside = across(sub(pose[11 + k].world, pose[12 - k].world), down)
     const ahead = mul(cross(aside, down), side === 'l' ? -1 : 1)
     const place = (i: number, from: Vec3, forwards: number, sideways: number, length: number) => {
       const world = add(from, mul(unit(add(down, add(mul(ahead, forwards), mul(aside, sideways)))), length))
-      const [right, below] = sub(world, shoulder.world)
-      out[i + k] = { world, x: shoulder.x + right * pixelsPerMetre, y: shoulder.y + below * pixelsPerMetre, visibility: 0.1 }
+      const [right, below] = sub(world, start.world)
+      out[i + k] = { world, x: start.x + right * pixelsPerMetre, y: start.y + below * pixelsPerMetre, visibility: 0.1 }
       return world
     }
-    const elbow = place(13, shoulder.world, 0, 0.14, upper)
+    const elbow = whole ? place(13, start.world, 0, 0.14, upper) : start.world
     const wrist = place(15, elbow, 0.22, 0.02, fore)
+    if (!whole && inside(out[15 + k])) {
+      // it would be in the picture, so it is somewhere behind the person
+      out[15 + k] = { ...pose[15 + k] }
+      continue
+    }
+    changed = true
     // little finger behind, forefinger and thumb in front: the palm looks at the thigh
     place(17, wrist, -0.2, 0, 0.09)
     place(19, wrist, 0.4, 0, 0.09)
     place(21, wrist, 0.9, 0, 0.05)
   }
-  return out
+  return changed ? out : pose
 }
 
 /** How surely a knee or an ankle has to be seen for a leg to be where the network says. */

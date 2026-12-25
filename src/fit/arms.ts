@@ -106,3 +106,43 @@ export function handInPocket(pose: PosePoint[], side: Side, view: Parts, photo: 
   })
   return onCloth.length > 2 && armAtRim(pose, side, view, photo, pixelsPerMetre)
 }
+
+/** Degrees that a hand can be turned away from its forearm in a photo, and the least length of a forearm, in metres, that says so. */
+const [FOLDED, TOLD] = [115, 0.07]
+/** Shares of a forearm and of an upper arm that have to be on the person where the photo is asked for them, and the metres from an elbow joint to the end of its sleeve. */
+const [ALONG, ABOVE, TIP] = [0.8, 0.7, 0.03]
+
+/**
+ * No hand folds back onto its own forearm. Where the network's elbow says so, the elbow is somewhere else: at the end of the
+ * sleeve that leaves the wrist beside the trunk. Returns that place, or null when the network's can be right or no other is seen.
+ */
+export function elbowOfHand(pose: PosePoint[], side: Side, hand: ArrayLike<number>, view: Parts, pixelsPerMetre: number, [upper, fore]: [number, number]): Spot | null {
+  const k = first(side)
+  const wrist: Spot = [hand[0], hand[1]]
+  const fingers: Spot = [hand[27] - wrist[0], hand[28] - wrist[1]]
+  /** Degrees between the hand and a forearm that comes from there. */
+  const turn = ([x, y]: Spot) => {
+    const [ax, ay] = [wrist[0] - x, wrist[1] - y]
+    return (Math.acos(Math.min(1, Math.max(-1, (ax * fingers[0] + ay * fingers[1]) / (Math.hypot(ax, ay) * Math.hypot(...fingers) || 1)))) * 180) / Math.PI
+  }
+  const now = spot(pose[13 + k])
+  if (Math.hypot(now[0] - wrist[0], now[1] - wrist[1]) < TOLD * pixelsPerMetre || turn(now) < FOLDED) return null
+  const shoulder = spot(pose[11 + k])
+  const cover = (from: Spot, to: Spot) => {
+    let sum = 0
+    for (let i = 1; i <= 10; i++) sum += shownAt(view, [from[0] + ((to[0] - from[0]) * i) / 10, from[1] + ((to[1] - from[1]) * i) / 10])
+    return sum / 10
+  }
+  let [best, most]: [Spot | null, number] = [null, 0]
+  for (let degrees = 0; degrees < 360; degrees += 6)
+    for (let long = TOLD; long <= fore; long += 0.01) {
+      const out = (metres: number): Spot => [wrist[0] + Math.cos((degrees * Math.PI) / 180) * metres * pixelsPerMetre, wrist[1] + Math.sin((degrees * Math.PI) / 180) * metres * pixelsPerMetre]
+      const at = out(long)
+      const bend = turn(at)
+      const score = long - 0.05 * (bend / 90) ** 2
+      if (score <= most || bend > 0.8 * FOLDED || besideTrunk(pose, at) < BESIDE * pixelsPerMetre) continue
+      if (Math.hypot(at[0] - shoulder[0], at[1] - shoulder[1]) > 1.15 * upper * pixelsPerMetre) continue
+      if (shownAt(view, out(long + TIP)) > THERE && cover(wrist, at) >= ALONG && cover(shoulder, at) >= ABOVE) [best, most] = [at, score]
+    }
+  return best
+}
