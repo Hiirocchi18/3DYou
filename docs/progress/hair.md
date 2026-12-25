@@ -18,6 +18,8 @@
   skin, writes `hair_<key>`); both draw the head from six sides without a browser, `build/hair/sj.sh out.jpg keys` puts these together.
 - Seen in the browser: 602, 606 and 102, hair and skin on the older `b8` bodies. Left: a paler, browner strip at the hairline of 102 in studio
   light; the loose lock of 602 is much shorter than in the photo, its last changes (shade in the knot, less vivid colour) were not drawn again.
+- 603 (long hair, turned head) in the browser: good from the camera. Left: at the far temple strands run level over bare
+  skin to the ear, stiff dark hairs stick out below the chin and over the shoulder, and in studio light the red strands are lost in one burgundy.
 - Three tests in `tests/hair` (`photo`, `styles`) need up to 41 s on a loaded machine and then pass the limit of 30 s; with a longer limit they pass.
 - For whoever owns `src/render/SkinMaterial.ts`: the scalp below clipped hair shines like bare skin. Gloss, clearcoat and sheen should go down
   with `hairline` there.
