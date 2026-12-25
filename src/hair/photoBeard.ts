@@ -24,6 +24,8 @@ interface Spot {
   light: number
   red: number
   own: Look
+  /** The other cheek shows the same place much better. */
+  far: boolean
 }
 
 /** A colour without the light of the photo: its brightness, and how colourful it is for that. */
@@ -63,6 +65,17 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
   const marks = input.model.faceLandmarks(scalp.average)
   const normals = headNormals(input.posed, scalp.triangles)
   const size = view.size
+  const { axes: [side], shift } = scene.head
+  /** How much the same place on the other half of the head faces the camera. */
+  const mirrored = (vertex: number, of: Float32Array): number => {
+    const at = (list: ArrayLike<number>, from: ArrayLike<number>) => {
+      const v = [0, 1, 2].map((c) => list[vertex * 3 + c] - from[c])
+      const across = v[0] * side[0] + v[1] * side[1] + v[2] * side[2]
+      return v.map((k, c) => k - 2 * across * side[c] + from[c])
+    }
+    const [n, p] = [at(of, [0, 0, 0]), at(input.posed, shift)]
+    return -(n[0] * p[0] + n[1] * p[1] + n[2] * p[2]) / Math.hypot(p[0], p[1], p[2])
+  }
   const reference: Spot[] = []
   const spots: Spot[] = []
   // hardly any light means hardly any colour, and dividing by it would make one up
@@ -81,7 +94,7 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
     const p: Vec3 = [scalp.average[vertex * 3], scalp.average[vertex * 3 + 1], scalp.average[vertex * 3 + 2]]
     const lit = input.light ? lightAt(input.light, normals[vertex * 3], normals[vertex * 3 + 1], normals[vertex * 3 + 2]) : [1, 1, 1]
     const [r, g, b] = rgb.map((v, c) => v / Math.max(weakest, lit[c]))
-    const spot: Spot = { vertex, place: { ...face.beard(p) }, rgb, light: 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2], red: linearToLab(rgb[0], rgb[1], rgb[2])[1], own: look(r, g, b) }
+    const spot: Spot = { vertex, place: { ...face.beard(p) }, rgb, light: 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2], red: linearToLab(rgb[0], rgb[1], rgb[2])[1], own: look(r, g, b), far: facing < 0.6 && mirrored(vertex, normals) > facing + 0.2 }
     if (p[1] > marks[2 * 3 + 1] && p[1] < marks[159 * 3 + 1] - 0.012 && p[2] > marks[454 * 3 + 2] + 0.03) reference.push(spot)
     else spots.push(spot)
   }
@@ -110,7 +123,8 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
   // where the sun shines on a full beard it is only a little darker than the cheeks
   const hairy = (l: number, r: number) => Math.max(looks(l, r), 0.8 * full * smoothstep(-0.68, -0.42, -l / light))
   const seen = new Map<number, number>()
-  for (const s of spots) if (s.place.moustache + s.place.chin + s.place.cheeks + s.place.neck > 0.05) seen.set(s.vertex, Math.max(hairy(s.light, s.red), thin(s.own, cheeks)))
+  // on the far cheek of a turned head shade and the outline look like hair, so it follows the near one
+  for (const s of spots) if (!s.far && s.place.moustache + s.place.chin + s.place.cheeks + s.place.neck > 0.05) seen.set(s.vertex, Math.max(hairy(s.light, s.red), thin(s.own, cheeks)))
   const cells = [...seen].map(([v, k]) => ({ x: scalp.average[v * 3], y: scalp.average[v * 3 + 1], z: scalp.average[v * 3 + 2], k }))
   const where = (_: Vec3, p: Vec3) => {
     // where the photo shows nothing the beard fades out
@@ -118,7 +132,7 @@ export function beardFromPhoto(scene: Scene, seed: number): Strands | null {
     let weight = 0.02
     for (const c of cells) {
       // the far side of a turned face mirrors the near side, and so does its skin, see bake/twins.ts
-      const w = Math.exp(-((Math.abs(c.x) - Math.abs(p[0])) ** 2 + (c.y - p[1]) ** 2 + (c.z - p[2]) ** 2) / 0.00003) * (c.x * p[0] < 0 ? 0.1 : 1)
+      const w = Math.exp(-((Math.abs(c.x) - Math.abs(p[0])) ** 2 + (c.y - p[1]) ** 2 + (c.z - p[2]) ** 2) / 0.00003) * (c.x * p[0] < 0 ? 0.3 : 1)
       sum += w * c.k
       weight += w
     }
