@@ -4,13 +4,14 @@ Start page, measuring, studio, dialogs, saving, export, and the build.
 
 ## Works now
 
-Round nine (Dec 25, evening):
+Round nine (Dec 25, evening). In the middle of: walking the built app with photo 607, looking at every tab.
 
 - Work in a worker that cannot start or breaks is refused instead of never answered (`src/core/rpc.ts`), so hair and shade never wait forever.
 - Fit, fabric and pattern are offered only for photo pieces made of cloth, not for glasses, watches, bracelets and gloves. The cards of
   watches and gloves show the wrist and the hands in the photo (`partOf` in `src/studio/photoParts.ts`).
 - The text for the note `shoes-guessed` is written in the Body tab; `ScanNote` and `src/project/scan.ts` (NOTES) need the id once the scan gives it.
 - The questions page: all skin tones in one row, no jump when the sentence below changes; looked at with 1440, 768 and 375 px, light, dark, keyboard.
+- `ONLY=plain node tests/e2e/studio.mjs` passes against the build of 16:18 UTC, with dropped files and "Undo all changes here" (19 minutes on the busy machine).
 - High heels (`stanceOf`) are wired into the studio and the test page.
 
 Repaired after the walk of a tester on Dec 25 (round eight):

@@ -1,4 +1,4 @@
-/* global process, URL, window, document, performance, setTimeout, console, HTMLCanvasElement, localStorage */
+/* global process, Buffer, URL, window, document, performance, setTimeout, console, HTMLCanvasElement, localStorage, DataTransfer, DragEvent, File */
 /**
  * Walks through the built site the way a visitor would. Run after `npm run build`:
  *   node tests/e2e/studio.mjs [folder] [photo]
@@ -136,6 +136,42 @@ try {
   server.close()
 }
 
+/** Files dragged onto the page land where they belong, and never make the browser leave it. */
+async function dropped({ page, begin }) {
+  begin('drop')
+  const drop = (selector, name) =>
+    page.evaluate(async ([selector, name]) => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 60, height: 80 })
+      canvas.getContext('2d').fillRect(0, 0, 30, 40)
+      const picture = await new Promise((done) => canvas.toBlob(done))
+      const dataTransfer = new DataTransfer()
+      dataTransfer.items.add(new File([picture], name, { type: 'image/png' }))
+      const send = (type) => !document.querySelector(selector).dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }))
+      return [send('dragover'), send('drop')]
+    }, [selector, name])
+  assert.deepEqual(await drop('h1', 'whole.png'), [true, true])
+  await page.getByLabel('Your height').waitFor()
+  await page.getByLabel('Your height').fill('171')
+  await page.getByRole('radio', { name: 'Medium deep' }).check({ force: true })
+  assert.deepEqual(await drop('form p', 'face.png'), [true, true])
+  await page.getByText('Close-up added').waitFor()
+  await page.getByText('face.png').waitFor()
+  // the same file can be chosen again after it was removed
+  const field = page.locator('form input[type=file]')
+  const face = { name: 'near.png', mimeType: 'image/png', buffer: Buffer.from('near') }
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole('button', { name: 'Remove the close-up' }).click()
+    await field.setInputFiles(face)
+    await page.getByText('near.png').waitFor()
+  }
+  assert.deepEqual(await drop('[data-photo] img', 'other.png'), [true, true])
+  // another photo: the close-up belonged to the one before, the height and the skin stay
+  await page.getByText('Add a close-up of your face').waitFor()
+  assert.equal(await page.getByLabel('Your height').inputValue(), '171')
+  assert.ok(await page.getByRole('radio', { name: 'Medium deep' }).isChecked())
+  await page.getByRole('button', { name: 'Back to the start' }).click()
+}
+
 /** Every tab once with a plain avatar, then saving and opening. */
 async function withoutPhoto({ page, begin, stage }) {
   const tab = async (name) => {
@@ -150,6 +186,7 @@ async function withoutPhoto({ page, begin, stage }) {
   }
   const undo = page.getByRole('button', { name: 'Undo', exact: true })
 
+  await dropped({ page, begin })
   await page.getByRole('button', { name: 'Start without a photo' }).click()
   await stage.waitFor()
 
@@ -163,6 +200,12 @@ async function withoutPhoto({ page, begin, stage }) {
   await page.getByRole('button', { name: 'Redo', exact: true }).click()
 
   await tab('Face')
+  // each tab takes back what lies on it, and nothing else
+  const back = page.getByRole('button', { name: 'Undo all changes here' })
+  await page.getByText('Nose', { exact: true }).click()
+  await tape('Length', 60)
+  await back.click()
+  await back.waitFor({ state: 'hidden' })
   await page.getByRole('button', { name: 'Big smile' }).click()
   await tab('Hair')
   await page.getByRole('radio', { name: 'Bob', exact: true }).check({ force: true })
@@ -208,6 +251,12 @@ async function withoutPhoto({ page, begin, stage }) {
   const label = (await stage.getAttribute('aria-label')) ?? ''
   assert.match(label, /hoodie/i)
   assert.match(label, /golden evening/i)
+  // it still knows what it began with
+  await tab('Outfit')
+  await page.getByRole('button', { name: 'Undo all changes here' }).click()
+  await page.getByRole('list', { name: /worn now/i }).getByText('Hoodie').waitFor({ state: 'detached' })
+  await undo.click()
+  await page.getByRole('list', { name: /worn now/i }).getByText('Hoodie').waitFor()
 
   begin('open the file')
   await page.getByRole('button', { name: 'More', exact: true }).click()
