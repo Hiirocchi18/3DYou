@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Quaternion, Vector3 } from 'three/webgpu'
-import { fitPerson, photographerView } from '@/studio/framing'
+import { farEnough, fitPerson, photographerView, shownPart } from '@/studio/framing'
 
 const figure = { floor: 0, top: 1.7, halfWidth: 0.4, centre: { x: 0.05, z: 0 } }
 const photo = { width: 1000, height: 1500, focal: 1600, cx: 500, cy: 750, position: [0.6, 1.5, 3.2] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number] }
@@ -37,5 +37,30 @@ describe('comparing', () => {
     expect(place(1.7)).toBeCloseTo(66, 0)
     expect(place(0)).toBeCloseTo(422 - 112, 0)
     expect(x).toBeCloseTo(0, 5)
+  })
+})
+
+describe('a portrait', () => {
+  // a metre away, down to the chest
+  const near = { ...photo, width: 1000, height: 1000, cy: 500, position: [0.05, 1.5, 1.1] as [number, number, number] }
+  it('shows the figure as far down as the photo reaches', () => {
+    const { whole, figure: part } = shownPart(near, figure)
+    expect(whole).toBe(false)
+    expect(part.floor).toBeGreaterThan(1.12)
+    expect(part.floor).toBeLessThan(1.21)
+    expect(shownPart({ ...photo, position: [0.05, 0.85, 4] }, figure)).toEqual({ whole: true, figure })
+  })
+  it('is no place to see the whole figure from', () => {
+    expect(farEnough(near, figure)).toBe(false)
+    expect(farEnough({ ...photo, position: [0.05, 0.85, 4] }, figure)).toBe(true)
+    // down to the knees, but from far away
+    expect(farEnough({ ...photo, height: 1100, position: [0.05, 1.2, 3] }, figure)).toBe(true)
+  })
+  it('is compared where there is a photo', () => {
+    const canvas = { width: 1000, height: 900 }
+    const unit = 0.5
+    const { scale, y } = fitPerson(near, figure, canvas, unit)
+    const low = canvas.height / 2 + (near.height - near.cy) * unit * scale - y
+    expect(Math.abs(low - (900 - 112))).toBeLessThan(6)
   })
 })

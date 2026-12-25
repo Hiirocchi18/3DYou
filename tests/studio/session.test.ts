@@ -185,6 +185,18 @@ describe('a session', () => {
     expect(f.log).not.toContain('hand r null')
   })
 
+  it('stops posing when undo leads back to a movement', async () => {
+    await open()
+    change('pose start', ({ motion }) => ({ motion: { ...motion, clip: 'pose', adjust: { hip: [0, 1, 0] } } }))
+    status.setState({ posing: true })
+    change('pose head', ({ motion }) => ({ motion: { ...motion, adjust: { ...motion.adjust, head: [0, 0.2, 0] } } }))
+    expect(status.getState().posing).toBe(true)
+    store.getState().undo()
+    store.getState().undo()
+    f.frame()
+    expect(status.getState().posing).toBe(false)
+  })
+
   it('tells when the graphics device is gone, and stops completely when disposed', async () => {
     const session = await open()
     f.lost.forEach((l) => l())

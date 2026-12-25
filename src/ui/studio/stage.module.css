@@ -191,6 +191,8 @@
   inset: 0;
   clip-path: inset(0 calc(100% - var(--share) * 100%) 0 0);
   overflow: hidden;
+  /* what the photo does not show would stick out from behind it */
+  background: var(--wall);
 }
 
 .photoFrame {

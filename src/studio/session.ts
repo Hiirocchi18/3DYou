@@ -20,7 +20,7 @@ import { copyPose, newPose } from '@/motion/fk'
 import type { Performer } from '@/motion'
 import type { AvatarView, Shot, Stage } from '@/render'
 import { adjustToPose, changesBetween, sameCut, type Shown } from './changes'
-import { fitPerson, photographerView, type Fit } from './framing'
+import { farEnough, fitPerson, photographerView, shownPart, type Fit } from './framing'
 import { photoPart, type PhotoPart, type PhotoSquare } from './photoParts'
 import type { Engine } from './engine'
 import { measureBody } from '@/body/measure'
@@ -127,7 +127,7 @@ export class StudioSession {
       stage.onLost(() => status.setState({ phase: 'lost' })),
     )
     if (typeof ResizeObserver === 'undefined') return
-    const size = new ResizeObserver(() => this.room(status.getState().comparing ? 'photo' : status.getState().shot))
+    const size = new ResizeObserver(() => this.room())
     size.observe(stage.canvas)
     this.stop.push(() => size.disconnect())
   }
@@ -147,7 +147,7 @@ export class StudioSession {
     if (this.disposed) return
     this.performer.finish()
     this.frame(0)
-    this.show('full', false)
+    this.welcome(false)
     await this.view.shaded()
   }
 
@@ -186,8 +186,11 @@ export class StudioSession {
       // whoever changes something wants to see the avatar, not the photo
       this.options.status.setState({ comparing: false })
       c.clip = true
-      this.show('full')
+      this.welcome()
     }
+
+    // undo can lead back to before the posing began, where the points would bend a movement instead of a pose
+    if (this.options.status.getState().posing && spec.motion.clip !== 'pose') this.options.status.setState({ posing: false })
 
     if (c.scan) {
       this.view.setScan(scan)
@@ -461,29 +464,51 @@ export class StudioSession {
 
   show(shot: Shot, animate = true): void {
     this.options.status.setState({ shot })
-    this.room(shot)
+    this.room()
     if (shot === 'full') this.showWhole(animate)
     else this.stage.show(shot, this.view, animate)
   }
 
   /**
+   * How an avatar is seen first: as far as the photo showed the person, and otherwise as a whole. Somebody who gave a
+   * portrait knows that portrait, and everything below it is a guess.
+   */
+  welcome(animate = true): void {
+    const camera = this.photographer()
+    const shown = camera && shownPart(camera, this.view.landmarks())
+    if (!camera || !shown || shown.whole) return this.show('full', animate)
+    this.options.status.setState({ shot: 'photo' })
+    this.room()
+    this.showFrom(photographerView(camera, shown.figure), animate)
+  }
+
+  /** The camera of the photo while the avatar stands as in the photo. */
+  private photographer(): Scan['camera'] | null {
+    const { scan, spec } = this.options.store.getState()
+    return scan && spec.motion.clip === 'photo' ? this.view.photoCamera : null
+  }
+
+  private showFrom(camera: Scan['camera'], animate: boolean): void {
+    // the stage reads nothing but these two from a view when it frames a picture
+    this.stage.show('photo', Object.create(this.view, { photoCamera: { value: camera } }) as AvatarView, animate)
+  }
+
+  /**
    * The whole figure. In the pose of the photo it is seen from where the photographer stood, only framed closer: the
-   * same perspective is half of the likeness, and comparing with the photo then does not jump to another place.
+   * same perspective is half of the likeness, and comparing with the photo then does not jump to another place. A
+   * portrait is taken from too close for that.
    */
   private showWhole(animate: boolean): void {
     const { view, stage } = this
-    const { scan, spec } = this.options.store.getState()
-    const camera = scan && spec.motion.clip === 'photo' ? view.photoCamera : null
-    if (!camera) return stage.show('full', view, animate)
-    const from = photographerView(camera, view.landmarks())
-    // the stage reads nothing but these two from a view when it frames a picture
-    stage.show('photo', Object.create(view, { photoCamera: { value: from } }) as AvatarView, animate)
+    const camera = this.photographer()
+    if (!camera || !farEnough(camera, view.landmarks())) return stage.show('full', view, animate)
+    this.showFrom(photographerView(camera, view.landmarks()), animate)
   }
 
   /** Leaves space above and below the figure for the bars that lie on the stage. */
-  private room(shot: Shot): void {
+  private room(): void {
     const { camera, canvas } = this.stage
-    if (shot === 'photo') return
+    if (this.options.status.getState().comparing) return
     if (this.framed) camera.clearViewOffset()
     this.framed = null
     const h = canvas.clientHeight
@@ -558,7 +583,7 @@ export class StudioSession {
       this.framePhoto()
     } else {
       this.move(this.shown.spec, scan, true)
-      this.show('full')
+      this.welcome()
     }
   }
 

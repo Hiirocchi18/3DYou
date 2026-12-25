@@ -15,6 +15,41 @@ const FILL = 0.862
 /** The orbit controls of the stage allow no more, in metres. Beyond it perspective hardly changes. */
 const FARTHEST = 8.8
 
+/** A photo that ends less than this share of the figure above its soles still shows all of it. */
+const NEARLY = 0.12
+/** Seen from closer than this many times its height, a whole figure has a huge head and tiny feet. */
+const CLOSE = 1.5
+
+/** Where in the photo a place on the figure is, in pixels. Places beside or behind the lens lie far outside. */
+function onPhoto(camera: Scan['camera'], z: number) {
+  const eye = new Vector3(...camera.position)
+  const back = new Quaternion(...camera.rotation).invert()
+  const p = new Vector3()
+  return (x: number, y: number): [number, number] => {
+    p.set(x, y, z).sub(eye).applyQuaternion(back)
+    const away = Math.max(0.02, -p.z)
+    return [camera.cx + (camera.focal * p.x) / away, camera.cy - (camera.focal * p.y) / away]
+  }
+}
+
+/** The part of the figure that the photo shows, and whether that is nearly all of it. */
+export function shownPart(camera: Scan['camera'], figure: Figure): { figure: Figure; whole: boolean } {
+  const at = onPhoto(camera, figure.centre.z)
+  const tall = figure.top - figure.floor
+  let share = 0
+  // from the feet upwards until the photo begins
+  while (share < 0.8 && at(figure.centre.x, figure.floor + tall * share)[1] > camera.height) share += 0.005
+  const whole = share <= NEARLY
+  return { whole, figure: whole ? figure : { floor: figure.floor + tall * share, top: figure.top, halfWidth: figure.halfWidth, centre: figure.centre } }
+}
+
+/** Whether a whole figure looks natural from where the photographer stood. Portraits are taken from much closer. */
+export function farEnough(camera: Scan['camera'], figure: Figure): boolean {
+  const [x, y, z] = camera.position
+  const middle = (figure.floor + figure.top) / 2
+  return shownPart(camera, figure).whole || Math.hypot(x - figure.centre.x, y - middle, z - figure.centre.z) >= CLOSE * (figure.top - figure.floor)
+}
+
 /**
  * The camera of the photo, turned towards the middle of the figure and zoomed until the figure fills the picture.
  * Turning on the spot and zooming keep the perspective, so face and limbs overlap exactly as in the photo.
@@ -49,18 +84,16 @@ const BARS = { top: 66, bottom: 112 }
 
 /**
  * Brings the person in the photo between the bars. Photo and avatar are enlarged and moved alike, so that they stay
- * on top of each other. `unit` is the size of a pixel of the photo on the canvas before that.
+ * on top of each other. What lies outside the photo does not count: there is nothing to compare. `unit` is the size of a pixel of the photo on the canvas before that.
  */
-export function fitPerson(camera: Scan['camera'], figure: Figure, canvas: { width: number; height: number }, unit: number): Fit {
-  const eye = new Vector3(...camera.position)
-  const back = new Quaternion(...camera.rotation).invert()
-  const at = (x: number, y: number) => {
-    const p = new Vector3(x, y, figure.centre.z).sub(eye).applyQuaternion(back)
-    return [camera.cx - (camera.focal * p.x) / p.z, camera.cy + (camera.focal * p.y) / p.z]
-  }
+export function fitPerson(camera: Scan['camera'], whole: Figure, canvas: { width: number; height: number }, unit: number): Fit {
+  const { figure } = shownPart(camera, whole)
+  const at = onPhoto(camera, figure.centre.z)
   const { x } = figure.centre
   const middle = (figure.floor + figure.top) / 2
-  const [top, low, left, right] = [at(x, figure.top)[1], at(x, figure.floor)[1], at(x - figure.halfWidth, middle)[0], at(x + figure.halfWidth, middle)[0]]
+  const across = (v: number) => Math.min(camera.width, Math.max(0, v))
+  const down = (v: number) => Math.min(camera.height, Math.max(0, v))
+  const [top, low, left, right] = [down(at(x, figure.top)[1]), down(at(x, figure.floor)[1]), across(at(x - figure.halfWidth, middle)[0]), across(at(x + figure.halfWidth, middle)[0])]
   const room = Math.max(80, canvas.height - BARS.top - BARS.bottom)
   const scale = Math.min(4, Math.max(0.5, Math.min(room / Math.max(1, (low - top) * unit), (canvas.width * 0.9) / Math.max(1, Math.abs(right - left) * unit))))
   return {

@@ -167,7 +167,7 @@ export default function Studio({ onLeave }: { onLeave: () => void }) {
           await keepBefore(saver, fromPhoto)
           await openProject(project)
           setDialog(null)
-          session?.show('full', false)
+          session?.welcome(false)
         }}
       />
       <HelpDialog open={dialog === 'help'} onClose={close} />
