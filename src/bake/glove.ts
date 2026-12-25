@@ -74,7 +74,7 @@ export function bakeGloves(input: GloveBake, gloves: Gloves): ScanGarment {
     })
   }
   const maps = paint({ look, sure, cover, covered, tone, width, height })
-  return { ...meshOf(sheets, surface, rest, width, height), id: 'photo:gloves', label: 'Gloves', slot: 'accessory', layer: 8, maps, roughness: 0.55 }
+  return { ...meshOf(sheets, surface, rest, width, height), id: 'photo:gloves', label: 'Gloves', slot: 'accessory', layer: 0.5, maps, roughness: 0.55 }
 }
 
 /** How far up the arm a glove goes: to where the photo shows bare skin all across it, or some way into the sleeve. */
