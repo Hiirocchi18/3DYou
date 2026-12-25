@@ -7,7 +7,7 @@ import { BONES, type Joints } from '@/body/skeleton'
 function forearm(aside: number) {
   const [ROUND, RINGS] = [16, 14]
   const rest = new Float32Array(SKIN_VERTS * 3).fill(9)
-  const skinBones = new Uint16Array(SKIN_VERTS * 4).fill(0)
+  const skinBones = new Uint8Array(SKIN_VERTS * 4)
   const skinWeights = new Float32Array(SKIN_VERTS * 4)
   const triangles: number[] = []
   for (let r = 0; r < RINGS; r++)

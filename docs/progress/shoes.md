@@ -165,3 +165,11 @@ A gloved hand used to become a bare hand with stains, or a coat that ran down ov
 `tubeOf` in `src/bake/wristTube.ts` lays the forearm out around the bone. In some people the flesh lies beside the bone by more than a
 centimetre, so the arm folded over itself and had a hole right at the wrist: 141 lost three bracelets and 017 its left one. The tube
 now runs through the middle of the flesh (`middleLine`).
+
+## State on Dec 25, 08:00 UTC
+
+- Gloves are found in 402, 403, 601 and 602 and in none of 30 other photos. The glove lies in layer 0.5, below sleeves.
+- 602: both hands gloved, boots end where the photo shows them. Her block heel (about 6 cm) is still fitted as a flat sole.
+- 601: her raised arm is fitted hanging down (elbow and wrist marks just miss the limits in `src/fit/start.ts`), and her boots stand on one
+  thick slab (`front` 4.2 cm, `heel` 12.6 cm in `fitFeet`): probably the edge of the step below them was taken for the sole.
+- 141: four bracelets and the watch are back, 017: both wrists.
