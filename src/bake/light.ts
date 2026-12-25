@@ -204,18 +204,38 @@ export function depthOf(colors: ArrayLike<number>, usual: number): number {
   return usual + (depth - usual) * REDNESS * smoothstep(3, 9, Math.hypot(x, y))
 }
 
+/** Brightness at which photos show colours as they are, and the share of the skin that has to have it. */
+const TRUE = [0.08, 0.4]
+const ENOUGH = 0.15
+
+/** The hue of skin. The bright end of a photo takes the colour away, as if a tanned person in the sun were pale, so its middle tones tell. */
+export function hueOfSkin(colors: ArrayLike<number>): Vec3 | null {
+  const count = colors.length / 3
+  const ratios: [number, number][] = []
+  for (let i = 0; i < count; i++) {
+    const [r, g, b] = [colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]]
+    const level = luminance(r, g, b)
+    if (level > TRUE[0] && level < TRUE[1]) ratios.push([Math.log((r + 0.003) / (g + 0.003)), Math.log((b + 0.003) / (g + 0.003))])
+  }
+  if (ratios.length < Math.max(SKIN_AT_LEAST, ENOUGH * count)) return null
+  const middle = (k: 0 | 1) => ratios.map((r) => r[k]).sort((a, b) => a - b)[ratios.length >> 1]
+  return [Math.exp(middle(0)), 1, Math.exp(middle(1))]
+}
+
 /**
  * A photo cannot tell a green wall behind the lens from green skin, but skin has only few colours. The own colours are
  * moved so far that the skin gets one of these, and the light takes the rest. What both make together stays the same.
  */
-export function balance({ light, albedo, exposure }: MeasuredLight, depth = linearToLab(...albedo[0])[0]): MeasuredLight {
-  const [, a, b] = linearToLab(...albedo[0])
+export function balance({ light, albedo, exposure }: MeasuredLight, depth = linearToLab(...albedo[0])[0], hues: Vec3 = albedo[0]): MeasuredLight {
+  const l = clamp(depth, DEPTH[0], DEPTH[1])
+  // the same ratios of red, green and blue are less colourful in a dark colour
+  const level = luminance(...labToLinear(l, 0, 0)) / luminance(...hues)
+  const [, a, b] = linearToLab(hues[0] * level, hues[1] * level, hues[2] * level)
   const chroma = Math.hypot(a, b)
   // grey skin comes from a photo without colours and gets the middle hue
   const middle = (HUE[0] + HUE[1]) / 2
   const off = ((((Math.atan2(b, a) * 180) / Math.PI - middle + 540) % 360) - 180) * Math.min(1, chroma / 4)
   const hue = ((middle + clamp(off, HUE[0] - middle, HUE[1] - middle)) * Math.PI) / 180
-  const l = clamp(depth, DEPTH[0], DEPTH[1])
   // the darkest skins have less colour than brown ones
   const vivid = clamp(chroma, CHROMA[0], CHROMA[1] - 8 * smoothstep(50, 30, l))
   const skin = labToLinear(l, vivid * Math.cos(hue), vivid * Math.sin(hue))
@@ -228,6 +248,31 @@ const CLOTHS = 5
 const LIGHTNESS = 0.18
 /** So many samples of skin are needed to judge the colour of the light by them. */
 const SKIN_AT_LEAST = 40
+/** From here on, white is burnt out. */
+const BURNT = 0.88
+/** White cotton reflects this much in any channel, and no cloth more. That much cloth has to show it: samples, and their share of all cloth. */
+const WHITEST = 0.82
+const PIECE = [60, 0.04]
+
+/** White cloth that is burnt out was so much brighter than the photo can show, on average. */
+const BEYOND = 0.35
+
+/**
+ * Clothes tell how strong the light is: if white paper would be darker than a pale top, the light is stronger than was thought, and
+ * the skin darker. Without this, redness alone made dark skin lighter than it is. `sizes` are the samples of each group, `burnt` the
+ * share of them that is burnt out.
+ */
+export function clothedDepth(measured: MeasuredLight, depth: number, sizes: ArrayLike<number>, burnt: ArrayLike<number> = []): number {
+  let all = 0
+  for (let g = 1; g < measured.albedo.length; g++) all += sizes[g]
+  for (let round = 0; round < 3; round++) {
+    const { albedo } = balance(measured, depth)
+    const brightest = albedo.reduce((most, own, g) => (g && sizes[g] >= Math.max(PIECE[0], PIECE[1] * all) ? Math.max(most, Math.max(...own) * (1 + BEYOND * (burnt[g] ?? 0))) : most), 0)
+    if (brightest <= WHITEST * 1.005) break
+    depth = linearToLab(...(albedo[0].map((v) => (v * WHITEST) / brightest) as Vec3))[0]
+  }
+  return depth
+}
 
 /** Light on a person: skin is one group, the clothes are split by colour. The first own colour is that of the skin. */
 export function lightOn(view: View, mask: Plane): MeasuredLight {
@@ -260,7 +305,14 @@ export function lightOn(view: View, mask: Plane): MeasuredLight {
   const measured = measureLight({ normals, colors, groups, groupCount: CLOTHS + 1 })
   if (groups.length - cloths.length < SKIN_AT_LEAST) return measured
   const skin = groups.flatMap((g, i) => (g ? [] : colors.slice(i * 3, i * 3 + 3)))
-  return balance(measured, depthOf(skin, linearToLab(...measured.albedo[0])[0]))
+  const sizes = new Uint32Array(CLOTHS + 1)
+  const burnt = new Float64Array(CLOTHS + 1)
+  groups.forEach((g, i) => {
+    sizes[g]++
+    if (Math.min(colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]) > BURNT) burnt[g]++
+  })
+  const depth = depthOf(skin, linearToLab(...measured.albedo[0])[0])
+  return balance(measured, clothedDepth(measured, depth, sizes, burnt.map((n, g) => n / Math.max(1, sizes[g]))), hueOfSkin(skin) ?? measured.albedo[0])
 }
 
 /** Groups colours by similarity. `features` holds three numbers per item. Returns the group of every item. */

@@ -105,7 +105,7 @@ basis: 1, y, z, x, xy, yz, 3zz - 1, xz, xx - yy        band: 1, 2/3, 1/4
 
 `shadeWith` in `render/lights.ts` and `shade` in `bake/light.ts` are the same formula. How dark a skin is and how strong
 the light is cannot be told from one photo by brightness alone. The hue can: skin gets redder with its pigment. So the
-ratio of red to green decides three quarters of it and the exposure of the photo one quarter (`depthOf`).
+ratio of red to green decides three quarters of it and the exposure of the photo one quarter (`depthOf`), and no cloth may reflect more than white cotton does (`clothedDepth`). Its hue comes from the middle tones (`hueOfSkin`).
 
 Hues are handled as logarithms, split into `level`, `warm` = (r - b) / 2 and `rosy` = (r + b) / 4 - g / 2. Pigment
 darkens skin by about 2.1 of level per unit of warm, while a shadow is darker without being warmer. That is how moles,

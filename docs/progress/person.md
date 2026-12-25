@@ -140,3 +140,8 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   **First person that nobody had tuned anything for (102):** face, clothes and pose are right, but the short beard was not found, because only its chin is dense and the
   lip nearly bare. `beardOnChin` in `src/hair/photoBeard.ts` looks at the darkest quarter of the chin without the light of the photo; measured on 14 people, beards are
   below 0.37 times the cheeks and colourless, bare chins above 0.45. Test in `tests/hair/beardOnChin.test.ts`. Left at 102: the belt is torn, a pink patch on one cheek.
+- Dec 25, 01:05 UTC — How dark skin is follows from the clothes as well: no cloth reflects more than white cotton does (`clothedDepth` in `src/bake/light.ts`), so dark skin beside a pale
+  top stays dark (062 came out L 49, now 42). The hue of skin comes from the middle tones of the photo (`hueOfSkin`), because its bright end takes the colour away; tanned skin in
+  the sun became pale in the studio (102, 402, 404). Tests in `tests/bake/light.test.ts`. The network can be sure of arms that are nowhere (504 had a hand in front of the
+  face, 402 one in the air): where the photo shows face, hair or wall the arm counts as unseen and hangs down (`withoutImagined` in `src/fit/start.ts`, tests there).
+  **Seen in the new gallery and next:** 141's forearm runs through the shirt, people lean forwards when seen from the side (141), cropped hair looks bald in the studio (102).

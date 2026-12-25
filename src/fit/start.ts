@@ -1,7 +1,7 @@
 /** A first guess of the pose from the landmarks alone. */
 import { BONE, BONES, FINGERS, PARENT, type Rig, type WorldPose } from '@/body/skeleton'
 import { across, add, cross, dot, len, mul, qBasis, qIdentity, qInv, qMul, rotate, slerp, sub, unit, type Quat, type Vec3 } from '@/core/vec'
-import type { PosePoint } from '@/photo/types'
+import type { PosePoint, View } from '@/photo/types'
 
 /** MediaPipe's world axes (x right, y down, z away) to camera space (x right, y up, z towards the viewer). */
 export const toCamera = (p: PosePoint): Vec3 => [p.world[0], -p.world[1], -p.world[2]]
@@ -60,6 +60,47 @@ export function handsInFront(pose: PosePoint[], hands: { l: Float32Array | null;
   }
   return out
 }
+
+/** Share of a hand's or an elbow's surroundings that has to be skin, cloth or a thing, and their radius in metres. */
+const [SHOWN, WIDE] = [0.3, 0.05]
+
+/**
+ * The network can be sure of arms that are nowhere: at a wide hat it had a hand in front of the face, although the photo shows
+ * the face there, and at a coat one in the air beside it. Marks without anything that can be an arm around them count as unseen.
+ */
+export function withoutImagined(pose: PosePoint[], hands: { l: Float32Array | null; r: Float32Array | null }, { crop, size, classes }: Pick<View, 'crop' | 'size' | 'classes'>, pixelsPerMetre: number): PosePoint[] {
+  const scale = size / (2 * crop.half)
+  const radius = Math.max(2, WIDE * pixelsPerMetre * scale)
+  const shown = (x: number, y: number) => {
+    const [u, v] = [(x - crop.cx + crop.half) * scale, (y - crop.cy + crop.half) * scale]
+    let [sum, count] = [0, 0]
+    for (let j = Math.ceil(v - radius); j <= v + radius; j++)
+      for (let i = Math.ceil(u - radius); i <= u + radius; i++) {
+        if ((i - u) ** 2 + (j - v) ** 2 > radius * radius) continue
+        count++
+        if (i < 0 || j < 0 || i >= size || j >= size) continue
+        const o = j * size + i
+        sum += classes.bodySkin.data[o] + classes.clothes.data[o] + classes.other.data[o]
+      }
+    return count ? sum / count : 0
+  }
+  const out = pose.map((p) => ({ ...p }))
+  let changed = false
+  for (const side of ['l', 'r'] as const) {
+    if (hands[side]) continue
+    const k = MIRRORED[side]
+    const marks = HAND_MARKS.map((i) => out[i + k])
+    const middle = (c: 'x' | 'y') => marks.reduce((sum, p) => sum + p[c], 0) / marks.length
+    if (shown(middle('x'), middle('y')) >= SHOWN) continue
+    changed = true
+    for (const mark of marks) mark.visibility = Math.min(mark.visibility, 0.05)
+    // an elbow at the edge of a sleeve is half in front of the wall
+    const elbow = out[13 + k]
+    if (shown(elbow.x, elbow.y) < SHOWN) elbow.visibility = Math.min(elbow.visibility, 0.05)
+  }
+  return changed ? out : pose
+}
+const HAND_MARKS = [15, 17, 19, 21]
 
 /** How surely a mark has to be seen for an arm to be where the network says. */
 const [ELBOW_SEEN, WRIST_SEEN] = [0.3, 0.6]

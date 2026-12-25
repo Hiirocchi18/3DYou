@@ -12,7 +12,7 @@ import type { PosePoint, Reading, View } from '@/photo/types'
 import { pixelsPerMetre } from '@/photo/scale'
 import { signedDistance } from './evidence'
 import { Human, placeOf, project, skinPoints, type HumanState } from './human'
-import { handsInFront, hangUnseen, ON_ARM, startPose, toCamera } from './start'
+import { handsInFront, hangUnseen, ON_ARM, startPose, toCamera, withoutImagined } from './start'
 import { isTucked, settleHand, tuckHand } from './tuck'
 
 export interface BodyFit {
@@ -217,7 +217,7 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
   const { body, width, height: tall } = reading
   const { crop, size } = body
   const ppm0 = pixelsPerMetre(reading.pose)
-  const pose = handsInFront(hangUnseen(reading.pose, reading.hands, ppm0), reading.hands, ppm0)
+  const pose = handsInFront(hangUnseen(withoutImagined(reading.pose, reading.hands, body, ppm0), reading.hands, ppm0), reading.hands, ppm0)
   const focal = (reading.focal ?? 1.25) * Math.max(width, tall)
   const camera: PhotoCamera = { width, height: tall, focal, cx: width / 2, cy: tall / 2 }
   const toView = (px: number, py: number): [number, number] => [((px - crop.cx) / crop.half + 1) * 0.5 * size, ((py - crop.cy) / crop.half + 1) * 0.5 * size]

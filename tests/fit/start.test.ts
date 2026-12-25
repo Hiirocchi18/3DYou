@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { hangUnseen } from '@/fit/start'
-import type { PosePoint } from '@/photo/types'
+import { plane } from '@/core/image'
+import { hangUnseen, withoutImagined } from '@/fit/start'
+import type { PosePoint, View } from '@/photo/types'
 
 const PPM = 500
 
@@ -45,5 +46,31 @@ describe('an arm that the photo does not show', () => {
       const pose = person(seen)
       expect(hangUnseen(pose, hands, PPM)).toBe(pose)
     }
+  })
+})
+
+describe('an arm that the network makes up', () => {
+  const SIZE = 100
+  /** A photo of 800 x 1200 in which one part of the person fills everything. */
+  const all = (what: keyof View['classes']) => {
+    const classes = Object.fromEntries((['background', 'hair', 'bodySkin', 'faceSkin', 'clothes', 'other'] as const).map((name) => [name, plane(SIZE, SIZE, name === what ? 1 : 0)])) as unknown as View['classes']
+    return { crop: { cx: 400, cy: 600, half: 600 }, size: SIZE, classes }
+  }
+
+  it('does not count when the photo shows the face or the wall where it should be', () => {
+    for (const what of ['faceSkin', 'background', 'hair'] as const) {
+      const pose = person({ elbow: 0.94, wrist: 0.95 })
+      const out = withoutImagined(pose, none, all(what), PPM)
+      expect([13, 15, 19].map((i) => out[i].visibility < 0.1)).toEqual([true, true, true])
+      // and hangs down then
+      expect(hangUnseen(out, none, PPM)[15].world[1]).toBeGreaterThan(-0.1)
+      expect(pose[15].visibility).toBe(0.95)
+    }
+  })
+
+  it('counts when there is a sleeve, or when the hand network has found the hand', () => {
+    const pose = person({ elbow: 0.94, wrist: 0.95 })
+    expect(withoutImagined(pose, none, all('clothes'), PPM)).toBe(pose)
+    expect(withoutImagined(pose, { l: new Float32Array(63), r: new Float32Array(63) }, all('faceSkin'), PPM)).toBe(pose)
   })
 })
