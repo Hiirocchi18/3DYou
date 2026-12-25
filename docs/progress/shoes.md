@@ -1,4 +1,20 @@
-# Shoes and feet
+# Shoes and feet, watches and bracelets
+
+## Wrists (new on Dec 25, 01:20 UTC)
+
+Watches and bracelets are garments of their own: `photo:wrist-l` and `photo:wrist-r`, slot `accessory`, made by `bakeWrists` (`src/bake/wrist.ts`)
+and called in `paint` of `src/scan/build.ts`.
+
+- `wristTube.ts` lays the skin of the forearm out flat (384 columns around, half a millimetre per row, row 0 near the elbow).
+- `wristShown.ts` reads the photo on that sheet: colour without the light, skin or thing. Clothes do not hide the arm there, because arms often sink into them.
+- `wristFind.ts`: a band that crosses all of the arm that is seen, looks unlike the skin around it, and has bare skin on both sides.
+  It tries many slants, takes the clearest band, and looks again at what is left. A sleeve or a glove has skin on one side only.
+- `wristRing.ts`: the ring all around; one long piece that is much taller than the rest is the case of a watch.
+- `wristPaint.ts`: own colour and light of the photo; on the hidden side the strap is repeated back and forth.
+- Lab: `build/wrists` in the scratch folder: `prep.ts` keeps the fitted body, `find.ts` draws the sheets with the edges found (`f_<key>.png`), `put.ts`
+  puts the rings into a finished scan (`lab/wr_<key>.pack`).
+
+Found: 102 watch, 141 both wrists, 017 both wrists. Not found: 145, whose beads touch the sleeve.
 
 ## Last round (Dec 24, from 13:20 UTC)
 
