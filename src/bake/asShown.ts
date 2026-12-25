@@ -30,6 +30,9 @@ export const emptyTally = (cells: number): Tally => ({ own: new Float32Array(cel
 const GRAZING = 0.12
 /** What lies this much behind the nearest surface is hidden, in metres. */
 const SLACK = 0.012
+/** Sum of the three linear colours from which on cloth is pale, and the share of it that a shadow leaves at least. */
+const PALE = 0.3
+const SHADOW = 0.4
 /** Keeps the noise of black cloth from counting. */
 const FLOOR = 0.002
 
@@ -69,6 +72,9 @@ export function shownLight({ shell, looks, shot, light, crop, garments, pose }: 
       lean(look, cuts[part], i, place, n)
       shade(light, n[0], n[1], n[2], lit)
       shot.color(at[0], at[1], rgb)
+      // a watch or a pocket that shows where pale cloth was made up is no shadow on it, and a bright road beside a leg no light
+      const [seen, made] = [rgb[0] + rgb[1] + rgb[2], (lit[0] * own[i * 3] + lit[1] * own[i * 3 + 1] + lit[2] * own[i * 3 + 2]) / texels[i]]
+      if (!(look.known[i] && look.label[i] === garment) && ((made > PALE && seen < SHADOW * made) || seen > made / SHADOW + 0.05)) continue
       sure[i] = 1
       for (let k = 0; k < 3; k++) {
         photo[i * 3 + k] = rgb[k]

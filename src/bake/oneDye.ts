@@ -51,7 +51,7 @@ export function oneDye(looks: Part[], garment: number): void {
   const bands = legs.map((look) => heights.map((h) => bandOf(look, garment, h - BAND, h + BAND)))
   const off = heights.map((_, n): Colour | null => {
     const [a, b] = [bands[0][n], bands[1][n]]
-    return a && b ? (a.map((v, k) => (b[k] - v) / 2) as Colour) : null
+    return a && b ? (a.map((v, k) => b[k] - v) as Colour) : null
   })
   const both = off.flatMap((d, n) => (d ? [n] : []))
   if (both.length < 3) return
@@ -67,10 +67,13 @@ export function oneDye(looks: Part[], garment: number): void {
     }
     return sum / weight
   }))
+  // the leg in the light tells more about the dye than the one in the shade
+  const light = [0, 1].map((side) => Math.exp(median(both.map((n) => (bands[side][n]![0] + bands[side][n]![1] + bands[side][n]![2]) / 3))))
+  const goes = [light[1] / (light[0] + light[1]), -light[0] / (light[0] + light[1])]
   legs.forEach((look, side) => move(look, garment, (row) => {
     const place = Math.min(heights.length - 1.001, Math.max(0, (high - heightOf(look, row)) / STEP))
     const n = Math.floor(place)
-    return [0, 1, 2].map((k) => (side ? -1 : 1) * (even[n][k] + (even[Math.min(heights.length - 1, n + 1)][k] - even[n][k]) * (place - n)))
+    return [0, 1, 2].map((k) => goes[side] * (even[n][k] + (even[Math.min(heights.length - 1, n + 1)][k] - even[n][k]) * (place - n)))
   }))
   // the seat goes on where the legs begin
   const trunk = looks.find(({ roll }) => roll.part === TRUNK)

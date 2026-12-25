@@ -23,6 +23,8 @@ describe('the legs of trousers', () => {
     oneDye([grey, blue] as never, 0)
     const at = 150 * W * 3 + 90
     for (let k = 0; k < 3; k++) expect(Math.abs(Math.log(grey.own[at + k] / blue.own[at + k]))).toBeLessThan(0.15)
+    // the one in the light tells the dye
+    expect(blue.own[at + 2]).toBeGreaterThan(0.17)
     expect(grey.own[at + 2] * grey.lit[at + 2]).toBeCloseTo(0.045, 4)
     expect(blue.own[at + 2] * blue.lit[at + 2]).toBeCloseTo(0.3, 4)
   })
