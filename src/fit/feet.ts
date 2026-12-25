@@ -32,8 +32,6 @@ export interface FeetInput {
   up: Vec3
   /** How well the pose network saw the ankles, 0 to 1. */
   seen: Record<Side, number>
-  /** Only how the ground lies, roughly. */
-  quick?: boolean
 }
 
 /** Where one shoe is: its own frame in camera space, and how far its toes are bent up. */
@@ -138,7 +136,7 @@ const ROLL_OF_FLOOR = 0.04
 const LEVEL = 0.002
 
 export function fitFeet(input: FeetInput): FeetFit | null {
-  const { model, rest, rig, world, camera, view, up, seen, quick = false } = input
+  const { model, rest, rig, world, camera, view, up, seen } = input
   // a few millimetres per pixel are plenty for an outline, and quick to draw
   const full = viewCamera(camera, view.crop, view.size)
   const step = Math.max(1, (GRAIN * full.focal) / -world.p[BONE.foot_l][2])
@@ -277,8 +275,7 @@ export function fitFeet(input: FeetInput): FeetFit | null {
     // a solver only finds the hole it starts in, so it starts from the best turn of all and from the best flat one
     const plain = Float64Array.from(knobs, (k) => k.prior)
     const all = sides.map(() => TURNS)
-    const levels = sides.map((_, i) => level(i))
-    const begin = from ? [from] : (quick ? [levels] : [all, levels]).map((turns) => lookAround(plain, coarse.count, coarse.measure, turns))
+    const begin = from ? [from] : [all, sides.map((_, i) => level(i))].map((turns) => lookAround(plain, coarse.count, coarse.measure, turns))
     const { x, cost } = begin
       .map((start) => finer.reduce((at, { measure, count, options }) => levenbergMarquardt(measure, at.x, count, options), levenbergMarquardt(coarse.measure, start, coarse.count, coarse.options)))
       .reduce((a, b) => (b.cost < a.cost ? b : a))
@@ -317,18 +314,18 @@ export function fitFeet(input: FeetInput): FeetFit | null {
     return { first, x, cost, arch, floor: floorOf(x), plan: planOf(x), pieces: () => pieces(x), miss: [miss(Float64Array.from(knobs, (k) => k.prior)), miss(x)] as [number, number] }
   }
 
-  let best = attempt({}, quick ? [0.014] : [0.014, 0.0055])
+  let best = attempt({}, [0.014, 0.0055])
   if (!bare) {
     // a high heel has to show itself, a flat shoe is what people usually wear
-    const high = attempt({ heel: 0.09, front: 0.018, block: 1 }, quick ? [0.014] : [0.014, 0.0055])
+    const high = attempt({ heel: 0.09, front: 0.018, block: 1 }, [0.014, 0.0055])
     if (high.miss[1] < 0.85 * best.miss[1] && high.arch() > FREE) best = high
     const { plan } = best
-    if (!quick && !plan.block && plan.heel - plan.front > 0.01) {
+    if (!plan.block && plan.heel - plan.front > 0.01) {
       const cut = attempt({ block: 1 }, [0.0055], best.x)
       if (cut.cost < 0.965 * best.cost && cut.miss[1] < best.miss[1] && cut.arch() > FREE) best = cut
     }
   }
-  if (sides.length === 2 && !quick) {
+  if (sides.length === 2) {
     const [l, r] = best.pieces().map(({ drawn }) => drawn.flatMap(({ points }) => Array.from(points)))
     const { up: floor, move, apart } = levelFloor(best.floor, { l, r })
     const x = best.x.slice()

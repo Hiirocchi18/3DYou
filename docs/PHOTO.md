@@ -42,8 +42,13 @@ A closer photo of the face can be given as well (`Reading.portrait`). It decides
 
 ### Camera
 
-`PhotoCamera` is a pinhole at the origin that looks down -Z. The focal length comes from the EXIF data; without them it is
-1.25 times the longer side of the photo. The size of a person cannot be seen in one photo: it is 1.70 m, or what the
+`PhotoCamera` is a pinhole at the origin that looks down -Z. Its lens matters more than one would think: through a wrong one the
+floor below a person tilts, and somebody who stands straight in the photo leans when the avatar is seen from the side. The
+focal length comes from the EXIF data (`photo/exif.ts`). When the photo does not name it (`fit/lens.ts`), the size of the person tells
+which one to expect, because people are photographed from a few metres away; after a rough fit the shoes tell how the floor lies,
+and the lens through which an upright person stands upright on that floor is used for the rest (`throughRightLens` in `scan/build.ts`).
+
+The size of a person cannot be seen in one photo: it is 1.70 m, or what the
 person says. `scan/frame.ts` moves everything from the camera's space to the avatar's world, where the soles stand on
 y = 0, and stores the way back in `Scan.camera`. Both soles stand on one floor: `fit/feet.ts` turns legs and feet until they
 do, `fit/shoeStance.ts` lifts the avatar into its shoes, and in the compare view it stands exactly where the photo has it.
@@ -51,7 +56,7 @@ do, `fit/shoeStance.ts` lifts the avatar into its shoes, and in the compare view
 ### Body, face and hands
 
 `fit/start.ts` finds a first pose from the marks, `fit/body.ts` the build and the pose by least squares with outline,
-marks and what is usual. `fit/face.ts` moves the controls of the face, and `fit/skin.ts` then every point of the skin onto the
+marks and what is usual. Parts of the body beyond the edge of the photo count neither for nor against a pose. `fit/face.ts` moves the controls of the face, and `fit/skin.ts` then every point of the skin onto the
 relief that the photo shows (`fit/depth.ts` integrates the surface directions). `fit/unfold.ts` smooths skin that folded over.
 `fit/tuck.ts` moves seen hands onto their marks and puts hidden ones into pockets or below the other arm.
 
@@ -65,8 +70,9 @@ An avatar turns around, a photo does not. Everything out of sight is completed f
   in pairs as well (`bake/twins.ts`): where only one half is seen the other gets its mirror image, and where both are seen
   their skin gets the same tone, because what makes one half darker or greener is the light. Brows that glasses or a
   fringe hide on both sides are usual ones.
-- **Arms.** The pose network gives marks for every arm, also for one it cannot see. An arm of which neither elbow nor
-  hand is seen hangs down (`hangUnseen` in `fit/start.ts`).
+- **Arms and legs.** The pose network gives marks for every limb, also for one it cannot see. An arm of which neither elbow nor
+  hand is seen hangs down (`withoutImagined` and `hangUnseen` in `fit/start.ts`), and legs whose ankles are not seen stand straight
+  below the hips (`standUnseen`).
 - **Skin that was covered.** Its own colour goes on from the skin around it (`bake/skin.ts`), and so does the light
   (`bake/beyond.ts`). Things held in a hand are not painted onto the fingers (`bake/held.ts`).
 - **Glasses and masks** (`photo/covers.ts`). Both are found by their shape and colour over the marks of the face. Neither is
@@ -140,6 +146,9 @@ Eyes are a few pixels large, so white, iris, pupil and lashes run into each othe
 blur of the photo and solves for the colours of its parts, the width of the pupil and the reflection. `scan/glint.ts`
 turns the reflection into the direction of a light, so that it moves over the cornea when the avatar turns. In the light
 of the photo eyes and teeth get only the share of light that gets past lids and lips there (`Scan.shade`).
+
+The own colour of lips comes from their darker half, because the lighter one shines. Lips in deep shade, such as below a
+moustache, mirror more of the white around them than they scatter; they get the red back that bare lips have (`lipTone` in `bake/seen.ts`).
 
 `fit/lips.ts` checks the marks of the lips against the pixels: the wet line of full lips is often taken for an open mouth,
 and in a smile the marks run over the teeth. There the lips end where their red gives way to white. `photo/teeth.ts` measures
