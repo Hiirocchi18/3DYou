@@ -27,14 +27,16 @@ export function withoutIslands({ roll, known, firm, label }: Pick<Look, 'roll' |
   }
 }
 
-/** Share of the usual light that is left in the deepest shadow on pale cloth, how pale that is, and the largest share of the cloth on a roll that something in front of it covers. */
-const DEEPEST = 0.34
+/** Share of the usual light below which pale cloth lies in deep shadow, how pale that is, and the largest share of the cloth on a roll that something in front of it covers. */
+const DEEPEST = 0.52
 const PALE = 0.3
 const PART = 0.15
+/** Rise of the light within a centimetre at the side of a thing. The shadow on a round leg ends softly. */
+const JUMP = 1.7
 
 /**
- * A rail or a bag at the side of pale trousers can be taken for a piece of them. No shadow is that dark: what lies in no
- * more than a third of the light around it and reaches the edge of what the photo shows is something else.
+ * A rail or a bag at the side of pale trousers can be taken for a piece of them. What lies in half of the light around it
+ * or less, has a sharp border and reaches the edge of what the photo shows is something else.
  */
 export function withoutThings({ roll: { columns: W, rows: H }, known, firm, label, hint, own, lit, drawn }: Pick<Look, 'roll' | 'known' | 'firm' | 'label' | 'hint' | 'own' | 'lit' | 'drawn'>, garment: number): void {
   if (!drawn) return
@@ -46,6 +48,15 @@ export function withoutThings({ roll: { columns: W, rows: H }, known, firm, labe
   for (const { cells } of piecesOf(dark, new Int8Array(dark.length), W, H).areas) {
     const open = cells.filter((i) => [i - (i % W) + ((i + 1) % W), i - (i % W) + ((i + W - 1) % W)].some((j) => !known[j])).length
     if (cells.length < 25 || cells.length > PART * mine.length || open < Math.sqrt(cells.length)) continue
+    let [sides, sharp] = [0, 0]
+    for (const i of cells)
+      for (const way of [-1, 1]) {
+        const at = (d: number) => i - (i % W) + (((i % W) + way * d + W) % W)
+        if (dark[at(1)] || !known[at(1)] || !known[at(3)] || label[at(3)] !== garment) continue
+        sides++
+        if (bright(at(3)) > JUMP * bright(dark[at(-2)] ? at(-2) : i)) sharp++
+      }
+    if (sharp < 0.6 * sides) continue
     for (const i of cells)
       for (let dr = -3; dr <= 3; dr++)
         for (let dc = -3; dc <= 3; dc++) {

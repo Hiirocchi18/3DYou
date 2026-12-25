@@ -36,8 +36,8 @@ describe('something dark at the side of pale trousers', () => {
     return known[35 * W + left + 5]
   }
   it('is no part of them, a shadow and a pocket in the middle are', () => {
-    expect(run(70, 0.15)).toBe(0)
-    expect(run(70, 0.5)).toBe(1)
+    expect(run(70, 0.35)).toBe(0)
+    expect(run(70, 0.6)).toBe(1)
     expect(run(45, 0.15)).toBe(1)
   })
 })

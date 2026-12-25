@@ -65,6 +65,23 @@ describe('belts', () => {
   })
 })
 
+describe('the edge of a belt', () => {
+  it('is straight where the cloth seems to bite into it', () => {
+    const { look, cells } = scene(18)
+    const belt = readBelt(look as never, [], look.glimpse, [0], 1)!
+    hideBelt(look as never, belt)
+    const bite = (belt.top[140] + belt.tall - 2) * W + 140
+    belt.seen[bite] = 2
+    look.glimpse.own.set(WHITE, bite * 3)
+    const back = { label: Int8Array.from({ length: cells }, (_, i) => (i < 226 * W ? 0 : 1)), tone: new Float32Array(cells * 3).fill(0.8) }
+    const fill = emptyFill(cells)
+    wearBelt(look as never, back, fill, belt)
+    expect(back.tone[bite * 3]).toBeCloseTo(belt.colour[0])
+    expect(fill.c1[bite]).toBe(140)
+    expect(belt.seen[fill.r1[bite] * W + 140]).toBe(1)
+  })
+})
+
 describe('levelRing', () => {
   it('follows a slight tilt and ignores what sticks out', () => {
     const rows = Float32Array.from({ length: W }, (_, c) => (c < 100 || c > 300 ? NaN : c > 200 && c < 220 ? 240 : 200 + 4 * Math.sin((2 * Math.PI * c) / W)))

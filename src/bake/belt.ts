@@ -233,12 +233,24 @@ function whole({ top, tall, seen }: Belt, W: number): number[] {
   return list
 }
 
+/** Loops and buckles cross the belt. What is odd in less than this share of a column is cloth that reaches into the level band. */
+const CROSS = 0.55
+
+function withoutBites({ top, tall, seen }: Belt, W: number): void {
+  for (let c = 0; c < W; c++) {
+    const odd: number[] = []
+    for (let i = top[c] * W + c; i < Math.min(seen.length, (top[c] + tall) * W); i += W) if (seen[i] === 2) odd.push(i)
+    if (odd.length < CROSS * tall) for (const i of odd) seen[i] = 0
+  }
+}
+
 /** Columns of leather are even that differ less than this (in logs) from its usual colour. */
 const EVEN = 0.06
 
 /** Puts the belt around the finished trousers. Changes all three. */
 export function wearBelt(look: Look, { label, tone, painted }: Back, fill: Fill, belt: Belt): void {
   const { glimpse } = look
+  withoutBites(belt, look.roll.columns)
   if (glimpse)
     belt.seen.forEach((s, i) => {
       if (!s) return
@@ -321,7 +333,9 @@ export function wearBelt(look: Look, { label, tone, painted }: Back, fill: Fill,
   const calm = sources.filter((_, n) => off[n] <= most)
   for (let c = 0; c < W; c++) {
     if (!calm.length) break
-    const from = mirrored(c, calm)
+    let leather = 0
+    for (let r = top[c]; r < top[c] + tall; r++) if (seen[r * W + c] === 1) leather++
+    const from = leather > 0.4 * tall ? c : mirrored(c, calm)
     for (let d = 0; d < tall; d++) {
       const i = (top[c] + d) * W + c
       if (i >= label.length || triangle[i] < 0 || label[i] !== garment || seen[i]) continue
