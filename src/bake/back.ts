@@ -47,7 +47,9 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
   const wide = new Float32Array(cells * 3)
   const labels = [...new Set(seen.filter((_, i) => known[i] > 0))]
   for (const g of labels) {
-    const mask = Float32Array.from(seen, (l, i) => (l === g && known[i] ? 1 : 0))
+    const mine = Uint8Array.from(seen, (l, i) => (l === g && known[i] ? 1 : 0))
+    // a badge says nothing about the cloth beside it
+    const mask = Float32Array.from(mine, (m, i) => (m && !look.marks?.[i] ? 1 : 0))
     for (const [into, around, along] of [[tone, AROUND, ALONG], [wide, 26, 6]] as const) {
       const amount = blur(mask, W, H, around, along)
       for (let k = 0; k < 3; k++) {
@@ -59,7 +61,7 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
           along,
         )
         // a lonely cell drowns in the rounding of the sums
-        for (let i = 0; i < cells; i++) if (mask[i]) into[i * 3 + k] = amount[i] > 1e-4 ? sum[i] / amount[i] : own[i * 3 + k]
+        for (let i = 0; i < cells; i++) if (mine[i]) into[i * 3 + k] = amount[i] > 1e-4 ? sum[i] / amount[i] : own[i * 3 + k]
       }
     }
   }

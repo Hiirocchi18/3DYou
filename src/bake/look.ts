@@ -16,6 +16,7 @@ import { shade } from './light'
 import { keepMarks } from './marks'
 import { oneDye } from './oneDye'
 import { evenRim } from './rim'
+import { openHoles } from './ripped'
 import { drawStripes } from './stripe'
 import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
 import type { Roll, Unrolled } from './unroll'
@@ -47,6 +48,10 @@ export interface Look {
   /** The trunk as the camera sees it, whatever the networks take it for, and the belt that was found there. */
   glimpse?: Glimpse
   belt?: Belt
+  /** 1 on the legs where the photo shows something for which the networks have no name. */
+  dim?: Uint8Array
+  /** 1 where a badge or a print is that says nothing about the cloth around it. */
+  marks?: Uint8Array
   /** Light that falls on the place in the photo. */
   lit: Float32Array
   /** The light in which the avatar is drawn there: what the photo's light gives a surface that faces the same way. */
@@ -99,6 +104,7 @@ export function readLook(input: LookInput): Look[] {
   sortBorder(looks, input.garments.length, input.garments.findIndex((g) => g.slot === 'shoes'))
   looks.forEach(rename)
   renameLegs(looks)
+  openHoles(looks, input.unrolled.skirt ? -1 : input.garments.findIndex((g) => g.slot === 'bottom'))
   findBelt(looks, input)
   input.garments.forEach(({ slot }, g) => {
     const marks = slot === 'shoes' ? [] : looks.map((look) => keepMarks(look, g))
@@ -359,6 +365,8 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
   const orphan = new Uint8Array(cells)
   const glimpse = roll.part === TRUNK && !skirt ? { open: new Uint8Array(cells), own: new Float32Array(cells * 3), lit: new Float32Array(cells * 3).fill(1) } : undefined
   out.glimpse = glimpse
+  const nameless = (j: number) => share[CLOTH] + share[OTHER] + share[SKIN] < 0.5 || (share[CLOTH] + share[OTHER] < 0.4 && share[SKIN] < 0.5 && garments.every((g) => g.share.data[j] < 0.5))
+  const dim = isLeg(roll.part) && !skirt ? (out.dim = new Uint8Array(cells)) : undefined
   for (let i = 0; i < cells; i++) {
     if (triangle[i] < 0) continue
     const [px, py, pz] = [place[i * 3], place[i * 3 + 1], place[i * 3 + 2]]
@@ -382,6 +390,18 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
       }
     }
     if (safe < 0.6) continue
+    if (dim && facing > SEEN && share[HAIR] < 0.25 && nameless(j) && !hands[(at[1] | 0) * shot.image.width + (at[0] | 0)]) {
+      dim[i] = 1
+      shot.color(at[0], at[1], rgb)
+      shade(light, nx, ny, nz, lit)
+      for (let k = 0; k < 3; k++) {
+        out.drawn![i * 3 + k] = lit[k]
+        out.lit[i * 3 + k] = Math.max(DARKEST, lit[k])
+        out.own[i * 3 + k] = Math.min(1, Math.max(0.0015, rgb[k] / out.lit[i * 3 + k]))
+      }
+      out.lab.set(linearToLab(out.own[i * 3], out.own[i * 3 + 1], out.own[i * 3 + 2]), i * 3)
+      continue
+    }
     if (share[HAIR] > 0.25 || share[CLOTH] + share[OTHER] + share[SKIN] < 0.5) continue
     if (arms[j] && roll.part === TRUNK) continue
     // what surely is cloth goes to the likeliest garment

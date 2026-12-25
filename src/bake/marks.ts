@@ -15,17 +15,22 @@ const APART = 13
 /** Change of colour across the border of a mark, over this many cells to both sides. Coloured light ends slowly. */
 const SHARP = 9
 const ACROSS = 4
-/** Fewest and most cells of a mark, and its least distance from the edge of what the photo shows, where colours mix. */
+/** Fewest and most cells of a mark. */
 const SIZE = [40, 1500]
+/** At the edge of what the photo shows colours mix: the shares of a mark that may lie this close to it and right beside it. */
 const INSIDE = 7
+const BESIDE = 2
+const NEAR = 0.35
+const TOUCHES = 0.05
 /** Soft border around a mark, in cells. */
 const BORDER = 3
 const FLOOR = 0.006
 
-type Part = Pick<Look, 'roll' | 'known' | 'label' | 'own' | 'lit' | 'lab'>
+type Part = Pick<Look, 'roll' | 'known' | 'label' | 'own' | 'lit' | 'lab' | 'marks'>
 
 /** Finds the marks of a garment and returns how to give them their colour back after its light was told from its dye. */
-export function keepMarks({ roll: { columns: W, rows: H }, known, label, own, lit, lab }: Part, garment: number): () => void {
+export function keepMarks(look: Part, garment: number): () => void {
+  const { roll: { columns: W, rows: H }, known, label, own, lit, lab } = look
   const mine = Float32Array.from(known, (k, i) => (k && label[i] === garment ? 1 : 0))
   if (mine.reduce((a, b) => a + b, 0) < 2000) return () => {}
   const mean = (mask: Float32Array, values: ArrayLike<number>, radius: number) => {
@@ -34,7 +39,7 @@ export function keepMarks({ roll: { columns: W, rows: H }, known, label, own, li
   }
   const before = own.slice()
   const [near, far] = [THREADS, AROUND].map((radius) => mean(mine, before, radius))
-  const { from } = ringsFrom(mine.map((m) => 1 - m), (i) => mine[i] > 0, W, H, INSIDE)
+  const { from, steps: inside } = ringsFrom(mine.map((m) => 1 - m), (i) => mine[i] > 0, W, H, INSIDE)
   const tint = new Float32Array(mine.length * 2)
   const off = Float32Array.from(mine, (m, i) => {
     if (!m || Number.isNaN(near[0][i])) return 0
@@ -53,10 +58,11 @@ export function keepMarks({ roll: { columns: W, rows: H }, known, label, own, li
     if (!odd[start] || seen[start]) continue
     const group = [start]
     seen[start] = 1
-    let [rim, border, sharp] = [0, 0, 0]
+    let [rim, touch, border, sharp] = [0, 0, 0, 0]
     for (let q = 0; q < group.length; q++) {
       const i = group[q]
       if (from[i] >= 0) rim++
+      if (from[i] >= 0 && inside[i] <= BESIDE) touch++
       const row = i - (i % W)
       const beside = [row + ((i + 1) % W), row + ((i + W - 1) % W), i - W, i + W]
       if (beside.some((j) => !odd[j])) {
@@ -70,12 +76,14 @@ export function keepMarks({ roll: { columns: W, rows: H }, known, label, own, li
         group.push(j)
       }
     }
-    if (group.length < SIZE[0] || group.length > SIZE[1] || rim > 0.05 * group.length || sharp < 0.6 * border) continue
+    if (group.length < SIZE[0] || group.length > SIZE[1] || rim > NEAR * group.length || touch > TOUCHES * group.length || sharp < 0.6 * border) continue
     for (const i of group) marks[i] = 1
   }
   if (!marks.includes(1)) return () => {}
   const { from: mark, steps } = ringsFrom(marks, (i) => mine[i] > 0, W, H, 2 * BORDER)
   const cloth = mine.map((m, i) => (m && mark[i] < 0 ? 1 : 0))
+  look.marks ??= new Uint8Array(mine.length)
+  for (let i = 0; i < mine.length; i++) if (mark[i] >= 0) look.marks[i] = 1
   return () => {
     const change = mean(cloth, own.map((v, o) => Math.log((v + FLOOR) / (before[o] + FLOOR))), AROUND >> 1)
     for (let i = 0; i < mine.length; i++) {
