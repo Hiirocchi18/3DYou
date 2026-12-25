@@ -65,6 +65,8 @@ legs from `fitSkirt`. `openCoat` cuts the tube open in front between two calm li
 **A leg that the photo does not show at all** wears the trousers of the other one (`hiddenLeg`: 402 had one bare leg).
 **A scarf on a coat ends where it ends (new):** `withoutScarf`, `settle` in `back.ts` and `softenRim` in `rim.ts` no longer blend a white scarf into the black cloth beside it.
 **Shade between the legs is no black cloth (new):** `kindsOf` in `dye.ts` counts black places on a leg as its dye when the dark comes on in steps; a panel has a sharp edge. `liftShade` evens out folds that glare once shade is lit; and two cloths that run into each other without a step are one (`softly`, 604).
+**A hem in front of a thigh is no patch on the tights (new):** `withoutHem` in `tights.ts` (602).
+**A coat hangs further out than the leg (new):** `openCoat` moves an edge at which no coat is seen outwards (`ASIDE`), or its flap would stick through a raised thigh (402).
 **A drawn edge ends at the hem** (`finish` in `cuts.ts`), or it leaves tabs below it.
 
 **Quick look without a browser:** `q8.sh <key>` in the scratch folder `build/clothes` bakes the clothes and draws `c_<key>o.png`.

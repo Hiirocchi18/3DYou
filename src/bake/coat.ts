@@ -24,6 +24,9 @@ const LEANS = 0.25
 const WIDE = 4
 /** Distance over which the drawn edge is certain, in cells. */
 const SURE = 7
+/** Columns beside an opening in which its coat has to be seen, and how much further out it hangs otherwise, as a share of the way around. */
+const BESIDE = 14
+const ASIDE = 0.09
 
 export interface Coat {
   garment: number
@@ -123,6 +126,18 @@ export function openCoat({ roll, known, firm, open }: Pick<Look, 'roll' | 'known
   const edges = roll.part === TRUNK && open ? openingOf(open, W, H, row) : null
   if (!edges) return false
   const { label } = back
+  // where the photo shows nothing of the coat beside the legs, they end there and not the coat, which hangs further out
+  for (const [list, way] of [[edges.left, -1], [edges.right, 1]] as const) {
+    let shown = 0
+    for (let r = row; r < H; r++)
+      for (let d = 0; d < BESIDE; d++) {
+        const i = r * W + Math.min(W - 1, Math.max(0, Math.round(list[r]) + way * (d + 2)))
+        if (!known[i] || label[i] !== garment) continue
+        shown++
+        break
+      }
+    if (shown < 0.3 * (H - row)) for (let r = row; r < H; r++) list[r] += way * ASIDE * W * smoothstep(row, row + CALM, r)
+  }
   const edge = (back.edge ??= { garment, inside: new Float32Array(W * H), sure: new Float32Array(W * H) })
   for (let r = row; r < H; r++)
     for (let c = 0; c < W; c++) {

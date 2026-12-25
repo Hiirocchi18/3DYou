@@ -22,7 +22,7 @@ import { hiddenLeg, withoutGround } from './ground'
 import { openHoles } from './ripped'
 import { drawStripes } from './stripe'
 import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
-import { wholeTights } from './tights'
+import { wholeTights, withoutHem } from './tights'
 import type { Roll, Unrolled } from './unroll'
 import { paleDye, plainWhite } from './whites'
 
@@ -135,7 +135,10 @@ export function readLook(input: LookInput): Look[] {
     plainWhite(looks, g)
     paleDye(looks, g)
     // below a coat trousers can count as tights
-    if (slot === 'socks') hiddenLeg(looks, g)
+    if (slot === 'socks') {
+      withoutHem(looks, g, input.garments.flatMap(({ slot: other }, n) => (other === 'shoes' || n === g ? [] : [n])))
+      hiddenLeg(looks, g)
+    }
     if (slot !== 'bottom' || input.unrolled.skirt) return
     looks.forEach((look) => isLeg(look.roll.part) && withoutThings(look, g))
     withoutGround(looks, g)
