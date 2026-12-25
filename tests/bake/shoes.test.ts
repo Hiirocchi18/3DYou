@@ -40,6 +40,35 @@ describe('socks', () => {
   })
 })
 
+describe('socks with a pattern', () => {
+  const [width, height] = [300, 120]
+  /** What is around the leg when a piece of 60 by 40 pixels is seen of it. */
+  const around = (pattern: (x: number, y: number) => number) => {
+    const count = width * height
+    const picture = { width, height, color: new Float32Array(count * 3), cover: new Float32Array(count).fill(1), weight: new Float32Array(count), told: new Float32Array(count) }
+    for (let y = 40; y < 80; y++) for (let x = 120; x < 180; x++) picture.weight[y * width + x] = 1
+    for (let i = 0; i < count; i++) if (picture.weight[i]) picture.color.fill(pattern(i % width, Math.floor(i / width)), i * 3, i * 3 + 3)
+    goOn(picture, [0.9, 0.9, 0.9])
+    return (x: number, y: number) => picture.color[(y * width + x) * 3]
+  }
+
+  it('keep checks in line', () => {
+    const checks = (x: number, y: number) => ((Math.floor(x / 10) + Math.floor(y / 10)) % 2 ? 0.6 : 0.05)
+    const at = around(checks)
+    let same = 0
+    for (let y = 5; y < 120; y += 10) for (let x = 5; x < 300; x += 10) if (Math.abs(at(x, y) - checks(x, y)) < 1e-5) same++
+    expect(same / (12 * 30)).toBeGreaterThan(0.95)
+  })
+
+  it('make no columns of bricks', () => {
+    const tones = [0.04, 0.6, 0.1, 0.35, 0.8, 0.06, 0.2, 0.5, 0.09, 0.7, 0.05, 0.3]
+    const at = around((x, y) => tones[(Math.floor(x / 20) + 5 * Math.floor(y / 10)) % 12])
+    // a column has very few colours from top to bottom
+    const colours = [15, 60, 230, 280].map((x) => new Set(Array.from({ length: 12 }, (_, i) => at(x, i * 10 + 5).toFixed(3))).size)
+    expect(Math.min(...colours)).toBeGreaterThan(3)
+  })
+})
+
 describe('straps', () => {
   const [width, height] = [240, 100]
   /** A side view of 24 by 10 centimetres with straps where `leather` says so. */

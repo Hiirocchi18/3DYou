@@ -190,3 +190,6 @@ now runs through the middle of the flesh (`middleLine`).
 - **Zip and shaft** (`shoeTrim.ts`): the picture of a shaft follows the outline that the photo shows, row by row, so the zip of 602 runs its full height.
 - **Ankle boots** (`ANKLE_BOOT`, `least`): the hue of black leather is that of the trousers above it, and 601 got a red cuff on her boots. Lightness decides now.
 - `build/shoes/kv.sh keys` = kept input from the newest feet (`rf_`), then pictures `sh_<key>.png`; `renew.sh` first.
+- **Socks of many colours** (`asideOf` in `shoeSock.ts`): copies of a brick pattern go sideways from row to row, so they make no columns (145); checks stay in line.
+- Glove tests: dark skin with black gloves, unsure dark hands, the sheets of `gloveShape.ts` and a baked pair.
+- In the middle: the rule for high heels in `feet.ts` gives 207 (flat black boots, walking) a heel. Ground below the arch is being measured (`build/shoes/area.sh`).

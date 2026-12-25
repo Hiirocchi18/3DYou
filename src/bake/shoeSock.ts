@@ -142,6 +142,24 @@ function stepOf(color: Float32Array, w: number, { x, y, width, height }: Piece, 
   return best
 }
 
+/**
+ * How far each copy goes to the side of the one above it. Checks and stripes along the leg fit without. Bricks and spots of many
+ * colours do not come again after so short a step, and copies right below each other would make columns of them.
+ */
+function asideOf(color: Float32Array, w: number, { x, y, width, height }: Piece, down: number): number {
+  const aside = Math.round(0.38 * width)
+  let [right, shifted] = [0, 0]
+  for (let b = 0; b < height - down; b += 2)
+    for (let a = 0; a < width - aside; a += 2)
+      for (let k = 0; k < 3; k++) {
+        const [here, below] = [((y + b) * w + x + a) * 3 + k, ((y + b + down) * w + x + a) * 3 + k]
+        const own = Math.log(color[here] + 4 * EPS)
+        right += Math.abs(own - Math.log(color[below] + 4 * EPS))
+        shifted += Math.abs(own - Math.log(color[below + aside * 3] + 4 * EPS))
+      }
+  return right > 0.6 * shifted ? aside : 0
+}
+
 /** Goes on with a pattern around the leg, by whole pieces of it side by side. A mirror would turn every brick into a butterfly. */
 export function goOn({ width: w, height: h, color, weight }: Picture, usual: number[]): void {
   const piece = wholePiece(weight, w, h)
@@ -151,6 +169,7 @@ export function goOn({ width: w, height: h, color, weight }: Picture, usual: num
     return
   }
   const [across, down] = [stepOf(color, w, piece, true), stepOf(color, w, piece, false)]
+  const aside = asideOf(color, w, piece, down)
   const before = color.slice()
   const turn = (v: number, size: number) => ((v % size) + size) % size
   for (let y = 0; y < h; y++)
@@ -158,7 +177,7 @@ export function goOn({ width: w, height: h, color, weight }: Picture, usual: num
       const i = y * w + x
       const share = smoothstep(0.2, 0.8, weight[i])
       if (share > 0.99) continue
-      const j = (piece.y + turn(y - piece.y, down)) * w + piece.x + turn(x - piece.x, across)
+      const j = (piece.y + turn(y - piece.y, down)) * w + piece.x + turn(x - piece.x + aside * Math.floor((y - piece.y) / down), across)
       for (let k = 0; k < 3; k++) color[i * 3 + k] = share * before[i * 3 + k] + (1 - share) * before[j * 3 + k]
     }
 }
