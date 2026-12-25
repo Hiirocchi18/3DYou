@@ -15,6 +15,8 @@ export interface EyeView {
   shot: Shot
   /** Light of the photo in the space of the camera. */
   light: ArrayLike<number>
+  /** Light that lies over everything in the photo, see black.ts. The parts below are without it. */
+  black?: Vec3
   /** The parts of the eye in the photo, and what shines on it apart from this picture. */
   seen: EyeParts
   glint: Settled['glint']
@@ -45,7 +47,7 @@ const TOO_DARK = [0.004, 0.04]
 const DARKEST = 0.05
 
 /** Null when the eye is closed, hidden or too small in the photo. */
-export function lookOnEye({ shot, light, seen, glint, own, shade: past, eye, sight, headTurn, opening }: EyeView): Rgba | null {
+export function lookOnEye({ shot, light, black = [0, 0, 0], seen, glint, own, shade: past, eye, sight, headTurn, opening }: EyeView): Rgba | null {
   const { camera } = shot
   const place = new Float64Array(3)
   const inPhoto = (p: Vec3): [number, number] => {
@@ -62,7 +64,7 @@ export function lookOnEye({ shot, light, seen, glint, own, shade: past, eye, sig
   const rgb = [0, 0, 0]
   const values = raster.read((x, y) => {
     shot.color(x, y, rgb)
-    return [rgb[0], rgb[1], rgb[2]]
+    return rgb.map((v, c) => Math.max(0, v - black[c])) as Vec3
   })
 
   // --- compare the photo with the avatar ---
@@ -107,7 +109,7 @@ export function lookOnEye({ shot, light, seen, glint, own, shade: past, eye, sig
     for (let c = 0; c < 3; c++) {
       const f = clamp(photo[c] / avatar[c], lerp(1, HUES[0], hue) * level, lerp(1, HUES[1], hue) * level)
       factor[pixel * 3 + c] = f
-      gloss[pixel * 3 + c] = Math.max(0, photo[c] - avatar[c] * f - (glint ? glint.power[c] * shine : 0)) / Math.max(0.2 * share, through)
+      gloss[pixel * 3 + c] = Math.max(0, photo[c] - avatar[c] * f - (glint ? glint.power[c] * shine : 0)) / Math.max(0.2 * share, through) + black[c]
     }
     weight[pixel] = smoothstep(0.25, 0.9, share) ** 2 + 1e-4
     all += weight[pixel]

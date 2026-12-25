@@ -23,8 +23,11 @@ const PRESSING = 0.35
 const OVERHANG = 0.0025
 /** Upper teeth end this far below the line between closed lips, and overlap the lower ones by as much. */
 const SHOWN = 0.0028
-/** Where nothing can be seen between parted lips, the teeth end this far below the upper one. */
-const HIDDEN = 0.002
+/** Where nothing can be seen between parted lips, the upper teeth end this far below the upper one, but at most at this share of the opening. */
+const HIDDEN = [0.002, 0.15]
+/** Lower teeth that nobody sees lie so far below the edge of the lower lip. To get there they move by as much themselves, and the jaw does the rest. */
+const BELOW = 0.001
+const SLACK = 0.0025
 /** Teeth stand in the skull. They are at most this far from where the nose says. */
 const LOOSE = 0.006
 /** Units that part or close the lips, and how readily each of them changes to have the lips closed at rest. */
@@ -192,7 +195,7 @@ export function settleMouth({ model, rest, residual, expression, look, nose, ...
   const { size } = usual
   const placed = teethOf(sum(rest, residual))
   const [upperLift, lowerLift] = [lift(placed.upper.front), lift(placed.lower.front)]
-  const wanted = (look ? upperLip - (look.upper ? look.upper * gap : Math.min(HIDDEN, 0.25 * gap)) : (upperLip + lowerLip) / 2 - SHOWN * size) - upperLift
+  const wanted = (look ? upperLip - (look.upper ? look.upper * gap : Math.min(HIDDEN[0], HIDDEN[1] * gap)) : (upperLip + lowerLip) / 2 - SHOWN * size) - upperLift
   const held = residual[nose * 3 + 1]
   const upperShift = clamp(wanted - usual.upper.edge, held - LOOSE, held + LOOSE)
   const upperEdge = usual.upper.edge + upperShift
@@ -202,6 +205,8 @@ export function settleMouth({ model, rest, residual, expression, look, nose, ...
   const drop = height(rest, LOWER_ROW.edge) - height(wide, LOWER_ROW.edge) + tilt * (rest[LOWER_ROW.edge * 3 + 2] - wide[LOWER_ROW.edge * 3 + 2])
   // lower teeth tell how far the jaw is open. Otherwise the lips do
   const jaw = look?.lower ? clamp((closedLower + lowerLift - (lowerLip + look.lower * gap)) / drop, 0, 1) : null
+  /** How far the lower teeth have to go down where the photo shows only the dark below the upper ones, or below the upper lip. */
+  const hide = look && !look.lower && upperEdge + upperLift > lowerLip + BELOW ? closedLower + lowerLift - (lowerLip - BELOW) : 0
 
   // --- a face at rest with closed lips ---
   const amounts = Float64Array.from(UNITS, ([unit]) => expression[unit] ?? 0)
@@ -209,6 +214,8 @@ export function settleMouth({ model, rest, residual, expression, look, nose, ...
   // lips that are closed in the photo are only pressed less at rest
   const upper = Float64Array.from(amounts, (v) => (look ? 1 : v))
   if (jaw !== null) amounts[0] = lower[0] = upper[0] = jaw
+  // teeth that are apart and out of sight are so because the jaw hangs a little
+  else if (hide > SLACK) amounts[0] = Math.max(amounts[0], (lower[0] = clamp((hide - SLACK) / drop, 0, 1)))
   const now = amounts.slice()
   const relaxed = (values: Float64Array) => {
     const p = photo.slice()
@@ -245,12 +252,9 @@ export function settleMouth({ model, rest, residual, expression, look, nose, ...
 
   // --- where the teeth go ---
   let lowerShift = closedLower - usual.lower.edge
-  if (look && !look.lower) {
-    // they were not seen: the lower lip hides them, or the upper teeth
-    const edge = closedLower + lowerLift - drop * (next.jawOpen ?? 0)
-    const lip = lowerLip - 0.0005
-    if (edge > lip && edge < upperEdge + upperLift) lowerShift += Math.max(-LOOSE, lip - edge)
-  }
+  // they were not seen: the lower lip hides them
+  const above = hide - drop * (next.jawOpen ?? 0)
+  if (hide && above > 0) lowerShift -= Math.min(LOOSE, above)
   const aside = residual[nose * 3]
   for (const [{ from, to }, shift] of [[TONGUE, Math.min(lowerShift, held)], [LOWER_ROW, lowerShift], [UPPER_ROW, upperShift]] as const) for (let v = from; v < to; v++) residual.set([aside, shift, residual[BACK * 3 + 2]], v * 3)
   return next

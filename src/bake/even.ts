@@ -4,7 +4,7 @@
  * face shows it. What goes beyond is left to the light of the photo, see settle.ts. Hair, moles and freckles are spared.
  */
 import { components, gaussianBlur, morph, plane, pullPush, type Plane } from '@/core/image'
-import { clamp, smoothstep } from '@/core/linalg'
+import { clamp, lerp, smoothstep } from '@/core/linalg'
 import { rasterTriangles } from '@/core/raster'
 import type { Vec3 } from '@/core/vec'
 import type { Lids } from './lids'
@@ -54,14 +54,16 @@ const QUIET = 0.7
 
 /**
  * Make-up and the dark skin of lids lie around both eyes alike, and are darker than what brow and nose keep from the light
- * there. This much of it stays, and so much of that where the photo shows one eye only. Metres over which the eyes are compared,
- * the least darkness that counts, and the most that anything is painted: in lightness, `warm` and `rosy`, as logs.
+ * there. This much of it stays, in hard light and in soft light, which leaves less doubt what it is, and so much of that where
+ * the photo shows one eye only. Metres over which the eyes are compared, the least darkness that counts, and the most that
+ * anything is painted: in lightness, again in hard light and in soft light, and in `warm` and `rosy`, as logs.
  */
-const PAINTED = 0.8
+const PAINTED = [0.8, 0.95]
 const ALONE = 0.7
 const ALIKE = 0.0012
 const FAINT = [0.12, 0.4]
-const BOLD: Vec3 = [1.6, 0.35, 0.25]
+const DARKEST = [1.6, 2.6]
+const VIVID = [0.35, 0.25]
 
 /** Metres: sizes between which stubble has more texture than bare skin. */
 const FINE = [0.0006, 0.0012, 0.0024]
@@ -254,7 +256,9 @@ export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSki
   const painted = lids ? makeUp(lids) : null
 
   /** What make-up and dark lids take from calm skin at each place, in lightness, `warm` and `rosy`, and how surely. */
-  function makeUp({ near, open, twin }: Lids): Float32Array[] {
+  function makeUp({ near, open, soft, twin }: Lids): Float32Array[] {
+    const stays = lerp(PAINTED[0], PAINTED[1], soft)
+    const most = [lerp(DARKEST[0], DARKEST[1], soft), ...VIVID]
     const known = plane(w, h)
     const seen = [level, warm, rosy].map(() => plane(w, h))
     over((pixel, _, __, at) => {
@@ -278,8 +282,8 @@ export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSki
       means.forEach((of, k) => {
         const there = both ? both * of[j] + (1 - both) * ALONE * of[i] : ALONE * of[i]
         const share = of[i] * there > 0 ? Math.min(1, there / of[i]) : 0
-        out[k][i] = PAINTED * share * clamp(seen[k].data[i], -BOLD[k], BOLD[k])
-        if (!k) out[3][i] = here * smoothstep(FAINT[0], FAINT[1], -PAINTED * share * of[i])
+        out[k][i] = stays * share * clamp(seen[k].data[i], -most[k], most[k])
+        if (!k) out[3][i] = here * smoothstep(FAINT[0], FAINT[1], -stays * share * of[i])
       })
     })
     return out

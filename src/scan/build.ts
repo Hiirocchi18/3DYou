@@ -56,6 +56,7 @@ import { loose, steadyEars, unfold } from '@/fit/unfold'
 import { readWorn, type Worn } from '@/fit/worn'
 import { strandsFromPhoto } from '@/hair/fromPhoto'
 import { strandLength } from '@/hair/strands'
+import { blackOf } from '@/photo/black'
 import { coverOn, coversOf, eyewearOn, reliefOver, visibleFace, type Cover, type Covers } from '@/photo/covers'
 import { findHat, hatCover, readAsHair, type Hat } from '@/photo/hat'
 import { pixelsPerMetre } from '@/photo/scale'
@@ -497,8 +498,9 @@ export class ScanBuilder {
     const { model } = this.assets
     const { covers } = this
     const headTurn = turnOf(b.state.rig, b.state.world, 'head')
-    const colours = face && faceColours(face, detail, shot, light, tone, browAt, this.betweenLips(headTurn), covers)
-    const closer = near && faceColours(near.face!, near.detail, near.shot, near.light, tone, near.cast.brows, null, near.covers)
+    const black = blackOf(detail.image)
+    const colours = face && faceColours(face, detail, shot, light, tone, browAt, this.betweenLips(headTurn), black, covers)
+    const closer = near && faceColours(near.face!, near.detail, near.shot, near.light, tone, near.cast.brows, null, blackOf(near.detail.image), near.covers)
     const best = closer && closer.sharpness > (colours?.sharpness ?? 0) ? closer : colours
     const eyes = best?.eyes ?? DEFAULT_EYES
     const known = { eyes, lips: best?.lips ?? null, brows: best?.brows ?? null }
@@ -520,7 +522,7 @@ export class ScanBuilder {
       const seen = colours.parts[k]
       if (!seen) return null
       const opening = OPENINGS[1 - k].map((id) => Array.from(marks.subarray(id * 3, id * 3 + 3)) as Vec3)
-      return lookOnEye({ shot, light, seen, glint: spots[k] ?? null, own: { ...eyes, pupil: eyes.pupil ?? PUPIL }, shade: colours.shade.eyes[k], eye, sight, headTurn, opening })
+      return lookOnEye({ shot, light, black, seen, glint: spots[k] ?? null, own: { ...eyes, pupil: eyes.pupil ?? PUPIL }, shade: colours.shade.eyes[k], eye, sight, headTurn, opening })
     }) as [Rgba | null, Rgba | null]
     const glints = spots.map((spot, k) => {
       if (spot === undefined) return usualGlint(turnLight(light, turn), colours.shade.eyes[k])

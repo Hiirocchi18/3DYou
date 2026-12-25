@@ -16,6 +16,8 @@ export interface Lids {
   /** How near each point is to an eye, and the share of the light that can be expected on it, against calm skin. */
   near: Float32Array
   open: Float32Array
+  /** From 0 to 1: how sure it is that no hard shadow darkens the lids. */
+  soft: number
   /** For every texel the one on the other half of the face, or -1. */
   twin: Int32Array
 }
@@ -35,6 +37,8 @@ const DEEPEST = 0.1
 const ENOUGH = 400
 /** The deeper these shadows are, the more they differ from place to place, and the folds of the lids are the darkest place of all. */
 const VARIED = 1.4
+/** Shares of the light that are left in the shadows beside the eyes, from hard sun to light from everywhere. */
+const SOFT = [0.35, 0.7]
 /** Texels of which the photo shows at least this much, of 255, and that are no hair. */
 const SURE = 150
 const HAIR = 40
@@ -101,5 +105,5 @@ export function lidsOf(model: BodyModel, map: SkinMap, seen: SeenSkin, light: Fl
   const [left, right] = shadowsBeside(map, seen, perPoint(around.beside))
   const deep = perPoint(around.half.map((side) => (side > 0 ? left : right) ** VARIED))
   const open = openTo(light, surface, points, head)
-  return { near: perPoint(around.near), open: open.map((v, i) => Math.min(v, deep[i])), twin }
+  return { near: perPoint(around.near), open: open.map((v, i) => Math.min(v, deep[i])), soft: smoothstep(SOFT[0], SOFT[1], Math.min(left, right)), twin }
 }

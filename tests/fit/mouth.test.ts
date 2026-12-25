@@ -86,6 +86,22 @@ describe('a mouth from a photo', () => {
     expect(teeth.upper).toBeGreaterThan(teeth.lower)
   })
 
+  it('hides teeth that the photo does not show', () => {
+    const { upper, lower } = lipsOf(model).columns[7]
+    for (const [share, jawOpen] of [[0, 0.02], [0, 0.2], [0.4, 0.1]]) {
+      const { neutral, photo, before, next } = settle(parted(0.004), { jawOpen }, seen(share, 0))
+      const [top, bottom] = [Math.min(...upper.map((v) => photo[v * 3 + 1])), Math.max(...lower.map((v) => photo[v * 3 + 1]))]
+      const teeth = teethIn(neutral, photo)
+      // no lower tooth looks over the lip, not even below the edge of the upper teeth
+      expect(teeth.lower).toBeLessThan(bottom)
+      expect((top - teeth.upper) / (top - bottom)).toBeLessThan(share + 0.25)
+      // the jaw hangs a little, and the lips are where they were
+      expect(next.jawOpen).toBeLessThan(0.5)
+      expect(Math.abs(lipGaps(model, photo, [0])[7] - lipGaps(model, before, [0])[7])).toBeLessThan(0.0015)
+      for (const gap of lipGaps(model, neutral)) expect(gap).toBeLessThan(0.0003)
+    }
+  })
+
   it('has them where they were seen from below and from above as well', () => {
     const { upper, lower } = lipsOf(model).columns[7]
     for (const tilt of [-0.2, 0.2]) {

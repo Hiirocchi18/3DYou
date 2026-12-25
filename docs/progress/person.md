@@ -222,3 +222,10 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   (`hanging` in `src/fit/hands.ts`). Tried and dropped: finding gloved hands in recoloured, turned or wider crops (0 of 18 found, and a
   passer-by's face taken for a hand), and posing them by their outline (only one hand of all test photos stands free of the clothes).
   Tests: `tests/scan/eyeLook.test.ts`, `tests/fit/head.test.ts`.
+- Dec 25, 17:14 UTC — Eyes and mouth, looked at person by person. **Black of the photo** (`src/photo/black.ts`): film looks lay a faint brown or blue light over
+  everything, and 604's nearly black irises came out as pale hazel. The darkest light of the whole photo is now taken off before eyes, lashes, lips and brows are
+  measured, and below black brows a small brown iris is taken to be a dark one (`BROWN` in `src/scan/colours.ts`). **Make-up:** smoky eyes went grey in the studio, because painted lids could
+  never be darker than a quarter of the skin. In soft light, which leaves no hard shadows beside the eyes, they may now be nearly black (`soft` in `src/bake/lids.ts`, `DARKEST` in
+  `src/bake/even.ts`); hard light keeps the old limits, or deep-set eyes in the sun would look painted. **Teeth** that the photo does not show stay behind the lips; the jaw hangs a little for that instead
+  of showing a bright lower row (`src/fit/mouth.ts`, 602). Tried and dropped: laying both halves of traced glasses on each other (no better), and 402's pointed lenses are right, they are cat-eye glasses.
+  Tests: `tests/photo/black.test.ts`, `tests/bake/even.test.ts`, `tests/fit/mouth.test.ts`. Tools: `eyewhy.ts`, `eyesee.py`, `lidtable.ts`, `lidwhy.ts`, `blackpoint.py`.

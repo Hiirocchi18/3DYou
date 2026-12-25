@@ -88,7 +88,7 @@ it('takes light spots from calm skin', () => {
 
 describe('lids', () => {
   const twin = Int32Array.from({ length: SIZE * SIZE }, (_, i) => Math.floor(i / SIZE) * SIZE + SIZE - 1 - (i % SIZE))
-  const lids = (open: number) => ({ near: new Float32Array(4).fill(1), open: new Float32Array(4).fill(open), twin })
+  const lids = (open: number, soft = 0) => ({ near: new Float32Array(4).fill(1), open: new Float32Array(4).fill(open), soft, twin })
   const painted = (from: number, to: number) => (x: number, y: number) => y > 50 && y < 74 && x > from && x < to
   const [left, right] = [painted(20, 44), painted(SIZE - 45, SIZE - 21)]
   const violet = [TONE[0] * 0.22, TONE[1] * 0.16, TONE[2] * 0.26]
@@ -103,6 +103,13 @@ describe('lids', () => {
       expect(at(x, 62)[2]).toBeGreaterThan(at(x, 62)[1] + 0.15)
     }
     expect(at(64, 20)[1]).toBeCloseTo(0, 1)
+  })
+
+  it('are nearly black where light from everywhere shows them so', () => {
+    const both = (x: number, y: number) => left(x, y) || right(x, y)
+    const [hard, soft] = [0, 1].map((k) => run((x, y) => (both(x, y) ? dark(0.05) : TONE), calm(both), lids(1, k))(32, 62)[1])
+    expect(hard).toBeGreaterThan(-1.7)
+    expect(soft).toBeLessThan(-2.2)
   })
 
   it('leave to the light what only one of them has, and what the brow explains', () => {
