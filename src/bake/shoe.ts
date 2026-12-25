@@ -134,7 +134,7 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
 
   const parts = made.flatMap((m, side) => (m ? [{ m, side: SIDES[side], x: side * WIDE }] : []))
   const shoes = joinParts(garment, parts, slots, { rest, model, skinVertices }, height)
-  const low = !collar.open && collar.top <= BOOT && collar.top > collar.opening.front + 0.012
+  const low = !collar.open && (collar.sock || collar.top <= BOOT) && collar.top > collar.opening.front + 0.012
   const socks = low ? bakeSocks(garment, made, { fit, rig, matrices, rest, model, skinVertices, points, triangles }, photo, around, plan, collar.top, leather) : null
   return { shoes: { ...shoes, maps: { color, normal, extra, light } }, socks, collar }
 }

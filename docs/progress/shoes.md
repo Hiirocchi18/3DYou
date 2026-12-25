@@ -196,3 +196,5 @@ now runs through the middle of the flesh (`middleLine`).
   outline. Not when a flat shoe explains the outline and its lifted heel leaves the ground free: people who walk in flat black boots (207) got block heels.
   Checked: 601 602 604 get heels; 017 066 174 183 207 stay flat. `build/shoes/area.sh` prints the ground below the arch.
 - **Stacked bracelets** repeat their beads on the hidden side (`wristPaint.ts`): 145 beads, 141 turquoise bands. A band low on the hand still sinks into the ball of the thumb (141 left).
+- **Socks taken for boots** (`sockFrom` and `huesOf` in `shoeCollar.ts`): the network saw the bright socks of 145 as shoe up to 16 cm, and they became brown boots. A sock is
+  looked for before a boot is believed, on crossed legs also beside the front.
