@@ -10,9 +10,10 @@
 - No olive hair in the studio (`natural` in `groom.ts`): yellow without its red is an error of the measured light (601).
 - Hair keeps its height behind the outline that the photo shows (`reach` in `photoHead.ts`), which was meant to take the
   crest from the crown. It does not: 606 still has a bump there in the browser. The height falls from the highest part of the outline to `pole`
-  behind it; the outline itself has to be smoother across the crown. 405 and 017 were not looked at with it.
+  behind it; the outline itself has to be smoother across the crown. 405 was not looked at with it.
 - In other light than the photo's the hue of hair is more even (0.75 in `StrandMesh.ts`): the coloured patch at the temple of 606 is
-  gone in the browser. 017 was not looked at with it.
+  gone in the browser. 017 keeps a small purple blotch in the fringe in photo light, and in studio light
+  his moustache is thin and grey (seen from the front only).
 - Very dense places no longer turn black (`PACKED` in `openness.ts`).
 - Quick rounds in the scratch folder: `build/hair/ho.sh keys` (hair alone on a `b8` scan, writes `hairq_<key>`) and `build/hair/hs.sh keys` (hair and
   skin, writes `hair_<key>`); both draw the head from six sides without a browser, `build/hair/sj.sh out.jpg keys` puts these together.
