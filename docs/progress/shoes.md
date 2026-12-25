@@ -151,3 +151,11 @@ A gloved hand used to become a bare hand with stains, or a coat that ran down ov
 - `src/bake/gloveShape.ts` makes the sheet: hand and wrist of the render mesh, smoothed (no nails, no wrinkles) and lifted 1.4 mm.
 - `src/bake/glove.ts` paints it: the photo where the mesh lies on the glove in the photo, the plain colour of the glove elsewhere,
   creases as quick changes only, slow ones as light. `src/scan/build.ts` calls it; with gloves there are no watches.
+
+## Boots with a high shaft (Dec 25)
+
+- The network calls the upper part of a plain black shaft "tights" or "trousers" (602: from 16 cm up, the shaft ends at 22 cm), which
+  left black rags on the tights above a boot that was too low. `shaftIn` in `src/bake/shoeCollar.ts` reads the end from the colours
+  when leather and leg differ clearly, for each foot, and takes the longer shaft.
+- Up to 27.5 cm (`SHAFT`) the shaft is a part of the shoe now, a tube around the calf with a clean edge. Before, that ended at 20 cm
+  and everything above was painted on a layer of the clothes. Only taller boots still get that layer.

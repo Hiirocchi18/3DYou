@@ -61,6 +61,7 @@ export function bakeShoes(garment: FoundGarment, all: FoundGarment[], { fit, rig
   around.sock = collar.sock
   around.cuff = collar.cuff
   around.shaft = collar.shaft
+  around.leg = collar.leg
   if (collar.hidden && !collar.open && collar.top < collar.opening.front) around.top = collar.top - 0.006
   const plan = { ...fit.plan, opening: collar.opening, seam: findSeam(fit, rig, matrices, photo), step: findStep(fit, rig, matrices, photo) }
   const made = SIDES.map((side) => {

@@ -64,6 +64,8 @@ export interface Surroundings {
   over: Plane
   /** Height at rest up to which a shaft goes where the network saw tights already. */
   shaft?: number
+  /** The colour of the leg above the shaft, when it differs so much from the leather that it tells where the shaft ends. */
+  leg?: number[]
   /** Height at rest above which the photo shows trousers and not the shoe. */
   top: number
 }
@@ -150,7 +152,7 @@ export function shootPanels(panels: Panel[], photo: ShoePhoto, around: Surroundi
       const upper = panel.id === 'upper'
       const height = mix(panel.rest, 1)
       const shaft = upper && around.shaft !== undefined && height > 0.1 && height < around.shaft
-      const cloth = shareAt({ ...photo, share: shaft ? around.over : around.cloth }, at[0], at[1])
+      const cloth = shaft && around.leg ? 0 : shareAt({ ...photo, share: shaft ? around.over : around.cloth }, at[0], at[1])
       // skin differs from most leather in colour, and the network is unsure at the edges
       const row = places(panel, a, b, c, b0, b1, b2) / panel.height
       const bare = around.skin ? (kinds[SKIN] > 0.1 || (upper && row < 0.4) ? 1 - smoothstep(0.7, 1, likeness(rgb, around.shoe, around.skin)) : 0) : smoothstep(0.3, 0.6, kinds[SKIN])
@@ -158,7 +160,7 @@ export function shootPanels(panels: Panel[], photo: ShoePhoto, around: Surroundi
       // the side of a foot that points at the camera is seen at a flat angle, and is still worth more than a guess
       const plain = 0.4 * smoothstep(0.1, 0.22, facing) + 0.6 * smoothstep(0.15, 0.55, facing)
       told[i] = cloth > 0.12 ? 0 : inside * plain
-      const mine = open && upper ? (around.skin ? smoothstep(0.55, 0.95, likeness(rgb, around.shoe, around.skin, 0.05)) : 1) : (upper ? (shaft ? 1 : smoothstep(0.45, 0.85, shoe)) : smoothstep(0.4, 0.8, shoe + 0.8 * (kinds[OTHER] + kinds[CLOTH]) * (1 - cloth))) * (1 - bare) * (upper ? 1 - smoothstep(0.1, 0.4, cloth) : 1)
+      const mine = open && upper ? (around.skin ? smoothstep(0.55, 0.95, likeness(rgb, around.shoe, around.skin, 0.05)) : 1) : (upper ? (shaft ? (around.leg ? smoothstep(0.55, 0.75, likeness(rgb, around.shoe, around.leg)) : 1) : smoothstep(0.45, 0.85, shoe)) : smoothstep(0.4, 0.8, shoe + 0.8 * (kinds[OTHER] + kinds[CLOTH]) * (1 - cloth))) * (1 - bare) * (upper ? 1 - smoothstep(0.1, 0.4, cloth) : 1)
       const edge = upper ? smoothstep(0.005, 0.03, 1 - row) : 1
       if (sock && around.sock && upper && height > 0.045 && Math.hypot(Math.log((rgb[0] + EPS) / (rgb[1] + EPS)) - around.sock.hue[0], Math.log((rgb[2] + EPS) / (rgb[1] + EPS)) - around.sock.hue[1]) > lerp(around.sock.limit, Math.min(EDGE_HUE, around.sock.limit), smoothstep(around.sock.from - 0.03, around.sock.from - 0.01, height))) {
         sock[i] = 1
