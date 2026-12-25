@@ -33,6 +33,7 @@ import { lensOf } from '@/fit/lens'
 import { fitCloth, type ClothFit } from '@/fit/cloth'
 import { fitFace, fitGaze, sightOf } from '@/fit/face'
 import { placeFeet, type FeetFit } from '@/fit/feet'
+import { withStraps } from '@/fit/shoeOpen'
 import { findGarments } from '@/fit/garments'
 import { traceGlasses } from '@/fit/glasses'
 import { groundOf } from '@/fit/ground'
@@ -154,7 +155,9 @@ export class ScanBuilder {
     const [worn, hat] = [coverOn(this.covers, reading), this.hat && hatCover(this.hat, detail)]
     this.covered = worn && hat ? (x, y) => Math.max(worn(x, y), hat(x, y)) : (worn ?? hat)
     const lips = (face: FaceResult, detail: Detail, covers: Covers) => (covers.mask ? visibleFace(face, covers) : settleLips(visibleFace(face, covers), detail))
-    this.reading = { ...reading, face: face && lips(face, detail, this.covers), portrait: portrait && { ...portrait, face: lips(portrait.face, portrait.detail, coversOf(portrait.head, portrait.face)) } }
+    // sandals that the networks take for bare feet
+    const body = withStraps(reading.body, reading.pose, pixelsPerMetre(reading.pose)) ?? reading.body
+    this.reading = { ...reading, body, face: face && lips(face, detail, this.covers), portrait: portrait && { ...portrait, face: lips(portrait.face, portrait.detail, coversOf(portrait.head, portrait.face)) } }
     this.mouth = this.covers.mask ? null : this.reading.face && readMouth(this.reading.face, detail)
   }
 
@@ -315,7 +318,14 @@ export class ScanBuilder {
     const tails = coat && fitSkirt({ model, shell: plain, cloth: this.cloth, body: smooth, outer, rest: b.rest, matrices: b.state.matrices, worn, camera, share: garments[coat.garment].share, hem: coat.hem, level: true })
     if (coat && tails) underCoat(looks, coat.garment)
     report(0.6)
-    const made = bake({ shoes, ...(coat && tails ? { wanted: (g: number) => g !== coat.garment } : {}) })
+    // the top in an open shirt is made as if there were no shirt
+    const shirt = garments.findIndex((g) => g.slot === 'outer')
+    const [inner, beneath] = shirt < 0 ? [-1, null] : [garments.findIndex((g) => g.slot === 'top'), structuredClone(looks)]
+    const made = bake({ shoes, wanted: (g) => g !== inner && !(coat && tails && g === coat.garment) })
+    if (beneath) {
+      underCoat(beneath, shirt, true)
+      made.push(...bake({ shoes: null, looks: beneath, wanted: (g) => g === inner }))
+    }
     if (coat && tails) made.push(...layer(tails, { from: tails.from, garment: coat.garment, coat: true }).bake({ shoes: null, wanted: (g) => g === coat.garment }))
     this.garments = made.map((g) => underLight(g, light.exposure))
     report(1)

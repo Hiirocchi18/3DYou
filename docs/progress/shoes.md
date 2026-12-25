@@ -173,3 +173,13 @@ now runs through the middle of the flesh (`middleLine`).
 - 601: her raised arm is fitted hanging down (elbow and wrist marks just miss the limits in `src/fit/start.ts`), and her boots stand on one
   thick slab (`front` 4.2 cm, `heel` 12.6 cm in `fitFeet`): probably the edge of the step below them was taken for the sole.
 - 141: four bracelets and the watch are back, 017: both wrists.
+
+## Last repairs (Dec 25, from 16:20 UTC)
+
+- **Sandals** (`src/fit/shoeOpen.ts`): the network takes a strap across the toes for skin, so 604 was barefoot. `withStraps` finds straps by
+  their colour across the foot with skin on both sides, before anything reads the view (constructor of `ScanBuilder`), and gives those pixels to
+  the shoes. Found in 604 and in none of 11 others. Flip-flops and straps that run along the foot are not found: such feet stay bare.
+- **Gloves on dark skin** (`gloveFind.ts`): when both networks agree that there is cloth and no hand, the colour need not differ from the face.
+- **High heels** (`feet.ts`, in the middle of): 601 stood on a slab and 602 on a flat sole, because the block of a heel is a small and dark part of
+  the outline. Very dark pixels count less now (shadow and black leather are one patch), and ground that is seen in front of the heel decides.
+- Lab: `build/shoes/w.sh pre.ts|refit.ts keys` (code of snap/wrist), `chk.sh` prints how flat shoes and heels are told apart (`logs/chk.log`).

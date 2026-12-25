@@ -9,7 +9,7 @@ import { boxBlur, linearToLab, morph, percentile, plane, type Plane } from '@/co
 import type { Vec3 } from '@/core/vec'
 import type { Cover } from '@/photo/covers'
 import type { Reading, View } from '@/photo/types'
-import { OTHER, SKIN, type Shot } from './shot'
+import { CLOTH, OTHER, SKIN, type Shot } from './shot'
 import { average } from './texels'
 
 /** Width of a cell in metres. */
@@ -39,6 +39,13 @@ const LIKE = 9
 const FINER = [7, 5, 3.5, 3, 2.5]
 const UNLIKE = 18
 const LIGHTNESS = 0.45
+/**
+ * On dark skin black and brown leather are near its colour. Then it takes both networks to tell: the one for materials sees cloth
+ * and no skin all over the middle of the hand, and the one for hands, which finds dark hands as well as light ones, finds none.
+ */
+const CLOTH_FOR_SURE = 0.85
+const NO_SKIN = 0.06
+const UNLIKE_THEN = 1.5
 /** Square metres that a gloved hand covers in the photo, seen from its edge and from its back. */
 const AREA = [0.0025, 0.028]
 /** Share of the directions in which something that looks like the glove may go on without end. */
@@ -174,8 +181,9 @@ function judge({ reading: { pose, hands, detail }, shot, metre }: GloveInput, si
   const lab = (at: number) => [calm[0][at], calm[1][at], calm[2][at]] as Vec3
   const own = middleOf(heart.map(lab))
   const unlike = labDistance(own, skin)
-  if (mean(SKIN, heart) > 0.5 && (hands[side] || unlike < UNLIKE)) return { glove: null, bare: true }
-  if (unlike < UNLIKE || mean(SKIN, heart) > 0.5 || mean(OTHER, heart) > 0.4 || (pair && labDistance(own, pair) > 1.5 * LIKE)) return nothing
+  const limit = !hands[side] && mean(CLOTH, heart) > CLOTH_FOR_SURE && mean(SKIN, heart) < NO_SKIN ? UNLIKE_THEN : UNLIKE
+  if (mean(SKIN, heart) > 0.5 && (hands[side] || unlike < limit)) return { glove: null, bare: true }
+  if (unlike < limit || mean(SKIN, heart) > 0.5 || mean(OTHER, heart) > 0.4 || (pair && labDistance(own, pair) > 1.5 * LIKE)) return nothing
 
   // the arm comes from the wrist: what looks like the glove on that side is a sleeve
   const reach = Math.hypot(knuckles[0] - root[0], knuckles[1] - root[1])
