@@ -8,11 +8,17 @@
 - Hair that is tied at the back (`tied.ts`): combed straight back and a loose lock hangs below the ears. Then all strands run to one place at
   the back of the head and a knot is added there. Of 15 people only 602 has such a lock; short hair combed back (405) has none.
 - No olive hair in the studio (`natural` in `groom.ts`): yellow without its red is an error of the measured light (601).
-- Hair keeps its height behind the outline that the photo shows (`reach` in `photoHead.ts`), which takes the crest from the crown (606, 405, 017).
-- In other light than the photo's the hue of hair is more even (0.75 in `StrandMesh.ts`): coloured patches of 606 and 017 came from the measured light.
+- Hair keeps its height behind the outline that the photo shows (`reach` in `photoHead.ts`), which was meant to take the
+  crest from the crown. It does not: 606 still has a bump there in the browser. The height falls from the highest part of the outline to `pole`
+  behind it; the outline itself has to be smoother across the crown. 405 and 017 were not looked at with it.
+- In other light than the photo's the hue of hair is more even (0.75 in `StrandMesh.ts`): the coloured patch at the temple of 606 is
+  gone in the browser. 017 was not looked at with it.
 - Very dense places no longer turn black (`PACKED` in `openness.ts`).
 - Quick rounds in the scratch folder: `build/hair/ho.sh keys` (hair alone on a `b8` scan, writes `hairq_<key>`) and `build/hair/hs.sh keys` (hair and
   skin, writes `hair_<key>`); both draw the head from six sides without a browser, `build/hair/sj.sh out.jpg keys` puts these together.
+- Seen in the browser: 602, 606 and 102, hair and skin on the older `b8` bodies. Left: a paler, browner strip at the hairline of 102 in studio
+  light; the loose lock of 602 is much shorter than in the photo, its last changes (shade in the knot, less vivid colour) were not drawn again.
+- Three tests in `tests/hair` (`photo`, `styles`) need up to 41 s on a loaded machine and then pass the limit of 30 s; with a longer limit they pass.
 - For whoever owns `src/render/SkinMaterial.ts`: the scalp below clipped hair shines like bare skin. Gloss, clearcoat and sheen should go down
   with `hairline` there.
 
