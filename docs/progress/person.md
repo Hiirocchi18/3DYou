@@ -200,3 +200,6 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 - Dec 25, 08:00 UTC — How light somebody's skin is: tried on 34 people once more, with the blue that skin takes away, with single steps of brightness and with the face
   alone (`skinfeat.ts`, `facefeat.ts`, `skinloo.py`, `faceloo.py`: each person left out once). Nothing beats the rule there is (7 in L), and 606's brown skin still comes out too light in
   the studio. One photo cannot tell, so people will be asked: a row of skin tones beside the marks, with the photo's guess chosen. Next.
+- Dec 25, 16:16 UTC — People can say how light their skin is: a row of eight tones on the questions page ("From the photo" is chosen at first), kept for the next photo
+  like the height (`src/scan/tones.ts`, `ScanAnswers.skin`). `lightOn(view, mask, said)` gives the skin that lightness and the light the rest, so the avatar looks the
+  same in the photo's light and right in every other; cloth never gets whiter than white. In Finish the slider "Tone" says what it is for. Tests: `tests/scan/tones.test.ts`, `tests/bake/light.test.ts`.

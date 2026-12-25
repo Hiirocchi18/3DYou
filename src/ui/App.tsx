@@ -25,8 +25,9 @@ let keys = 0
 export function App() {
   const [place, setPlace] = useState<Place>({ at: 'start' })
   const [open, setOpen] = useState(false)
-  // goes with the person to the next photo when one does not work, and is forgotten after that
+  // these go with the person to the next photo when one does not work, and are forgotten after that
   const [height, setHeight] = useState('')
+  const [skin, setSkin] = useState<number | null>(null)
   const [gone, setGone] = useState(false)
   const [dialog, setDialog] = useState<'examples' | 'projects' | 'credits' | null>(null)
   const [projectFile, setProjectFile] = useState<File | null>(null)
@@ -38,6 +39,7 @@ export function App() {
     setDialog(null)
     setProjectFile(null)
     setHeight('')
+    setSkin(null)
     setOpen(false)
     setGone(false)
     useStudio.setState({ phase: 'loading', tab: 'body', message: null })
@@ -69,6 +71,7 @@ export function App() {
   const leave = () => {
     setPlace({ at: 'start' })
     setHeight('')
+    setSkin(null)
     setOpen(false)
     setGone(false)
   }
@@ -83,7 +86,7 @@ export function App() {
       {place.at !== 'start' && !gone && (
         <div className={css.front} data-open={open || undefined}>
           <Curtain open={open} className={css.curtain} onOpened={() => setGone(true)} />
-          {place.at === 'measure' && <Measure key={place.key} file={place.file} height={height} onHeight={setHeight} onScan={(scan) => void scanned(scan)} onBack={leave} onPhoto={photo} />}
+          {place.at === 'measure' && <Measure key={place.key} file={place.file} height={height} onHeight={setHeight} skin={skin} onSkin={setSkin} onScan={(scan) => void scanned(scan)} onBack={leave} onPhoto={photo} />}
           {place.at === 'studio' && !open && phase === 'loading' && <Opening />}
         </div>
       )}

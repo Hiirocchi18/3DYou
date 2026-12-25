@@ -164,7 +164,7 @@ export class ScanBuilder {
     const fit = this.fit()
     this.report(0.7)
     this.body = this.surface(fit)
-    this.light = lightOn(this.reading.body, fit.mask)
+    this.light = lightOn(this.reading.body, fit.mask, this.answers.skin)
     this.report(1)
     const { height, shoulders } = measureBody(model, this.body.rest)
     return measuredTapes(tapes, fit.state.rig, fit.state.world, fit.camera, { height, shoulders })
@@ -504,7 +504,7 @@ export class ScanBuilder {
     const { head, detail, face } = this.reading.portrait!
     const covers = coversOf(head, face)
     const covered = coverOn(covers, { head, detail })
-    const { onSkin: light, albedo: [tone] } = lightOn(head, head.matte)
+    const { onSkin: light, albedo: [tone] } = lightOn(head, head.matte, this.answers.skin)
     const shot = new Shot(detail, camera, { head, body: head }, points, triangles)
     return { points, shot, detail, light, face, tone, share, beard, covers, covered, cast: castShadows({ shot, detail, light, tone, face, points, triangles, beard, covered }) }
   }

@@ -335,8 +335,11 @@ export interface PersonLight extends MeasuredLight {
   onSkin: Float32Array
 }
 
-/** Light on a person: skin is one group, the clothes are split by colour. The first own colour is that of the skin. */
-export function lightOn(view: View, mask: Plane): PersonLight {
+/**
+ * Light on a person: skin is one group, the clothes are split by colour. The first own colour is that of the skin. `said` is how
+ * light the person says that their skin is. The light then follows from it, and the person looks the same in the photo.
+ */
+export function lightOn(view: View, mask: Plane, said: number | null = null): PersonLight {
   const { size, normals: map, classes, image } = view
   const normals: number[] = []
   const colors: number[] = []
@@ -372,8 +375,10 @@ export function lightOn(view: View, mask: Plane): PersonLight {
     sizes[g]++
     if (Math.min(colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]) > BURNT) burnt[g]++
   })
-  const depth = clothedDepth(measured, depthOf(skin, linearToLab(...measured.albedo[0])[0], redTint(view, skin)), sizes, burnt.map((n, g) => n / Math.max(1, sizes[g])))
+  const guess = said ?? depthOf(skin, linearToLab(...measured.albedo[0])[0], redTint(view, skin))
+  const depth = clothedDepth(measured, guess, sizes, burnt.map((n, g) => n / Math.max(1, sizes[g])))
   const all = balance(measured, depth)
-  const own = balance(measured, depth, hueOfSkin(skin) ?? measured.albedo[0])
+  // no cloth is whiter than white, but the skin is as light as they say
+  const own = balance(measured, said ?? depth, hueOfSkin(skin) ?? measured.albedo[0])
   return { ...all, albedo: [own.albedo[0], ...all.albedo.slice(1)], onSkin: own.light }
 }

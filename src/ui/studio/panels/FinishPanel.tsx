@@ -28,7 +28,7 @@ export function FinishPanel() {
       </Section>
       <Section title="Skin">
         <Skins />
-        <Tape section="skin" name="lightness" label="Tone" min={-1} ends={['deeper', 'lighter']} />
+        <Tape section="skin" name="lightness" label="Tone" min={-1} ends={['deeper', 'lighter']} hint={hasPhoto && spec.skin.source === 'photo' ? 'A photo can only guess how light your skin is. Set it here if it guessed wrong.' : undefined} />
         <Tape section="skin" name="warmth" label="Warmth" min={-1} ends={['cooler', 'warmer']} />
         <Tape section="skin" name="saturation" label="Colour strength" min={-1} />
         <Tape section="skin" name="smooth" label="Smoothing" hint="0 keeps every pore and mark." />

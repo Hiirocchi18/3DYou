@@ -47,11 +47,13 @@ export interface NamedColour {
 }
 
 /** Colour choice. Every swatch has a name; the last cell opens the system colour picker. */
-export function Swatches({ label, quietLabel, value, colours, custom = true, onChange }: {
+export function Swatches({ label, quietLabel, value, colours, none, custom = true, onChange }: {
   label: string
   quietLabel?: boolean
   value: string
   colours: NamedColour[]
+  /** A first cell for no colour at all, whose value is empty. */
+  none?: { name: string; icon: LucideIcon }
   custom?: boolean
   onChange: (hex: string, done: boolean) => void
 }) {
@@ -61,6 +63,12 @@ export function Swatches({ label, quietLabel, value, colours, custom = true, onC
     <fieldset>
       <Legend label={label} quiet={quietLabel} />
       <div className={css.swatches}>
+        {none && (
+          <label className={`${css.swatch} ${css.none}`} title={none.name}>
+            <none.icon aria-hidden />
+            <input type="radio" name={name} aria-label={none.name} checked={!value} onChange={() => onChange('', true)} />
+          </label>
+        )}
         {colours.map((c) => (
           <label key={c.hex} className={css.swatch} style={{ '--colour': c.hex } as CSSProperties} title={c.name}>
             <input type="radio" name={name} aria-label={c.name} checked={c.hex.toLowerCase() === value.toLowerCase()} onChange={() => onChange(c.hex, true)} />

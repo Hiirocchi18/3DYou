@@ -19,6 +19,8 @@ export interface ScanAnswers {
   height: number | null
   /** Build to start from: 0 for narrower shoulders and wider hips, 1 for the opposite, null tries both. */
   frame: number | null
+  /** How light the skin is, one of `SKIN_TONES`. Without it the photo is asked, which can only guess it. */
+  skin?: number | null
 }
 
 /** In this order. The first visit also downloads the networks. */

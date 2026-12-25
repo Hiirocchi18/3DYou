@@ -118,4 +118,18 @@ describe('the light on a person', () => {
     expect(onSkin[1] / light[1]).toBeGreaterThan(0.85)
     expect(onSkin[1] / light[1]).toBeLessThan(1.18)
   })
+
+  it('takes the word of the person for how light their skin is', () => {
+    const view = person()
+    const guessed = lightOn(view, view.matte)
+    for (const said of [42, 56, 69]) {
+      const { light, onSkin, albedo } = lightOn(view, view.matte, said)
+      expect(linearToLab(...albedo[0])[0]).toBeCloseTo(said, 0)
+      // the photo stays as it is: darker skin stands in stronger light
+      for (let c = 0; c < 3; c++) expect(albedo[0][c] * onSkin[c]).toBeCloseTo(guessed.albedo[0][c] * guessed.onSkin[c], 2)
+      // and white cotton never gets whiter than white
+      expect(Math.max(...albedo.slice(1).flat())).toBeLessThan(0.86)
+      albedo.slice(1).forEach((own, g) => own.forEach((v, c) => expect((v * light[c]) / (guessed.albedo[g + 1][c] * guessed.light[c])).toBeCloseTo(1, 3)))
+    }
+  })
 })

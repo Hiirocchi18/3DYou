@@ -1,14 +1,15 @@
 /** From a chosen photo to a scan: a look at the photo, two questions, the measuring, and what to do when it fails. */
-import { ArrowLeft, ImageUp, RotateCcw, Ruler, X } from 'lucide-react'
+import { ArrowLeft, Image as Picture, ImageUp, RotateCcw, Ruler, X } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Scan } from '@/avatar/types'
 import type { PersonBox } from '@/photo/types'
 import type { ScanAnswers, ScanFailure, ScanMarks, ScanProgress, ScanStep } from '@/scan'
+import { SKIN_TONES } from '@/scan/tones'
 import { services } from '@/studio/services'
 import { changeSettings, useSettings } from '@/studio/settings'
 import { useDrops } from '@/ui/drop'
 import { bytesText, heightText, readHeight } from '@/ui/format'
-import { Button, IconButton, Notice, Segmented, SwingTag, TapeProgress, TextField } from '@/ui/kit'
+import { Button, IconButton, Notice, Segmented, Swatches, SwingTag, TapeProgress, TextField } from '@/ui/kit'
 import { useLeaveWarning } from '@/ui/leave'
 import { Marks } from './Marks'
 import { everybodyOnce, type Somebody } from './people'
@@ -63,7 +64,19 @@ function Bitmap({ image }: { image: ImageBitmap }) {
   return <canvas ref={draw} className={css.photo} />
 }
 
-export function Measure({ file, height, onHeight, onScan, onBack, onPhoto }: { file: File; height: string; onHeight: (text: string) => void; onScan: (scan: Scan) => void; onBack: () => void; onPhoto: (file: File) => void }) {
+interface Props {
+  file: File
+  height: string
+  onHeight: (text: string) => void
+  /** Lightness of the skin as the person says it, or null to go by the photo. */
+  skin: number | null
+  onSkin: (lightness: number | null) => void
+  onScan: (scan: Scan) => void
+  onBack: () => void
+  onPhoto: (file: File) => void
+}
+
+export function Measure({ file, height, onHeight, skin, onSkin, onScan, onBack, onPhoto }: Props) {
   const units = useSettings((s) => s.units)
   const url = useObjectUrl(file)
   const [broken, setBroken] = useState(false)
@@ -81,6 +94,7 @@ export function Measure({ file, height, onHeight, onScan, onBack, onPhoto }: { f
   const running = useRef<AbortController | null>(null)
   const title = useRef<HTMLHeadingElement>(null)
   const metres = height.trim() ? readHeight(height, units) : null
+  const tone = SKIN_TONES.find((t) => t.lightness === skin)
   const wrong = height.trim() !== '' && (metres === null || metres < 1.2 || metres > 2.3)
 
   useEffect(() => () => running.current?.abort(), [])
@@ -92,7 +106,7 @@ export function Measure({ file, height, onHeight, onScan, onBack, onPhoto }: { f
     running.current?.abort()
     const abort = new AbortController()
     running.current = abort
-    const answers: ScanAnswers = { height: wrong ? null : metres, frame: FRAMES[frame] }
+    const answers: ScanAnswers = { height: wrong ? null : metres, frame: FRAMES[frame], skin }
     setStage({ is: 'running', progress: null })
     let last: ScanProgress | null = null
     try {
@@ -147,7 +161,7 @@ export function Measure({ file, height, onHeight, onScan, onBack, onPhoto }: { f
           void start()
         }}
       >
-        <h1 ref={title} tabIndex={-1}>Two questions first</h1>
+        <h1 ref={title} tabIndex={-1}>Three questions first</h1>
         <div className={css.height}>
           <TextField
             label="Your height"
@@ -168,6 +182,19 @@ export function Measure({ file, height, onHeight, onScan, onBack, onPhoto }: { f
             onChange={setFrame}
           />
           <p className={css.small}>Only a starting point. The photo decides, and you can change everything later.</p>
+        </div>
+        <div className={css.builds}>
+          <Swatches
+            label="Your skin"
+            value={tone?.hex ?? ''}
+            colours={SKIN_TONES}
+            none={{ name: 'From the photo', icon: Picture }}
+            custom={false}
+            onChange={(hex) => onSkin(SKIN_TONES.find((t) => t.hex === hex)?.lightness ?? null)}
+          />
+          <p className={css.small}>
+            <strong>{tone?.name ?? 'From the photo'}.</strong> {tone ? 'The light of the photo is worked out from it.' : 'A photo can only guess it. Hold a hand beside these tones and choose the closest.'}
+          </p>
         </div>
         <FaceSlot file={face} over={over === 'face'} onFile={setFace} />
         <div className={css.go}>

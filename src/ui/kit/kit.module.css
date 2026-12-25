@@ -386,6 +386,19 @@
   box-shadow: 0 0 0 1px var(--ink), 0 0 0 4px var(--tape), 0 0 0 5px var(--ink);
 }
 
+.none {
+  display: grid;
+  place-items: center;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.none svg {
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+}
+
 .custom {
   display: grid;
   place-items: center;
