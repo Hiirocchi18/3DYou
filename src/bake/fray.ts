@@ -5,7 +5,7 @@
  */
 import { smoothstep } from '@/core/linalg'
 import { isArm, isLeg } from '@/fit/shell'
-import type { Look } from './look'
+import { blur, type Look } from './look'
 
 export interface Fray {
   /** 1 for the cells of holes and their rims. */
@@ -85,4 +85,33 @@ export function threadAt({ skin, cloth, dim, bright }: Fray, l: number, a: numbe
   const t = Math.min(1, Math.max(0, ((l - cloth[0]) * way[0] + (a - cloth[1]) * way[1] + (b - cloth[2]) * way[2]) / (way[0] ** 2 + way[1] ** 2 + way[2] ** 2)))
   const far = Math.hypot(0.8 * (l - cloth[0] - t * way[0]), a - cloth[1] - t * way[1], b - cloth[2] - t * way[2])
   return smoothstep(0.38, 0.62, off / Math.max(1e-3, off + far))
+}
+
+/** How much lighter (Lab) torn threads are than the cloth right around them and than the usual cloth, and the largest share of a leg that they cover. */
+const LIGHTER = 7
+const PALER = 14
+const THREADS = 0.12
+
+/**
+ * Pale threads at the rim of a hole say nothing about the cloth beside them: left in, they spread as a white glow over the
+ * hidden side of the leg. Returns 1 for each of them, or null where the cloth has none or is patterned.
+ */
+export function threadsOf({ roll, known, label, lab }: Pick<Look, 'roll' | 'known' | 'label' | 'lab'>, garment: number): Uint8Array | null {
+  if (!isLeg(roll.part)) return null
+  const { columns: W, rows: H } = roll
+  const mine = Float32Array.from(known, (k, i) => (k && label[i] === garment ? 1 : 0))
+  const cells = Array.from(mine.keys()).filter((i) => mine[i])
+  // only cloth with a hole in it is torn
+  if (cells.length < 200 || !known.some((k, i) => k && label[i] === -1)) return null
+  const usual = Float64Array.from(cells, (i) => lab[i * 3]).sort()[cells.length >> 1]
+  const amount = blur(mine, W, H, 8, 8)
+  const light = blur(mine.map((m, i) => m * lab[i * 3]), W, H, 8, 8)
+  const out = new Uint8Array(known.length)
+  let count = 0
+  for (const i of cells) {
+    if (lab[i * 3] < usual + PALER || lab[i * 3] < light[i] / Math.max(1e-4, amount[i]) + LIGHTER) continue
+    out[i] = 1
+    count++
+  }
+  return count && count < THREADS * cells.length ? out : null
 }

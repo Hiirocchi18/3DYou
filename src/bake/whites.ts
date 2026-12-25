@@ -37,7 +37,40 @@ const TINT = 14
 const LEFT = 0.2
 
 /** Cloth that the photo itself shows as white is white, also where the light measured on the skin says cream. Changes `own`, `lit` and `lab`. */
-export function plainWhite(looks: Pick<Look, 'known' | 'label' | 'own' | 'lit' | 'lab'>[], garment: number): void {
+export function plainWhite(looks: Part[], garment: number): void {
+  const [cloth, seen] = usualOf(looks, garment) ?? []
+  if (!cloth || !seen) return
+  const [l, a, b] = linearToLab(cloth[0], cloth[1], cloth[2])
+  if (Math.min(...seen) < CLEAR || seen[2] < COLD * seen[0] || l < 80 || Math.hypot(a, b) > TINT) return
+  const grey = luminance(cloth[0], cloth[1], cloth[2])
+  dyeBy(looks, garment, cloth.map((v) => (grey / v) ** (1 - LEFT)))
+}
+
+/** Lightness (Lab) from which on cloth counts as light, and the least strength of colour in the photo that is a dye. */
+const LIGHT = [58, 70]
+const DYED = 7
+
+/**
+ * Light cloth shows its dye in the photo, so without the light it cannot be more colourful than there: a pale blue shirt
+ * would turn mint green. Changes `own`, `lit` and `lab`.
+ */
+export function paleDye(looks: Part[], garment: number): void {
+  const [cloth, seen] = usualOf(looks, garment) ?? []
+  if (!cloth || !seen) return
+  const level = luminance(cloth[0], cloth[1], cloth[2]) / Math.max(1e-4, luminance(seen[0], seen[1], seen[2]))
+  const shown = seen.map((v) => Math.max(1e-4, v * level))
+  const [[l, a, b], [, c, d]] = [linearToLab(cloth[0], cloth[1], cloth[2]), linearToLab(shown[0], shown[1], shown[2])]
+  const [much, least] = [Math.hypot(a, b), Math.hypot(c, d)]
+  // where the two are no shades of the same colour, the light was strong and the photo does not tell
+  if (least < DYED || much <= least || a * c + b * d < 0.6 * much * least) return
+  const share = smoothstep(LIGHT[0], LIGHT[1], l)
+  if (share > 0) dyeBy(looks, garment, cloth.map((v, k) => (shown[k] / Math.max(1e-4, v)) ** share))
+}
+
+type Part = Pick<Look, 'known' | 'label' | 'own' | 'lit' | 'lab'>
+
+/** Usual own colour of a garment and its usual colour in the photo (linear), or null where little of it is seen. */
+function usualOf(looks: Part[], garment: number): number[][] | null {
   const [own, photo] = [[[], [], []], [[], [], []]] as number[][][]
   for (const look of looks)
     for (let i = 0; i < look.known.length; i += 3) {
@@ -47,12 +80,11 @@ export function plainWhite(looks: Pick<Look, 'known' | 'label' | 'own' | 'lit' |
         photo[k].push(look.own[i * 3 + k] * look.lit[i * 3 + k])
       }
     }
-  if (own[0].length < 200) return
-  const [cloth, seen] = [own, photo].map((list) => list.map((values) => values.sort((a, b) => a - b)[values.length >> 1]))
-  const [l, a, b] = linearToLab(cloth[0], cloth[1], cloth[2])
-  if (Math.min(...seen) < CLEAR || seen[2] < COLD * seen[0] || l < 80 || Math.hypot(a, b) > TINT) return
-  const grey = luminance(cloth[0], cloth[1], cloth[2])
-  const gain = cloth.map((v) => (grey / v) ** (1 - LEFT))
+  return own[0].length < 200 ? null : [own, photo].map((list) => list.map((values) => values.sort((a, b) => a - b)[values.length >> 1]))
+}
+
+/** Changes the own colour of a garment by a factor per channel and gives the rest to the light. */
+function dyeBy(looks: Part[], garment: number, gain: number[]): void {
   for (const look of looks)
     for (let i = 0; i < look.known.length; i++) {
       if (look.label[i] !== garment || !look.own[i * 3 + 1]) continue

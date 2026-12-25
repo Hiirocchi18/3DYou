@@ -45,6 +45,9 @@ everything twice, first without the coat (`underCoat` takes it off the legs, so 
 legs from `fitSkirt`. `openCoat` cuts the tube open in front between two calm lines, where the photo shows what is below (`Look.open`).
 **The back of tops (new):** `falls` in `hang.ts`: cloth falls from the shoulder blades over the seat straight to the hem. An open jacket spans all of the hollow of the back, a shirt half of it (`spanOf`). Where crossed arms hide its waist it has none (`hiddenSides`).
 **Crossed arms (new):** `crossed.ts` takes the piece of a sleeve off the shirt of an open jacket (145 when standing).
+**Corners behind an arm (new):** `beside.ts` gives the corner of a shirt that an arm cuts off back to the shirt (141's hem climbed at the hip).
+**Holes:** pale threads no longer spread as a white glow over the hidden side of the leg (`threadsOf` in `fray.ts`).
+**Light cloth:** never more colourful than in the photo (`paleDye` in `whites.ts`: 017's shirt was mint green in the studio).
 **Skirts:** the corner of a coat that hangs lower than the hem belongs to the coat (`corner` in `fit/garments.ts`: the black square on the knee of 602).
 **Small:** a sleeve closes towards the hand (`CUFF` in `shape.ts`), side stripes go up to the waist (`rise.ts`), navy stays navy (`NAVY` in `dark.ts`), a hidden arm that shows only scarf or wall takes the other sleeve (`STRANGE` in `sleeves.ts`).
 **Tights (new):** `tights.ts`: skin between tights is tights; a coat in front of the knee leaves no patch on them (`below` in `look.ts`).

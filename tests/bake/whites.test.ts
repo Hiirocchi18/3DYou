@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { plainWhite } from '@/bake/whites'
+import { paleDye, plainWhite } from '@/bake/whites'
 import { linearToLab } from '@/core/image'
 
 /** Cloth of one own colour in one light. */
-const run = (own: number[], lit: number[]) => {
+const run = (own: number[], lit: number[], change = plainWhite) => {
   const n = 900
   const three = (v: number[]) => Float32Array.from({ length: n * 3 }, (_, o) => v[o % 3])
   const look = { known: new Uint8Array(n).fill(1), label: new Int8Array(n), own: three(own), lit: three(lit), lab: three(linearToLab(own[0], own[1], own[2])) }
-  plainWhite([look], 0)
+  change([look], 0)
   return look
 }
 
@@ -21,5 +21,21 @@ describe('cloth that the photo shows as white', () => {
   it('stays cream where the photo shows cream, and blue stays blue', () => {
     expect(run([0.9, 0.84, 0.72], [1, 1, 1]).own[2]).toBeCloseTo(0.72)
     expect(run([0.3, 0.5, 0.9], [2.5, 1.5, 1]).own[2]).toBeCloseTo(0.9)
+  })
+})
+
+describe('light cloth with a dye', () => {
+  const colour = (own: number[], lit: number[]) => linearToLab(...([0, 1, 2].map((k) => run(own, lit, paleDye).own[k]) as [number, number, number]))
+
+  it('is as blue as in the photo, not mint green', () => {
+    const [own, lit] = [[0.38, 0.62, 0.58], [1.06, 1, 1.12]]
+    const [, a, b] = colour(own, lit)
+    const [, c, d] = linearToLab(own[0] * lit[0], own[1] * lit[1], own[2] * lit[2])
+    expect(Math.hypot(a - c, b - d)).toBeLessThan(2)
+  })
+
+  it('keeps what a warm lamp hides, and dark cloth is left alone', () => {
+    expect(run([0.4, 0.55, 0.75], [1.5, 1, 0.7], paleDye).own[2]).toBeCloseTo(0.75)
+    expect(run([0.05, 0.1, 0.09], [1.06, 1, 1.12], paleDye).own[1]).toBeCloseTo(0.1)
   })
 })

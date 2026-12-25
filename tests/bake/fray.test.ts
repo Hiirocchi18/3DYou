@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { frayOf, threadAt } from '@/bake/fray'
+import { frayOf, threadAt, threadsOf } from '@/bake/fray'
 import type { Look } from '@/bake/look'
 import type { Roll } from '@/bake/unroll'
 import { LEG_L } from '@/fit/shell'
@@ -37,5 +37,22 @@ describe('torn cloth', () => {
     expect(threadAt(fray, 85, 0, 2)).toBeGreaterThan(0.95)
     expect(threadAt(fray, CLOTH[0], CLOTH[1], CLOTH[2])).toBeGreaterThan(0.95)
     expect(threadAt(fray, SKIN[0], SKIN[1], SKIN[2])).toBeLessThan(0.05)
+  })
+})
+
+describe('pale threads', () => {
+  const [W, H] = [80, 80]
+  const leg = (light: (c: number, r: number) => number) => ({
+    roll: { part: LEG_L, columns: W, rows: H } as Roll,
+    known: new Uint8Array(W * H).fill(1),
+    label: Int8Array.from({ length: W * H }, (_, i) => (Math.hypot((i % W) - 40, i / W - 40) < 8 ? -1 : 0)),
+    lab: Float32Array.from({ length: W * H * 3 }, (_, o) => (o % 3 ? 0 : light(((o / 3) | 0) % W, Math.floor(o / 3 / W)))),
+  })
+
+  it('are told from the cloth, and a worn place is not', () => {
+    const torn = threadsOf(leg((c, r) => (r >= 49 && r < 51 && Math.abs(c - 40) < 9 ? 80 : 30 + r * 0.2)), 0)!
+    expect(torn[50 * W + 40]).toBe(1)
+    expect(torn[70 * W + 40]).toBe(0)
+    expect(threadsOf(leg((_, r) => 30 + r * 0.4), 0)).toBeNull()
   })
 })

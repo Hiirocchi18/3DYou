@@ -18,12 +18,13 @@ import { shade } from './light'
 import { keepMarks } from './marks'
 import { oneDye } from './oneDye'
 import { evenRim } from './rim'
+import { withoutGround } from './ground'
 import { openHoles } from './ripped'
 import { drawStripes } from './stripe'
 import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
 import { wholeTights } from './tights'
 import type { Roll, Unrolled } from './unroll'
-import { plainWhite } from './whites'
+import { paleDye, plainWhite } from './whites'
 
 /** What the photo shows on one roll. */
 export interface Look {
@@ -130,8 +131,10 @@ export function readLook(input: LookInput): Look[] {
     const black = tints.reduce((best, t, n) => (n !== g && t && (!best || Math.hypot(...t) < Math.hypot(...best)) ? t : best), null)
     looks.forEach((look) => soberDark(look, g, black))
     plainWhite(looks, g)
+    paleDye(looks, g)
     if (slot !== 'bottom' || input.unrolled.skirt) return
     looks.forEach((look) => isLeg(look.roll.part) && withoutThings(look, g))
+    withoutGround(looks, g)
     oneDye(looks, g)
   })
   looks.forEach(withoutIslands)

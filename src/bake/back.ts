@@ -7,6 +7,7 @@ import { linearToLab } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
 import { evenLabels } from './borders'
 import { isLamp, sameDye } from './dye'
+import { threadsOf } from './fray'
 import { blur, type Look } from './look'
 import { isArm, isLeg, TRUNK } from '@/fit/shell'
 import { aroundNeck, withoutScarf } from './scarf'
@@ -48,8 +49,9 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
   const labels = [...new Set(seen.filter((_, i) => known[i] > 0))]
   for (const g of labels) {
     const mine = Uint8Array.from(seen, (l, i) => (l === g && known[i] ? 1 : 0))
-    // a badge says nothing about the cloth beside it
-    const mask = Float32Array.from(mine, (m, i) => (m && !look.marks?.[i] ? 1 : 0))
+    // a badge or a torn thread says nothing about the cloth beside it
+    const torn = g >= 0 ? threadsOf(look, g) : null
+    const mask = Float32Array.from(mine, (m, i) => (m && !look.marks?.[i] && !torn?.[i] ? 1 : 0))
     for (const [into, around, along] of [[tone, AROUND, ALONG], [wide, 26, 6]] as const) {
       const amount = blur(mask, W, H, around, along)
       for (let k = 0; k < 3; k++) {
