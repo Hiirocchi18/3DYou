@@ -61,7 +61,8 @@ legs from `fitSkirt`. `openCoat` cuts the tube open in front between two calm li
 **Copied cloth:** `sew.ts` darkens copied cloth without a limit: threads of the white scarf stayed grey on the black sleeve of 402 and 601.
 
 **Still gives the avatar away:** whitish scraps of the scarf on their right collar, the front of the coat on the hidden side
-ends higher than the rest; the scarf is painted on the coat. A printed open shirt over a black top (606, half a person in the photo) turns black on the arms. The lower edge of the belt of 102 is a little
+ends higher than the rest; the scarf is painted on the coat. A printed open shirt over a black top (606, half a person in the photo) turns black on the arms. 604: `findGarments` gives pale jeans at the left hip to the pale satin top,
+so a white strip runs around that hip (the mask is wrong already, see `walk` in `fit/garments.ts`), and the top is icy blue in the studio instead of rose. The lower edge of the belt of 102 is a little
 ragged at one side; the sleeves of 141 differ and their stripes are muddled at the armpit; a small spike on the collar of 102; the bare neck of 405 above its roll neck; small notches at cuffs.
 The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only proven by tests, not yet by pictures.
 
