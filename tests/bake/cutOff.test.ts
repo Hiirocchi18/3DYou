@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { hemAtHip, longLegs, plainLegs } from '@/bake/cutOff'
+import { slim } from '@/bake/shape'
 import { LEG_L, LEG_R } from '@/fit/shell'
 
 const [W, H] = [40, 60]
@@ -83,6 +84,17 @@ describe('legs below the end of the photo', () => {
       expect(wide(out, r + 1)).toBeLessThanOrEqual(wide(out, r) + 1e-4)
       expect(wide(out, r)).toBeGreaterThan(0.07 - 0.0002 * r + 0.005)
     }
+  })
+
+  it('push out no ledge over a hand in a pocket', () => {
+    const at = input as unknown as { shell: object }
+    const outer = tube((r) => (r < 12 ? 0.15 : 0.08))
+    const all = Array.from({ length: 7 }, (_, part) => ({ ...((part === LEG_L ? looks[LEG_L] : none) as object), known: new Uint8Array(1), label: new Int8Array(1) })) as never
+    const backs = Array.from({ length: 7 }, () => ({ label: new Int8Array(C * R).fill(1) })) as never
+    const run = (trousers: number) => slim({ ...input, shell: { ...at.shell, count: C * (R + 1) }, looks: all, outer } as never, backs, -1, [false, false], trousers)
+    expect(wide(run(1), 5) - 0.069).toBeLessThan(0.034)
+    expect(wide(run(1), 60) - (0.07 - 0.012)).toBeGreaterThan(0.021)
+    expect(run(-1)).toEqual(outer)
   })
 
   it('stay as they are where the photo shows them', () => {

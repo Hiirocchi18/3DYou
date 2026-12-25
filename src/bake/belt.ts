@@ -233,6 +233,9 @@ function whole({ top, tall, seen }: Belt, W: number): number[] {
   return list
 }
 
+/** Columns of leather are even that differ less than this (in logs) from its usual colour. */
+const EVEN = 0.06
+
 /** Puts the belt around the finished trousers. Changes all three. */
 export function wearBelt(look: Look, { label, tone, painted }: Back, fill: Fill, belt: Belt): void {
   const { glimpse } = look
@@ -256,14 +259,20 @@ export function wearBelt(look: Look, { label, tone, painted }: Back, fill: Fill,
   const usualCloth = [0, 1, 2].map((k) => median(Array.from(label.keys()).filter((i) => label[i] === garment && tone[i * 3] > 0 && i % 5 === 0).map((i) => tone[i * 3 + k])) ?? colour[k])
   for (let c = 0; c < W; c++) {
     // no shirt hangs out below it
-    if (!cover[c])
-      for (let r = Math.min(H, top[c] + tall); r < H; r++) {
+    if (!cover[c]) {
+      const below = Math.min(H, top[c] + tall)
+      let cloth = below
+      while (cloth < H && !(label[cloth * W + c] === garment && fill.share[cloth * W + c] >= 0)) cloth++
+      for (let r = below; r < H; r++) {
         const i = r * W + c
         if (known[i] || triangle[i] < 0 || label[i] === garment) continue
         label[i] = garment
         tone.set(usualCloth, i * 3)
-        if (sources.length) at(fill, i, i, W)
+        // the cloth further down goes on up to the belt
+        const j = [2 * cloth - r, cloth].map((q) => q * W + c).find((q) => q < label.length && label[q] === garment && fill.share[q] >= 0)
+        if (j !== undefined) for (const list of [fill.c1, fill.r1, fill.c2, fill.r2, fill.flips, fill.share, fill.other]) list[i] = list[j]
       }
+    }
     for (let r = top[c]; r < Math.min(H, top[c] + tall); r++) {
       const i = r * W + c
       if (triangle[i] < 0) continue
@@ -303,10 +312,16 @@ export function wearBelt(look: Look, { label, tone, painted }: Back, fill: Fill,
     }
   }
   for (let i = 0; i < seen.length; i++) if (seen[i] && label[i] === garment) known[i] = 1
-  // behind and below arms the leather goes on
+  // behind and below arms the leather goes on, without the dark sides of loops and buckle, which would come again and again
+  const off = sources.map((c) => {
+    const cells = Array.from({ length: tall }, (_, d) => (top[c] + d) * W + c).filter((i) => seen[i] === 1)
+    return Math.max(...[0, 1, 2].map((k) => Math.abs(Math.log(Math.max(1e-4, cells.reduce((n, i) => n + own[i * 3 + k], 0) / cells.length) / Math.max(1e-4, colour[k])))))
+  })
+  const most = Math.max(EVEN, median([...off]) ?? 0)
+  const calm = sources.filter((_, n) => off[n] <= most)
   for (let c = 0; c < W; c++) {
-    if (!sources.length) break
-    const from = mirrored(c, sources)
+    if (!calm.length) break
+    const from = mirrored(c, calm)
     for (let d = 0; d < tall; d++) {
       const i = (top[c] + d) * W + c
       if (i >= label.length || triangle[i] < 0 || label[i] !== garment || seen[i]) continue

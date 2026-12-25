@@ -27,6 +27,36 @@ export function withoutIslands({ roll, known, firm, label }: Pick<Look, 'roll' |
   }
 }
 
+/** Share of the usual light that is left in the deepest shadow on pale cloth, how pale that is, and the largest share of the cloth on a roll that something in front of it covers. */
+const DEEPEST = 0.34
+const PALE = 0.3
+const PART = 0.15
+
+/**
+ * A rail or a bag at the side of pale trousers can be taken for a piece of them. No shadow is that dark: what lies in no
+ * more than a third of the light around it and reaches the edge of what the photo shows is something else.
+ */
+export function withoutThings({ roll: { columns: W, rows: H }, known, firm, label, hint, own, lit, drawn }: Pick<Look, 'roll' | 'known' | 'firm' | 'label' | 'hint' | 'own' | 'lit' | 'drawn'>, garment: number): void {
+  if (!drawn) return
+  const bright = (i: number) => (own[i * 3] * lit[i * 3] + own[i * 3 + 1] * lit[i * 3 + 1] + own[i * 3 + 2] * lit[i * 3 + 2]) / Math.max(1e-3, drawn[i * 3] + drawn[i * 3 + 1] + drawn[i * 3 + 2])
+  const mine = Array.from(known.keys()).filter((i) => known[i] && label[i] === garment)
+  const usual = mine.map(bright).sort((a, b) => a - b)[mine.length >> 1] ?? 0
+  if (usual < PALE) return
+  const dark = Uint8Array.from(known, (k, i) => ((k ? label[i] === garment : hint?.[i] === garment + 1) && bright(i) < DEEPEST * usual ? 1 : 0))
+  for (const { cells } of piecesOf(dark, new Int8Array(dark.length), W, H).areas) {
+    const open = cells.filter((i) => [i - (i % W) + ((i + 1) % W), i - (i % W) + ((i + W - 1) % W)].some((j) => !known[j])).length
+    if (cells.length < 25 || cells.length > PART * mine.length || open < Math.sqrt(cells.length)) continue
+    for (const i of cells)
+      for (let dr = -3; dr <= 3; dr++)
+        for (let dc = -3; dc <= 3; dc++) {
+          const j = i + dr * W - (i % W) + (((i % W) + dc + W) % W)
+          if (j < 0 || j >= known.length || (known[j] && label[j] !== garment)) continue
+          known[j] = firm[j] = 0
+          if (hint) hint[j] = 0
+        }
+  }
+}
+
 /** Tallest band on a forearm that can be a watch, in rows, and the rows above it that have to be bare. */
 const WATCH = 45
 const BARE = 24

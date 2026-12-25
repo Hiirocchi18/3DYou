@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { levelHem, rename } from '@/bake/borders'
+import { levelHem, rename, withoutThings } from '@/bake/borders'
 import type { Look } from '@/bake/look'
 import { drawStripes } from '@/bake/stripe'
 import type { Roll } from '@/bake/unroll'
@@ -22,6 +22,23 @@ describe('pieces of a garment', () => {
   it('that crossed arms cut off stay what they are, highlights go to the trousers', () => {
     expect(below(10, 60)).toBe(0)
     expect(below(30, 36)).toBe(1)
+  })
+})
+
+describe('something dark at the side of pale trousers', () => {
+  const [W, H] = [100, 120]
+  const run = (left: number, light: number) => {
+    const cells = Array.from({ length: W * H }, (_, i) => i)
+    const known = Uint8Array.from(cells, (i) => (i % W >= 20 && i % W < 80 ? 1 : 0))
+    const spot = (i: number) => i % W >= left && i % W < left + 10 && i >= 20 * W && i < 50 * W
+    const three = (of: (i: number) => number) => Float32Array.from(cells.flatMap((i) => [of(i), of(i), of(i)]))
+    withoutThings({ roll: rollOf(LEG_L, W, H), known, firm: known.slice(), label: new Int8Array(W * H).fill(1), hint: new Uint8Array(W * H), own: three(() => 0.8), lit: three((i) => (spot(i) ? light : 1)), drawn: three(() => 1) }, 1)
+    return known[35 * W + left + 5]
+  }
+  it('is no part of them, a shadow and a pocket in the middle are', () => {
+    expect(run(70, 0.15)).toBe(0)
+    expect(run(70, 0.5)).toBe(1)
+    expect(run(45, 0.15)).toBe(1)
   })
 })
 

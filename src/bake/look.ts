@@ -9,7 +9,7 @@ import { isArm, isLeg, TRUNK, type Shell } from '@/fit/shell'
 import { ARM_L, ARM_R } from '@/fit/worn'
 import type { Crop } from '@/photo/types'
 import { hideBelt, readBelt, type Belt } from './belt'
-import { rename, renameLegs, sortBorder, withoutIslands, withoutWatches } from './borders'
+import { rename, renameLegs, sortBorder, withoutIslands, withoutThings, withoutWatches } from './borders'
 import { soberDark, tintOf } from './dark'
 import { settleCloth } from './dye'
 import { shade } from './light'
@@ -120,7 +120,9 @@ export function readLook(input: LookInput): Look[] {
     // the plainest of the other dark things tells what black looks like in this photo
     const black = tints.reduce((best, t, n) => (n !== g && t && (!best || Math.hypot(...t) < Math.hypot(...best)) ? t : best), null)
     looks.forEach((look) => soberDark(look, g, black))
-    if (slot === 'bottom' && !input.unrolled.skirt) oneDye(looks, g)
+    if (slot !== 'bottom' || input.unrolled.skirt) return
+    looks.forEach((look) => isLeg(look.roll.part) && withoutThings(look, g))
+    oneDye(looks, g)
   })
   looks.forEach(withoutIslands)
   drawStripes(looks, input.garments.length)
