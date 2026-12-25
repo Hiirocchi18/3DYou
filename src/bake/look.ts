@@ -9,7 +9,9 @@ import { isArm, isLeg, TRUNK, type Shell } from '@/fit/shell'
 import { ARM_L, ARM_R } from '@/fit/worn'
 import type { Crop } from '@/photo/types'
 import { hideBelt, readBelt, type Belt } from './belt'
+import { cornersBack } from './beside'
 import { rename, renameLegs, sortBorder, withoutIslands, withoutThings, withoutWatches } from './borders'
+import { withoutSleeves } from './crossed'
 import { soberDark, tintOf } from './dark'
 import { settleCloth } from './dye'
 import { shade } from './light'
@@ -108,6 +110,8 @@ export function readLook(input: LookInput): Look[] {
   sortBorder(looks, input.garments.length, input.garments.findIndex((g) => g.slot === 'shoes'))
   looks.forEach(rename)
   renameLegs(looks)
+  const [top, bottom] = (['top', 'bottom'] as const).map((slot) => input.garments.findIndex((g) => g.slot === slot))
+  if (top >= 0 && bottom >= 0 && !input.unrolled.skirt) cornersBack(looks, top, bottom)
   wholeTights(looks, input.garments.findIndex((g) => g.slot === 'socks'))
   openHoles(looks, input.unrolled.skirt ? -1 : input.garments.findIndex((g) => g.slot === 'bottom'))
   findBelt(looks, input)
@@ -131,6 +135,7 @@ export function readLook(input: LookInput): Look[] {
     oneDye(looks, g)
   })
   looks.forEach(withoutIslands)
+  input.garments.forEach(({ slot }, g) => slot === 'top' && withoutSleeves(looks[TRUNK], g))
   drawStripes(looks, input.garments.length)
   looks.forEach(withoutScraps)
   looks.forEach(soften)

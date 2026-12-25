@@ -40,14 +40,17 @@ the warm glow of an arm on white cloth is light. In `cuts.ts` a thin stripe besi
 Still open: the scarf of 402 is painted on the coat and not a loop of its own. The pin of 145 is only half there in studio light. The dark strap with its buckle on the dark shirt of 014 (following the strap as a straight band did not help, because it is not named as a thing of its own); the pocket square of 145 lies so close to the sleeve that it counts as sleeve and is missing in studio light; one strap of
 174 is too dark in the photo's light where hair hangs over it, and has a notch on top of the shoulder.
 
-**Coats (new):** `coat.ts`. A top that the photo shows more than 7 cm below the crotch (`coatIn`) gets a layer of its own: `clothes()` in `scan/build.ts` makes
+**Coats (new):** `coat.ts`. A top that the photo shows more than 3 cm below the crotch (`coatIn`) gets a layer of its own: `clothes()` in `scan/build.ts` makes
 everything twice, first without the coat (`underCoat` takes it off the legs, so the trousers are whole), then only the coat, on a tube around both
 legs from `fitSkirt`. `openCoat` cuts the tube open in front between two calm lines, where the photo shows what is below (`Look.open`).
-**The back of tops (new):** `falls` in `hang.ts`: cloth falls from the shoulder blades over the seat straight to the hem. An open jacket spans all of the hollow of the back, a shirt half of it (`spanOf`).
+**The back of tops (new):** `falls` in `hang.ts`: cloth falls from the shoulder blades over the seat straight to the hem. An open jacket spans all of the hollow of the back, a shirt half of it (`spanOf`). Where crossed arms hide its waist it has none (`hiddenSides`).
+**Crossed arms (new):** `crossed.ts` takes the piece of a sleeve off the shirt of an open jacket (145 when standing).
+**Skirts:** the corner of a coat that hangs lower than the hem belongs to the coat (`corner` in `fit/garments.ts`: the black square on the knee of 602).
+**Small:** a sleeve closes towards the hand (`CUFF` in `shape.ts`), side stripes go up to the waist (`rise.ts`), navy stays navy (`NAVY` in `dark.ts`), a hidden arm that shows only scarf or wall takes the other sleeve (`STRANGE` in `sleeves.ts`).
 **Tights (new):** `tights.ts`: skin between tights is tights; a coat in front of the knee leaves no patch on them (`below` in `look.ts`).
 **Denim:** `oneDye.ts` no longer tints worn pale patches.
 
-**In the middle of:** looking at 602, 402, 601 with the coats, then 145 from behind and 141.
+**In the middle of:** final pictures of 145 604 402 601 141 602 in `build/gallery/coat/` (`fin.sh` in the scratch folder builds them, snapshot `snap/coat`). Quick look without a browser: `q2.sh <key>` there bakes the clothes and draws `c_<key>o.png` in half a minute.
 
 **Still gives the avatar away:** the lower edge of the belt of 102 is a little ragged at one side; the sleeves of 141 differ (one bright, one dark red from behind; `oneDye.ts` could do for sleeves what it does for legs) and their stripes
 are muddled at the armpit; a small spike on the collar of 102; the shirt of 017 is a little greener in the studio than in the photo; the bare neck of 405 above its roll neck; small notches at cuffs.
