@@ -6,13 +6,13 @@ import { smoothstep } from '@/core/linalg'
 import { edgesOfShell, FOOT_L, FOOT_R, TRUNK, type Shell } from '@/fit/shell'
 import { contactTree } from '@/wardrobe/tree'
 import { apart, type Back } from './back'
-import { blur } from './look'
+import { blur, type Look } from './look'
 import type { Fill } from './quilt'
 import { CELL, cellAt, type Roll, type Unrolled } from './unroll'
 
 /** Columns to both sides from which cloth can span a hollow, and those that are left out in between. */
-const SPAN = 34
-const STRIDE = 3
+const SPAN = 64
+const STRIDE = 4
 /** Share of the trunk above which the back is not touched, and where all of it hangs. */
 const FROM = 0.5
 const FULL = 0.62
@@ -37,6 +37,7 @@ const OTHER = 25
 interface Dressed {
   shell: Shell
   unrolled: Unrolled
+  looks: Look[]
   /** Base vertices of the real body at rest, and the triangles of its skin. */
   rest: Float32Array
   skin: Uint32Array
@@ -102,12 +103,13 @@ export function hollows(at: Float32Array, W: number, H: number, hangs: (i: numbe
  * and from there straight to the hem. From the front nobody sees the profile of a back, so it is not measured but hung.
  * `off` is the distance from the axis of the body per cell, NaN outside, `spans` how much of the hollow this cloth spans.
  */
-export function falls(off: Float32Array, W: number, H: number, spans: (i: number) => number): Float32Array {
+export function falls(off: Float32Array, W: number, H: number, spans: (i: number) => number, sides: (r: number, side: 0 | 1) => number = () => 0): Float32Array {
   const out = new Float32Array(W * H)
   for (let c = 0; c < W; c++) {
     const aside = Math.abs(c + 0.5 - W / 2) / W
-    const share = smoothstep(0.29, 0.4, aside)
-    if (!share) continue
+    const back = smoothstep(0.29, 0.4, aside)
+    const side = smoothstep(0.13, 0.2, aside)
+    if (!side) continue
     let blade = -1
     for (let r = Math.floor(H * BLADES[0]); r < H * BLADES[1]; r++) if (off[r * W + c] > (blade < 0 ? 0 : off[blade * W + c])) blade = r
     if (blade < 0) continue
@@ -138,10 +140,35 @@ export function falls(off: Float32Array, W: number, H: number, spans: (i: number
       const [a, b] = [rows[k], rows[Math.min(rows.length - 1, k + 1)]]
       const line = b > a ? off[a * W + c] + ((off[b * W + c] - off[a * W + c]) * (r - a)) / (b - a) : off[a * W + c]
       const straight = r > widest ? off[widest * W + c] - INWARD * CELL * (r - widest) : 0
+      // the outline of a waist is seen from the front, unless crossed arms hide it
+      const share = Math.max(back, span >= 1 && back < 1 ? side * sides(r, c < W / 2 ? 0 : 1) : 0)
       out[i] = share * span * Math.min(OFF, Math.max(0, Math.max(line, straight) - off[i]))
     }
   }
   return blur(out, W, H, 6)
+}
+
+/** How much the photo leaves open where the waist runs, per row and side (0 for the lower columns): 1 where arms hide it. */
+export function hiddenSides({ roll: { columns: W, rows: H, triangle }, known }: Pick<Look, 'known'> & { roll: Pick<Roll, 'columns' | 'rows' | 'triangle'> }): (r: number, side: 0 | 1) => number {
+  const maps = [0, 1].map((side) => {
+    const [from, to] = side ? [0.63, 0.73] : [0.27, 0.37]
+    const open = new Float32Array(H)
+    for (let r = 0; r < H; r++) {
+      let [seen, all] = [0, 0]
+      for (let c = Math.floor(W * from); c < W * to; c++) {
+        if (triangle[r * W + c] < 0) continue
+        all++
+        seen += known[r * W + c]
+      }
+      open[r] = all && seen < 0.3 * all ? 1 : 0
+    }
+    return open.map((_, r) => {
+      let [sum, n] = [0, 0]
+      for (let q = Math.max(0, r - 20); q <= Math.min(H - 1, r + 20); q++, n++) sum += open[q]
+      return sum / n
+    })
+  })
+  return (r, side) => maps[side][r]
 }
 
 /** How much of the hollow of the back each garment spans: open jackets show their shirt in the middle of the chest. */
@@ -173,7 +200,7 @@ function meanOf(at: Float32Array, axis: number): number {
 }
 
 /** Brings the resting shape of the clothes out of hollows and out of the skin. `spans` tells for each garment how much of a hollow it spans. */
-export function hang({ shell, unrolled, rest, skin }: Dressed, outer: Float32Array, backs: Back[], fills: Fill[], spans: number[]): Float32Array {
+export function hang({ shell, unrolled, rest, skin, looks }: Dressed, outer: Float32Array, backs: Back[], fills: Fill[], spans: number[]): Float32Array {
   const out = outer.slice()
   const roll = unrolled.rolls[TRUNK]
   const { columns: W, rows: H } = roll
@@ -183,7 +210,7 @@ export function hang({ shell, unrolled, rest, skin }: Dressed, outer: Float32Arr
   const deep = hollows(at, W, H, (i) => spans[label[i]] > 0)
   const [x, z] = [0, 2].map((axis) => meanOf(at, axis))
   const off = deep.map((d, i) => Math.hypot(at[i * 3] - x, at[i * 3 + 2] - z) + d)
-  falls(off, W, H, (i) => spans[label[i]] ?? 0).forEach((d, i) => (deep[i] += d))
+  falls(off, W, H, (i) => spans[label[i]] ?? 0, hiddenSides(looks[TRUNK])).forEach((d, i) => (deep[i] += d))
   const done = new Uint8Array(shell.count)
   for (let t = 0; t < shell.partOf.length; t++) {
     if (shell.partOf[t] !== TRUNK) continue

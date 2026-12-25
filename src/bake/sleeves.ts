@@ -14,7 +14,7 @@ const SKIN = 0.04
 const GLIMPSE = 0.05
 /** The same where that shows quite another colour than the other sleeve: a scarf or a wall and no sleeve. */
 const STRANGE = 0.3
-const OTHER = 25
+const OTHER = 17
 /** Share of the upper arm that a garment has to cover on the other side. */
 const DRESSED = 0.7
 const FEW = 500

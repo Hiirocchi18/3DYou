@@ -11,7 +11,7 @@ import type { Look } from './look'
 import { CELL } from './unroll'
 
 /** How far below the crotch a garment has to reach to hang as a coat, in metres. */
-const REACH = 0.07
+const REACH = 0.03
 /** Fewest cells of it on the legs, and the least difference to what is worn there. */
 const SHOWN = 400
 const TWINS = 24

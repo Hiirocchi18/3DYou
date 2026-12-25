@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { falls, hollows, spanOf } from '@/bake/hang'
+import { falls, hiddenSides, hollows, spanOf } from '@/bake/hang'
 
 const [W, H] = [200, 60]
 
@@ -51,6 +51,16 @@ describe('the back of a jacket', () => {
 
   it('spans less where the cloth does', () => {
     expect(falls(off, W, tall, () => 0.5)[135 * W]).toBeCloseTo(falls(off, W, tall, () => 1)[135 * W] / 2, 3)
+  })
+
+  it('has no waist where crossed arms hide it', () => {
+    const aside = 135 * W + Math.floor(W * 0.27)
+    expect(falls(off, W, tall, () => 1)[aside]).toBeLessThan(0.002)
+    expect(falls(off, W, tall, () => 1, () => 1)[aside]).toBeGreaterThan(0.02)
+    const known = new Uint8Array(W * H).fill(1, 0, W * H / 2)
+    const hidden = hiddenSides({ roll: { columns: W, rows: H, triangle: new Int32Array(W * H) }, known } as never)
+    expect(hidden(5, 0)).toBeLessThan(0.1)
+    expect(hidden(55, 1)).toBeGreaterThan(0.9)
   })
 
   it('knows an open jacket by the shirt in it', () => {
