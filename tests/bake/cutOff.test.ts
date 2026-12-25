@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { hemAtHip, longLegs } from '@/bake/cutOff'
+import { hemAtHip, longLegs, plainLegs } from '@/bake/cutOff'
+import { LEG_L, LEG_R } from '@/fit/shell'
 
 const [W, H] = [40, 60]
 
@@ -42,5 +43,49 @@ describe('a top that the photo cuts off', () => {
     const legs = [rolled(() => H, -1, 1), rolled(() => H, -1, 1)]
     longLegs(rolled(ends, 1, 1), legs, 1, [0.1, 0.2, 0.3])
     expect(legs[0].back.label).not.toContain(1)
+  })
+})
+
+describe('legs below the end of the photo', () => {
+  /** A leg as a tube of rings, with a bulge in the cloth halfway down. */
+  const [C, R] = [24, 200]
+  const tube = (wide: (r: number) => number) => {
+    const points = new Float32Array(C * (R + 1) * 3)
+    for (let r = 0; r <= R; r++)
+      for (let c = 0; c < C; c++) {
+        const a = (2 * Math.PI * c) / C
+        points.set([Math.cos(a) * wide(r), 0.8 - r * 0.003, Math.sin(a) * wide(r)], (r * C + c) * 3)
+      }
+    return points
+  }
+  const triangles: number[] = []
+  const corners: number[] = []
+  for (let r = 0; r < R; r++)
+    for (let c = 0; c < C; c++) {
+      const [a, b] = [r * C + c, r * C + ((c + 1) % C)]
+      triangles.push(a, b, a + C, b, b + C, a + C)
+      corners.push(c, r, c + 1, r, c, r + 1, c + 1, r, c + 1, r + 1, c, r + 1)
+    }
+  const roll = { part: LEG_L, columns: C, rows: R, triangle: new Int32Array(C * R), near: Int32Array.from({ length: C * R }, (_, i) => i), high: 0.8, low: 0.2 }
+  const none = { roll: { ...roll, part: LEG_R, columns: 1, rows: 1, triangle: new Int32Array(1).fill(-1) }, y: new Float32Array(1) }
+  const y = Float32Array.from({ length: C * R }, (_, i) => Math.floor(i / C) * 10)
+  const looks = [] as unknown[]
+  looks[LEG_L] = { roll, y }
+  looks[LEG_R] = none
+  const input = { shell: { triangles: Uint32Array.from(triangles), partOf: new Uint8Array(triangles.length / 3).fill(LEG_L) }, unrolled: { corners: Float32Array.from(corners) }, looks, body: tube((r) => 0.07 - 0.0002 * r), outer: tube((r) => (r > 100 && r < 150 ? 0.16 : 0.1)) } as never as Parameters<typeof plainLegs>[0]
+  const wide = (points: Float32Array, r: number) => Math.hypot(points[r * C * 3], points[r * C * 3 + 2])
+
+  it('are straight and keep off the body', () => {
+    const out = plainLegs(input, 800, () => true)
+    expect(wide(out, 20)).toBeCloseTo(0.1)
+    expect(wide(out, 125)).toBeLessThan(0.1)
+    for (let r = 110; r < R - 5; r++) {
+      expect(wide(out, r + 1)).toBeLessThanOrEqual(wide(out, r) + 1e-4)
+      expect(wide(out, r)).toBeGreaterThan(0.07 - 0.0002 * r + 0.005)
+    }
+  })
+
+  it('stay as they are where the photo shows them', () => {
+    expect(plainLegs(input, 5000, () => true)).toEqual(input.outer)
   })
 })

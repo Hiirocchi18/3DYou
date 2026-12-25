@@ -9,11 +9,14 @@ import { ARM_L, ARM_R, FOOT_L, FOOT_R, isLeg, LEG_L, LEG_R, SEAT, TRUNK, type Sh
 import type { Crop } from '@/photo/types'
 import { backOf, bareArms, closeBoots, emptyBack, openArms, usualTones, withoutCuffs, withoutPeeps, type Back } from './back'
 import { runBands } from './bands'
+import { wearBelt } from './belt'
 import { dropHem, levelHem, seamOf } from './borders'
-import { hemAtHip, longLegs } from './cutOff'
+import { hemAtHip, longLegs, plainLegs } from './cutOff'
 import { borrow, cutsOf, seatOf } from './cuts'
 import { hang } from './hang'
+import { calmHem, levelCuff } from './hem'
 import type { Look } from './look'
+import { evenCollar } from './neck'
 import { compose, emptyFill, type Fill } from './quilt'
 import { sew } from './sew'
 import { shoesOn } from './last'
@@ -71,16 +74,19 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
     const over = (a: number, b: number) => garments[a].layer > garments[b].layer
     const dropped = dropHem(trunk, [left, right], seam, over, usual)
     levelHem(trunk, [left, right], seam, over, dropped)
+    calmHem(trunk.look, trunk.back, over)
   }
   const tops = new Set(garments.flatMap((g, index) => (g.slot === 'top' || g.slot === 'dress' ? [index] : [])))
   const rolled = (part: number) => ({ look: looks[part], back: backs[part] })
   hemAtHip(rolled(TRUNK), [LEG_L, LEG_R].map(rolled), new Set([...tops].filter((g) => garments[g].slot === 'top')))
   garments.forEach((g, index) => g.slot === 'bottom' && !unrolled.skirt && longLegs(rolled(TRUNK), [LEG_L, LEG_R].map(rolled), index, usual[index]))
+  garments.forEach((g, index) => g.slot === 'bottom' && !unrolled.skirt && [LEG_L, LEG_R].forEach((part) => looks[part].known.length > 1 && levelCuff(looks[part], backs[part], index)))
   const lost = lostSleeve(looks, backs, tops)
   if (lost >= 0) mirrorSleeve(looks, backs, lost, tops)
   const bare = bareArms([backs[ARM_L], backs[ARM_R]])
   bare.forEach((yes, n) => yes && withoutCuffs(looks[ARM_L + n], backs[ARM_L + n], tops))
   openArms(looks[TRUNK], backs[TRUNK], bare)
+  if (!bare[0] && !bare[1]) evenCollar(looks[TRUNK], backs[TRUNK], tops)
   if (bare[0] || bare[1]) {
     const aside = placesOf(looks[TRUNK].roll, input, input.body, 0).map(Math.abs)
     straps(looks[TRUNK], backs[TRUNK], usual, aside, placesOf(looks[TRUNK].roll, input, input.body, 1), bare)
@@ -94,6 +100,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
     const look = looks[part]
     fills[part] = look.known.length > 1 ? compose(look, back) : emptyFill(1)
   })
+  if (looks[TRUNK].belt) wearBelt(looks[TRUNK], backs[TRUNK], fills[TRUNK], looks[TRUNK].belt)
   const feet = [looks[FOOT_L], looks[FOOT_R]]
   pairShoes(
     feet,
@@ -107,7 +114,8 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   backs[SEAT] = seat.back
   fills[SEAT] = seat.fill
   borrow(looks, backs, fills)
-  const slender = slim(input, backs, tights, bare)
+  const bottoms = (part: number, cell: number) => garments[backs[part].label[cell]]?.slot === 'bottom'
+  const slender = plainLegs({ ...input, outer: slim(input, backs, tights, bare, unrolled.skirt ? -1 : garments.findIndex((g) => g.slot === 'bottom')) }, unrolled.skirt ? Infinity : input.shot.image.height - 3, bottoms)
   const folded = hang(input, closed({ ...input, outer: lost < 0 ? slender : widenSleeve(input, slender, lost) }, backs, fills), backs, fills, tops)
   const points = shoe < 0 ? folded : shoesOn(input, folded)
   const cuts = garments.map((g, index) => cutsOf(index, g, garments, backs, fills, unrolled, looks, input.shell.crotch))

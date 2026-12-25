@@ -62,6 +62,9 @@ export function closed({ shell, unrolled, looks, outer }: ClothesBake, backs: Ba
 /** How far sleeves and tights can stand off, in metres. */
 const SLEEVE = 0.045
 const TIGHTS = 0.005
+/** The same for trousers around the hips, and what is added per row down the legs. A hand in a pocket must not push out a ledge. */
+const HIPS = 0.024
+const WIDENS = 0.0016
 /** Rows of a sleeve that are looked at together, and how much wider than the other sleeve one may be there. */
 const RING = 10
 const WIDER = 1.25
@@ -71,7 +74,7 @@ const LOOSE = 0.003
  * Cloth that hangs from a bent elbow in the photo must not turn into a sack when the arm is straight, a bag beside the
  * forearm must not blow up its sleeve, and tights lie on the leg.
  */
-export function slim({ shell, body, outer, looks, unrolled }: Pick<ClothesBake, 'shell' | 'body' | 'outer' | 'looks' | 'unrolled'>, backs: Back[], tights: number, bare: boolean[] = [false, false]): Float32Array {
+export function slim({ shell, body, outer, looks, unrolled }: Pick<ClothesBake, 'shell' | 'body' | 'outer' | 'looks' | 'unrolled'>, backs: Back[], tights: number, bare: boolean[] = [false, false], trousers = -1): Float32Array {
   const off = (v: number) => Math.hypot(outer[v * 3] - body[v * 3], outer[v * 3 + 1] - body[v * 3 + 1], outer[v * 3 + 2] - body[v * 3 + 2])
   const most = new Float32Array(shell.count).fill(Infinity)
   // both sleeves of a garment are cut alike, so the slimmer one tells how wide the other one may be
@@ -85,14 +88,15 @@ export function slim({ shell, body, outer, looks, unrolled }: Pick<ClothesBake, 
   })
   for (let t = 0; t < shell.partOf.length; t++) {
     const part = shell.partOf[t]
-    if (!isArm(part) && !(isLeg(part) && tights >= 0)) continue
+    if (!isArm(part) && !(isLeg(part) && (tights >= 0 || trousers >= 0)) && !(part === TRUNK && trousers >= 0)) continue
     const { roll } = looks[part]
     if (!roll.rows) continue
     for (let k = 0; k < 3; k++) {
       const v = shell.triangles[t * 3 + k]
       const [c, r] = [unrolled.corners[(t * 3 + k) * 2], unrolled.corners[(t * 3 + k) * 2 + 1]]
-      if (isLeg(part)) {
-        if (backs[part].label[cellAt(roll, c, r)] === tights) most[v] = TIGHTS
+      if (!isArm(part)) {
+        if (trousers >= 0 && backs[part].label[cellAt(roll, c, r)] === trousers) most[v] = Math.min(most[v], HIPS + (part === TRUNK ? 0 : Math.max(0, r) * WIDENS))
+        if (part !== TRUNK && backs[part].label[cellAt(roll, c, r)] === tights) most[v] = TIGHTS
         continue
       }
       const own = shares[part === ARM_L ? 0 : 1]

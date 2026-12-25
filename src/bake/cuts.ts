@@ -118,7 +118,7 @@ const ANOTHER = 14
  * The edge of a garment as an even line, and clean cloth up to it and beyond: right at the edge the picture mixes
  * cloth with skin and background, so these cells take what lies as far inside.
  */
-function finish(cut: Cut, { roll, mixed, soft: calm, known, label }: Look, own: Fill, index: number, drawn?: Back['edge']): void {
+function finish(cut: Cut, { roll, mixed, soft: calm, known, label, lab }: Look, own: Fill, index: number, drawn?: Back['edge']): void {
   const { columns: W, rows: H, triangle } = roll
   if (triangle.length < 2) {
     cut.mask = new Float32Array(1)
@@ -144,6 +144,9 @@ function finish(cut: Cut, { roll, mixed, soft: calm, known, label }: Look, own: 
   })
   const wrapped = (d: number) => ((((d + W / 2) % W) + W) % W) - W / 2
   const away = (i: number, j: number) => wrapped((i % W) - (j % W)) ** 2 + (((i / W) | 0) - ((j / W) | 0)) ** 2
+  // a thin stripe beside the hem hides in the average around it
+  const differs = (a: number, b: number) => apart(lab.subarray(a * 3, a * 3 + 3), lab.subarray(b * 3, b * 3 + 3)) > ANOTHER
+  const crosses = (j: number, n: number) => (calm[j * 3] && calm[n * 3] && apart(calm.subarray(j * 3, j * 3 + 3), calm.subarray(n * 3, n * 3 + 3)) > ANOTHER) || [j - 2 * W, j - W, j, j + W, j + 2 * W].some((k) => k >= 0 && k < W * H && known[k] && differs(k, n))
   const from = cut.fill === own ? own : copyFill(cut.fill)
   if (cut.fill === own) cut.fill = copyFill(own)
   for (let step = 1; step <= REACH && front.length; step++) {
@@ -167,7 +170,7 @@ function finish(cut: Cut, { roll, mixed, soft: calm, known, label }: Look, own: 
     const c = ((((n % W) - wrapped((i % W) - (n % W))) % W) + W) % W
     const across = r * W + c
     // mirroring stays within a narrow cuff, or the stripes above it would show up in its edge
-    const twin = r >= 0 && r < H && good[across] && !(calm[across * 3] && calm[n * 3] && apart(calm.subarray(across * 3, across * 3 + 3), calm.subarray(n * 3, n * 3 + 3)) > ANOTHER) ? across : n
+    const twin = r >= 0 && r < H && good[across] && !crosses(across, n) ? across : n
     point(cut.fill, i, from, twin)
     cut.as[i] = cut.as[twin]
   }

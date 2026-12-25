@@ -8,11 +8,13 @@ import type { FoundGarment } from '@/fit/garments'
 import { isArm, isLeg, TRUNK, type Shell } from '@/fit/shell'
 import { ARM_L, ARM_R } from '@/fit/worn'
 import type { Crop } from '@/photo/types'
+import { hideBelt, readBelt, type Belt } from './belt'
 import { rename, renameLegs, sortBorder, withoutIslands, withoutWatches } from './borders'
-import { soberDark } from './dark'
+import { soberDark, tintOf } from './dark'
 import { settleCloth } from './dye'
 import { shade } from './light'
 import { keepMarks } from './marks'
+import { oneDye } from './oneDye'
 import { evenRim } from './rim'
 import { drawStripes } from './stripe'
 import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
@@ -42,6 +44,9 @@ export interface Look {
   painted?: number
   /** Number of the garment plus one at the frayed rims and in the holes of torn cloth. */
   torn?: Uint8Array
+  /** The trunk as the camera sees it, whatever the networks take it for, and the belt that was found there. */
+  glimpse?: Glimpse
+  belt?: Belt
   /** Light that falls on the place in the photo. */
   lit: Float32Array
   /** The light in which the avatar is drawn there: what the photo's light gives a surface that faces the same way. */
@@ -53,6 +58,13 @@ export interface Look {
   soft: Float32Array
 }
 
+/** Every cell that nothing covers: 1 for cloth and things, 2 for what looks like skin, with own colour and light. */
+export interface Glimpse {
+  open: Uint8Array
+  own: Float32Array
+  lit: Float32Array
+}
+
 /** Weakest light that is taken away. Below it the measurement says more about shadows than about the cloth. */
 const DARKEST = 0.4
 /** Cloth that turns further away from the camera than this (cosine) is only a smear, and beyond the second it may be replaced. */
@@ -60,6 +72,8 @@ const SEEN = 0.5
 const FIRM = 0.5
 /** Down to this one its colour still tells something. */
 const HINT = 0.16
+/** Belts are told from what is seen at least this directly. */
+const GLIMPSE = 0.3
 
 export interface LookInput {
   shell: Shell
@@ -85,6 +99,7 @@ export function readLook(input: LookInput): Look[] {
   sortBorder(looks, input.garments.length, input.garments.findIndex((g) => g.slot === 'shoes'))
   looks.forEach(rename)
   renameLegs(looks)
+  findBelt(looks, input)
   input.garments.forEach(({ slot }, g) => {
     const marks = slot === 'shoes' ? [] : looks.map((look) => keepMarks(look, g))
     brighten(looks, g)
@@ -92,13 +107,32 @@ export function readLook(input: LookInput): Look[] {
     const kinds = settleCloth(looks, g)
     looks.forEach((look, part) => evenRim(look, g, kinds?.[part]))
     for (const restore of marks) restore()
-    looks.forEach((look) => soberDark(look, g))
+  })
+  const tints = input.garments.map((_, g) => tintOf(looks, g))
+  input.garments.forEach(({ slot }, g) => {
+    if (slot === 'shoes') return
+    // the plainest of the other dark things tells what black looks like in this photo
+    const black = tints.reduce((best, t, n) => (n !== g && t && (!best || Math.hypot(...t) < Math.hypot(...best)) ? t : best), null)
+    looks.forEach((look) => soberDark(look, g, black))
+    if (slot === 'bottom' && !input.unrolled.skirt) oneDye(looks, g)
   })
   looks.forEach(withoutIslands)
   drawStripes(looks, input.garments.length)
   looks.forEach(withoutScraps)
   looks.forEach(soften)
   return looks
+}
+
+/** Finds the belt and keeps it out of the way of what tells the dye of a cloth from its light. */
+function findBelt(looks: Look[], { garments, unrolled }: LookInput): void {
+  const trunk = looks[TRUNK]
+  const { glimpse } = trunk
+  if (!glimpse || unrolled.skirt) return
+  const tops = garments.flatMap(({ slot }, g) => (slot === 'top' ? [g] : []))
+  const belt = readBelt(trunk, looks.filter(({ roll }) => isLeg(roll.part)), glimpse, tops, garments.findIndex(({ slot }) => slot === 'bottom'))
+  if (!belt) return
+  trunk.belt = belt
+  hideBelt(trunk, belt)
 }
 
 /** A sleeve is wider than the arm in it. This close to one, what lies in front of the trunk may be the sleeve. */
@@ -138,10 +172,11 @@ function withoutScraps({ roll, known, firm, label, own, lab: fine, paint }: Look
     // white cloth in the blue shade of hair or of a strap is still white
     if (usual[0] > 78 && Math.hypot(usual[1], usual[2]) < 14) {
       const blue = mine.filter((i) => lab[i * 3] < usual[0] - 14 && usual[2] - lab[i * 3 + 2] > 5)
-      if (blue.length < SCRAP * mine.length) {
+      // and so is white cloth in the glow of an arm beside it
+      for (const tinted of [blue.length < SCRAP * mine.length ? blue : [], glowing(mine, lab, usual, known, W)]) {
         const white = [0, 1, 2].map((k) => mine.map((i) => own[i * 3 + k]).sort((a, b) => a - b)[mine.length >> 1])
-        for (const i of blue) {
-          for (let k = 0; k < 3; k++) own[i * 3 + k] *= white[k] / Math.max(0.02, calm[k][i] / amount[i])
+        for (const i of tinted) {
+          for (let k = 0; k < 3; k++) own[i * 3 + k] = Math.min(WHITEST, own[i * 3 + k] * (white[k] / Math.max(0.02, calm[k][i] / amount[i])))
           const now = linearToLab(own[i * 3], own[i * 3 + 1], own[i * 3 + 2])
           fine.set(now, i * 3)
           lab.set(now, i * 3)
@@ -196,6 +231,41 @@ function withoutScraps({ roll, known, firm, label, own, lab: fine, paint }: Look
           }
     }
   }
+}
+
+/** Smallest spot of glow in cells, and the largest share of the cloth. */
+const GLOW = [120, 0.2]
+const WHITEST = 0.95
+
+/**
+ * Skin close to white cloth lights it up in a warm tone. That spot is wide, ends slowly and reaches the outline or the arm,
+ * which the pattern of a cloth hardly ever does all at once.
+ */
+export function glowing(mine: number[], lab: Float32Array, usual: number[], known: Uint8Array, W: number): number[] {
+  const warm = new Uint8Array(known.length)
+  for (const i of mine) {
+    const [a, b] = [lab[i * 3 + 1] - usual[1], lab[i * 3 + 2] - usual[2]]
+    if (a > 2.5 && a + b > 6 && b > -0.3 * a && Math.hypot(a, b) < 42 && lab[i * 3] > usual[0] - 40) warm[i] = 1
+  }
+  const out: number[] = []
+  for (const start of mine) {
+    if (warm[start] !== 1) continue
+    const spot = [start]
+    warm[start] = 2
+    let open = 0
+    for (let q = 0; q < spot.length; q++) {
+      const c = spot[q] % W
+      const row = spot[q] - c
+      for (const j of [row + ((c + 1) % W), row + ((c + W - 1) % W), spot[q] - W, spot[q] + W]) {
+        if (!known[j]) open++
+        if (warm[j] !== 1) continue
+        warm[j] = 2
+        spot.push(j)
+      }
+    }
+    if (spot.length > GLOW[0] && open > 0.6 * Math.sqrt(spot.length)) out.push(...spot)
+  }
+  return out.length < GLOW[1] * mine.length ? out : []
 }
 
 /** A cuff or a stripe crosses the visible part of a limb from side to side, which a stain does not. */
@@ -287,6 +357,8 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
   const toView = (shot.image.width && size / (2 * crop.half)) || 1
   const first = new Uint8Array(cells)
   const orphan = new Uint8Array(cells)
+  const glimpse = roll.part === TRUNK && !skirt ? { open: new Uint8Array(cells), own: new Float32Array(cells * 3), lit: new Float32Array(cells * 3).fill(1) } : undefined
+  out.glimpse = glimpse
   for (let i = 0; i < cells; i++) {
     if (triangle[i] < 0) continue
     const [px, py, pz] = [place[i * 3], place[i * 3 + 1], place[i * 3 + 2]]
@@ -296,11 +368,21 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
     out.y[i] = at[1]
     const facing = -(nx * px + ny * py + nz * pz) / Math.hypot(px, py, pz)
     if (facing < HINT || shot.visible(at[0], at[1], at[2], 0.008) < 0.5) continue
-    if (shot.material(at[0], at[1], share) < 0.6) continue
-    if (share[HAIR] > 0.25 || share[CLOTH] + share[OTHER] + share[SKIN] < 0.5) continue
+    const safe = shot.material(at[0], at[1], share)
     // which garment
     const [u, v] = shot.toPhoto(at[0], at[1])
     const j = Math.min(size - 1, Math.max(0, Math.floor((v - crop.cy + crop.half) * toView))) * size + Math.min(size - 1, Math.max(0, Math.floor((u - crop.cx + crop.half) * toView)))
+    if (glimpse && facing > GLIMPSE && !arms[j] && !hands[(at[1] | 0) * shot.image.width + (at[0] | 0)]) {
+      shot.color(at[0], at[1], rgb)
+      shade(light, nx, ny, nz, lit)
+      glimpse.open[i] = share[SKIN] > 0.5 ? 2 : 1
+      for (let k = 0; k < 3; k++) {
+        glimpse.lit[i * 3 + k] = Math.max(DARKEST, lit[k])
+        glimpse.own[i * 3 + k] = Math.min(1, Math.max(0.0015, rgb[k] / glimpse.lit[i * 3 + k]))
+      }
+    }
+    if (safe < 0.6) continue
+    if (share[HAIR] > 0.25 || share[CLOTH] + share[OTHER] + share[SKIN] < 0.5) continue
     if (arms[j] && roll.part === TRUNK) continue
     // what surely is cloth goes to the likeliest garment
     let best = share[CLOTH] > 0.85 ? 0.3 : 0.5

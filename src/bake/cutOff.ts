@@ -2,8 +2,11 @@
  * A photo that ends above the hips does not show where a top ends. Left alone it would go on to the ragged border between
  * trunk and legs. It gets a level hem at the hip instead, below which plain trousers begin.
  */
+import { smoothstep } from '@/core/linalg'
+import { LEG_L, LEG_R, type Shell } from '@/fit/shell'
 import type { Back } from './back'
 import type { Look } from './look'
+import { cellAt, type Unrolled } from './unroll'
 
 /** Cells of the legs that the photo has to show for its own hem to count. */
 const SHOWN = 300
@@ -66,4 +69,113 @@ export function longLegs(trunk: Rolled, legs: Rolled[], trousers: number, tone: 
       back.label[i] = trousers
       back.tone.set(tone, i * 3)
     }
+}
+
+/** Rows over which the shape in the photo becomes the plain one, and those that tell how wide the leg is there. */
+const TURN = 45
+const RING = 24
+/** Radius of a hem in metres: at most, and against the thigh and the ankle. */
+const HEM = 0.082
+const TAPER = 0.62
+/** Least distance of a plain leg from the body, in metres. */
+const AIR = 0.009
+/** How much further than usual from its middle a leg may reach in the last rows that the photo shows: its edge drags the outline away. */
+const BULGE = 1.22
+
+interface Leg {
+  shell: Pick<Shell, 'triangles' | 'partOf'>
+  unrolled: Pick<Unrolled, 'corners'>
+  looks: Pick<Look, 'roll' | 'y'>[]
+  /** The smooth body and the cloth around it, at rest. */
+  body: Float32Array
+  outer: Float32Array
+}
+
+/** First row from which on more than half of every ring lies below the end of the picture, or -1. */
+export function endsAt({ roll: { columns: W, rows: H, triangle }, y }: Pick<Look, 'roll' | 'y'>, bottom: number): number {
+  let first = -1
+  for (let r = H - 1; r >= 0; r--) {
+    let [all, out] = [0, 0]
+    for (let i = r * W; i < (r + 1) * W; i++) {
+      if (triangle[i] < 0) continue
+      all++
+      if (y[i] >= bottom) out++
+    }
+    if (all && out <= all / 2) break
+    first = r
+  }
+  return first
+}
+
+/**
+ * What no photo shows of the trousers is the plainest leg there is: a straight tube from the width at the end of the
+ * picture to the hem. The outline that was measured there says nothing about it. `bottom` is the last row of the picture and
+ * `trousers` tells for a cell of a leg whether they are worn there.
+ */
+export function plainLegs({ shell: { triangles: T, partOf }, unrolled: { corners }, looks, body, outer }: Leg, bottom: number, trousers: (part: number, cell: number) => boolean): Float32Array {
+  const out = outer.slice()
+  for (const part of [LEG_L, LEG_R]) {
+    const { roll } = looks[part]
+    const first = roll.rows > 60 ? endsAt(looks[part], bottom) : -1
+    if (first < 0 || first > roll.rows - TURN) continue
+    const row = new Map<number, number>()
+    for (let t = 0; t < partOf.length; t++)
+      if (partOf[t] === part)
+        for (let k = 0; k < 3; k++) {
+          const o = (t * 3 + k) * 2
+          if (trousers(part, cellAt(roll, corners[o], corners[o + 1]))) row.set(T[t * 3 + k], corners[o + 1])
+        }
+    const ring = (from: number, to: number) => {
+      let [x, z, y, n, wide, thin] = [0, 0, 0, 0, 0, 0]
+      for (const [v, r] of row) {
+        if (r < from || r > to) continue
+        x += body[v * 3]
+        y += body[v * 3 + 1]
+        z += body[v * 3 + 2]
+        n++
+      }
+      if (n < 8) return null
+      ;[x, y, z] = [x / n, y / n, z / n]
+      for (const [v, r] of row) {
+        if (r < from || r > to) continue
+        wide += Math.hypot(outer[v * 3] - x, outer[v * 3 + 2] - z) / n
+        thin += Math.hypot(body[v * 3] - x, body[v * 3 + 2] - z) / n
+      }
+      return { x, y, z, wide, thin }
+    }
+    const last = [...row.values()].reduce((a, b) => Math.max(a, b), 0)
+    const top = Math.max(0, first - RING)
+    const [edge, above, ankle] = [ring(top, top + RING), ring(top - 2 * TURN, top - 2 * TURN + RING), ring(last - RING, last)]
+    const thigh = edge && { ...edge, wide: Math.min(edge.wide, above?.wide ?? edge.wide) }
+    if (!thigh || !ankle || thigh.y - ankle.y < 0.1) continue
+    const hem = Math.min(HEM, Math.max(TAPER * thigh.wide, ankle.thin + 0.018))
+    // a slim leg gets wider towards the hem only as far as the ankle needs it
+    const start = Math.max(thigh.wide, thigh.thin + AIR)
+    for (const [v, r] of row) {
+      const near = smoothstep(first - 3 * TURN, first - 2 * TURN, r)
+      const slant = above ? Math.min(1, Math.max(0, (thigh.y - body[v * 3 + 1]) / Math.min(-0.01, thigh.y - above.y))) : 0
+      const [ax, az] = above ? [thigh.x + (above.x - thigh.x) * slant, thigh.z + (above.z - thigh.z) * slant] : [thigh.x, thigh.z]
+      const far = Math.hypot(out[v * 3] - ax, out[v * 3 + 2] - az)
+      const most = BULGE * thigh.wide * (1 + 0.15 * slant)
+      if (near > 0 && far > most) {
+        const back = 1 + near * (most / far - 1)
+        out[v * 3] = ax + (out[v * 3] - ax) * back
+        out[v * 3 + 2] = az + (out[v * 3 + 2] - az) * back
+      }
+      const share = smoothstep(first - TURN, first + TURN / 2, r)
+      if (share <= 0) continue
+      const s = Math.min(1, Math.max(0, (thigh.y - body[v * 3 + 1]) / (thigh.y - ankle.y)))
+      const [x, z] = [thigh.x + (ankle.x - thigh.x) * s, thigh.z + (ankle.z - thigh.z) * s]
+      const [dx, dz] = [body[v * 3] - x, body[v * 3 + 2] - z]
+      const skin = Math.hypot(dx, dz)
+      if (skin < 1e-4) continue
+      const [plain, least] = [start + (hem - start) * s, skin + AIR]
+      // the larger of the two without a crease where they meet
+      const wide = (plain + least + Math.hypot(plain - least, 0.006)) / 2
+      out[v * 3] += share * (x + (dx / skin) * wide - out[v * 3])
+      out[v * 3 + 1] += share * (body[v * 3 + 1] - out[v * 3 + 1])
+      out[v * 3 + 2] += share * (z + (dz / skin) * wide - out[v * 3 + 2])
+    }
+  }
+  return out
 }

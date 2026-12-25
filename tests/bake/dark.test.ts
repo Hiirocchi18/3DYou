@@ -32,6 +32,15 @@ describe('dark cloth', () => {
     expect(look.own[at * 3 + 2] / look.own[at * 3]).toBeLessThan(1.5)
   })
 
+  it('stays dark green beside something truly black', () => {
+    const [skirt, lonely] = [0, 1].map(() => cloth([0.008, 0.013, 0.01], [1, 1, 1]))
+    soberDark(skirt, 0, [0.5, 0.3])
+    soberDark(lonely, 0)
+    const green = ({ own }: typeof skirt) => own[at * 3 + 1] / own[at * 3]
+    expect(green(skirt)).toBeCloseTo(13 / 8, 2)
+    expect(green(skirt)).toBeGreaterThan(green(lonely))
+  })
+
   it('leaves brighter cloth alone', () => {
     const look = cloth([0.1, 0.2, 0.3], [3, 1.5, 1])
     soberDark(look, 0)
