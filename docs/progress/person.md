@@ -191,3 +191,12 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   cheeks than usual pushes the lower half of both lenses to the same side of the photo, and laid on each other the round sunglasses of 601 became a V.
   The lean is now measured together with shift, roll and bend (0.20 instead of 0.11, lenses 57 × 47 mm), and an outline keeps a few sharper corners
   before it counts as smooth. A test wears glasses that lean twice as much as usual (true 0.24, found within 0.05).
+- Dec 25, 08:00 UTC — Cut-outs are mended (`src/photo/mend.ts`, called in `readPhoto` after the classes; tests in `tests/photo/mend.test.ts`). The network for the
+  outline loses black sleeves in front of dark walls and bare arms in front of a yellow tube. Where the pose network sees a limb that the cut-out lacks, and
+  between loose pieces and the rest, the photo decides anew: colour and texture compared with the person and with the background around there, the bones, the
+  class network, and neighbours of the same colour. What the class network surely takes for the background stays out (a passer-by behind 405, 503's shadow on
+  the wall). Of 34 people it changes four, all for the better: 601 and 402 (gloved hand, elbow, coat front), 058 (a whole arm), 606 (patterned shirt). The part of the
+  photo that is looked at also has room for hands that only the pose network sees (`withLimbs`). Tools: `mendtest.ts` (env FULL, DRAW, PIECES), `mendzoom.py`, `mendwhy.ts`.
+- Dec 25, 08:00 UTC — How light somebody's skin is: tried on 34 people once more, with the blue that skin takes away, with single steps of brightness and with the face
+  alone (`skinfeat.ts`, `facefeat.ts`, `skinloo.py`, `faceloo.py`: each person left out once). Nothing beats the rule there is (7 in L), and 606's brown skin still comes out too light in
+  the studio. One photo cannot tell, so people will be asked: a row of skin tones beside the marks, with the photo's guess chosen. Next.

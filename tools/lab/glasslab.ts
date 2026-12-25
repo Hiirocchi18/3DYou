@@ -18,7 +18,7 @@ for (const key of keys) {
   let t = performance.now(); const lap = (n: string) => { console.log(key, n, ((performance.now() - t) / 1000).toFixed(1), 's'); t = performance.now() }
   const reading = await loadReading(key), photo = raw(key); reading.detail = { x: 0, y: 0, scale: 1, image: photo }
   const b = new ScanBuilder({ model, suit: { pieces: suit.arrays.suitPiece as any, layout: { uv: suit.arrays.suitUv as any, corners: suit.arrays.suitCorners as any } }, skins: [], loadSkin: async () => photo }, reading, { height: null, frame: null }) as any
-  const [fit, body] = [`${S}/lab/fit_${key}.bin`, `${S}/lab/body_${key}.bin`]
+  const [fit, body] = [`${S}/lab/${process.env.FIT ?? ""}fit_${key}.bin`, `${S}/lab/${process.env.FIT ?? ""}body_${key}.bin`]
   if (existsSync(body)) Object.assign(b, deserialize(readFileSync(body)))
   else {
     if (existsSync(fit)) b.fit = () => deserialize(readFileSync(fit))
@@ -31,6 +31,7 @@ for (const key of keys) {
   const shot = new Shot(reading.detail, b.body.camera, reading, b.body.points, b.triangles); lap('shot')
   let traced: any = null, given: any = null
   const own = b.glasses.bind(b)
+;(globalThis as any).__tilts = !!process.env.TILTS
   ;(globalThis as any).__glasses = (input: any, glasses: any) => { traced = glasses; given = input }
   const garment = own(shot); lap('glasses')
   if (!traced) { console.log(key, 'no glasses'); continue }

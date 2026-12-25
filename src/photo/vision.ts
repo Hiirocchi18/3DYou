@@ -10,6 +10,7 @@ import { guidedFilter, resizePlane, type Plane, type Rgba } from '@/core/image'
 import { assetUrl } from '@/core/load'
 import { DOUBT, eachOnce, giveHands, ownHands, reachFor, withArmsOf, type FoundHand, type Hands } from './arms'
 import { withRoom } from './hat'
+import { mendCutout, withLimbs } from './mend'
 import { loadModel } from './models'
 import { pixelsPerMetre } from './scale'
 import type { ClassMap, Crop, Detail, FaceResult, NormalMap, PersonBox, Portrait, PosePoint, Reading } from './types'
@@ -485,8 +486,7 @@ export async function readPhoto(photo: Source, { person, focal = null, onStep = 
     if (rows[i] > 2) [y0, y1] = [Math.min(y0, i), Math.max(y1, i)]
   }
   if (x1 <= x0 || y1 <= y0) throw new PhotoError('nobody', 'We could not separate the person from the background.')
-  const [left, top] = placeIn(rough, x0 / 512, y0 / 512)
-  const [right, bottom] = placeIn(rough, (x1 + 1) / 512, (y1 + 1) / 512)
+  const [left, top, right, bottom] = withLimbs([...placeIn(rough, x0 / 512, y0 / 512), ...placeIn(rough, (x1 + 1) / 512, (y1 + 1) / 512)], pose, photo, ppm)
   const bodyCrop: Crop = { cx: (left + right) / 2, cy: (top + bottom) / 2, half: Math.max(bottom - top, right - left) * 0.54 }
   const bodyImage = cut(photo, bodyCrop, BODY_SIZE).image
   const bodyMatte = await outlineIn(photo, bodyCrop, BODY_SIZE, 768)
@@ -525,6 +525,12 @@ export async function readPhoto(photo: Source, { person, focal = null, onStep = 
   const headClasses = readClasses(segmenter, photo, headCrop, headImage, tiles(headCrop, HEAD_SIZE, [[0, -0.1, 0.7]]))
   segmenter.close()
   check()
+  const [bodyParts, headParts] = [
+    { crop: bodyCrop, size: BODY_SIZE, image: bodyImage, matte: bodyMatte, classes: bodyClasses },
+    { crop: headCrop, size: HEAD_SIZE, image: headImage, matte: headMatte, classes: headClasses },
+  ]
+  const mended = mendCutout(bodyParts, headParts, pose, photo, ppm)
+  check()
 
   // 5. the shape of every fold: the large network, on the whole body, two halves and the head
   let runs = 0
@@ -544,8 +550,8 @@ export async function readPhoto(photo: Source, { person, focal = null, onStep = 
     hands,
     focal,
     detail: closeUp(photo, left, top, right, bottom),
-    body: { crop: bodyCrop, size: BODY_SIZE, image: bodyImage, matte: bodyMatte, classes: bodyClasses, normals: bodyNormals },
-    head: { crop: headCrop, size: HEAD_SIZE, image: headImage, matte: headMatte, classes: headClasses, normals: headNormals },
+    body: { ...bodyParts, ...mended?.body, normals: bodyNormals },
+    head: { ...headParts, ...mended?.head, normals: headNormals },
   }
 }
 
