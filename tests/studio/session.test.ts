@@ -85,6 +85,20 @@ const change = (key: string, recipe: Parameters<ReturnType<typeof store.getState
 }
 
 describe('a session', () => {
+  it('takes no picture before the clothes are on', async () => {
+    const session = await open()
+    f.stage.still.mockImplementation(async () => (f.log.push('picture'), new Blob()))
+    store.getState().edit('outfit', () => ({ outfit: [wear('hoodie')] }))
+    const picture = session.still({ width: 10, height: 10 })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(f.log).not.toContain('picture')
+    f.fittings.at(-1)!.finish()
+    await tick()
+    await picture
+    expect(f.log.indexOf('garments')).toBeGreaterThan(-1)
+    expect(f.log.indexOf('picture')).toBeGreaterThan(f.log.indexOf('garments'))
+  })
+
   it('takes pictures with open eyes', async () => {
     const session = await open()
     f.performer.update = () => ({ pose: newPose(), face: { eyeBlinkLeft: 1, eyeBlinkRight: 1, jawOpen: 0.3 }, gaze: { yaw: 0, pitch: 0 }, planted: { l: true, r: true } })

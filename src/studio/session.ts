@@ -31,6 +31,8 @@ import type { Part, StudioState } from './state'
 const REST = 260
 /** Nothing is worth keeping the curtain closed longer than this, in milliseconds. */
 const PATIENCE = 25_000
+/** But nobody should be seen before the clothes and the hair are on, and a slow device takes its time. Workers that break are noticed at once. */
+const DRESSING = 100_000
 
 const NOWHERE: Vec3 = [0, 0, 0]
 
@@ -45,10 +47,10 @@ export interface SessionOptions {
 }
 
 /** Waits for something that is good to have. A worker that never answers must not keep the curtain closed. */
-async function inTime(work: Promise<unknown>): Promise<void> {
+async function inTime(work: Promise<unknown>, patience = PATIENCE): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    await Promise.race([work, new Promise((resolve) => (timer = setTimeout(resolve, PATIENCE)))])
+    await Promise.race([work, new Promise((resolve) => (timer = setTimeout(resolve, patience)))])
   } finally {
     clearTimeout(timer)
   }
@@ -155,7 +157,7 @@ export class StudioSession {
   private async settled(): Promise<void> {
     const parts = this.first ?? []
     this.first = null
-    await inTime(Promise.allSettled(parts))
+    await inTime(Promise.allSettled(parts), DRESSING)
     this.options.signal?.throwIfAborted()
     if (this.disposed) return
     this.performer.finish()
@@ -565,10 +567,22 @@ export class StudioSession {
     camera.setViewOffset(width, height, fit.x, fit.y, width, height)
   }
 
+  /** Resolves when nothing is being loaded, sewn or grown any more, so that no picture shows an avatar without its clothes. */
+  private async complete(): Promise<void> {
+    const { status } = this.options
+    const busy = () => !this.disposed && Object.values(status.getState().parts).some((part) => part.state === 'busy')
+    if (!busy()) return
+    let stop: () => void = () => undefined
+    await inTime(new Promise<void>((resolve) => (stop = status.subscribe(() => busy() || resolve()))))
+    stop()
+  }
+
   /** A picture of the stage in any size. */
   still(options: Parameters<Stage['still']>[0]): Promise<Blob> {
     // one after the other, because the stage makes one at a time
     const made = this.pictures.then(async () => {
+      this.frame(0)
+      await this.complete()
       this.awake = true
       try {
         this.frame(0)
