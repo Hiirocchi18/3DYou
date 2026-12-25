@@ -225,9 +225,10 @@ export class StrandMesh {
         // colour: the twin of tint.ts
         const raw = textureLoad(maps.colors, ivec2(spot.x.mul(2).add(int(half.mul(2))), row)).toVar()
         const measured = raw.xyz.mul(raw.xyz).toVar()
-        // the photo has its own light in its colours; other light finds the hair as it is by itself
+        // the photo has its own light in its colours; other light finds the hair as it is by itself, without the coloured patches
+        // that come from dividing by a light which was measured without one of its colours on some side
         const plain = measured.mul(exp2(behind.w.mul(255).sub(128).div(32))).mul(u.cast).toVar()
-        const base = mix(mix(plain, u.hue.mul(dot(plain, vec3(0.2126, 0.7152, 0.0722))), 0.6), measured, light.photo).toVar()
+        const base = mix(mix(plain, u.hue.mul(dot(plain, vec3(0.2126, 0.7152, 0.0722))), 0.8), measured, light.photo).toVar()
         const lum = dot(base, vec3(0.2126, 0.7152, 0.0722))
         const vary = pow(max(lum.div(u.mean), 0.02), 0.75).clamp(0.25, 3)
         const end = smoothstep(0.35, 0.95, raw.w.add(info.z.sub(0.5).mul(0.25))).mul(u.tipped)

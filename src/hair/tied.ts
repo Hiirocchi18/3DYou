@@ -40,9 +40,9 @@ export const UNDER = 0.13
 
 /** The knot: a rope of hair wound up like a snail, 3 cm in radius. */
 const HAIRS = 4200
-const TURNS = 2.1
-const RING = 0.0205
-const ROPE = 0.0115
+const TURNS = 2
+const RING = 0.0235
+const ROPE = 0.0092
 /** Share of the rope that one hair follows, and how often it winds around it on that way. */
 const PIECE = 0.42
 const TWIST = 0.55
@@ -75,6 +75,7 @@ export function addKnot({ head, field }: Scene, roots: Roots, growth: Growth, ra
   }
   const locks = Int32Array.from({ length: HAIRS }, () => Math.floor(rand() * 90))
   const own = new Int32Array(HAIRS)
+  const shade = new Float32Array(HAIRS)
   for (let k = 0; k < HAIRS; k++) {
     // hairs of one lock lie side by side around the rope, a few leave it
     const lock = locks[k]
@@ -82,27 +83,33 @@ export function addKnot({ head, field }: Scene, roots: Roots, growth: Growth, ra
     const phase = lock * 2.4 + (rand() - 0.5) * 0.7
     const deep = 1 - 0.35 * rand() ** 2 + (rand() < 0.04 ? 0.12 * rand() : 0)
     const reach = PIECE * (0.75 + 0.5 * rand())
+    // nobody winds it evenly
+    const [aside, up] = [(((lock * 0.755) % 1) - 0.5) * 0.004, (((lock * 0.57) % 1) - 0.5) * 0.003]
+    let between = 0
     for (let j = 0; j < POINTS; j++) {
       const s = clamp(from + (reach * j) / (POINTS - 1), 0, 1)
       const turn = 2 * Math.PI * TURNS * s
       const ring = RING * (1 - s) ** 0.75
       const rope = ROPE * (1 - 0.3 * s) * deep
       const around = phase + 2 * Math.PI * TWIST * ((reach * j) / (POINTS - 1) / PIECE)
-      const out = ring + rope * Math.cos(around)
+      const out = ring + aside * (1 - s) + rope * Math.cos(around)
+      between += Math.abs(Math.cos(around)) / POINTS
       // the inner turns of the snail lie higher, and the whole is a little wider than high
-      const high = ROPE * 0.8 + 0.009 * smoothstep(0, 1, s) + rope * Math.sin(around)
+      const high = ROPE * 0.8 + 0.009 * smoothstep(0, 1, s) + up + rope * Math.sin(around)
       const [x, y] = [out * Math.cos(turn) * 1.08, out * Math.sin(turn) * 0.94]
       const p = (count + k) * row + j * 3
       for (let c = 0; c < 3; c++) positions[p + c] = middle[c] + u[c] * x + w[c] * y + n[c] * Math.max(0.0008, high)
       field.push(positions, p, 0.0008)
     }
+    // hair between two turns lies in their shade, which shows how the rope runs
+    shade[k] = smoothstep(0.35, 0.95, between)
     own[k] = nearest(positions, (count + k) * row, roots.positions)
   }
   growth.positions = positions
   growth.radii = more(growth.radii, () => usual * (0.85 + 0.3 * rand()))
   growth.root = more(growth.root, (k) => own[k])
   growth.lock = more(growth.lock, (k) => 200000 + locks[k])
-  growth.edge = more(growth.edge, () => rand() * 0.7)
+  growth.edge = more(growth.edge, (k) => shade[k])
 }
 
 /** The root that lies nearest to a point. */

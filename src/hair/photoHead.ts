@@ -138,7 +138,9 @@ export class PhotoHead {
         // at the hairline of the forehead every hair starts from the skin
         const s = Math.hypot(d[0], d[1], d[2]) || 1
         const brow = smoothstep(0.35, 0.7, d[2] / s) * (1 - smoothstep(0.55, 0.9, d[1] / s))
-        this.lift.data[y * AROUND + x] = (deep + (side - deep) * flat * flat) * (1 - 0.5 * brow)
+        // behind the outline the hair keeps its height for a while, or a crest would stand on the crown
+        const reach = c[2] > 0 ? flat * flat : smoothstep(0.05, 0.85, flat)
+        this.lift.data[y * AROUND + x] = (deep + (side - deep) * reach) * (1 - 0.5 * brow)
       }
   }
 
