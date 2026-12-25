@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { withoutGround } from '@/bake/ground'
+import { hiddenLeg, withoutGround } from '@/bake/ground'
 import { LEG_L, LEG_R } from '@/fit/shell'
 
 const [W, H] = [60, 120]
@@ -31,5 +31,24 @@ describe('the ground beside a leg', () => {
   it('is not seen in side stripes or in a patch on the cloth', () => {
     expect(run((c) => (c >= 46 ? YELLOW : BLUE)).gone).toBe(0)
     expect(run((c, r) => (Math.hypot(c - 30, r - 60) < 6 ? YELLOW : BLUE), plain).gone).toBe(0)
+  })
+})
+
+describe('scraps of a leg behind the other one', () => {
+  const pair = (shade: number[]) => {
+    const legs = [leg(LEG_L, (c) => (c < 20 ? shade : BLUE)), leg(LEG_R, plain)]
+    legs[0].known.forEach((_, i) => (legs[0].known[i] = i % W >= 15 && i % W < 25 && i / W > 40 && i / W < 80 ? 1 : 0))
+    return legs
+  }
+
+  it('make no pattern', () => {
+    const legs = pair([4, 0, -5])
+    expect(hiddenLeg(legs as never, 0)).toBe(true)
+    expect(legs[0].known.includes(1)).toBe(false)
+    expect(legs[1].known.includes(1)).toBe(true)
+  })
+
+  it('stay where they show the same cloth', () => {
+    expect(hiddenLeg(pair([33, 1, -28]) as never, 0)).toBe(false)
   })
 })

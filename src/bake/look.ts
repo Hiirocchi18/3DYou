@@ -18,7 +18,7 @@ import { shade } from './light'
 import { keepMarks } from './marks'
 import { oneDye } from './oneDye'
 import { evenRim } from './rim'
-import { withoutGround } from './ground'
+import { hiddenLeg, withoutGround } from './ground'
 import { openHoles } from './ripped'
 import { drawStripes } from './stripe'
 import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
@@ -135,6 +135,7 @@ export function readLook(input: LookInput): Look[] {
     if (slot !== 'bottom' || input.unrolled.skirt) return
     looks.forEach((look) => isLeg(look.roll.part) && withoutThings(look, g))
     withoutGround(looks, g)
+    hiddenLeg(looks, g)
     oneDye(looks, g)
   })
   looks.forEach(withoutIslands)

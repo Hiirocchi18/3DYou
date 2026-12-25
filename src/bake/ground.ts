@@ -54,3 +54,27 @@ export function withoutGround(looks: Part[], garment: number): number {
   })
   return gone
 }
+
+/** Share of what is seen of the other leg below which only scraps of a leg are seen, the difference (Lab) that makes a cell another colour, and the share of such cells. */
+const SCRAPS = 0.25
+const STRANGE = 20
+const MANY = 0.25
+
+/**
+ * Of a leg behind the other one the photo shows a few scraps, half of them in deep shadow. Laid out all around the leg they
+ * become a pattern that the trousers do not have, so the leg is made from the cloth of the other one. Returns whether it is.
+ */
+export function hiddenLeg(looks: Part[], garment: number): boolean {
+  const legs = looks.filter(({ roll }) => isLeg(roll.part))
+  if (legs.length !== 2) return false
+  const cloth = legs.map(({ known, label }) => Array.from(known.keys()).filter((i) => known[i] && label[i] === garment))
+  const few = cloth[0].length < cloth[1].length ? 0 : 1
+  const [scraps, whole] = [cloth[few], cloth[1 - few]]
+  if (!scraps.length || whole.length < 2000 || scraps.length > SCRAPS * whole.length) return false
+  const usual = [0, 1, 2].map((k) => whole.map((i) => legs[1 - few].lab[i * 3 + k]).sort((p, q) => p - q)[whole.length >> 1])
+  const { known, firm, hint, lab } = legs[few]
+  if (scraps.filter((i) => Math.hypot(...usual.map((v, k) => lab[i * 3 + k] - v)) > STRANGE).length < MANY * scraps.length) return false
+  for (const i of scraps) known[i] = firm[i] = 0
+  if (hint) for (let i = 0; i < hint.length; i++) if (hint[i] === garment + 1) hint[i] = 0
+  return true
+}
