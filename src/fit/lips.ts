@@ -3,7 +3,8 @@
  * the avatar shows its teeth where the person has closed lips. The pixels know better: at the end of a lip its colour
  * changes, so an edge that the landmarks claim has to be seen. If there is none, but one nearer to the other lip, the
  * landmarks are moved there. Around closed lips the landmarks always leave a little gap. Those lips meet in the dark line
- * between them. In a smile the landmarks run over the upper teeth, although lips and teeth can be told apart.
+ * between them. In a smile the landmarks run over the upper teeth, although lips and teeth can be told apart. And lips that
+ * are slightly parted leave less of a gap than the landmarks say.
  */
 import type { Expression } from '@/body/BodyModel'
 import type { FaceUnit } from '@/body/sliders'
@@ -26,6 +27,9 @@ const COLUMNS = 41
 /** Teeth are so much less red than the lip before them, and at most this much darker, as logs. */
 const PALER = 0.25
 const DARKER = 0.25
+/** A gap between lips is at most so bright against them, and teeth are so much less red than lips and gap, as a log. */
+const GLOOM = 0.5
+const PALE = 0.2
 /** Lips that end closer to their landmarks than this, in pixels, are left where they are. */
 const NEAR = 0.4
 /** How different colours are that count as one step: brightness, redness and warmth, each as logs. */
@@ -223,7 +227,53 @@ export function settleLips(face: FaceResult, { image, x: left, y: top, scale }: 
     const share = 1 - top - bottom
     return share < 0.3 ? null : { ups: columns.map((c) => Math.max(c.up * 0.3, c.up + top * (c.low - c.up))), lows: columns.map((c) => c.low - bottom * (c.low - c.up)), found: claimed * share }
   }
-  const lips = settled() ?? smile()
+  /**
+   * Both edges of an opening in which it is only dark. The upper lip hangs lower than the landmarks have it, and towards the
+   * corners there is less between the lips. A lip ends where it is half as dark as the gap. It never ends further out than
+   * its landmarks: the rims of lips that turn inwards are in the shade, too.
+   */
+  const shade = (): { ups: number[]; lows: number[]; found: number } | null => {
+    if (claimed < Math.max(THIN, width * 0.03)) return null
+    const light = (row: Feature[], at: number) => {
+      const x = clamp(at, 0, row.length - 1.001)
+      const i = Math.floor(x)
+      return lerp(Math.exp(row[i][0]), Math.exp(row[i + 1][0]), x - i)
+    }
+    const red = (row: Feature[], at: number) => row[clamp(Math.round(at), 0, row.length - 1)][1]
+    const range = (from: number, to: number) => Array.from({ length: Math.max(1, Math.round((to - from) * 2) + 1) }, (_, i) => from + i / 2)
+    const seen = columns.map(({ up, low, row }) => {
+      const gap = low - up
+      if (gap < 3) return null
+      const darkest = range(up, low).reduce((best, at) => (light(row, at) < light(row, best) ? at : best))
+      const dark = light(row, darkest)
+      const ends = [-1, 1].map((way) => {
+        const start = way < 0 ? up : low
+        const body = range(start + (way < 0 ? -0.35 * gap : 0), start + (way < 0 ? 0 : 0.5 * gap))
+        // the lower lip is in the light, and its rim goes over into the dark
+        const level = way < 0 ? middle(body.map((at) => light(row, at))) : Math.max(...body.map((at) => light(row, at)))
+        if (dark > GLOOM * level) return null
+        const redness = Math.min(middle(body.map((at) => red(row, at))), red(row, darkest))
+        const between = way < 0 ? range(up, darkest) : range(darkest, low)
+        // teeth end the lip, too, but they are for others to find
+        if (between.some((at) => light(row, at) > level / 2 && red(row, at) < redness - PALE)) return null
+        const inside = between.filter((at) => light(row, at) <= (level + dark) / 2)
+        return inside.length ? (way < 0 ? inside[0] : inside[inside.length - 1]) : null
+      })
+      return ends[0] === null || ends[1] === null ? null : [Math.max(up, ends[0]), Math.min(low, ends[1])]
+    })
+    if (seen.filter(Boolean).length < 0.7 * COLUMNS) return null
+    // columns that do not tell follow those beside them
+    const share = (side: number) => {
+      const known = columns.map(({ up, low }, k) => (seen[k] ? (seen[k][side] - up) / (low - up) : null))
+      return calm(known.map((v, k) => v ?? known.reduce<[number, number]>((best, u, j) => (u !== null && Math.abs(j - k) < best[0] ? [Math.abs(j - k), u] : best), [Infinity, side])[1]))
+    }
+    const [tops, bottoms] = [share(0), share(1)]
+    const ups = columns.map(({ up, low }, k) => up + tops[k] * (low - up))
+    const lows = columns.map(({ up, low }, k) => up + Math.max(tops[k] + 0.05, bottoms[k]) * (low - up))
+    const found = middle(lows.map((v, k) => v - ups[k])) * step
+    return claimed - found < NEAR ? null : { ups, lows, found }
+  }
+  const lips = settled() ?? smile() ?? shade()
   if (!lips) return face
   const { ups, lows, found } = lips
 

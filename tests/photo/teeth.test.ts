@@ -120,6 +120,24 @@ describe('the lips of a smile', () => {
   })
 })
 
+describe('lips that are slightly parted', () => {
+  it('end where it gets dark, when the landmarks claim more', () => {
+    const { face, detail } = mouth({ gap: 6, claimed: 8 })
+    const settled = settleLips(face, detail)
+    expect(Math.abs(settled.points[13 * 3 + 1] - (MIDDLE - 3))).toBeLessThan(0.6)
+    expect(Math.abs(settled.points[14 * 3 + 1] - (MIDDLE + 3))).toBeLessThan(0.6)
+    for (const id of [0, 17]) expect(settled.points[id * 3 + 1]).toBeCloseTo(face.points[id * 3 + 1], 5)
+    // the jaw is less open then
+    expect(settled.expression.jawOpen).toBeLessThan(0.09)
+    expect(settled.expression.jawOpen).toBeGreaterThan(0.06)
+  })
+
+  it('never end further out than the landmarks say', () => {
+    const { face, detail } = mouth({ gap: 10, claimed: 8 })
+    expect(settleLips(face, detail)).toBe(face)
+  })
+})
+
 describe('closed lips', () => {
   it('meet in the dark line between them', () => {
     const { face, detail } = mouth({ gap: 0, claimed: 1.2 })

@@ -184,3 +184,6 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   cut-out of the person decides (`armBeside`): something of the person beside the trunk where the network has a forearm. And a hand that is wholly in a pocket used to hang out of the coat, bare: when the outline of the
   body is that arm's sleeve (`armAtRim`) and nothing but cloth is where the network has the hand (`handInPocket`), the arm stays bent and `tuckHand` puts the hand below the cloth.
   Tools: `S/lab/armcache.ts` and `armrules.ts` list the decisions for everybody in seconds; `matteview.ts` draws what the app sees of a body.
+- Dec 25, 07:26 UTC — Slightly parted lips (`shade` in `src/fit/lips.ts`, tests in `tests/photo/teeth.test.ts`): where it is only dark between the lips, a lip ends where it is half as dark as the gap, and never further
+  out than its landmarks. 605's opening 6.1 % → 4.6 % of the face's height, everybody else as before. Tools: `S/lab/lipdraw.ts out.png keys…` (marks before and after on the enlarged mouth), `lipprof.ts` (brightness and redness
+  across a mouth), `mouthzoom.py <gallery> <key>` (photo | photo light | studio).
