@@ -64,7 +64,7 @@ export function evenHeight(positions: Float32Array, head: Pick<PhotoHead, 'place
     toward(at, top, 0)
     heights[nearest(top, 0)].push(high)
   }
-  const ratios = heights.map((list, k) => (list.length < ENOUGH ? 0 : Math.log(clamp(head.liftAt(spots[k]) / Math.max(0.001, percentile(list, TALL)), ...RANGE))))
+  const ratios = heights.map((list, k) => (list.length < ENOUGH ? 0 : Math.log(clamp(head.liftAt(spots[k]) / Math.max(0.001, percentile(list, hanging ? 0.97 : TALL)), ...RANGE))))
   const factor = (o: number, ways: ArrayLike<number>): number => {
     let [sum, all] = [0, 1e-6]
     for (let k = 0; k < SPOTS; k++) {

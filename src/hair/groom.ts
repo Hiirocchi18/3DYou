@@ -273,7 +273,7 @@ const RICH = 1.3
 const EVEN = 0.75
 const EVEN_DYED = 0.4
 /** Metres over which light changes across the hair. */
-const WIDTH = 0.03
+const WIDTH = 0.02
 
 /** Factor from the colour in the photo to the hair's own colour, as the fourth byte of `behind` holds it. */
 export const ownFactor = (byte: number): number => 2 ** ((byte - 128) / 32)

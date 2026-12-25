@@ -40,7 +40,10 @@ export function trim(scene: Scene, line: Float32Array, count: number, long: bool
     if (l < 1.5 && q[1] / l > -0.75 && q[2] / l > 0.12 && aboveHairline(q[0] / l, q[1] / l, q[2] / l) < -0.1) {
       field.away(x, y, z, n)
       // long hair of the hidden temple is led back to the ear later, cut here it would stay as a tuft
-      if (-(n[0] * x + n[1] * y + n[2] * z) / Math.hypot(x, y, z) < 0.4 && !(long && (besideFace(scene, x, y, z, px) || (q[1] < 0.45 && isHidden(scene, x, y, z, px))))) return i > 3 ? i : 0
+      if (-(n[0] * x + n[1] * y + n[2] * z) / Math.hypot(x, y, z) < 0.4) {
+        const hidden = long && isHidden(scene, x, y, z, px)
+        if (!(long && besideFace(scene, x, y, z, px)) && !(hidden && q[1] < 0.45)) return i > 3 && !(hidden && along < TUFT) ? i : 0
+      }
     }
     for (const view of scene.views) {
       const d = view.project(x, y, z, px)
@@ -71,6 +74,9 @@ function besideFace({ views, input }: Scene, x: number, y: number, z: number, px
   const hair = (by: number) => !view.covers(px[0] + by * inwards, px[1]) || samplePlane(view.mask, px[0] + by * inwards, px[1]) > 0.4
   return hair(7) || (hair(-5) && hair(-10))
 }
+
+/** Metres below which what is left of a long strand is a tuft. */
+const TUFT = 0.05
 
 /** Whether the head itself hides a point from the camera. */
 function isHidden({ views: [view] }: Scene, x: number, y: number, z: number, px: number[]): boolean {

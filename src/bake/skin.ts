@@ -268,7 +268,10 @@ export function bakeSkin({ model, surface, photo, light, closeUp, base: painted,
       cover[pixel] = Math.round(cover[pixel] * known + 255 * Math.min(fades, coverOf(grows(far), covers(far))) * (1 - known))
     })
   else if (coat) rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => void (cover[pixel] = Math.round(255 * coverOf(coated(pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2], b0, b1, b2), 0))))
-  for (let i = 0; i < cover.length; i++) color.data[i * 4 + 3] = at || coat ? cover[i] : 255
+  // the scalp below clipped hair is painted in its colour. Where alpha is under a half the material draws stubble of its own over it,
+  // which would end in a step where the photo begins
+  const least = inside ? 128 : 0
+  for (let i = 0; i < cover.length; i++) color.data[i * 4 + 3] = at || coat ? Math.max(least, cover[i]) : 255
   for (const map of [color, relief, extra]) grow(map, covered, Math.round(size / 256))
   return { color, normal: relief, extra }
 }
