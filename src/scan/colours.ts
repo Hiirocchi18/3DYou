@@ -11,7 +11,7 @@ import { OPENINGS } from '@/fit/skin'
 import type { Covers } from '@/photo/covers'
 import type { MouthLook } from '@/photo/teeth'
 import type { Detail, FaceResult } from '@/photo/types'
-import { lightEyes, unmixEye, WHITE, type EyeParts, type Settled } from './unmix'
+import { irisHue, lightEyes, unmixEye, WHITE, type EyeParts, type Settled } from './unmix'
 
 /** Eyes that are too small in the photo get a middle brown, or a dark one if the brows are black or the skin is dark. */
 const IRIS: Vec3 = [0.095, 0.042, 0.018]
@@ -28,6 +28,8 @@ const TINTED = { brown: 0.25, light: 0.8 }
 /** Radius of an iris in pixels below which its colour is a guess, and from which it is certain. */
 const BLURRED = 1.6
 const SHARP = 3.6
+/** From the first of these radii on a photo shows places of an iris that tell its hue, and from the second on nothing else is asked. */
+const LARGE = [6.5, 11]
 /** How teeth look in the photo that are not seen, against usual ones in the same light. */
 const TEETH: Vec3 = [0.95, 0.92, 0.88]
 /** White teeth right behind the lips are at most this much brighter than usual ones further back. */
@@ -91,12 +93,13 @@ function between(colours: Vec3[], from: number, to: number): Vec3 | null {
 /**
  * Keeps an iris within the narrow range of hues that irises have, from brown (`cool` 0) over green to blue (1). The hue of a
  * light one is that of a grey-blue eye unless its `radius` in pixels is large enough to know better. `black` tells of the brows.
+ * `known` is the hue that a large iris shows, and how surely.
  */
-function natural([red, green, blue]: Vec3, cool: number, radius: number, black: number): Vec3 {
+function natural([red, green, blue]: Vec3, cool: number, radius: number, black: number, known: { red: number; blue: number; sure: number }): Vec3 {
   const g = Math.max(1e-4, green)
   const trust = lerp(0.35, 1, smoothstep(3, 10, radius))
-  const warmth = lerp(clamp(red / g, 1.8, 2.6), lerp(0.84, clamp(red / g, 0.58, 1.1), trust), cool)
-  const depth = lerp(clamp(blue / g, 0.3, 0.58), lerp(1.08, clamp(blue / g, 0.55, 1.4), trust), cool)
+  const warmth = lerp(lerp(clamp(red / g, 1.8, 2.6), lerp(0.84, clamp(red / g, 0.58, 1.1), trust), cool), known.red, known.sure)
+  const depth = lerp(lerp(clamp(blue / g, 0.3, 0.58), lerp(1.08, clamp(blue / g, 0.55, 1.4), trust), cool), known.blue, known.sure)
   const seen = luminance(red, green, blue)
   const usual = Math.max(1e-4, seen) * (lerp(BROWN.usual, BROWN.black, black) / Math.max(1e-4, seen)) ** (USUAL * (1 - smoothstep(3, 10, radius)) * (1 - cool))
   const level = clamp(usual, lerp(0.01, 0.06, cool), lerp(0.08, 0.13, cool))
@@ -205,7 +208,11 @@ export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light:
   // both eyes tell together whether they are dark, and only then what shines on them; dark eyes that mirror the sky look
   // grey, and with dark skin they hardly ever are
   const dusky = smoothstep(DARK_SKIN[0], DARK_SKIN[1], luminance(...tone))
-  const cool = total ? lightEyes(mean(seen.map((e) => e.iris), IRIS), both) * (1 - 0.95 * dusky) : 0
+  // a white wall that a hazel eye mirrors makes all of it look grey, but not its calm places
+  const hues = seen.flatMap((e) => (e.calm ? [{ ...irisHue(e.calm, e.white), weight: e.weight }] : []))
+  const told = (of: (hue: (typeof hues)[number]) => number) => hues.reduce((sum, hue) => sum + hue.weight * of(hue), 0) / hues.reduce((sum, hue) => sum + hue.weight, 1e-6)
+  const large = { red: told((hue) => hue.red), blue: told((hue) => hue.blue), sure: hues.length ? smoothstep(LARGE[0], LARGE[1], radius) : 0 }
+  const cool = total ? lerp(lightEyes(mean(seen.map((e) => e.iris), IRIS), both), told((hue) => hue.cool), large.sure) * (1 - 0.95 * dusky) : 0
   const settled = looked.map((e) => e?.settle(1 - cool) ?? null)
   const glints = [1, 0].map((k) => (settled[k] && places[k].radius > 1.3 * BLURRED ? settled[k].glint : undefined)) as FaceColours['glints']
   const brows: Vec3[] = []
@@ -214,7 +221,7 @@ export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light:
   const black = Math.max(brow ? smoothstep(BLACK_BROWS[0], BLACK_BROWS[1], luminance(...brow)) : 0.5, dusky)
   const onIris = lightOn(both, lerp(TINTED.brown, TINTED.light, cool))
   const shown = mean(settled.flatMap((e) => (e ? [e.iris] : [])), times(IRIS, 1)).map((v, c) => (v * lerp(DARKER, 1, cool)) / (lamp[c] * onIris[c])) as Vec3
-  const iris = blend(blend(IRIS, DARK_IRIS, black), natural(shown, cool, radius, black), known)
+  const iris = blend(blend(IRIS, DARK_IRIS, black), natural(shown, cool, radius, black, large), known)
   const rim = iris.map((v) => Math.max(0.002, v * 0.45)) as Vec3
   // both pupils are always equally wide
   const pupil = total ? seen.reduce((sum, e) => sum + e.weight * e.aperture, 0) / total : PUPIL

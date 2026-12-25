@@ -5,7 +5,7 @@
  */
 import { IRIS_SIZE, lidShade, PUPIL, SHADED } from '@/body/eyes'
 import { luminance } from '@/core/image'
-import { smoothstep, solveSPD } from '@/core/linalg'
+import { lerp, smoothstep, solveSPD } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 
 type Point = [number, number]
@@ -22,6 +22,8 @@ export interface EyeParts {
   /** White and iris as they would be without the shade of the lids. The iris still has on it what it mirrors. */
   white: Vec3
   iris: Vec3
+  /** The iris where neither lashes hang over it nor lamps and walls shine on it, if the photo is large enough to show such places. */
+  calm: Vec3 | null
   /** The edge of the upper lid with its lashes, and the skin above and below the eye. */
   lashes: Vec3
   above: Vec3
@@ -73,6 +75,10 @@ const OUTER = 0.85
 const LOWEST = 0.35
 /** Share of the light that the deepest shade below a lid keeps away. */
 const TAKEN = 1 - luminance(...SHADED)
+/** Pixels with hardly anything but iris in them, at least so many. Sorted by brightness, those between these shares are the calm ones. */
+const PURE = 0.88
+const FEWEST = 12
+const CALM = [0.15, 0.55]
 /** Radius of an iris in pixels that is enough to see its colour. Larger ones are looked at in coarser steps. */
 const PLENTY = 14
 
@@ -313,6 +319,13 @@ export function unmixEye(colour: (x: number, y: number) => Vec3, place: EyePlace
   const of = (p: number) => joined([parts[p * 3], parts[p * 3 + 1], parts[p * 3 + 2]])
   const [white, plain, , lashes, above, below] = [0, 1, 2, 3, 4, 5].map(of)
 
+  const pure = pixels.flatMap((_, i) => {
+    const [much, hued] = shares.map((share) => share[i * PARTS + 1] / [0, 1, 2, 3, 4, 5].reduce((sum, p) => sum + share[i * PARTS + p], 1e-6))
+    return near[i] && much > PURE && hued > PURE - 0.08 ? [joined([values[i * 3], values[i * 3 + 1], values[i * 3 + 2]]).map((v) => v / Math.max(0.2, shares[0][i * PARTS + 1])) as Vec3] : []
+  })
+  const some = pure.sort((a, b) => luminance(...a) - luminance(...b)).slice(Math.floor(CALM[0] * pure.length), Math.ceil(CALM[1] * pure.length))
+  const calm = pure.length < FEWEST ? null : ([0, 1, 2].map((c) => some.reduce((sum, rgb) => sum + rgb[c], 0) / some.length) as Vec3)
+
   // Something shines on every eye, a lamp or the sky, and it can only add light. So the colour of an iris is that of its
   // darker half, and the rest is what it mirrors. In a dark iris, blue is the sky, and its warmer half counts.
   const settle = (dark: number): Settled => {
@@ -361,7 +374,42 @@ export function unmixEye(colour: (x: number, y: number) => Vec3, place: EyePlace
     // light comes from above. What is bright at the lower edge is the white of the eye, or its wet lid
     return { iris, glint: y < LOWEST && Math.hypot(x, y) < OUTER ? { at: [x, y], power } : null }
   }
-  return { white, iris: plain, lashes, above, below, error, blur, at, radius: r, aperture, settle }
+  return { white, iris: plain, calm, lashes, above, below, error, blur, at, radius: r, aperture, settle }
+}
+
+/**
+ * Red and blue against green in irises, from dark brown over hazel and green to grey and blue, and how cool that is. The irises
+ * of all people lie close to this line.
+ */
+const LINE: [red: number, blue: number, cool: number][] = [[2.6, 0.32, 0], [1.9, 0.4, 0], [1.35, 0.5, 0.3], [1, 0.72, 0.7], [0.86, 1.05, 1], [0.62, 1.4, 1]]
+/** An iris takes in most of the light. What is brighter than `LIGHTEST` is mirrored by it, in the hue of the light; between the `BLACK` ones and darker it is dark brown. */
+const LIGHTEST = 0.1
+const BLACK = [0.012, 0.03]
+
+/** The hue of a large iris: the place on the line of all irises that is nearest to what the calm parts of it show beside the white of that eye. */
+export function irisHue(calm: Vec3, white: Vec3): { red: number; blue: number; cool: number } {
+  const seen = calm.map((v, c) => {
+    const all = (v / Math.max(1e-4, white[c])) * WHITE[c]
+    return all - Math.min(SKY[c], all) / 2
+  }) as Vec3
+  const mirrored = Math.max(0, luminance(...seen) - LIGHTEST)
+  const [r, g, b] = seen.map((v) => Math.max(0.004, v - mirrored))
+  // yellow light on the white of an eye leaves no blue in the iris at all
+  const [x, y] = [Math.log(r / g), Math.log(Math.max(0.3, b / g))]
+  // the sky and the noise of a photo change blue most, so red tells more
+  const far = (dx: number, dy: number) => dx * dx + 0.25 * dy * dy
+  let best = { off: Infinity, red: 1, blue: 1, cool: 1 }
+  for (let i = 1; i < LINE.length; i++) {
+    const [[ax, ay], [bx, by]] = [LINE[i - 1], LINE[i]].map(([red, blue]) => [Math.log(red), Math.log(blue)])
+    const t = Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + 0.25 * (y - ay) * (by - ay)) / far(bx - ax, by - ay)))
+    const at = [ax + (bx - ax) * t, ay + (by - ay) * t]
+    const off = far(x - at[0], y - at[1])
+    if (off < best.off) best = { off, red: Math.exp(at[0]), blue: Math.exp(at[1]), cool: LINE[i - 1][2] + (LINE[i][2] - LINE[i - 1][2]) * t }
+  }
+  // nearly black ones are brown, whatever little light they send back
+  const black = 1 - smoothstep(BLACK[0], BLACK[1], luminance(...seen))
+  const [red, blue, cool] = LINE[0].map((v, k) => lerp([best.red, best.blue, best.cool][k], v, black))
+  return { red, blue, cool }
 }
 
 /**

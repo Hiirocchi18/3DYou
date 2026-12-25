@@ -229,3 +229,7 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   `src/bake/even.ts`); hard light keeps the old limits, or deep-set eyes in the sun would look painted. **Teeth** that the photo does not show stay behind the lips; the jaw hangs a little for that instead
   of showing a bright lower row (`src/fit/mouth.ts`, 602). Tried and dropped: laying both halves of traced glasses on each other (no better), and 402's pointed lenses are right, they are cat-eye glasses.
   Tests: `tests/photo/black.test.ts`, `tests/bake/even.test.ts`, `tests/fit/mouth.test.ts`. Tools: `eyewhy.ts`, `eyesee.py`, `lidtable.ts`, `lidwhy.ts`, `blackpoint.py`.
+- Dec 25, 17:35 UTC — Hazel eyes that mirror a white wall came out grey-blue (607, irises 17 pixels wide in radius). Large irises are now read where neither lashes hang over
+  them nor anything shines on them (`calm`), what is brighter than an iris can be counts as mirrored, and the hue is the nearest place on the line on which all irises
+  lie, from dark brown over hazel and green to blue (`irisHue` in `src/scan/unmix.ts`, used from 6.5 pixels on, alone from 11 on, in `src/scan/colours.ts`). Checked on everybody with
+  large eyes (`hues.ts`): 606, 062, 102 brown as before, 401, 502, 602, 603 stay blue or grey. Test: `tests/scan/unmix.test.ts`. 602's smoky eyes are dark in the studio now (seen).

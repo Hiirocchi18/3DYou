@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { luminance } from '@/core/image'
 import type { Vec3 } from '@/core/vec'
-import { lightEyes, unmixEye, type EyePlace } from '@/scan/unmix'
+import { irisHue, lightEyes, unmixEye, type EyePlace } from '@/scan/unmix'
 
 const PARTS: Record<'white' | 'iris' | 'pupil' | 'skin' | 'lashes', Vec3> = { white: [0.3, 0.27, 0.25], iris: [0.03, 0.06, 0.08], pupil: [0.004, 0.004, 0.004], skin: [0.45, 0.25, 0.17], lashes: [0.03, 0.02, 0.014] }
 
@@ -113,6 +113,24 @@ describe('small eyes', () => {
       expect(Math.abs(aperture - pupil)).toBeLessThan(0.07)
       expect(glint).toBeNull()
     })
+
+  it('show their hue beside what they mirror when they are large', () => {
+    // a white wall in the middle of the iris
+    const wall = { at: [-0.1, -0.05] as [number, number], radius: 0.5, colour: [0.12, 0.12, 0.12] as Vec3 }
+    const hue = (iris: Vec3) => {
+      const { colour, place } = photograph(16, 1.2, { iris, pupil: 0.3, lamp: wall })
+      const { calm, white } = unmixEye(colour, place, usual)
+      return irisHue(calm!, white)
+    }
+    const [brown, hazel, blue] = ([[0.05, 0.022, 0.01], [0.08, 0.055, 0.025], [0.04, 0.062, 0.08]] as Vec3[]).map(hue)
+    expect(brown.cool).toBeLessThan(0.1)
+    expect(hazel.cool).toBeLessThan(0.5)
+    expect(hazel.red).toBeLessThan(brown.red)
+    expect(hazel.red).toBeGreaterThan(1.15)
+    expect(blue.cool).toBeGreaterThan(0.85)
+    // nearly black ones are brown, whatever shines on them
+    expect(irisHue([0.004, 0.004, 0.005], [0.5, 0.46, 0.44]).cool).toBeLessThan(0.1)
+  })
 
   it('know light irises from dark ones that mirror the sky, in light of any colour', () => {
     const lamps: Vec3[] = [[1, 1, 1], [1.3, 0.95, 0.6], [0.7, 0.9, 1.3]]
