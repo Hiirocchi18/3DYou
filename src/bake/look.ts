@@ -57,6 +57,8 @@ export interface Look {
   dim?: Uint8Array
   /** 1 on a tube where the photo shows something else than its garment: the opening of a coat. */
   open?: Uint8Array
+  /** A leg behind the other one, of which only scraps are seen: it is dressed like the other one. */
+  behind?: boolean
   /** 1 where a badge or a print is that says nothing about the cloth around it. */
   marks?: Uint8Array
   /** Light that falls on the place in the photo. */

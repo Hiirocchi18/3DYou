@@ -62,9 +62,9 @@ const MANY = 0.25
 
 /**
  * Of a leg behind the other one the photo shows a few scraps, half of them in deep shadow. Laid out all around the leg they
- * become a pattern that the trousers do not have, so the leg is made from the cloth of the other one. Returns whether it is.
+ * become a pattern that the trousers do not have, so the leg is made from the cloth of the other one (`mirrorSleeve`). Marks it as `behind`.
  */
-export function hiddenLeg(looks: Part[], garment: number): boolean {
+export function hiddenLeg(looks: (Part & Pick<Look, 'behind'>)[], garment: number): boolean {
   const legs = looks.filter(({ roll }) => isLeg(roll.part))
   if (legs.length !== 2) return false
   const cloth = legs.map(({ known, label }) => Array.from(known.keys()).filter((i) => known[i] && label[i] === garment))
@@ -76,5 +76,6 @@ export function hiddenLeg(looks: Part[], garment: number): boolean {
   if (scraps.filter((i) => Math.hypot(...usual.map((v, k) => lab[i * 3 + k] - v)) > STRANGE).length < MANY * scraps.length) return false
   for (const i of scraps) known[i] = firm[i] = 0
   if (hint) for (let i = 0; i < hint.length; i++) if (hint[i] === garment + 1) hint[i] = 0
+  legs[few].behind = true
   return true
 }

@@ -45,6 +45,7 @@ describe('scraps of a leg behind the other one', () => {
     const legs = pair([4, 0, -5])
     expect(hiddenLeg(legs as never, 0)).toBe(true)
     expect(legs[0].known.includes(1)).toBe(false)
+    expect(legs.map((l) => !!(l as { behind?: boolean }).behind)).toEqual([true, false])
     expect(legs[1].known.includes(1)).toBe(true)
   })
 

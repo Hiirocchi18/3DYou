@@ -72,6 +72,8 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
     // boots have no gaps, and tights go on into the shoes
     if (isLeg(part)) for (const g of [tights, shoe]) if (g >= 0) closeBoots(look, backs[part], g)
   })
+  const behind = [LEG_L, LEG_R].findIndex((part) => looks[part].behind)
+  if (behind >= 0) mirrorSleeve(looks, backs, behind, new Set(garments.flatMap(({ slot }, g) => (slot === 'bottom' ? [g] : []))), [LEG_L, LEG_R])
   if (!unrolled.skirt) {
     const [trunk, left, right] = [TRUNK, LEG_L, LEG_R].map((part) => ({ look: looks[part], back: backs[part] }))
     const seam = seamOf(input.shell, unrolled)

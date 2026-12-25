@@ -47,7 +47,7 @@ legs from `fitSkirt`. `openCoat` cuts the tube open in front between two calm li
 **Crossed arms (new):** `crossed.ts` takes the piece of a sleeve off the shirt of an open jacket (145 when standing).
 **Corners behind an arm (new):** `beside.ts` gives the corner of a shirt that an arm cuts off back to the shirt (141's hem climbed at the hip).
 **Holes:** pale threads no longer spread as a white glow over the hidden side of the leg (`threadsOf` in `fray.ts`).
-**Beside and behind a leg (new, `ground.ts`):** a yellow line of the road is no cloth (141), and scraps of a leg behind the other one give no pattern (601).
+**Beside and behind a leg (new, `ground.ts`):** a yellow line of the road is no cloth (141), and scraps of a leg behind the other one give no pattern (601, 402: `Look.behind`, that leg is dressed like the other one by `mirrorSleeve`).
 **Light cloth:** never more colourful than in the photo (`paleDye` in `whites.ts`: 017's shirt was mint green in the studio).
 **Skirts:** the corner of a coat that hangs lower than the hem belongs to the coat (`corner` in `fit/garments.ts`: the black square on the knee of 602).
 **Small:** a sleeve closes towards the hand (`CUFF` in `shape.ts`), side stripes go up to the waist (`rise.ts`), navy stays navy (`NAVY` in `dark.ts`), a hidden arm that shows only scarf or wall takes the other sleeve (`STRANGE` in `sleeves.ts`).

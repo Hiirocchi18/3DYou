@@ -60,9 +60,9 @@ const opposite = (from: Look['roll'], to: Look['roll'], i: number) => {
   return Math.min(to.rows - 1, Math.floor(((r + 0.5) / from.rows) * to.rows)) * to.columns + Math.min(to.columns - 1, Math.floor((1 - (c + 0.5) / from.columns) * to.columns))
 }
 
-/** Dresses one arm like the other. Changes its look and its back. */
-export function mirrorSleeve(looks: Seen[], backs: Dressed[], lost: number, tops: ReadonlySet<number>): void {
-  const [part, twin] = lost ? [ARM_R, ARM_L] : [ARM_L, ARM_R]
+/** Dresses one arm like the other, or one leg of `pair`. Changes its look and its back. */
+export function mirrorSleeve(looks: Seen[], backs: Dressed[], lost: number, tops: ReadonlySet<number>, pair = [ARM_L, ARM_R]): void {
+  const [part, twin] = lost ? [pair[1], pair[0]] : pair
   const { roll, known, firm, label: seen } = looks[part]
   const { label, tone } = backs[part]
   for (let i = 0; i < label.length; i++) {
@@ -70,7 +70,7 @@ export function mirrorSleeve(looks: Seen[], backs: Dressed[], lost: number, tops
     const j = opposite(roll, looks[twin].roll, i)
     const garment = backs[twin].label[j]
     // a hand that the photo shows stays as it is
-    if (!tops.has(garment) || (known[i] && seen[i] < 0 && i > label.length * UPPER)) continue
+    if (!tops.has(garment) || (label[i] >= 0 && !tops.has(label[i])) || (known[i] && seen[i] < 0 && i > label.length * UPPER)) continue
     label[i] = garment
     tone.set(backs[twin].tone.subarray(j * 3, j * 3 + 3), i * 3)
     known[i] = firm[i] = 0
