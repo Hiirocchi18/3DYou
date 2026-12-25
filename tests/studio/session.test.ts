@@ -7,7 +7,7 @@ import type { Engine } from '@/studio/engine'
 import { StudioSession } from '@/studio/session'
 import { createStudioState } from '@/studio/state'
 import { averageShape, type Expression } from '@/body/BodyModel'
-import { PerspectiveCamera, Group } from 'three/webgpu'
+import { Group, PerspectiveCamera, Vector3 } from 'three/webgpu'
 
 vi.mock('@/body/measure', () => ({ measureBody: () => ({ height: 1.7, chest: 0.9, waist: 0.7, hips: 0.95, insideLeg: 0.78, shoulders: 0.4 }) }))
 
@@ -183,6 +183,22 @@ describe('a session', () => {
     change('hand', ({ motion }) => ({ motion: { ...motion, hands: { l: 'fist', r: null } } }))
     expect(f.log).toContain('hand l fist')
     expect(f.log).not.toContain('hand r null')
+  })
+
+  it('looks at the hand that moves, not at the other one', async () => {
+    const session = await open()
+    const [left, right] = [new Vector3(0.4, 0.9, 0), new Vector3(-0.4, 0.9, 0)]
+    const seen: { hands: Vector3[]; bodyTurn: number }[] = []
+    Object.assign(f.view, { landmarks: () => ({ hands: [left, right], bodyTurn: 0.2 }) })
+    Object.assign(f.stage, { show: (_: string, view: { landmarks(): (typeof seen)[number] }) => seen.push(view.landmarks()) })
+    for (const side of ['l', 'r', 'both'] as const) session.showHand(side)
+    expect(seen.map((l) => l.hands[0].x)).toEqual([0.4, -0.4, -0.4])
+    // from the left of the body for the left hand, and as far to the right for the other
+    expect(seen.map((l) => l.bodyTurn + 0.75 - 0.2)).toEqual([0.75, expect.closeTo(-0.75), expect.closeTo(-0.75)])
+    expect(seen.every((l) => l.hands[0].distanceTo(l.hands[1]) > 1)).toBe(true)
+    left.x = -0.2
+    session.showHand('both')
+    expect(seen.at(-1)?.hands).toEqual([left, right])
   })
 
   it('stops posing when undo leads back to a movement', async () => {

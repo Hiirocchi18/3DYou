@@ -8,6 +8,8 @@ export interface Figure {
   top: number
   halfWidth: number
   centre: { x: number; z: number }
+  /** A portrait has the face near its middle, wherever the feet are. */
+  chin?: { x: number; z: number }
 }
 
 /** Share of the height that a whole figure fills, as in the other shots of the stage. */
@@ -39,8 +41,11 @@ export function shownPart(camera: Scan['camera'], figure: Figure): { figure: Fig
   let share = 0
   // from the feet upwards until the photo begins
   while (share < 0.8 && at(figure.centre.x, figure.floor + tall * share)[1] > camera.height) share += 0.005
-  const whole = share <= NEARLY
-  return { whole, figure: whole ? figure : { floor: figure.floor + tall * share, top: figure.top, halfWidth: figure.halfWidth, centre: figure.centre } }
+  if (share <= NEARLY) return { whole: true, figure }
+  const { top, centre, chin = centre } = figure
+  // elbows may leave a portrait at the sides, as they do in the photo
+  const halfWidth = Math.min(figure.halfWidth, (tall * (1 - share)) / 2)
+  return { whole: false, figure: { floor: figure.floor + tall * share, top, halfWidth, centre: { x: (centre.x + chin.x) / 2, z: (centre.z + chin.z) / 2 } } }
 }
 
 /** Whether a whole figure looks natural from where the photographer stood. Portraits are taken from much closer. */
@@ -88,12 +93,13 @@ const BARS = { top: 66, bottom: 112 }
  */
 export function fitPerson(camera: Scan['camera'], whole: Figure, canvas: { width: number; height: number }, unit: number): Fit {
   const { figure } = shownPart(camera, whole)
+  const { halfWidth } = whole
   const at = onPhoto(camera, figure.centre.z)
   const { x } = figure.centre
   const middle = (figure.floor + figure.top) / 2
   const across = (v: number) => Math.min(camera.width, Math.max(0, v))
   const down = (v: number) => Math.min(camera.height, Math.max(0, v))
-  const [top, low, left, right] = [down(at(x, figure.top)[1]), down(at(x, figure.floor)[1]), across(at(x - figure.halfWidth, middle)[0]), across(at(x + figure.halfWidth, middle)[0])]
+  const [top, low, left, right] = [down(at(x, figure.top)[1]), down(at(x, figure.floor)[1]), across(at(x - halfWidth, middle)[0]), across(at(x + halfWidth, middle)[0])]
   const room = Math.max(80, canvas.height - BARS.top - BARS.bottom)
   const scale = Math.min(4, Math.max(0.5, Math.min(room / Math.max(1, (low - top) * unit), (canvas.width * 0.9) / Math.max(1, Math.abs(right - left) * unit))))
   return {

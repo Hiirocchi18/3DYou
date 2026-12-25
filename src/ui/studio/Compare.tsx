@@ -9,7 +9,8 @@ import { useSession } from './session'
 export function Compare() {
   const session = useSession()
   const photo = useAvatar((s) => s.scan?.photo)
-  const [share, setShare] = useState(0.5)
+  // the line starts on the face, so that both halves of it can be compared at once
+  const [share, setShare] = useState(() => Math.min(0.8, Math.max(0.2, session?.across() || 0.5)))
   const frame = useRef<HTMLDivElement>(null)
 
   const draw = useCallback((canvas: HTMLCanvasElement | null) => {

@@ -11,7 +11,7 @@ import type { AvatarSpec, HairSpec, OutfitItem } from '@/avatar/spec'
 import type { AvatarState } from '@/avatar/store'
 import type { FittedGarment, GarmentPart, Performance, Scan } from '@/avatar/types'
 import { averageShape, type BodyModel, type BodyShape, type Expression } from '@/body/BodyModel'
-import { BONE_COUNT, SIDES, type Pose } from '@/body/skeleton'
+import { BONE_COUNT, SIDES, type Pose, type Side } from '@/body/skeleton'
 import type { FaceUnit } from '@/body/sliders'
 import type { Vec3 } from '@/core/vec'
 import { BAREFOOT, stanceOf, standIn } from '@/fit/shoeStance'
@@ -469,6 +469,19 @@ export class StudioSession {
     else this.stage.show(shot, this.view, animate)
   }
 
+  /** The hand that was given something to do, from its own side. Both share a picture when they are close together. */
+  showHand(side: Side | 'both'): void {
+    const marks = this.view.landmarks()
+    const [left, right] = marks.hands
+    if (side === 'both' && left.distanceTo(right) < 0.36) return this.show('hands')
+    const hand = side === 'l' ? left : right
+    // the stage goes to the first of two hands that are far apart, and stands to the left of the body for it
+    const seen = { ...marks, hands: [hand, hand.clone().setY(hand.y + 9)], bodyTurn: marks.bodyTurn - (side === 'l' ? 0 : 1.5) }
+    this.options.status.setState({ shot: 'hands' })
+    this.room()
+    this.stage.show('hands', Object.create(this.view, { landmarks: { value: () => seen } }) as AvatarView)
+  }
+
   /**
    * How an avatar is seen first: as far as the photo showed the person, and otherwise as a whole. Somebody who gave a
    * portrait knows that portrait, and everything below it is a guess.
@@ -596,6 +609,13 @@ export class StudioSession {
     const { fit } = this.framed
     const scale = (fit.scale * h) / 2 / Math.tan((this.stage.camera.fov * Math.PI) / 360) / camera.focal
     return { left: w / 2 - camera.cx * scale - fit.x, top: h / 2 - camera.cy * scale - fit.y, width: camera.width * scale, height: camera.height * scale }
+  }
+
+  /** How far across the stage the face is, from 0 to 1. */
+  across(): number {
+    const { camera } = this.stage
+    camera.updateMatrixWorld()
+    return (this.view.joint('head', new Vector3()).project(camera).x + 1) / 2
   }
 
   /** Where something the person wears is in the photo. */

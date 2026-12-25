@@ -125,7 +125,7 @@ function Hands({ group, side, onGroup, onSide }: { group: (typeof HAND_GROUPS)[n
             on={sides.every((s) => hands[s] === c.id)}
             onClick={() => {
               give(c.id, sides)
-              session?.show('hands')
+              session?.showHand(side)
             }}
           />
         ))}

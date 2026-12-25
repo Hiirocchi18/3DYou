@@ -40,6 +40,8 @@ Start page, measuring, studio, dialogs, saving, export, and the build.
 - A photo that ends at the chest or the hips: the first picture shows the avatar as far down as the photo does, from where the
   photographer stood (`session.welcome`). "Whole figure" uses the ordinary lens there, because from one metre away a whole figure has a
   huge head and tiny feet. Comparing fits what the photo shows, not the legs that it does not show (`src/studio/framing.ts`).
+- A hand movement is seen on the hand that was chosen (`session.showHand`). The stage's own shot "hands" shows the left hand whenever the two are far apart, so with "Right" chosen nothing seemed to happen.
+- The line of the comparison starts on the face.
 - Undoing further back than the start of posing ends the posing.
 
 ## Not looked at in the last round
