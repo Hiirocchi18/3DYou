@@ -36,6 +36,8 @@ Start page, measuring, studio, dialogs, saving, export, and the build.
 - The heading of the start page touches nothing at any window from 320 to 1920 px wide.
 - `tests/e2e/studio.mjs` passes against the build of 19:35 UTC without a photo, up to opening a saved avatar without a network. Its part with a photo did not run again; the same way was walked by hand.
 
+- A reopened photo project keeps the hat of the wardrobe that stood in for the hat of the photo (`Scan.spare`), and the teeth keep their colour (`shade.enamel` was not read back).
+
 ## Not looked at in the last round
 
 - A photo from behind and leaving in the middle of the reading, in the built app with a real photo.

@@ -30,7 +30,7 @@ export function madeUpScan(id = 'scan-1'): Scan {
     photo: picture(60, 80),
     shape: { macros: { ...averageShape().macros, weight: 0.62, age: 0.7 }, details: { shoulders: 0.4, chest: -0.2 } },
     residual: Float32Array.from({ length: VERTS * 3 }, (_, i) => Math.sin(i * 0.01) * 0.004),
-    shade: { eyes: [[0.55, 0.5, 0.45], [0.35, 0.3, 0.25]], mouth: [0.4, 0.42, 0.44], glints: [{ towards: [0.6, 0, 0.8], power: [2, 1.5, 1] }, null] },
+    shade: { eyes: [[0.55, 0.5, 0.45], [0.35, 0.3, 0.25]], mouth: [0.4, 0.42, 0.44], deep: [0.8, 0.7, 0.6], enamel: [0.9, 0.85, 0.8], glints: [{ towards: [0.6, 0, 0.8], power: [2, 1.5, 1] }, null], looks: [picture(8, 8), null] },
     pose: { hip: [0, 1, 0.01], q: Array.from({ length: BONE_COUNT }, (_, i) => [Math.sin(i * 0.1), 0, 0, Math.cos(i * 0.1)]) },
     expression: { mouthSmileLeft: 0.4 },
     gaze: { yaw: 0.1, pitch: -0.05 },
@@ -47,9 +47,10 @@ export function madeUpScan(id = 'scan-1'): Scan {
         bones: new Uint16Array(n * 4).fill(3), weights: Float32Array.from({ length: n * 4 }, (_, i) => (i % 4 ? 0 : 1)), maps: maps(8, true), roughness: 0.8, exposed: 1.6,
       },
     ],
+    spare: [wear('beanie', { colors: { main: '#334455' } })],
     hair: strands(),
-    beard: null,
-    notes: ['feet-hidden'],
+    beard: strands(6, 12),
+    notes: ['feet-hidden', 'hat'],
   }
 }
 

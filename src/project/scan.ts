@@ -9,7 +9,7 @@ import { SKIN_BONE_COUNT } from '@/body/skeleton'
 import type { Rgba } from '@/core/image'
 import type { Quat, Vec3 } from '@/core/vec'
 import { below, count, finite, open, packMetres, shut, take, unpackMetres, type Arrays, type Packed } from './bytes'
-import { fields, isFields, isName, number, readExpression, readPose, readShape, text, vec3, vector } from './check'
+import { fields, isFields, isName, number, readExpression, readOutfit, readPose, readShape, text, vec3, vector } from './check'
 import { damaged, ProjectError } from './errors'
 import { getPicture, PixelBudget, putPicture, type PictureInfo } from './pictures'
 
@@ -110,6 +110,7 @@ export async function packScan(scan: Scan, { raw }: PackScanOptions = {}): Promi
     {
       version: SCAN_VERSION,
       id, shape, pose, expression, gaze, camera, eyes, tones, notes, garments,
+      ...(scan.spare?.length && { spare: scan.spare }),
       shade: scan.shade && { ...shade, ...(onEyes && { looks: onEyes }) },
       residual: scan.residual.length / 3,
       photo: await putPicture(scan.photo, 'photo', 'photo', arrays, raw),
@@ -209,9 +210,10 @@ export async function unpackScan(bytes: Uint8Array): Promise<Scan> {
     light: finite(take(arrays.light, Float32Array, 27, 'The light of the photo'), 27, 1000, 'The light of the photo'),
     body,
     eyes: { iris: tone(eyes.iris, [0.09, 0.05, 0.03]), rim: tone(eyes.rim, [0.03, 0.02, 0.012]), white: tone(eyes.white, [0.6, 0.56, 0.52]), lashes: number(eyes.lashes, 0, 1, 0.5), pupil: number(eyes.pupil, 0.1, 0.7, PUPIL) },
-    shade: { eyes: [0, 1].map((k) => tone(pair(shade.eyes)[k], [0.52, 0.46, 0.42])) as [Vec3, Vec3], mouth: tone(shade.mouth, [0.95, 0.92, 0.88]), ...(shade.deep ? { deep: tone(shade.deep, [1, 1, 1]) } : null), glints: [0, 1].map((k) => getGlint(pair(shade.glints)[k])) as [Glint | null, Glint | null], ...(shade.looks ? { looks } : null) },
+    shade: { eyes: [0, 1].map((k) => tone(pair(shade.eyes)[k], [0.52, 0.46, 0.42])) as [Vec3, Vec3], mouth: tone(shade.mouth, [0.95, 0.92, 0.88]), ...(shade.deep ? { deep: tone(shade.deep, [1, 1, 1]) } : null), ...(shade.enamel ? { enamel: tone(shade.enamel, [1, 1, 1]) } : null), glints: [0, 1].map((k) => getGlint(pair(shade.glints)[k])) as [Glint | null, Glint | null], ...(shade.looks ? { looks } : null) },
     tones: { skin: tone(tones.skin, [0.5, 0.3, 0.2]), lips: tone(tones.lips, [0.4, 0.15, 0.13]), hair: tone(tones.hair, [0.03, 0.02, 0.01]), brows: tone(tones.brows, [0.03, 0.02, 0.01]) },
     garments,
+    ...(Array.isArray(from.spare) && from.spare.length ? { spare: readOutfit(from.spare) } : null),
     hair: getStrands(from.hair, 'hair', arrays),
     beard: getStrands(from.beard, 'beard', arrays),
     notes: Array.isArray(from.notes) ? NOTES.filter((note) => (from.notes as unknown[]).includes(note)) : [],

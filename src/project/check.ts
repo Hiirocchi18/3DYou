@@ -99,7 +99,7 @@ export function readPose(v: unknown): Pose {
   return { hip: hip as Vec3, q }
 }
 
-function readOutfit(v: unknown): OutfitItem[] {
+export function readOutfit(v: unknown): OutfitItem[] {
   if (!Array.isArray(v)) return []
   return v.slice(0, 24).flatMap((item: unknown) => {
     const from = fields(item)

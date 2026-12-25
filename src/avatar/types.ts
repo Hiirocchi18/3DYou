@@ -5,6 +5,7 @@ import type { Plane, Rgba } from '@/core/image'
 import type { PhotoCamera } from '@/core/raster'
 import type { Quat, Vec3 } from '@/core/vec'
 import type { View } from '@/photo/types'
+import type { OutfitItem } from './spec'
 
 /**
  * A mesh bound to the shared skeleton, at rest on the current body: metres, soles on y = 0, facing +Z.
@@ -196,6 +197,8 @@ export interface Scan {
   /** Mean colours (linear RGB) measured in the photo. */
   tones: { skin: Vec3; lips: Vec3; hair: Vec3; brows: Vec3 }
   garments: ScanGarment[]
+  /** From the wardrobe, instead of what the photo shows but not well enough to copy it. */
+  spare?: OutfitItem[]
   hair: Strands | null
   beard: Strands | null
   /** Remarks for the person, for example that the feet were outside the photo. */

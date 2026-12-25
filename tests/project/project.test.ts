@@ -2,6 +2,7 @@ import { strToU8, unzipSync, zipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import { newAvatar } from '@/avatar/spec'
 import { parsePack, writePack, type PackArray } from '@/core/pack'
+import { specFromScan } from '@/scan'
 import { packProject, packScan, packStrands, ProjectError, readProject, unpackScan, unpackStrands, type Project } from '@/project'
 import { readSpec } from '@/project/check'
 import { pictureSize } from '@/project/pictures'
@@ -50,8 +51,15 @@ describe('scans', () => {
     close(back.residual, scan.residual, 1e-6)
     close(back.garments[0].offsets, scan.garments[0].offsets, 1e-6)
     close(back.hair!.positions, scan.hair!.positions, 2e-5)
-    const plain = (s: typeof scan) => ({ ...s, residual: 0, garments: s.garments.map((g) => ({ ...g, offsets: 0 })), hair: { ...s.hair, positions: 0 } })
+    close(back.beard!.positions, scan.beard!.positions, 2e-5)
+    const plain = (s: typeof scan) => ({ ...s, residual: 0, garments: s.garments.map((g) => ({ ...g, offsets: 0 })), hair: { ...s.hair, positions: 0 }, beard: { ...s.beard, positions: 0 } })
     expect(plain(back)).toEqual(plain(scan))
+  })
+  it('lead back to everything the person wore at first, a hat of the wardrobe too', async () => {
+    const scan = madeUpScan()
+    const home = specFromScan(await unpackScan(await packScan(scan)))
+    expect(home).toEqual(specFromScan(scan))
+    expect(home.outfit.at(-1)?.garment).toBe('beanie')
   })
   it('may come without offsets', async () => {
     expect((await unpackScan(await packScan({ ...madeUpScan(), residual: new Float32Array(0) }))).residual.length).toBe(0)
