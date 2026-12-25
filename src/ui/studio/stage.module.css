@@ -70,6 +70,8 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  /* starting in the middle would leave it only half of the room */
+  width: max-content;
   max-width: calc(100% - 24px);
   padding: 4px 14px 4px 4px;
   border-radius: var(--radius);
