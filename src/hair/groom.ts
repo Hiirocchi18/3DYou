@@ -315,8 +315,9 @@ function ownColors(points: Float32Array, colors: Uint8Array, behind: Uint8Array,
   }
   const had = usualHue(shares, 1)
   const doubt = blond * (sun ? smoothstep(1.1, 1.2, all[0] / Math.max(0.05, all[1])) : 0)
-  const cast = sun ? (withoutSun(usualHue(even, 1), doubt).map((v, c) => clamp(v / had[c], 0.4, 2.5)) as Vec3) : ([1, 1, 1] as Vec3)
-  const hue = withoutSun(usualHue(sun ? even : shares, rich), doubt)
+  const cast = sun ? (natural(withoutSun(usualHue(even, 1), doubt)).map((v, c) => clamp(v / had[c], 0.4, 2.5)) as Vec3) : ([1, 1, 1] as Vec3)
+  const own = withoutSun(usualHue(sun ? even : shares, rich), doubt)
+  const hue = sun ? natural(own) : own
   let last = 0
   // thin bins at the longest tips follow the hair before them
   const usual = Array.from(lists, (list) => (last = list && (list.length > 60 || !last) ? percentile(list, 0.5 - 0.06 * blond) : last))
@@ -346,6 +347,20 @@ function withoutSun(hue: Vec3, doubt: number): Vec3 {
   const pull = 0.85 * doubt * smoothstep(1.45, 1.8, red) * (1 - smoothstep(2.4, 3, red))
   if (!pull) return hue
   const out: Vec3 = [lerp(red, 1.5, pull), 1, lerp(hue[2] / hue[1], 0.52, pull)]
+  const bright = 0.2126 * out[0] + 0.7152 + 0.0722 * out[2]
+  return out.map((v) => v / bright) as Vec3
+}
+
+/**
+ * What colours hair takes away blue and, half as strongly, green. Yellow without the red that belongs to it is what remains when a
+ * warm light was measured too red: blond hair would be olive in the studio. Green hair, which is dyed, stays green.
+ */
+export function natural(hue: Vec3): Vec3 {
+  const [red, blue] = [hue[0] / hue[1], hue[2] / hue[1]]
+  const least = Math.min(1.7, Math.max(0.05, blue) ** -0.5)
+  const pull = smoothstep(0.82, 0.97, red)
+  if (red >= least || !pull) return hue
+  const out: Vec3 = [lerp(red, least, pull), 1, blue]
   const bright = 0.2126 * out[0] + 0.7152 + 0.0722 * out[2]
   return out.map((v) => v / bright) as Vec3
 }

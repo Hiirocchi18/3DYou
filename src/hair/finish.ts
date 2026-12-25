@@ -33,7 +33,7 @@ export function finish(scene: Scene, hairline: Hairline, roots: Roots, growth: G
     if (full < 0.6 && rand() > full * 1.6 + 0.03) continue
     const length = strandLength(positions, POINTS, s)
     // short hairs before the ear are a guess on the cheek that the photo does not show, and long ones would cross it
-    if (length > 0.05 && beforeEar(scene, p)) continue
+    if (length > 0.05 && !head.knot && beforeEar(scene, p)) continue
     const fine = smoothstep(0, 0.9, full)
     radii[s] *= 0.45 + 0.55 * fine
     if (length < 0.12) {
@@ -161,7 +161,7 @@ export function thicken(scene: Scene, growth: Growth, most: number, rand: Random
   const row = POINTS * 3
   const added: { of: number; way: Float32Array }[] = []
   const px = [0, 0]
-  const wider = new Float32Array(most).fill(1)
+  const wider = new Float32Array(Math.max(most, count)).fill(1)
   for (const [k, view] of views.entries()) {
     const { size, mask, edge, camera } = view
     const cover = new Float32Array(size * size)

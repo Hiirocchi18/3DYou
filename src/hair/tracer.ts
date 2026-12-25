@@ -10,6 +10,7 @@ import type { Cut } from './photoCut'
 import type { PhotoHair } from './photoView'
 import { aboveHairline, onScalp, taper, type Random, type Roots } from './scalp'
 import { POINTS, shuffled } from './strands'
+import { UNDER } from './tied'
 
 /** Most steps of one way; a strand from a hair pixel has two. */
 export const MAX_STEPS = 220
@@ -119,7 +120,7 @@ export class Tracer {
     this.cut = cut
     this.stand = cut.long ? 0 : stand
     const { head } = scene
-    this.faded = cut.long ? 0 : 1 - smoothstep(0.018, 0.03, Math.min(head.liftAt([1, 0, 0.1]), head.liftAt([-1, 0, 0.1])))
+    this.faded = cut.long || head.knot ? 0 : 1 - smoothstep(0.018, 0.03, Math.min(head.liftAt([1, 0, 0.1]), head.liftAt([-1, 0, 0.1])))
     const joints = scene.input.model.joints(scene.input.posed)
     this.shoulder = joints.neck_01[1] + 0.05
     this.nape = [joints.neck_01[0], joints.neck_01[1], joints.neck_01[2] - 0.075]
@@ -145,7 +146,7 @@ export class Tracer {
     const { stand } = this
     const cut = 1 - this.faded * (1 - taper(roots.places[i * 3], roots.places[i * 3 + 1], roots.places[i * 3 + 2]))
     // what stands up needs no more length than the hair is high
-    const length = this.cut.long ? 1.2 : clamp(lift * lerp(2.8, 1.4, stand) + 0.002, 0.004, 0.16) * (0.7 + 0.5 * rand()) * (0.32 + 0.68 * smoothstep(-0.45, 0.55, this.q[1])) * cut
+    const length = this.cut.long ? 1.2 : head.knot ? 0.45 : clamp(lift * lerp(2.8, 1.4, stand) + 0.002, 0.004, 0.16) * (0.7 + 0.5 * rand()) * (0.32 + 0.68 * smoothstep(-0.45, 0.55, this.q[1])) * cut
     const exit = clamp(lift / 0.03, 0.1, 1)
     head.fall(this.q, n, head.comb, this.t)
     const l = Math.hypot(this.t[0], this.t[1], this.t[2]) || 1
@@ -210,7 +211,7 @@ export class Tracer {
     }
     for (let j = back - 1; j > 0; j--) put(up[j * 3], up[j * 3 + 1], up[j * 3 + 2])
     const rest = new Float32Array(MAX_STEPS * 3)
-    const down = this.walk([...seed], [0, 0, 0], 1, 1, this.cut.long ? 1 : 0.05, Math.min(this.cut.end, seed[1] - 0.02) + rand() * rand() * this.cut.ragged * 0.7 - 0.015, rand, rest, 1)
+    const down = this.walk([...seed], [0, 0, 0], 1, 1, this.cut.long ? 1 : head.knot ? 0.35 : 0.05, Math.min(this.cut.end, seed[1] - 0.02) + rand() * rand() * this.cut.ragged * 0.7 - 0.015, rand, rest, 1)
     // beside the face hair only falls; where the lines in the photo were read upside down it would make a loop
     if (this.cut.long && head.place(seed[0], seed[1], seed[2], this.q) && this.q[1] < 0.2) for (let j = 1; j < down; j++) if (rest[j * 3 + 1] > seed[1] + 0.004) return { count: 0, root }
     for (let j = 0; j < down && n < MAX_STEPS * 2; j++) put(rest[j * 3], rest[j * 3 + 1], rest[j * 3 + 2])
@@ -242,8 +243,10 @@ export class Tracer {
       field.away(p[0], p[1], p[2], n)
       const l = head.place(p[0], p[1], p[2], q)
       const lift = head.liftAt(q)
-      const onHead = smoothstep(-0.75, -0.25, q[1] / l) * (1 - smoothstep(1.5, 2, l))
+      // hair that is tied goes up from the nape as well, only what has come loose hangs
+      const onHead = head.knot ? 1 - smoothstep(1.25, 1.45, l) : smoothstep(-0.75, -0.25, q[1] / l) * (1 - smoothstep(1.5, 2, l))
       if (way < 0 && h < 0.004 && l < 1.35 && q[1] > -0.5) break
+      if (way > 0 && head.knot && l < 1.6 && (q[0] * head.knot[0] + q[1] * head.knot[1] + q[2] * head.knot[2]) / l > Math.cos(UNDER)) break
 
       // 1. the way hair falls when nothing else is known
       if (onHead > 0) {

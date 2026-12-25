@@ -1,5 +1,19 @@
 # Hair
 
+**New (Dec 25, 07:10 UTC):**
+
+- Clipped hair (102) is one head of hair: the same short strands everywhere (`cropped` in `fromPhoto.ts`), only the first ones at the
+  hairline are fine. Before, the front was a picture on the skin and the rest strands, which showed a border. The scalp painted between
+  them is darker than the strands (`BETWEEN` in `src/bake/skin.ts`).
+- Hair that is tied at the back (`tied.ts`): combed straight back and a loose lock hangs below the ears. Then all strands run to one place at
+  the back of the head and a knot is added there. Of 15 people only 602 has such a lock; short hair combed back (405) has none.
+- No olive hair in the studio (`natural` in `groom.ts`): yellow without its red is an error of the measured light (601).
+- Very dense places no longer turn black (`PACKED` in `openness.ts`).
+- Quick rounds in the scratch folder: `build/hair/ho.sh keys` (hair alone on a `b8` scan, writes `hairq_<key>`) and `build/hair/hs.sh keys` (hair and
+  skin, writes `hair_<key>`); both draw the head from six sides without a browser, `build/hair/sj.sh out.jpg keys` puts these together.
+- For whoever owns `src/render/SkinMaterial.ts`: the scalp below clipped hair shines like bare skin. Gloss, clearcoat and sheen should go down
+  with `hairline` there.
+
 **New (Dec 25, 02:10 UTC):**
 
 - Short hair colours the skin below it (`undercoat` in `src/bake/roots.ts`, painted in `src/bake/skin.ts`): full and sharp at the forehead, thinning out in

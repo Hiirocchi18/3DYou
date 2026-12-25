@@ -38,6 +38,8 @@ export class PhotoHead {
   /** Height of the outer surface of the hair over the skin, by direction on the skull. */
   private readonly lift = plane(AROUND, UP)
   comb: Comb = { part: 0, sides: 1.2, forward: 0 }
+  /** Direction on the skull in which the hair is tied together, see tied.ts. */
+  knot: Vec3 | null = null
   /** Typical distance of the hair's outer surface from the skin, in metres. */
   height = 0.01
 
@@ -59,9 +61,19 @@ export class PhotoHead {
 
   /** Direction in which combed hair runs over the head at a place, along the skin with normal n. Not normalised. */
   fall(q: Vec3, n: Vec3, comb: Comb, out: Vec3): Vec3 {
-    const { axes } = this
+    const { axes, knot } = this
     const l = Math.hypot(q[0], q[1], q[2]) || 1
     const [x, y, z] = [q[0] / l, q[1] / l, q[2] / l]
+    if (knot) {
+      // the shortest way over the head to where it is tied
+      const near = x * knot[0] + y * knot[1] + z * knot[2]
+      const [dx, dy, dz] = [knot[0] - x * near, knot[1] - y * near, knot[2] - z * near]
+      const m = Math.hypot(dx, dy, dz) || 1
+      for (let c = 0; c < 3; c++) out[c] = (axes[0][c] * dx + axes[1][c] * dy + axes[2][c] * dz) / m
+      const d = out[0] * n[0] + out[1] * n[1] + out[2] * n[2]
+      for (let c = 0; c < 3; c++) out[c] -= d * n[c]
+      return out
+    }
     const top = smoothstep(0.15, 0.9, y)
     // behind the crown everything runs down and back, whatever the front does
     const front = smoothstep(-0.55, -0.1, z)
@@ -132,6 +144,8 @@ export class PhotoHead {
 
   liftAt(q: Vec3): number {
     const l = Math.hypot(q[0], q[1], q[2]) || 1
+    // hair that is tied lies close where it comes together
+    const flat = this.knot ? 0.45 + 0.55 * smoothstep(0.92, 0.3, (q[0] * this.knot[0] + q[1] * this.knot[1] + q[2] * this.knot[2]) / l) : 1
     const u = ((Math.atan2(q[0], q[2]) / (2 * Math.PI) + 1) % 1) * AROUND - 0.5
     const v = Math.min(UP - 1.001, Math.max(0, (0.5 + Math.asin(Math.max(-1, Math.min(1, q[1] / l))) / Math.PI) * UP - 0.5))
     const x0 = Math.floor(u)
@@ -140,7 +154,7 @@ export class PhotoHead {
     const ty = v - y0
     const at = (x: number, y: number) => this.lift.data[y * AROUND + ((x + AROUND) % AROUND)]
     const least = Math.max(0.001, this.height * 0.2)
-    return Math.max(least, (at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty) + (at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty)
+    return Math.max(least, flat * ((at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty) + (at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty))
   }
 
   /** Finds the way of combing that best explains the lines in the photo, and turns it into expected directions. */

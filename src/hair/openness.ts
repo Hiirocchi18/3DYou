@@ -114,6 +114,8 @@ export function lightTable(positions: Float32Array, count: number, radii: Float3
 
 /** How much denser than usual hair may count, and the share of the cells with hair below which its usual density lies. */
 const CROWDED = 1.4
+/** No hair is packed closer than this many times that, not even where all of it comes together in a knot. */
+const PACKED = 1.3
 const USUAL = 0.6
 
 /**
@@ -126,7 +128,7 @@ function levelled(dense: Float32Array): void {
   for (let i = 0; i < dense.length; i += stride) if (dense[i] > 0) some.push(dense[i])
   if (some.length < 50) return
   const most = percentile(some, USUAL) * CROWDED
-  for (let i = 0; i < dense.length; i++) if (dense[i] > most) dense[i] = most + (dense[i] - most) * 0.15
+  for (let i = 0; i < dense.length; i++) if (dense[i] > most) dense[i] = most * Math.min(PACKED, 1 + (dense[i] / most - 1) * 0.15)
 }
 
 /**

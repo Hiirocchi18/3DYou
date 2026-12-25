@@ -61,6 +61,9 @@ export function beardShare(model: BodyModel): Float32Array {
   })
 }
 
+/** How dark the scalp is between clipped hairs, as a share of their own colour. */
+const BETWEEN = 0.55
+
 export function bakeSkin({ model, surface, photo, light, closeUp, base: painted, size, shortHair, behind, hair }: SkinBake): SurfaceMaps {
   const { tris, pointTris, uvs } = surface
   const { bones, weights } = surface.skin
@@ -195,9 +198,10 @@ export function bakeSkin({ model, surface, photo, light, closeUp, base: painted,
 
   const dark = (pixel: number) => (brows[pixel] * hairs.share[pixel] * smoothstep(0.1, 0.35, -hairs.tone[pixel * 3 + 1] / TONES)) / 65025
   const usual = usualBrows(map, model, (pixel) => color.data[pixel * 4 + 3] / 255, dark)
-  const ofBrows = browTone(hair ?? [0.05, 0.03, 0.02])
-  // clipped hair has the colour of the photo, where that shows enough of it
-  const scalpTone = clipped[3] > 8 ? clipped.map((v) => v / clipped[3]) : (hair ?? [0.05, 0.03, 0.02])
+  const usualHair = hair ?? [0.05, 0.03, 0.02]
+  const ofBrows = browTone(usualHair)
+  // clipped hair has the colour of the photo, where that shows enough of it. It is seen between the strands, so it is never lighter or warmer than they are: skin that shines through in the photo is no hair
+  const scalpTone = clipped[3] > 8 ? usualHair.map((v, k) => Math.min(clipped[k] / clipped[3], v * BETWEEN)) : usualHair
   const covered = new Uint8Array(size * size)
   rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
     // a texel on the edge between two triangles is drawn by both

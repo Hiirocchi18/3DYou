@@ -29,6 +29,7 @@ import { coil, lockOf, ropeOf } from './regrow'
 import { hash, random, Scalp, taper, type Random, type Roots } from './scalp'
 import { clearance, hairLevels, poseStrands, restStrands, type HairLevels } from './skin'
 import { despike, multiply, orderStrands, POINTS, refine, resample, shuffled, smoothStrands, strandLength } from './strands'
+import { addKnot, tiedAt } from './tied'
 import { fillGaps, lowerPeaks, MAX_STEPS, strays, Tracer, trim } from './tracer'
 
 /** Share of the strands that start from the scalp. The others close gaps that the photo does not have. */
@@ -106,8 +107,11 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
   const hairline = new Hairline(scene)
   const roots = scalp.sample(input.posed, head.cropped ? wanted : Math.round((wanted * ROOTED) / EACH), options.seed ?? 1, hairline.mask)
   if (!roots.count) return null
-  const growth = head.cropped ? cropped(scene, roots, rand) : styled(scene, roots, rand, wanted, Math.round((wanted * (1 - ROOTED)) / EACH), options)
-  if (!head.cropped && !growth.rest) finish(scene, hairline, roots, growth, rand, wanted)
+  const growth = head.cropped ? cropped(scene, hairline, roots, rand) : styled(scene, roots, rand, wanted, Math.round((wanted * (1 - ROOTED)) / EACH), options)
+  if (!head.cropped && !growth.rest) {
+    finish(scene, hairline, roots, growth, rand, wanted)
+    addKnot(scene, roots, growth, rand)
+  }
   const { positions } = growth
   const count = growth.radii.length
   let hair: Strands = { count, points: POINTS, positions, colors: new Uint8Array(count * POINTS * 3), radii: growth.radii, roots: new Uint16Array(count * 3) }
@@ -179,6 +183,8 @@ function styled(scene: Scene, roots: Roots, rand: Random, wanted: number, extra:
   const texture = options.kind ? usualTexture(options.kind) : readTexture(sharp!, -input.posed[881 * 3 + 2] / sharp!.camera.focal, cut.long, head.height)
   const prior = head.readComb(views[0], field, cut.fringe)
   views[0].solveFlow(prior)
+  if (!cut.long) head.knot = tiedAt(scene)
+  const free = cut.long || !!head.knot
   const far = new Float32Array(views[1].size ** 2 * 2)
   for (let i = 1; i < far.length; i += 2) far[i] = 0.7
   views[1].solveFlow(far, 40)
@@ -231,7 +237,7 @@ function styled(scene: Scene, roots: Roots, rand: Random, wanted: number, extra:
   const each = clamp(Math.ceil(wanted / total), 4, 7)
   const lockOfGuide = Int32Array.from({ length: total }, (_, g) => (g < before ? locks.of[g] : 100000 + g))
   const thick = clamp(head.height / 0.03, 0.15, 1)
-  let positions = multiply(guided, POINTS, { each, root: 0.0024, tip: cut.long ? 0.005 : curls ? 0.0014 : 0.0024 * thick, ragged: cut.long ? 0.14 : 0.5, point: cut.long ? 0.45 : 0, frizz: (curls ? 0.0008 : 0.0014) * thick, loose: 0.035 }, rand)
+  let positions = multiply(guided, POINTS, { each, root: 0.0024, tip: cut.long ? 0.005 : curls ? 0.0014 : 0.0024 * thick, ragged: head.knot ? 0.03 : cut.long ? 0.14 : 0.5, point: free ? 0.45 : 0, frizz: (curls ? 0.0008 : 0.0014) * thick, loose: 0.035 }, rand)
   // tufts have a whole number of hairs, so some are left out evenly to get the number that was asked for
   const chosen = Array.from({ length: total * each }, (_, s) => s).filter((s) => hash(s * 3 + 11) * total * each < wanted)
   const every = positions
@@ -310,7 +316,7 @@ function roped(scene: Scene, guides: Float32Array, rootOf: number[], texture: Te
 }
 
 /** Clipped hair: single short hairs that stand up and lean the way the hair is combed. */
-function cropped(scene: Scene, roots: Roots, rand: Random): Growth {
+function cropped(scene: Scene, hairline: Hairline, roots: Roots, rand: Random): Growth {
   const { head } = scene
   const { count } = roots
   const positions = new Float32Array(count * POINTS * 3)
@@ -318,16 +324,18 @@ function cropped(scene: Scene, roots: Roots, rand: Random): Growth {
   const q: Vec3 = [0, 0, 0]
   const t: Vec3 = [0, 0, 0]
   for (let i = 0; i < count; i++) {
-    const p = [0, 1, 2].map((c) => roots.positions[i * 3 + c])
+    const p: Vec3 = [roots.positions[i * 3], roots.positions[i * 3 + 1], roots.positions[i * 3 + 2]]
     const n: Vec3 = [roots.normals[i * 3], roots.normals[i * 3 + 1], roots.normals[i * 3 + 2]]
     head.place(p[0], p[1], p[2], q)
     head.fall(q, n, head.comb, t)
     const l = Math.hypot(t[0], t[1], t[2]) || 1
-    // the skin keeps the hair that the photo shows, where the photo does not reach the strands are all there is
-    const hidden = smoothstep(-0.35, 0.1, (n[0] * p[0] + n[1] * p[1] + n[2] * p[2]) / Math.hypot(p[0], p[1], p[2]))
-    const cut = taper(roots.places[i * 3], roots.places[i * 3 + 1], roots.places[i * 3 + 2])
-    radii[i] = (0.00005 + 0.00011 * hidden) * (0.8 + 0.4 * rand()) * (1 - hidden * (1 - cut))
-    const length = (1 - hidden * (1 - cut)) * clamp(head.liftAt(q) * 1.25, 0.0018, 0.0065) * (0.65 + 0.5 * rand())
+    // the same hairs cover the whole head, seen by the photo or not: skin and strands side by side would show a border.
+    // Only the first of them at the hairline are fine, there the skin keeps the picture of the photo.
+    const place: Vec3 = [roots.places[i * 3], roots.places[i * 3 + 1], roots.places[i * 3 + 2]]
+    const full = smoothstep(0.1, 0.85, hairline.density(place, p))
+    const cut = taper(place[0], place[1], place[2])
+    radii[i] = (0.00004 + 0.00012 * full) * (0.8 + 0.4 * rand()) * cut
+    const length = (0.6 + 0.4 * full) * cut * clamp(head.liftAt(q) * 1.25, 0.0018, 0.0065) * (0.65 + 0.5 * rand())
     const lean = [0, 1, 2].map((c) => n[c] * 0.62 + (t[c] / l) * 0.5 + (rand() - 0.5) * 0.35)
     for (let j = 0; j < POINTS; j++) {
       const f = j / (POINTS - 1)
