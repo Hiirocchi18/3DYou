@@ -87,8 +87,11 @@ const COLUMNS = Math.round(REACH / CELL)
 const ROWS = Math.round((HIGH - LOW) / CELL)
 const uOf = (i: number) => (i + 0.5) * CELL
 const vOf = (j: number) => HIGH - (j + 0.5) * CELL
-/** Slopes that a front can have, and its usual curvature. Only a face that looks aside shows how much it is really bent. */
+/** Slopes that a front usually has, and those that it can have. Only a face that looks aside shows how much it really leans. */
 const TILTS = [0.05, 0.08, 0.11, 0.14, 0.17]
+const LEANS = [0, 0.32]
+const LEAN = 0.13
+/** Usual curvature, and the least and the most of it. That, too, shows from the side alone. */
 const CURVE = 3.6
 const CURVES = [0.4, 6.5]
 /** Sideways slope of the line of sight from which on depth and bend can be told. */
@@ -140,12 +143,13 @@ export function traceGlasses(input: GlassesInput): Glasses | null {
   const face = reliefOf(input, origin)
   const roll = Math.atan2(eyes.l[1] - eyes.r[1], eyes.l[0] - eyes.r[0])
   let front: Front = { origin, depth: 27 * MM, shift: 0, roll, tilt: 0.12, bend: 1 / CURVE }
+  const aside = Math.abs(input.towards[0] / Math.max(0.3, input.towards[2])) > ASIDE
   // where the front lies decides what the photo shows on it, and what it shows decides where the nose carries it
   let further = 0
   const near = input.towards[0] >= 0 ? 1 : -1
   let like: Likeness = () => 0
   for (let round = 0; round < 3; round++) {
-    const close = resting(input, front, face)
+    const close = resting(input, front, face, aside && round > 0)
     if (!round) like = likeness(sideOf(input, close, near, COARSE), COARSE)
     front = centred(input, { ...close, depth: close.depth + further }, round, like)
     // seen from the side, glasses that sit further down the nose look as if they were shifted. The middle of the face is where they belong
@@ -200,8 +204,8 @@ function reliefOf({ rest, triangles }: GlassesInput, origin: Vec3): (x: number, 
   }
 }
 
-/** The front lies on the nose, or on brows and cheeks where they reach further. It leans so that it gets close to the face. */
-function resting(input: GlassesInput, front: Front, face: (x: number, y: number) => number): Front {
+/** The front lies on the nose, or on brows and cheeks where they reach further. Unless its lean is `known`, it leans so that it gets close to the face. */
+function resting(input: GlassesInput, front: Front, face: (x: number, y: number) => number, known: boolean): Front {
   const wanted: { v: number; need: number }[] = []
   const at = { shown: 0, trust: 0, x: 0, y: 0 }
   for (let v = LOW; v < HIGH; v += 1.2 * MM)
@@ -213,12 +217,12 @@ function resting(input: GlassesInput, front: Front, face: (x: number, y: number)
       if (skin > -Infinity) wanted.push({ v, need: skin + ROOM - (z - v * front.tilt - front.depth) })
     }
   if (wanted.length < 30) return front
-  const fits = TILTS.map((tilt) => {
+  const fits = (known ? [front.tilt] : TILTS).map((tilt) => {
     const list = wanted.map(({ v, need }) => need - v * tilt).sort((a, b) => a - b)
     // the last few places are errors of a pixel or two at the edge of the nose
     return { tilt, depth: list[Math.floor(list.length * 0.985)] }
   })
-  const best = fits.reduce((a, b) => (b.depth + 0.02 * Math.abs(b.tilt - 0.13) < a.depth + 0.02 * Math.abs(a.tilt - 0.13) ? b : a))
+  const best = fits.reduce((a, b) => (b.depth + 0.02 * Math.abs(b.tilt - LEAN) < a.depth + 0.02 * Math.abs(a.tilt - LEAN) ? b : a))
   return { ...front, tilt: best.tilt, depth: clamp(best.depth, DEPTHS[0], DEPTHS[1]) }
 }
 
@@ -273,7 +277,10 @@ function through({ front, towards, sides }: Soft, tried: Front, u: number, v: nu
   else out[0] = out[1] = 0
 }
 
-/** Moves, turns and bends the sheet until its left half looks like its right one. */
+/**
+ * Moves, turns, bends and leans the sheet until its left half looks like its right one. A face that looks aside shows the lower
+ * edges of a front that leans more than the sheet too far on one side, both of them.
+ */
 function centred(input: GlassesInput, front: Front, round: number, like: Likeness): Front {
   const soft = softly(input, front, like, SOFT[round])
   const step = [2, 1.4, 1][round] * MM
@@ -291,8 +298,8 @@ function centred(input: GlassesInput, front: Front, round: number, like: Likenes
         both += w * Math.min(left[0], right[0])
         any += w * Math.max(left[0], right[0])
       }
-    const off = [tried.shift / ((4 + 12 * slant) * MM), (tried.roll - front.roll) / 0.08, (1 / tried.bend - CURVE) / 5]
-    return any ? both / any - 0.05 * (off[0] * off[0] + off[1] * off[1] + off[2] * off[2]) : 0
+    const off = [tried.shift / ((4 + 12 * slant) * MM), (tried.roll - front.roll) / 0.08, (1 / tried.bend - CURVE) / 5, (tried.tilt - LEAN) / 0.3]
+    return any ? both / any - 0.05 * (off[0] * off[0] + off[1] * off[1] + off[2] * off[2] + off[3] * off[3]) : 0
   }
   let best = front
   let top = score(front)
@@ -318,6 +325,7 @@ function centred(input: GlassesInput, front: Front, round: number, like: Likenes
           better = attempt({ ...from, shift: from.shift + i * fine * MM, bend: 1 / curve }) || better
         }
       for (const k of [-1, 1]) better = attempt({ ...best, roll: best.roll + k * fine * 0.016 }) || better
+      if (aside) for (const k of [-1, 1]) better = attempt({ ...best, tilt: clamp(best.tilt + k * fine * 0.025, LEANS[0], LEANS[1]) }) || better
       if (!better) break
     }
   return best
@@ -852,17 +860,18 @@ function joint(a: number, b: number): number {
  */
 function waves(values: ArrayLike<number>, weights: ArrayLike<number>, most: number): Float64Array {
   const curves = Array.from({ length: most - 1 }, (_, k) => closedCurve(values, weights, k + 2))
-  const enough = Math.max(EXACT, 1.12 * curves[curves.length - 1].off)
-  return curves.find((c) => c.off <= enough)!.curve
+  const best = curves[curves.length - 1]
+  // corners are a few rays only, but without them round lenses come out as triangles
+  return curves.find((c) => c.off <= Math.max(EXACT, 1.12 * best.off) && c.worst <= Math.max(2 * EXACT, 1.15 * best.worst))!.curve
 }
 
-/** The closed curve of so many waves, and how far it usually is from the values. It does not follow places that are out of line. */
-function closedCurve(values: ArrayLike<number>, weights: ArrayLike<number>, count: number): { curve: Float64Array; off: number } {
+/** The closed curve of so many waves, and how far it is from the values, usually and at worst. It does not follow places that are out of line. */
+function closedCurve(values: ArrayLike<number>, weights: ArrayLike<number>, count: number): { curve: Float64Array; off: number; worst: number } {
   const size = 2 * count + 1
   const basis = Array.from({ length: RAYS }, (_, n) => Array.from({ length: size }, (_, k) => (k <= count ? Math.cos((k * n * 2 * Math.PI) / RAYS) : Math.sin(((k - count) * n * 2 * Math.PI) / RAYS))))
   const out = new Float64Array(RAYS)
   const trust = Float64Array.from(weights)
-  let typical = 0
+  let [typical, worst] = [0, 0]
   for (let round = 0; round < 6; round++) {
     const a = new Float64Array(size * size)
     const b = new Float64Array(size)
@@ -873,17 +882,18 @@ function closedCurve(values: ArrayLike<number>, weights: ArrayLike<number>, coun
       }
     for (let p = 0; p < size; p++) a[p * size + p] += 1e-3 + 2e-4 * (p <= count ? p : p - count) ** 4
     const x = solveSPD(a, b)
-    if (!x) return { curve: Float64Array.from(values), off: Infinity }
+    if (!x) return { curve: Float64Array.from(values), off: Infinity, worst: Infinity }
     const off = out.map((_, n) => {
       out[n] = basis[n].reduce((sum, v, p) => sum + v * x[p], 0) * MM
       return Math.abs(values[n] - out[n])
     })
     const usual = off.filter((_, n) => weights[n] > 0).sort()
     typical = usual[Math.floor(usual.length * 0.7)]
+    worst = usual[Math.floor(usual.length * 0.92)]
     const scale = 2.5 * usual[usual.length >> 1] + 0.1 * MM
     for (let n = 0; n < RAYS; n++) trust[n] = weights[n] / (1 + (off[n] / scale) ** 2)
   }
-  return { curve: out, off: typical }
+  return { curve: out, off: typical, worst }
 }
 
 /** The bridge: a band between two shallow arcs, or two bars as they are. `nasal` is where the lenses begin. */

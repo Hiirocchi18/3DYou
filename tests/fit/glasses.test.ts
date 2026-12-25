@@ -45,6 +45,15 @@ describe('glasses in a photo', () => {
     }
   })
 
+  it('keep their shape when they lean more towards the cheeks than usual', { timeout: 90_000 }, async () => {
+    const { input } = await wearing({ aside: -0.5, front: { tilt: 0.24 } })
+    const found = traceGlasses(input)!
+    expect(Math.abs(found.front.tilt - 0.24)).toBeLessThan(0.05)
+    const outline = apart((u, v) => Math.max(found.frame(u, v), found.lens(u, v)), outlineAt)
+    expect(outline.usual).toBeLessThan(0.8)
+    expect(outline.most).toBeLessThan(2)
+  })
+
   it('have arms that end behind the ears and never run through the head', async () => {
     const { input, at } = await wearing({ aside: 0.6 })
     const { arms } = traceGlasses(input)!

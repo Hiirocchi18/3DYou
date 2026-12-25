@@ -187,3 +187,7 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 - Dec 25, 07:26 UTC — Slightly parted lips (`shade` in `src/fit/lips.ts`, tests in `tests/photo/teeth.test.ts`): where it is only dark between the lips, a lip ends where it is half as dark as the gap, and never further
   out than its landmarks. 605's opening 6.1 % → 4.6 % of the face's height, everybody else as before. Tools: `S/lab/lipdraw.ts out.png keys…` (marks before and after on the enlarged mouth), `lipprof.ts` (brightness and redness
   across a mouth), `mouthzoom.py <gallery> <key>` (photo | photo light | studio).
+- Dec 25, 07:46 UTC — Glasses lean as the photo shows it when the head is turned (`src/fit/glasses.ts`). A front that leans more towards the
+  cheeks than usual pushes the lower half of both lenses to the same side of the photo, and laid on each other the round sunglasses of 601 became a V.
+  The lean is now measured together with shift, roll and bend (0.20 instead of 0.11, lenses 57 × 47 mm), and an outline keeps a few sharper corners
+  before it counts as smooth. A test wears glasses that lean twice as much as usual (true 0.24, found within 0.05).
