@@ -5,6 +5,7 @@
  * light, with one exception: indigo fades where it is worn, so a slow change along its own dye stays in the cloth.
  */
 import { linearToLab } from '@/core/image'
+import { smoothstep } from '@/core/linalg'
 import { isLeg, LEG_L, TRUNK } from '@/fit/shell'
 import { innerAreas } from './inner'
 import { cluster } from './light'
@@ -80,15 +81,17 @@ export function settleCloth(looks: Look[], garment: number): (Uint16Array | null
       lab.set(linearToLab(own[i * 3], own[i * 3 + 1], own[i * 3 + 2]), i * 3)
     }
   })
-  liftShade(looks, garment, kinds, cells)
+  liftShade(looks, garment, kinds, cells, slow)
   return kinds
 }
 
 /** Darkness (in logs) that a fold may keep in the own colour. */
 const FOLDS = 0.35
+/** Depth of shade (in logs) from which on, and at which, its folds are evened out. */
+const DEEP = [0.7, 1.6]
 
 /** What is still far darker than the rest of its cloth lies in deep shade, such as a thigh beside the other one. */
-function liftShade(looks: Look[], garment: number, kinds: (Uint16Array | null)[], cells: [part: number, cell: number][]): void {
+function liftShade(looks: Look[], garment: number, kinds: (Uint16Array | null)[], cells: [part: number, cell: number][], slow: Float32Array[]): void {
   const calm = looks.map((look, p) => {
     const mask = kinds[p] && Float32Array.from(look.known, (k, i) => (k && look.label[i] === garment ? 1 : 0))
     return mask ? averaged(look, mask, logs(look, mask), CALM) : null
@@ -108,13 +111,16 @@ function liftShade(looks: Look[], garment: number, kinds: (Uint16Array | null)[]
         if (v !== kind && !(whole[p] === kind && !v && known[i] && label[i] === garment && (mixed[i] || inner(i)))) return
         const off = lightOf(usual, calm[p]![i * 3] - usual[0], calm[p]![i * 3 + 1] - usual[1], calm[p]![i * 3 + 2] - usual[2])
         const dark = Math.max(0, -(off[0] + off[1] + off[2]) / 3 - FOLDS)
-        if (!(dark > 0)) return
+        // once deep shade is as bright as the rest, what little light its folds caught would glare
+        const deep = 0.85 * smoothstep(DEEP[0], DEEP[1], -(slow[p][i * 3] + slow[p][i * 3 + 1] + slow[p][i * 3 + 2]) / 3)
+        if (!(dark > 0 || deep > 0)) return
         // the hue of the shade goes with it
         const share = dark / (dark + FOLDS)
         for (let k = 0; k < 3; k++) {
           const o = i * 3 + k
           const seen = own[o] * lit[o]
-          own[o] = Math.min(WHITEST, own[o] * Math.exp(dark - share * (off[k] + dark + FOLDS)))
+          const lift = dark - share * (off[k] + dark + FOLDS)
+          own[o] = Math.min(WHITEST, own[o] * Math.exp(lift - deep * (off[k] + lift)))
           lit[o] = seen / own[o]
         }
         lab.set(linearToLab(own[i * 3], own[i * 3 + 1], own[i * 3 + 2]), i * 3)
@@ -425,12 +431,22 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
   // where nearly everything is one cloth, what is darker or brighter in the same hue is that cloth in other light
   const [main] = heads.filter((g) => find(g) === g)
   if (!striped && main && total[main * 2] > PLAIN * all) for (let g = 1; g < N; g++) if (find(g) !== main && size[g] && !parted(g, main) && sameDye(toneOf(g), toneOf(main), 1, 0.3)) root[g] = main
-  // between the legs it is so dark that nothing is left of the dye
+  // shade on a leg can be so deep that nothing is left of the dye, but unlike a black panel it comes on in steps
   if (!striped && main) {
-    const within = shareWithin(looks, areas.ids, N)
+    const leg = onLegs(looks, areas.ids, N)
     const bright = (g: number) => (tone[g * 3] + tone[g * 3 + 1] + tone[g * 3 + 2]) / 3
-    for (let g = 1; g < N; g++)
-      if (find(g) !== main && !parted(g, main) && within[g] > WITHIN && size[g] < 0.5 * total[main * 2] && bright(g) < bright(main) - DEEP && (bright(g) < BLACK || sameDye(toneOf(g), toneOf(main), 3, 0.6))) root[g] = main
+    const wide = (g: number) => leg[g] > 0.9 && thick(size[g], areas.rim[g]) > STRIP && !parted(g, main)
+    const reached = root.map((_, g) => g).filter((g) => g && find(g) === main && wide(g))
+    const borders = [...met].filter(([, [n]]) => n > 25).map(([q]) => [Math.floor(q / N), q % N])
+    const seen = new Set(reached)
+    for (const a of reached)
+      for (const pair of borders) {
+        const b = pair[0] === a ? pair[1] : pair[1] === a ? pair[0] : 0
+        if (!b || seen.has(b) || !wide(b) || bright(b) > bright(a) || bright(b) < bright(a) - STAIR || size[b] > total[main * 2]) continue
+        seen.add(b)
+        reached.push(b)
+      }
+    if (reached.some((g) => bright(g) < BLACK && find(g) !== main)) for (const g of reached) root[g] = main
   }
   const out = Uint16Array.from(root, (_, g) => (striped && g ? 1 : g && find(g) === main ? main : narrow.includes(find(g)) ? 0 : find(g)))
   return areas.ids.map((ids) => ids && ids.map((g) => out[g]))
@@ -465,22 +481,21 @@ export function softly(met: ReadonlyMap<number, readonly [count: number, jump: n
   })
 }
 
-/** Share of an area on the inside of the legs from which on it may lie in the shade between them, how much darker (in logs) it is than the cloth, and from where on it counts as black. */
-const WITHIN = 0.6
-const DEEP = 0.8
+/** Brightness (in logs) below which cloth counts as black, the most by which one step into the shade is darker, and the width in cells of an area that is no blurred border. */
 const BLACK = -3.2
+const STAIR = 0.75
+const STRIP = 5
 
-/** Share of every area that lies on the inside of a leg. */
-function shareWithin(looks: Look[], ids: (Uint16Array | null)[], N: number): Float64Array {
-  const [inside, all] = [new Float64Array(N), new Float64Array(N)]
-  ids.forEach((list, p) => {
-    const { part, columns: W } = looks[p].roll
-    list?.forEach((g, i) => {
+/** Share of every area that lies on the legs. */
+function onLegs(looks: Look[], ids: (Uint16Array | null)[], N: number): Float64Array {
+  const [legs, all] = [new Float64Array(N), new Float64Array(N)]
+  ids.forEach((list, p) =>
+    list?.forEach((g) => {
       all[g]++
-      if (isLeg(part) && i % W < W / 2 === (part === LEG_L)) inside[g]++
-    })
-  })
-  return inside.map((v, g) => v / Math.max(1, all[g]))
+      if (isLeg(looks[p].roll.part)) legs[g]++
+    }),
+  )
+  return legs.map((v, g) => v / Math.max(1, all[g]))
 }
 
 /** Share of the visible other side of the trunk that has to be another cloth. */

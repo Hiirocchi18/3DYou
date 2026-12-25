@@ -3,7 +3,7 @@ import { settleCloth } from '@/bake/dye'
 import type { Look } from '@/bake/look'
 import type { Roll } from '@/bake/unroll'
 import { linearToLab } from '@/core/image'
-import { TRUNK } from '@/fit/shell'
+import { LEG_L, TRUNK } from '@/fit/shell'
 
 describe.each([['with a corner in the shade', true], ['bleached all over', false]])('a jacket over a white shirt, one flap %s', (_, corner) => {
   const [W, H] = [200, 200]
@@ -27,4 +27,24 @@ describe.each([['with a corner in the shade', true], ['bleached all over', false
     expect(look.lit[(170 * W + 30) * 3]).toBeGreaterThan(1.5)
   })
   it('leaves the shirt white', () => expect(red(100, 50)).toBeGreaterThan(0.6))
+})
+
+describe.each([['fades into black', 60, true], ['has a black panel', 2, false]])('a red trouser leg that %s', (_, border, shade) => {
+  const [W, H] = [160, 200]
+  const red = [0.3, 0.03, 0.045]
+  const black = [0.011, 0.011, 0.012]
+  const share = (c: number) => Math.min(1, Math.max(0, (c - 60) / border))
+  const known = Uint8Array.from({ length: W * H }, (_, i) => (i % W > 10 && i % W < 150 ? 1 : 0))
+  const own = Float32Array.from({ length: W * H * 3 }, (_, o) => black[o % 3] * (red[o % 3] / black[o % 3]) ** (1 - share(((o / 3) | 0) % W)))
+  const lab = new Float32Array(W * H * 3)
+  for (let i = 0; i < W * H; i++) lab.set(linearToLab(own[i * 3], own[i * 3 + 1], own[i * 3 + 2]), i * 3)
+  const roll: Roll = { part: LEG_L, columns: W, rows: H, triangle: new Int32Array(W * H), b1: new Float32Array(1), b2: new Float32Array(1), near: new Int32Array(1), arc: new Float32Array(1), girth: new Float32Array(1), high: 1, low: 0 }
+  const look = { roll, known, own, lab, label: new Int8Array(W * H), mixed: new Uint8Array(W * H), lit: new Float32Array(W * H * 3).fill(1) } as unknown as Look
+  it(shade ? 'lies in the shade there' : 'keeps it', () => {
+    settleCloth([look], 0)
+    const at = (100 * W + 135) * 3
+    // dyed again, and red
+    if (shade) expect([look.own[at] > 0.04, look.own[at] > 2 * look.own[at + 2]]).toEqual([true, true])
+    else expect(look.own[at]).toBeLessThan(0.02)
+  })
 })
