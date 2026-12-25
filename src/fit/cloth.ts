@@ -9,7 +9,7 @@ import { applyStencil, subdivideQuads, vertexNormals } from '@/core/mesh'
 import type { PhotoCamera } from '@/core/raster'
 import { drape } from './drape'
 import type { Edges } from './edges'
-import { linkOutline, matchSurface, outlineOf, pullInside, signedDistance, targetOf, type OutlinePoint, type Target } from './evidence'
+import { linkOutline, matchSurface, outlineOf, photoIn, pullInside, signedDistance, targetOf, type OutlinePoint, type Target } from './evidence'
 import { Patch } from './patch'
 import { displace, Planes, spreadValues } from './register'
 import { materialMap, measureSurface, viewCamera, type MeasuredSurface } from './surface'
@@ -22,6 +22,8 @@ export interface ClothFit {
   points: Float32Array
   surface: MeasuredSurface
   outline: OutlinePoint[]
+  /** What the view shows of the photo, in its pixels. */
+  within: ReturnType<typeof photoIn>
 }
 
 export interface ClothInput {
@@ -79,8 +81,9 @@ export function fitCloth({ model, rest, posed, matrices, skinTriangles, worn, ca
     data: mask.data.map((m, i) => (worn.carried[i] ? 0 : m * Math.min(1, classes.clothes.data[i] + (worn.limbs[i] === TORSO ? classes.bodySkin.data[i] : 0) + (materials[i] === 4 ? classes.other.data[i] : 0)))),
   }
   const signed = signedDistance(mask)
+  const within = photoIn(view, camera)
   const broad = targetOf(surface, trust, 0.012)
-  const follow = (patch: Patch, from: Float32Array, net: Edges, target: Target, plan: Step[]) => settleOn({ camera: cam, outline, signed, triangles: patch.triangles, net, bones: patch.bones, weights: patch.weights, hold: net.area.map((a) => a * 0.02) }, from, target, plan)
+  const follow = (patch: Patch, from: Float32Array, net: Edges, target: Target, plan: Step[]) => settleOn({ camera: cam, outline, signed, within, triangles: patch.triangles, net, bones: patch.bones, weights: patch.weights, hold: net.area.map((a) => a * 0.02) }, from, target, plan)
   const shaped = follow(coarse, x1, edges, broad, [[0.05, 0.12, 0.08], [0.025, 0.1, 0.05], [0.012, 0.08, 0.04], [0.007, 0.06, 0.03]])
 
   // a finer mesh for folds and hems
@@ -91,7 +94,7 @@ export function fitCloth({ model, rest, posed, matrices, skinTriangles, worn, ca
   const start = applyStencil(up, lift, 3).map((v, i) => v + body[i])
   const fineEdges = patch.edges(start)
   const folded = follow(patch, start, fineEdges, targetOf(surface, trust, 0.006), [[0.004, 0.04, 0.03], [0.003, 0.03, 0.02]])
-  return { patch, body, points: outside(folded, body, patch.normals(body), 0.0025), surface, outline }
+  return { patch, body, points: outside(folded, body, patch.normals(body), 0.0025), surface, outline, within }
 }
 
 /** Stiffness of the cloth, and how far measured surface and outline may lie from it, all in metres. */
@@ -103,6 +106,8 @@ interface Settling {
   outline: OutlinePoint[]
   /** Distance to the outline of the person. */
   signed: Plane
+  /** What the view shows of the photo. */
+  within: ReturnType<typeof photoIn>
   triangles: Uint32Array
   net: Edges
   bones: ArrayLike<number>
@@ -114,7 +119,7 @@ interface Settling {
 }
 
 /** Moves a surface step by step to the measured one, and its contour to the outline. */
-export function settleOn({ camera, outline, signed, triangles, net, bones, weights, hold, inside }: Settling, from: Float32Array, target: Target, plan: Step[]): Float32Array {
+export function settleOn({ camera, outline, signed, within, triangles, net, bones, weights, hold, inside }: Settling, from: Float32Array, target: Target, plan: Step[]): Float32Array {
   const near = limbAnd(limbsOf(bones, weights), (m) => m > 1)
   let points = from
   let offset: Float32Array | null = null
@@ -123,7 +128,7 @@ export function settleOn({ camera, outline, signed, triangles, net, bones, weigh
     const planes = new Planes()
     matchSurface(planes, target, points, normals, triangles, net, { reach, weight: 1 })
     for (const l of linkOutline(outline, camera, points, normals, triangles, step, near)) planes.vertex(l.vertex, l.nx, l.ny, l.nz, 0, 1.5 * net.area[l.vertex])
-    pullInside(planes, signed, camera, points, net, 1.5, 0.5, inside)
+    pullInside(planes, signed, camera, points, net, within, 1.5, 0.5, inside)
     offset = displace(from, net, planes, { length, bend: 0.2 }, offset, hold)
     points = from.map((v, i) => v + offset![i])
   }

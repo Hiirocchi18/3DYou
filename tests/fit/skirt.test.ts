@@ -54,7 +54,7 @@ describe('a skirt', () => {
     const empty = () => plane(SIZE, SIZE)
     const view = { size: SIZE, crop: { cx: 128, cy: 128, half: 128 }, image: rgba(SIZE, SIZE), matte: mask, normals: { width: SIZE, height: SIZE, data: new Float32Array(SIZE * SIZE * 3) }, classes: { background: empty(), hair: empty(), bodySkin: empty(), faceSkin: empty(), clothes: share, other: empty() } } as unknown as Worn['view']
     const surface = { camera, depth: empty(), view, model: empty(), materials: new Uint8Array(SIZE * SIZE) } as unknown as MeasuredSurface
-    const cloth: ClothFit = { patch: fine, body: posed, points: posed, surface, outline: [] }
+    const cloth: ClothFit = { patch: fine, body: posed, points: posed, surface, outline: [], within: [0, 0, view.size, view.size] }
     const worn: Worn = { view, mask, carried: new Uint8Array(SIZE * SIZE), limbs: new Uint8Array(SIZE * SIZE).fill(1) }
     before = { shell, body: smooth }
     fit = fitSkirt({ model, shell, cloth, body: smooth, outer: smooth, rest, matrices, worn, camera, share, hem })!

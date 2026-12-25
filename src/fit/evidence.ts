@@ -1,6 +1,7 @@
 /** Turns what the photo shows (surface depth, outline) into plane constraints on the points of a mesh. */
 import { distanceTo, gaussianBlur, samplePlane, type Plane } from '@/core/image'
 import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
+import type { View } from '@/photo/types'
 import type { Edges } from './edges'
 import type { Planes } from './register'
 import type { MeasuredSurface } from './surface'
@@ -233,19 +234,27 @@ export function linkOutline(outline: OutlinePoint[], camera: PhotoCamera, points
   return links
 }
 
+/** The part of a view that shows the photo, in pixels of the view: left, top, right, bottom. A square around a person can reach beyond the photo. */
+export function photoIn({ crop, size }: Pick<View, 'crop' | 'size'>, photo: { width: number; height: number }): [number, number, number, number] {
+  const scale = size / (2 * crop.half)
+  const [x, y] = [(crop.half - crop.cx) * scale, (crop.half - crop.cy) * scale]
+  return [x, y, x + photo.width * scale, y + photo.height * scale]
+}
+
 /**
  * Pulls visible points that project outside the person back to the outline, so that nothing takes on the
- * colour of the background. `margin` is in pixels of the view.
+ * colour of the background. `margin` is in pixels of the view. Nobody knows what is beyond the edge of the photo, `within`.
  */
-export function pullInside(planes: Planes, signed: Plane, camera: PhotoCamera, points: Float32Array, edges: Edges, weight: number, margin = 0.5, share?: ArrayLike<number>): number {
+export function pullInside(planes: Planes, signed: Plane, camera: PhotoCamera, points: Float32Array, edges: Edges, within: ReturnType<typeof photoIn>, weight: number, margin = 0.5, share?: ArrayLike<number>): number {
   const { width: size, data: d } = signed
+  const [left, top, right, bottom] = [Math.max(3, within[0] + 2), Math.max(3, within[1] + 2), Math.min(size - 3, within[2] - 2), Math.min(size - 3, within[3] - 2)]
   let count = 0
   for (let i = 0; i < points.length / 3; i++) {
     if (share && share[i] <= 0) continue
     const inv = -1 / points[i * 3 + 2]
     const x = camera.cx + camera.focal * points[i * 3] * inv
     const y = camera.cy - camera.focal * points[i * 3 + 1] * inv
-    if (!(x > 3 && y > 3 && x < size - 3 && y < size - 3)) continue
+    if (!(x > left && y > top && x < right && y < bottom)) continue
     const out = samplePlane(signed, x, y) + margin
     if (out <= 0) continue
     const j = Math.floor(y) * size + Math.floor(x)

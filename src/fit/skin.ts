@@ -15,7 +15,7 @@ import type { FaceResult } from '@/photo/types'
 import { completeResidual, firmness, leanOf, type Lean } from './complete'
 import { edgesOf } from './edges'
 import { innerSkin } from './inner'
-import { linkOutline, matchSurface, outlineOf, pullInside, signedDistance, targetOf, type Target } from './evidence'
+import { linkOutline, matchSurface, outlineOf, photoIn, pullInside, signedDistance, targetOf, type Target } from './evidence'
 import { partLips, settleMouth, shut } from './mouth'
 import { unpose } from './patch'
 import { displace, Planes } from './register'
@@ -105,8 +105,8 @@ export function fitSkin({ model, rest, posed, expression, matrices, triangles, c
   const share = body ? weightOf(model, FINGER).map((f) => 1 - smoothstep(0.1, 0.5, f)) : weightOf(model, /^head$/).map((h) => smoothstep(0.4, 0.8, h))
   // the head view cuts through arms and shoulders, so its outline only counts for head and neck
   const onHead = body ? weightOf(model, HEAD) : share
-  const borders: [Plane, PhotoCamera, Float32Array][] = [[signedDistance(head.view.matte), head.camera, onHead]]
-  if (body) borders.push([signedDistance(body.mask), body.surface.camera, share])
+  const borders: [Plane, PhotoCamera, ReturnType<typeof photoIn>, Float32Array][] = [[signedDistance(head.view.matte), head.camera, photoIn(head.view, camera), onHead]]
+  if (body) borders.push([signedDistance(body.mask), body.surface.camera, photoIn(body.surface.view, camera), share])
   const inner = innerSkin(model)
   let points = start
   let offset: Float32Array | null = null
@@ -134,7 +134,7 @@ export function fitSkin({ model, rest, posed, expression, matrices, triangles, c
       }
     if (outline) for (const l of linkOutline(outline, body.surface.camera, points, normals, triangles, reach, (material, v) => material === 2 && share[v] > 0.5)) planes.vertex(l.vertex, l.nx, l.ny, l.nz, 0, edges.area[l.vertex])
     for (const l of linkOutline(headOutline, head.camera, points, normals, triangles, reach, (material, v) => material === 2 && onHead[v] > 0.5)) planes.vertex(l.vertex, l.nx, l.ny, l.nz, 0, edges.area[l.vertex])
-    for (const [signed, cam, part] of borders) pullInside(planes, signed, cam, points, edges, 1.5, 0.5, part)
+    for (const [signed, cam, within, part] of borders) pullInside(planes, signed, cam, points, edges, within, 1.5, 0.5, part)
     for (let i = 0; i < SKIN_VERTS; i++) {
       const o = inner[i]
       if (o < 0) continue

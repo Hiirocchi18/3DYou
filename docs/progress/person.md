@@ -154,3 +154,7 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   in the belly. Tests: `tests/fit/{lens,start,tuck}.test.ts`, `tests/photo/exif.test.ts`. Not yet looked at in pictures.
 - Dec 25, 01:45 UTC — Tried a rough look at the shoes for the lens and dropped it: 141's lens came out as 1.93 instead of 2.43. Lips in deep shade get their red back (`BARE` in `seen.ts`): below a moustache they mirror more of the white sky than they scatter,
   which left 405 with grey-mauve lips in the studio (own colour before 47 13 9 in Lab, bare lips of others are 15 to 25 redder than grey).
+- Dec 25, 02:02 UTC — No more spikes at the ankles of people whose legs the photo cuts off (405: the skin of the feet lay 46 cm away, and the
+  avatar floated on it): what hangs below the edge of the photo is no longer pulled into the outline (`photoIn`, `pullInside` in
+  `src/fit/evidence.ts`; used for skin, clothes and skirts). Test: `tests/fit/evidence.test.ts`. Seen in pictures: 141 stands upright and its
+  forearm lies in front of the shirt. Next: outline of 405's glasses in the studio, coloured blotches of small faces in the light of the photo.

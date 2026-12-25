@@ -128,7 +128,7 @@ export function fitSkirt(input: SkirtInput): SkirtFit | null {
   const minimum = (at: Float32Array) => clear(at, points, skin, matrices, loop.length, legs, turnOf, cx, cz)
   const trust: Plane = { ...share, data: share.data.map((s, i) => (worn.carried[i] ? 0 : s * worn.mask.data[i])) }
   const free = net.area.map((a, i) => (i < loop.length ? a * 60 : a * 0.02))
-  const settled = settleOn({ camera, outline, signed: signedDistance(worn.mask), triangles, net, bones: skin.bones, weights: skin.weights, hold: free, inside: points.filter((_, i) => i % 3 === 1).map((y) => (y > input.hem ? 1 : 0)) }, minimum(eased), targetOf(cloth.surface, trust, 0.008), [[0.03, 0.12, 0.1], [0.012, 0.09, 0.05], [0.006, 0.06, 0.03]])
+  const settled = settleOn({ camera, outline, signed: signedDistance(worn.mask), within: cloth.within, triangles, net, bones: skin.bones, weights: skin.weights, hold: free, inside: points.filter((_, i) => i % 3 === 1).map((y) => (y > input.hem ? 1 : 0)) }, minimum(eased), targetOf(cloth.surface, trust, 0.008), [[0.03, 0.12, 0.1], [0.012, 0.09, 0.05], [0.006, 0.06, 0.03]])
   const shaped = over(minimum(settled), shell, cloth.body, loop.length, columns)
   shaped.set(start.subarray(0, loop.length * 3))
 
