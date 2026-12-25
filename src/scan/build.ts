@@ -2,7 +2,7 @@
  * From the reading of a photo to a finished scan, in four steps: body and face, clothes, hair, colours. Runs in a
  * worker of its own and, for tests, in Node.
  */
-import type { Glint, PhotoHairInput, Scan, ScanGarment, Strands } from '@/avatar/types'
+import type { Glint, PhotoHairInput, Scan, ScanGarment, ScanNote, Strands } from '@/avatar/types'
 import { bakeClothes, type ClothesBake } from '@/bake/clothes'
 import { coatIn, underCoat } from '@/bake/coat'
 import { least, lightOn, shade, turnLight, type PersonLight } from '@/bake/light'
@@ -39,6 +39,7 @@ import { traceGlasses } from '@/fit/glasses'
 import { groundOf } from '@/fit/ground'
 import { distinctHands, fitHands } from '@/fit/hands'
 import type { HumanState } from '@/fit/human'
+import { armOnClothes, type Layer } from '@/fit/onCloth'
 import { unpose } from '@/fit/patch'
 import { normalsOf, shellOf, type SuitLayout } from '@/fit/shell'
 import { joinHead } from '@/fit/neck'
@@ -66,12 +67,15 @@ import { MouthOpening } from '@/render/mouthLight'
 import { faceColours, type MouthShot } from './colours'
 import { lookOnEye } from './eyeLook'
 import { glintOf, usualGlint } from './glint'
-import { movedWorld, placeInWorld, shoesOn, turnOf } from './frame'
+import { atRest, movedWorld, placeInWorld, shoesOn, turnOf } from './frame'
 import { measuredTapes, type Tape } from './marks'
 import type { Spares } from './outfit'
 import { remarksOn } from './remarks'
 
 const STRANDS = 48000
+/** Share of wrong pixels in the outline of the shoes from which on their shape is an estimate, and the note about it (not yet a part of `ScanNote`). */
+const VAGUE = 0.135
+const SHOES_GUESSED = 'shoes-guessed' as string as ScanNote
 /** Metres from the middle of the head to the cheeks, and how far they have to be off before the pose of the head is corrected. */
 const HEAD_FRONT = 0.07
 const LEANING = 0.002
@@ -122,7 +126,7 @@ export class ScanBuilder {
   private light!: PersonLight
   private cloth!: ClothFit
   /** The clothes in the pose of the photo, in camera space. */
-  private worn: { points: Float32Array; triangles: Uint32Array } = { points: new Float32Array(0), triangles: new Uint32Array(0) }
+  private worn: Layer = { points: new Float32Array(0), triangles: [], bones: [], weights: [] }
   private garments: ScanGarment[] = []
   /** The view of the body as the networks see it, before clothes and arms were told apart. */
   private uncorrected: View | null = null
@@ -138,6 +142,8 @@ export class ScanBuilder {
   /** A hat, a cap or a beanie: where the photo shows it, and its shape on this head. */
   private readonly hat: Hat | null
   private hatShape: HatShape | null = null
+  /** Straps on the feet that the networks took for skin. */
+  private readonly sandals: boolean
 
   constructor(
     private readonly assets: BuildAssets,
@@ -156,8 +162,9 @@ export class ScanBuilder {
     this.covered = worn && hat ? (x, y) => Math.max(worn(x, y), hat(x, y)) : (worn ?? hat)
     const lips = (face: FaceResult, detail: Detail, covers: Covers) => (covers.mask ? visibleFace(face, covers) : settleLips(visibleFace(face, covers), detail))
     // sandals that the networks take for bare feet
-    const body = withStraps(reading.body, reading.pose, pixelsPerMetre(reading.pose)) ?? reading.body
-    this.reading = { ...reading, body, face: face && lips(face, detail, this.covers), portrait: portrait && { ...portrait, face: lips(portrait.face, portrait.detail, coversOf(portrait.head, portrait.face)) } }
+    const strapped = withStraps(reading.body, reading.pose, pixelsPerMetre(reading.pose))
+    this.sandals = strapped !== null
+    this.reading = { ...reading, body: strapped ?? reading.body, face: face && lips(face, detail, this.covers), portrait: portrait && { ...portrait, face: lips(portrait.face, portrait.detail, coversOf(portrait.head, portrait.face)) } }
     this.mouth = this.covers.mask ? null : this.reading.face && readMouth(this.reading.face, detail)
   }
 
@@ -229,6 +236,12 @@ export class ScanBuilder {
     return { ...fit, feet, state: { ...fit.state, matrices: skinMatrices(rig, world) } }
   }
 
+  /** Whether the shoes are more of a guess than a likeness: straps of which only the front was seen, or feet that hide each other. */
+  private guessedShoes(): boolean {
+    const { feet } = this.body
+    return this.garments.some(({ slot }) => slot === 'shoes') && (this.sandals || (feet !== null && feet.miss[1] > VAGUE))
+  }
+
   /** The same person, whose head is held as the relief of the face tells, and not only its marks. */
   private leaning(fit: Fit, { shift, yaw, roll }: Lean): Fit {
     const { state, offsets } = fit
@@ -285,8 +298,9 @@ export class ScanBuilder {
     this.cloth = this.wrap(worn)
     report(0.3)
 
+    this.worn = { points: this.cloth.points, triangles: this.cloth.patch.triangles, bones: this.cloth.patch.bones, weights: this.cloth.patch.weights }
+    this.armsForward([this.worn])
     const { patch, points } = this.cloth
-    this.worn = { points, triangles: patch.triangles }
     const smooth = unpose(this.cloth.body, patch.bones, patch.weights, b.state.matrices)
     const outer = unpose(points, patch.bones, patch.weights, b.state.matrices)
     const plain = shellOf(patch, suit.pieces, suit.layout, smooth)
@@ -309,7 +323,7 @@ export class ScanBuilder {
       return { looks, bake: (more: Partial<ClothesBake>) => bakeClothes({ ...common, shell, unrolled, looks, shot, body, outer, pose: (at) => skinPositions(at, shell.bones, shell.weights, b.state.matrices), ...more }) }
     }
     const first = hung ?? { shell: plain, body: smooth, outer, points }
-    this.worn = { points: first.points, triangles: first.shell.triangles }
+    this.worn = { points: first.points, triangles: first.shell.triangles, bones: first.shell.bones, weights: first.shell.weights }
     report(0.45)
 
     const { looks, bake } = layer(first, hung && { from: hung.from, garment: skirt })
@@ -328,7 +342,28 @@ export class ScanBuilder {
     }
     if (coat && tails) made.push(...layer(tails, { from: tails.from, garment: coat.garment, coat: true }).bake({ shoes: null, wanted: (g) => g === coat.garment }))
     this.garments = made.map((g) => underLight(g, light.exposure))
+    // skirts and coats have got shapes of their own meanwhile
+    this.armsForward(this.garments.filter((g) => g.slot !== 'shoes').map((g) => ({ points: skinPositions(atRest(g, b.own.rest), g.bones, g.weights, b.state.matrices), triangles: g.indices, bones: g.bones, weights: g.weights })))
     report(1)
+  }
+
+  /** Brings hands and bare forearms that the photo shows in front of the clothes on which they lie. Skin and clothes in the pose of the photo move along. */
+  private armsForward(clothes: Layer[]): void {
+    const { body: b, reading, triangles } = this
+    const { model } = this.assets
+    const { rig, world, matrices } = b.state
+    const arm = { model, rig, camera: b.camera, view: reading.body, points: b.points, clothes }
+    if (!(['l', 'r'] as const).filter((side) => armOnClothes(arm, world, side)).length) return
+    const before = matrices.slice()
+    matrices.set(skinMatrices(rig, world))
+    const moved = (points: Float32Array, { bones, weights }: Pick<Layer, 'bones' | 'weights'>) => skinPositions(unpose(points, bones, weights, before), bones, weights, matrices)
+    const skin = { bones: model.skinBones, weights: model.skinWeights }
+    b.posed = moved(b.posed, skin)
+    b.own.posed = moved(b.own.posed, skin)
+    b.points = b.own.posed.slice(0, SKIN_VERTS * 3)
+    this.cloth = { ...this.cloth, body: moved(this.cloth.body, this.cloth.patch), points: moved(this.cloth.points, this.cloth.patch) }
+    this.worn = { ...this.worn, points: moved(this.worn.points, this.worn) }
+    if (this.gloves) this.gloves.shot = new Shot(reading.detail, b.camera, reading, b.points, triangles)
   }
 
   /** Finds the gloves of the person. From here on they count as hands before the clothes, and are worn as a garment of their own. */
@@ -418,7 +453,7 @@ export class ScanBuilder {
       garments: [...this.garments, ...wrists, ...(glasses ? [glasses] : []), ...(hat ? [hat] : [])],
       hair: strands.hair,
       beard: strands.beard,
-      notes: remarksOn(reading, turnOf(rig, world, 'spine_03'), !!b.closeUp, this.covers),
+      notes: [...remarksOn(reading, turnOf(rig, world, 'spine_03'), !!b.closeUp, this.covers), ...(this.guessedShoes() ? [SHOES_GUESSED] : [])],
       ...(spare && { spare: [spare] }),
     }
   }

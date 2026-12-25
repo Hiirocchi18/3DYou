@@ -211,3 +211,7 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   skin on the chest, at the end of an arm that is hardly seen, is made up (`withoutImagined`), and a forearm whose hand is not there hangs across the edge of the
   photo if its elbow is close to that (`hangUnseen`). And no hand folds back onto its own forearm: then the elbow is at the end of the sleeve that leaves the
   wrist beside the trunk (`elbowOfHand` in `src/fit/arms.ts`, `handturn.ts` lists the angles: 152° here, below 93° for everybody else). Tests: `tests/fit/arms.test.ts`.
+- Dec 25, 16:42 UTC — Hands on thick clothes. The body fit rests a hand on the bare body, so 602's gloved hand on the hip was inside of the coat: 97 % of what the photo shows of it lay
+  behind cloth. Once the clothes layer is there, and again when skirts and coats have their own shapes, `armOnClothes` (`src/fit/onCloth.ts`) brings such an arm to the front:
+  shoulder, elbow and wrist turn so that everything that the photo shows of hand and bare forearm lies in front of the clothes and stays at its place in the picture.
+  Skin, sleeves and gloves move along (`armsForward` in `src/scan/build.ts`). Now 8 % are hidden, where the hand presses into the cloth. `clothlift.ts` measures it. Tests: `tests/fit/onCloth.test.ts`.

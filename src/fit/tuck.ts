@@ -492,7 +492,8 @@ function armsThrough(world: WorldPose, side: Side, ground: number): Arm[] {
   return [now, { upper: frame(upper), bend: qMul(qInv(frame(upper)), frame(lower)) }]
 }
 
-const hangsOn = (bone: number, from: number): boolean => PARENT[bone] >= 0 && (PARENT[bone] === from || hangsOn(PARENT[bone], from))
+/** Whether a bone moves when another one is turned. */
+export const hangsOn = (bone: number, from: number): boolean => PARENT[bone] >= 0 && (PARENT[bone] === from || hangsOn(PARENT[bone], from))
 
 /** The surface at a place, or NaN beside it. */
 function depthAt({ data }: Plane, u: number, v: number): number {

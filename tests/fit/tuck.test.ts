@@ -1,50 +1,18 @@
 import { expect, it } from 'vitest'
-import { averageShape, SKIN_VERTS } from '@/body/BodyModel'
-import { BONE, BONES, makeRig, skinMatrices, solvePose, toPose, type WorldPose } from '@/body/skeleton'
+import { SKIN_VERTS } from '@/body/BodyModel'
+import { BONE, BONES, skinMatrices, type WorldPose } from '@/body/skeleton'
 import { plane } from '@/core/image'
-import type { PhotoCamera } from '@/core/raster'
-import { mix3, type Vec3 } from '@/core/vec'
+import { mix3 } from '@/core/vec'
 import { quadTriangles } from '@/fit/body'
 import { fingersOf, looseBends } from '@/fit/hands'
 import { project, skinPoints } from '@/fit/human'
-import { startPose } from '@/fit/start'
 import { settleHand } from '@/fit/tuck'
-import type { PosePoint, Reading } from '@/photo/types'
-import { loadBody } from '../wardrobe/setup'
-
-const camera: PhotoCamera = { width: 1000, height: 1500, focal: 1700, cx: 500, cy: 750 }
-const AWAY = 3
-const PPM = camera.focal / AWAY
-const SIZE = 512
-
-/** Somebody who faces the camera with the left forearm across the belly. x right, y down, z away. */
-function person(elbow: Vec3, wrist: Vec3): PosePoint[] {
-  const pose = Array.from({ length: 33 }, (): PosePoint => ({ x: 0, y: 0, world: [0, 0, 0], visibility: 1 }))
-  const put = (i: number, [x, y, z]: Vec3) => (pose[i] = { x: camera.cx + x * PPM, y: camera.cy + y * PPM, world: [x, y, z], visibility: 1 })
-  put(0, [0, -0.68, -0.12])
-  for (const [k, s] of [[0, 1], [1, -1]] as const) {
-    put(7 + k, [s * 0.07, -0.7, 0])
-    put(11 + k, [s * 0.18, -0.5, 0])
-    put(13 + k, k ? [-0.28, -0.24, 0] : elbow)
-    put(15 + k, k ? [-0.3, 0.02, -0.03] : wrist)
-    for (const [i, a] of [[17, 0.02], [19, -0.02], [21, -0.03]] as const) put(i + k, k ? [-0.3, 0.1, -0.03] : [wrist[0] - 0.09, wrist[1] + a, wrist[2] - 0.01])
-    put(23 + k, [s * 0.1, 0, 0])
-    put(25 + k, [s * 0.1, 0.42, 0])
-    put(27 + k, [s * 0.1, 0.82, 0.02])
-    put(29 + k, [s * 0.1, 0.87, 0.06])
-    put(31 + k, [s * 0.11, 0.88, -0.1])
-  }
-  return pose
-}
+import type { Reading } from '@/photo/types'
+import { camera, person, PPM, SIZE, standing } from './standing'
 
 it('a forearm whose hand is seen on the belly lies in front of the body, not in it', async () => {
-  const model = await loadBody()
-  const shape = averageShape()
-  const rest = model.shape(shape)
-  const rig = makeRig(model.joints(rest))
-  const hip: Vec3 = [0, 0, -AWAY]
-  const standing = (pose: PosePoint[]) => solvePose(rig, { q: toPose(rig, startPose(rig, pose, hip)).q, hip: hip.map((v) => v / rig.leg) as Vec3 })
-  const real = standing(person([0.27, -0.24, -0.14], [0.02, -0.2, -0.28]))
+  const { model, rest, rig, stand } = await standing()
+  const real = stand(person([0.27, -0.24, -0.14], [0.02, -0.2, -0.28]))
   const [elbow, wrist] = [BONE.lowerarm_l, BONE.hand_l]
 
   // the marks of the hand as they are in the photo
@@ -54,7 +22,7 @@ it('a forearm whose hand is seen on the belly lies in front of the body, not in 
 
   // the network has the whole arm 22 cm too far away, which hardly changes the picture
   const pose = person([0.27, -0.24, 0.08], [0.02, -0.2, -0.06])
-  const world = standing(pose)
+  const world = stand(pose)
   const posed = new Float32Array(SKIN_VERTS * 3)
   skinPoints(rest, model.skinBones, model.skinWeights, skinMatrices(rig, world), posed)
 

@@ -24,13 +24,16 @@ export function placeInWorld(rig: Rig, world: WorldPose, up: Vec3, points: Array
   return { turn, shift: [-hips[0], -dot(up, lowest(points, up)) - lift, -hips[2]] }
 }
 
+/** A garment on the body it is bound to, at rest. */
+export function atRest({ bindIds, bindWeights, offsets }: Pick<ScanGarment, 'bindIds' | 'bindWeights' | 'offsets'>, rest: ArrayLike<number>): Float32Array {
+  const positions = Float32Array.from(offsets)
+  for (let i = 0; i < positions.length; i += 3) for (let k = i; k < i + 3; k++) for (let c = 0; c < 3; c++) positions[i + c] += bindWeights[k] * rest[bindIds[k] * 3 + c]
+  return positions
+}
+
 /** Shoes in the pose of the photo, and how far an avatar in them is raised above the floor. `rest` is the body they are bound to. */
 export function shoesOn(garments: readonly ScanGarment[], rest: ArrayLike<number>, rig: Rig, matrices: Float32Array): { points: Float32Array[]; lift: number } {
-  const shoes = garments.filter(({ slot }) => slot === 'shoes').map(({ bindIds, bindWeights, offsets, bones, weights }) => {
-    const positions = offsets.slice()
-    for (let i = 0; i < positions.length; i += 3) for (let k = i; k < i + 3; k++) for (let c = 0; c < 3; c++) positions[i + c] += bindWeights[k] * rest[bindIds[k] * 3 + c]
-    return { positions, bones, weights }
-  })
+  const shoes = garments.filter(({ slot }) => slot === 'shoes').map((garment) => ({ positions: atRest(garment, rest), bones: garment.bones, weights: garment.weights }))
   const { raise, depth } = stanceOf(shoes, rig)
   const flat = Math.max(0, ...shoes.map(({ positions }) => -lowest(positions, [0, 1, 0])[1]))
   return { points: shoes.map(({ positions, bones, weights }) => skinPositions(positions, bones, weights, matrices)), lift: raise.l || raise.r ? depth : flat }
