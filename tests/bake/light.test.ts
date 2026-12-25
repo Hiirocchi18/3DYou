@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { balance, clothedDepth, depthOf, type MeasuredLight } from '@/bake/light'
-import { labToLinear, linearToLab } from '@/core/image'
+import { balance, clothedDepth, depthOf, lightOn, type MeasuredLight } from '@/bake/light'
+import { toByte } from '@/bake/texels'
+import { labToLinear, linearToLab, plane, rgba } from '@/core/image'
+import type { View } from '@/photo/types'
 
 /** What `measureLight` says when skin of this lightness and clothes of these colours stand in white light that is `strong` times as bright as usual. */
 const measured = (skin: number, cloths: [number, number, number][], strong = 1): MeasuredLight => ({
@@ -34,5 +36,40 @@ describe('how dark skin is', () => {
     const dark = linearToLab(...(shaded.slice(0, 3) as [number, number, number]))[0]
     expect(dark).toBeLessThan(35)
     expect(depthOf(shaded, dark)).toBeGreaterThan(55)
+  })
+})
+
+describe('the light on a person', () => {
+  /** Skin on the left and white cloth with grey folds on the right, on a rounded body in white light. */
+  function person(): View {
+    const size = 160
+    const [image, matte] = [rgba(size, size), plane(size, size, 1)]
+    const [skin, cloth, none] = [plane(size, size), plane(size, size), plane(size, size)]
+    const normals = { width: size, height: size, data: new Float32Array(size * size * 3) }
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++) {
+        const i = y * size + x
+        const left = x < size / 2
+        const [nx, ny] = [((x % (size / 2)) / size) * 2.4 - 0.6, 0.6 - (y / size) * 1.2]
+        normals.data.set([nx, ny, Math.sqrt(Math.max(0.1, 1 - nx * nx - ny * ny))], i * 3)
+        // the bright half of the skin has lost most of its colour, as in every photo that is a little too bright
+        const color = left ? (y < size / 2 ? labToLinear(78, 7, 9) : labToLinear(62, 15, 20)) : (y >> 3) % 3 ? labToLinear(92, 0, 0) : labToLinear(80, 0, -1)
+        image.data.set([...color.map(toByte), 255], i * 4)
+        ;(left ? skin : cloth).data[i] = 1
+      }
+    return { crop: { cx: 80, cy: 80, half: 80 }, size, image, matte, normals, classes: { background: none, hair: none, other: none, faceSkin: none, bodySkin: skin, clothes: cloth } }
+  }
+
+  it('leaves white cloth white, whatever hue the skin has', () => {
+    const view = person()
+    const { light, onSkin, albedo } = lightOn(view, view.matte)
+    const [skin, ...cloths] = albedo.map((c) => linearToLab(...c))
+    const white = cloths.sort((a, b) => b[0] - a[0])[0]
+    expect(Math.hypot(white[1], white[2])).toBeLessThan(4)
+    // the skin has the hue of its middle tones, and the light that belongs to it is as strong and cooler
+    expect(Math.hypot(skin[1], skin[2])).toBeGreaterThan(21)
+    expect(onSkin[2] / onSkin[0]).toBeGreaterThan(1.1 * (light[2] / light[0]))
+    expect(onSkin[1] / light[1]).toBeGreaterThan(0.85)
+    expect(onSkin[1] / light[1]).toBeLessThan(1.18)
   })
 })

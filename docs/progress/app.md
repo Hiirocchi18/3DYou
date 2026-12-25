@@ -51,5 +51,8 @@ Start page, measuring, studio, dialogs, saving, export, and the build.
 
 ## To know
 
+- When many people work on this machine its 16 GB run out and the kernel ends the largest browser: "Target crashed" in a test is then
+  not a fault of the app (`dmesg | grep Killed` tells). Try again when `MemAvailable` is above 4 GB, with one browser at a time.
+- `ONLY=photo node tests/e2e/studio.mjs dist photo.jpg` walks only the way from a photo, which saves many minutes.
 - Never build inside the checkout: copy it, link `node_modules` and `public`, build there.
 - `public/` is only linked, so a change in `public/` is seen at the next build.

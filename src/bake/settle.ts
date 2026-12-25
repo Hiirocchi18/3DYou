@@ -26,6 +26,24 @@ const FULL = 0.985
 const SHINE = 0.94
 const WEIGHTS: Vec3 = [0.2126, 0.7152, 0.0722]
 
+/**
+ * Describes the light on the skin against the light that the avatar stands in, `to`, instead of the one by which its own
+ * colours were measured, `from`. The two differ in tint and strength alone. `shadow` holds three bytes per texel, see shadows.ts.
+ */
+export function against(shadow: Uint8Array, lit: Float32Array, from: ArrayLike<number>, to: ArrayLike<number>): void {
+  const ratio = [0, 1, 2].map((k) => from[k] / to[k]) as Vec3
+  if (ratio.every((v) => Math.abs(Math.log(v)) < SAME / 5)) return
+  const [warm, rosy] = hueOf(ratio)
+  const level = (ratio[0] * ratio[1] ** 2 * ratio[2]) ** 0.25
+  for (let i = 0; i < shadow.length; i += 3) {
+    const old = ofBytes(shadow[i], shadow[i + 1], shadow[i + 2])
+    shadow[i] = shareByte(old.share * level)
+    shadow[i + 1] = hueByte(old.warm + warm)
+    shadow[i + 2] = hueByte(old.rosy + rosy)
+    for (let k = 0; k < 3; k++) lit[i + k] /= ratio[k]
+  }
+}
+
 /** Changes the light in `extra` and in the alpha of `relief`, see the skin material for what they hold. `light` are the harmonics. */
 export function settleLight(color: Rgba, extra: Rgba, relief: Rgba, { color: shown, lit, trust }: Shown, light: ArrayLike<number>): void {
   const level = Math.max(1e-3, luminance(light[0], light[1], light[2]))

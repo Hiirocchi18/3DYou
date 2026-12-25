@@ -25,7 +25,7 @@ import { lidsOf } from './lids'
 import { neutralFace } from './neutral'
 import { coverOf, covers, grows, speckled, undercoat } from './roots'
 import { seeSkin, type SeenSkin, type SkinMap, type SkinPhoto } from './seen'
-import { settleLight } from './settle'
+import { against, settleLight } from './settle'
 import { EPS, linear, lookup, toByte } from './texels'
 import { alikeHalves, browTone, TONES, twinTexels, usualBrows } from './twins'
 
@@ -33,6 +33,8 @@ export interface SkinBake {
   model: BodyModel
   surface: RenderSurface
   photo: SkinPhoto
+  /** The light that the avatar stands in. The one in `photo` can have another tint, see `PersonLight`. */
+  light: ArrayLike<number>
   /** A closer photo of the head, and how much each skin vertex takes from it. */
   closeUp?: (SkinPhoto & { share: Float32Array }) | null
   /** The CC0 skin for everything the photo does not show, any size. */
@@ -59,7 +61,7 @@ export function beardShare(model: BodyModel): Float32Array {
   })
 }
 
-export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, shortHair, behind, hair }: SkinBake): SurfaceMaps {
+export function bakeSkin({ model, surface, photo, light, closeUp, base: painted, size, shortHair, behind, hair }: SkinBake): SurfaceMaps {
   const { tris, pointTris, uvs } = surface
   const { bones, weights } = surface.skin
   const [headBone, neckBone] = [BONE.head, BONE.neck_01]
@@ -129,6 +131,7 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
     return spreadValues(net, values, known.map((w) => w * texel * 3), 0.012, middle, 0.01)
   })
 
+  against(shadow, shown.lit, photo.light, light)
   const extra = rgba(size, size)
   for (let i = 0; i < size * size; i++) {
     const o = i * 4
@@ -228,7 +231,7 @@ export function bakeSkin({ model, surface, photo, closeUp, base: painted, size, 
   })
   const { data: gloss } = gaussianBlur(sheen, size / 2048)
   for (let i = 0; i < size * size; i++) extra.data[i * 4] = Math.round(255 * Math.sqrt(Math.min(1, gloss[i])))
-  settleLight(color, extra, relief, shown, photo.light)
+  settleLight(color, extra, relief, shown, light)
   lightBeyond({ xy, tris, corners: pointTris, net, size, texel }, { extra, relief, before: shadow, trust: shown.trust })
   // under the hair, and where no photo shows how it begins, the roots tell where the scalp is
   const { behind: at } = growth

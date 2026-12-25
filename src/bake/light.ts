@@ -274,8 +274,17 @@ export function clothedDepth(measured: MeasuredLight, depth: number, sizes: Arra
   return depth
 }
 
+/** Light on a person as measured, and what is needed for their skin. */
+export interface PersonLight extends MeasuredLight {
+  /**
+   * The light by which the skin gets its own colour. Bright skin loses colour in a photo, so its hue comes from its middle tones,
+   * and the light that is left then has the opposite tint. Nothing but skin stands in that one: white cloth would turn yellow in it.
+   */
+  onSkin: Float32Array
+}
+
 /** Light on a person: skin is one group, the clothes are split by colour. The first own colour is that of the skin. */
-export function lightOn(view: View, mask: Plane): MeasuredLight {
+export function lightOn(view: View, mask: Plane): PersonLight {
   const { size, normals: map, classes, image } = view
   const normals: number[] = []
   const colors: number[] = []
@@ -303,7 +312,7 @@ export function lightOn(view: View, mask: Plane): MeasuredLight {
   const found = cluster(features, cloths.length, CLOTHS)
   cloths.forEach((i, k) => (groups[i] = 1 + found.groups[k]))
   const measured = measureLight({ normals, colors, groups, groupCount: CLOTHS + 1 })
-  if (groups.length - cloths.length < SKIN_AT_LEAST) return measured
+  if (groups.length - cloths.length < SKIN_AT_LEAST) return { ...measured, onSkin: measured.light }
   const skin = groups.flatMap((g, i) => (g ? [] : colors.slice(i * 3, i * 3 + 3)))
   const sizes = new Uint32Array(CLOTHS + 1)
   const burnt = new Float64Array(CLOTHS + 1)
@@ -311,8 +320,10 @@ export function lightOn(view: View, mask: Plane): MeasuredLight {
     sizes[g]++
     if (Math.min(colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]) > BURNT) burnt[g]++
   })
-  const depth = depthOf(skin, linearToLab(...measured.albedo[0])[0])
-  return balance(measured, clothedDepth(measured, depth, sizes, burnt.map((n, g) => n / Math.max(1, sizes[g]))), hueOfSkin(skin) ?? measured.albedo[0])
+  const depth = clothedDepth(measured, depthOf(skin, linearToLab(...measured.albedo[0])[0]), sizes, burnt.map((n, g) => n / Math.max(1, sizes[g])))
+  const all = balance(measured, depth)
+  const own = balance(measured, depth, hueOfSkin(skin) ?? measured.albedo[0])
+  return { ...all, albedo: [own.albedo[0], ...all.albedo.slice(1)], onSkin: own.light }
 }
 
 /** Groups colours by similarity. `features` holds three numbers per item. Returns the group of every item. */

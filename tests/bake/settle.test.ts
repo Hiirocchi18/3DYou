@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { settleLight } from '@/bake/settle'
+import { against, settleLight } from '@/bake/settle'
 import { channelsOf, hueByte, ofBytes, shareByte } from '@/bake/shadows'
 import { linear, toByte } from '@/bake/texels'
 import { luminance, rgba } from '@/core/image'
@@ -61,5 +61,18 @@ describe('the light of the photo on every texel', () => {
     const { warm, rosy } = ofBytes(extra.data[2], extra.data[3], relief.data[3])
     expect(Math.abs(warm)).toBeLessThan(0.05)
     expect(Math.abs(rosy)).toBeLessThan(0.05)
+  })
+
+  it('is the same light when it is described against another one', () => {
+    const [from, to] = [[2, 2.4, 2.9], [2.2, 2.2, 2.1]]
+    const shadow = Uint8Array.from([shareByte(0.6), hueByte(0.12), hueByte(-0.05), shareByte(1.7), hueByte(-0.1), hueByte(0.04)])
+    const lit = Float32Array.from([1.6, 1.9, 2.3, 0.8, 0.96, 1.16])
+    const seen = () => [0, 1].flatMap((i) => channelsOf(ofBytes(shadow[i * 3], shadow[i * 3 + 1], shadow[i * 3 + 2])).map((v, k) => v * lit[i * 3 + k]))
+    const before = lit.slice()
+    const others = [0, 1].flatMap((i) => channelsOf(ofBytes(shadow[i * 3], shadow[i * 3 + 1], shadow[i * 3 + 2])).map((v, k) => v * lit[i * 3 + k]))
+    against(shadow, lit, from, to)
+    // the smooth light is the other one now, and what is left of the photo's light has changed so much that the sum is as before
+    lit.forEach((v, i) => expect(v / before[i]).toBeCloseTo(to[i % 3] / from[i % 3], 4))
+    seen().forEach((v, i) => expect(Math.abs(Math.log(v / others[i]))).toBeLessThan(0.03))
   })
 })

@@ -165,3 +165,7 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 - Dec 25, 02:26 UTC — Edges of shadows are no moles (`src/bake/even.ts`): 405 had three dark dots on the cheek where the shadow of the glasses ends. A mole has to be dark
   in the photo itself, not only after its light was taken out. Test in `tests/bake/even.test.ts`. `docs/PHOTO.md` describes the newer steps for clothes, shoes and wrists.
   Next: 102 — a warm hue of skin in the shade of a brick wall makes the light too blue, so white trousers come out cream and the navy shirt grey.
+- Dec 25, 06:30 UTC — The light on skin is parted from the light on everything else (`PersonLight` in `src/bake/light.ts`, `against` in `src/bake/settle.ts`). Bright skin loses colour in a
+  photo, so its hue comes from its middle tones; until now that also made the light of the whole photo bluer, and white trousers came out cream, a navy shirt grey (102, 402, 404). Clothes, hair, eyes and
+  teeth now stand in the light in which white cloth is white, and only the skin keeps its warmer hue, with the difference in its own light maps. Moles have to have lighter skin all around them in
+  the photo (`besideSpot` in `src/bake/even.ts`). Tests in `tests/bake/{light,settle,even}.test.ts`.

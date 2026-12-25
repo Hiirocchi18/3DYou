@@ -4,7 +4,7 @@
  */
 import type { Glint, PhotoHairInput, Scan, ScanGarment, Strands } from '@/avatar/types'
 import { bakeClothes } from '@/bake/clothes'
-import { least, lightOn, shade, turnLight, type MeasuredLight } from '@/bake/light'
+import { least, lightOn, shade, turnLight, type PersonLight } from '@/bake/light'
 import { underLight } from '@/bake/whites'
 import { readLook } from '@/bake/look'
 import { Shot } from '@/bake/shot'
@@ -115,7 +115,7 @@ type PortraitSkin = SkinPhoto & { share: Float32Array; covers: Covers }
 
 export class ScanBuilder {
   private body!: Body
-  private light!: MeasuredLight
+  private light!: PersonLight
   private cloth!: ClothFit
   /** The clothes in the pose of the photo, in camera space. */
   private worn: { points: Float32Array; triangles: Uint32Array } = { points: new Float32Array(0), triangles: new Uint32Array(0) }
@@ -337,13 +337,13 @@ export class ScanBuilder {
     const surface = new RenderSurface(model.quads, SKIN_VERTS, { bones: model.skinBones, weights: model.skinWeights }, { quads: model.uvQuads, uvs: model.uvs })
     const beard = strands.beard && beardShare(model)
     const tips = (hand: Float32Array | null) => (hand ? [4, 8, 12, 16, 20].map((id): [number, number] => [(hand[id * 3] - detail.x) * detail.scale, (hand[id * 3 + 1] - detail.y) * detail.scale]) : [])
-    const held = heldIn(shot, light.light, tone, b.points, this.handTriangles().map((triangles, k) => ({ triangles, tips: tips(reading.hands[k ? 'r' : 'l']) })))
+    const held = heldIn(shot, light.onSkin, tone, b.points, this.handTriangles().map((triangles, k) => ({ triangles, tips: tips(reading.hands[k ? 'r' : 'l']) })))
     const covered: Cover | null = held && this.covered ? (x, y) => Math.max(held(x, y), this.covered!(x, y)) : (held ?? this.covered)
-    const cast = castShadows({ shot, detail, light: light.light, tone, face, points: b.points, triangles: this.triangles, beard, covered })
-    const photoSkin: SkinPhoto = { points: b.points, shot, detail, light: light.light, face, tone, cast, beard, covered }
+    const cast = castShadows({ shot, detail, light: light.onSkin, tone, face, points: b.points, triangles: this.triangles, beard, covered })
+    const photoSkin: SkinPhoto = { points: b.points, shot, detail, light: light.onSkin, face, tone, cast, beard, covered }
     const near = b.closeUp && this.portraitSkin(b.closeUp, beard)
     const hair = strands.hair ? meanColour(strands.hair) : null
-    const body = bakeSkin({ model, surface, photo: photoSkin, closeUp: near, base, size: SKIN_MAP, shortHair: lengthOf(strands.hair) < CROPPED, behind: behindHairline(b.own.rest, strands.hair), hair })
+    const body = bakeSkin({ model, surface, photo: photoSkin, light: light.light, closeUp: near, base, size: SKIN_MAP, shortHair: lengthOf(strands.hair) < CROPPED, behind: behindHairline(b.own.rest, strands.hair), hair })
     report(0.9)
 
     const { rig, world } = b.state
@@ -472,8 +472,7 @@ export class ScanBuilder {
     const { head, detail, face } = this.reading.portrait!
     const covers = coversOf(head, face)
     const covered = coverOn(covers, { head, detail })
-    const { light, albedo } = lightOn(head, head.matte)
-    const [tone] = albedo
+    const { onSkin: light, albedo: [tone] } = lightOn(head, head.matte)
     const shot = new Shot(detail, camera, { head, body: head }, points, triangles)
     return { points, shot, detail, light, face, tone, share, beard, covers, covered, cast: castShadows({ shot, detail, light, tone, face, points, triangles, beard, covered }) }
   }

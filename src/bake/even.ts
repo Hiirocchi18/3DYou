@@ -34,6 +34,8 @@ const MOLE = 0.009
 const FOLD = 0.16
 /** Moles are darker than this, and may be this much cooler and greener than the skin around them. */
 const DARK = 0.17
+/** The skin beside a mole: from this far beyond its edge to this far. */
+const BESIDES = [0.0006, 0.002]
 const COOL = 0.08
 const GREEN = 0.03
 /** The hue of a mole against the skin, as `warm` and `rosy`: they are brown. */
@@ -142,22 +144,43 @@ export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSki
     if (share > 0.5 && drawn[pixel] < 80 && lipped[pixel] < 25) plainly.data[i] = 1
   })
 
+  /**
+   * How light the photo is beside a spot, on its darker sides. A mole has lighter skin all around, in the photo itself: what is
+   * only dark once the light has been taken out, or towards one side, is the edge of a shadow.
+   */
+  const besideSpot = ({ minX, maxX, minY, maxY }: { minX: number; maxX: number; minY: number; maxY: number }) => {
+    const [halfX, halfY] = [(maxX - minX + 1) / 2, (maxY - minY + 1) / 2]
+    const sides: number[] = []
+    for (let k = 0; k < 16; k++) {
+      const [dx, dy] = [Math.cos((k * Math.PI) / 8), Math.sin((k * Math.PI) / 8)]
+      const edge = (halfX * halfY) / Math.hypot(halfY * dx, halfX * dy)
+      let [sum, count] = [0, 0]
+      for (let r = edge + BESIDES[0] / texel; r <= edge + Math.max(BESIDES[1] / texel, BESIDES[0] / texel + 1); r++) {
+        const [x, y] = [Math.round((minX + maxX) / 2 + r * dx), Math.round((minY + maxY) / 2 + r * dy)]
+        if (x < 0 || y < 0 || x >= w || y >= h || !plainly.data[y * w + x]) continue
+        sum += lit.data[y * w + x]
+        count++
+      }
+      if (count) sides.push(sum / count)
+    }
+    return sides.length < 8 ? -Infinity : sides.sort((a, b) => a - b)[Math.floor(sides.length / 8)]
+  }
+
   // dark things narrower than a mole are told apart from large ones, whose edges stay as they are
   const closed = (metres: number, of = level) => morph(morph(of, metres / 2 / texel), -metres / 2 / texel).data
   const wide = closed(MOLE)
-  // a mole is dark in the photo itself. What is only dark once the light has been taken out is the edge of a shadow
-  const wideLit = closed(MOLE, lit)
   const found = plane(w, h)
   // small moles beside a fold are only alone when folds are not looked at
   for (const [largest, around] of [[MOLE, wide], [MOLE / 2, closed(MOLE / 2)]] as const) {
-    const { labels, list } = components({ ...level, data: level.data.map((v, i) => (plainly.data[i] && v - around[i] < -DARK && lit.data[i] - wideLit[i] < -DARK / 2 ? 1 : 0)) })
-    const sums = new Float64Array((list.length + 1) * 3)
-    for (let i = 0; i < labels.length; i++) if (labels[i]) [warm.data, rosy.data, wide].forEach((of, k) => (sums[labels[i] * 3 + k] += of[i]))
+    const { labels, list } = components({ ...level, data: level.data.map((v, i) => (plainly.data[i] && v - around[i] < -DARK ? 1 : 0)) })
+    const sums = new Float64Array((list.length + 1) * 4)
+    for (let i = 0; i < labels.length; i++) if (labels[i]) [warm.data, rosy.data, wide, lit.data].forEach((of, k) => (sums[labels[i] * 4 + k] += of[i]))
     const spared = new Uint8Array(list.length + 1)
-    for (const { id, area, minX, maxX, minY, maxY } of list) {
+    for (const box of list) {
+      const { id, area, minX, maxX, minY, maxY } = box
       const [long, short] = [Math.max(maxX - minX, maxY - minY) + 1, Math.min(maxX - minX, maxY - minY) + 1]
-      const [w1, r1, skin] = [0, 1, 2].map((k) => sums[id * 3 + k] / area)
-      spared[id] = long * texel < largest && long < short * 2.2 && w1 > -COOL && r1 > -GREEN && skin > -0.3 ? 1 : 0
+      const [w1, r1, skin, here] = [0, 1, 2, 3].map((k) => sums[id * 4 + k] / area)
+      spared[id] = long * texel < largest && long < short * 2.2 && w1 > -COOL && r1 > -GREEN && skin > -0.3 && besideSpot(box) - here > DARK / 3 ? 1 : 0
     }
     for (let i = 0; i < labels.length; i++) if (spared[labels[i]]) found.data[i] = 1
   }
