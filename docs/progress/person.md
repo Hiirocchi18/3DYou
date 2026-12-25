@@ -175,4 +175,8 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   lamps of every other scene added that again: dark skin looked dusted with ash, black cloth grey. It is taken out of the colour there (`MIRRORED` in `src/render/SkinMaterial.ts` and `src/wardrobe/material.ts`), and matt cloth mirrors less.
 - Dec 25, 06:59 UTC — Lips no longer stand out like a beak when the avatar is seen from the side (602: 15 mm in front of the lower lip, because lipstick and a mouth that is a little open lead the measured surface
   astray). `keepLips` in `src/fit/profile.ts` holds both lips within a millimetre of what the skin around the mouth says, only along the line of sight, so nothing changes in the photo's own view. Test: `tests/fit/profile.test.ts`.
-  In the middle of: how light a skin really is. 606 (brown) came out fair and 604 (lightly tanned) very dark in the studio; 601 (fair) salmon red.
+- Dec 25, 07:13 UTC — The skin's own colour: its range of hue and chroma now depends on how light it is (`RANGE` in `src/bake/light.ts`), so fair skin beside a red wall no longer turns salmon in the studio (601).
+  `redTint` takes the red shadows of a film look out of the redness that tells how light skin is (604: L 34 → 39, by eye about 50). Tests in `tests/bake/light.test.ts`.
+  Tried on 34 people and dropped, because they did not tell more than the rule there is (rms 7 in L, half of the people within 3.5): grey world and other estimates of the light's tint, the whites of the eyes
+  against the skin beside them, lifted blacks, how bright the scene is, redness of the middle tones only. Still wrong: 606 (L 66, by eye 46), 058 (51 / 36), 102 (69 / 57), 604. The slider "Tone" under Finish corrects it.
+  Tools: `S/lab/minis.ts` keeps the few pixels the rules look at, `skinrule.ts` and `depthparts.ts` then try a rule on everybody in seconds.

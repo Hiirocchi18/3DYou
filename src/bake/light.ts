@@ -3,7 +3,7 @@
  * colour of its own, and what remains is explained by light from all directions as nine spherical harmonics.
  */
 import { byteToLinear, labToLinear, linearToLab, luminance, type Plane } from '@/core/image'
-import { clamp, smoothstep, solveSPD } from '@/core/linalg'
+import { clamp, lerp, smoothstep, solveSPD } from '@/core/linalg'
 import { qInv, rotate, type Quat, type Vec3 } from '@/core/vec'
 import type { View } from '@/photo/types'
 
@@ -165,10 +165,27 @@ export function measureLight({ normals, colors, groups, groupCount }: LightSampl
   return { light, albedo, exposure: 1 }
 }
 
-/** Skin in daylight, from the lightest to the darkest: range of its lightness, hue and chroma in Lab. */
-const DEPTH = [23, 76]
-const HUE = [47, 63]
-const CHROMA = [14, 32]
+/** Skin in daylight, without its gloss: range of its lightness in Lab. */
+const DEPTH = [27, 76]
+/**
+ * Range of its hue in degrees, and of its chroma, at some depths. Light skin is less colourful than brown skin and seldom as
+ * reddish, and the darkest has little colour again. The red wall beside a person must not turn them into a salmon.
+ */
+const RANGE = [
+  { depth: 28, hue: [47, 63], chroma: [12, 22] },
+  { depth: 36, hue: [47, 63], chroma: [13, 27] },
+  { depth: 46, hue: [47, 63], chroma: [14, 30] },
+  { depth: 56, hue: [49, 63], chroma: [14, 30] },
+  { depth: 66, hue: [52, 64], chroma: [14, 25.5] },
+  { depth: 74, hue: [53, 65], chroma: [14, 23] },
+]
+const rangeAt = (l: number) => {
+  let k = 1
+  while (k < RANGE.length - 1 && l > RANGE[k].depth) k++
+  const [a, b] = [RANGE[k - 1], RANGE[k]]
+  const t = clamp((l - a.depth) / (b.depth - a.depth), 0, 1)
+  return { hue: a.hue.map((v, i) => lerp(v, b.hue[i], t)), chroma: a.chroma.map((v, i) => lerp(v, b.chroma[i], t)) }
+}
 /**
  * Lightness of skin by how much more red than green it shows, as the log of their ratio. Melanin takes away green sooner
  * than red, and other than the brightness this does not change with the exposure of a photo: a dark face in the sun and a
@@ -186,14 +203,46 @@ const BY_REDNESS = [
 ]
 /** How much this counts against the brightness in the photo. */
 const REDNESS = 0.75
+/** Things count as equally bright up to this factor, so many of them have to be there, and this share of them is the least red. */
+const ALIKE = 1.5
+const PLENTY = 200
+const LEAST_RED = 0.08
 
-/** Lightness of the skin whose colours a photo shows. `usual` is what it would be if the photo were exposed for this person. */
-export function depthOf(colors: ArrayLike<number>, usual: number): number {
+/** How much more red than green a colour shows, as the log of their ratio. */
+const rednessOf = (r: number, g: number) => Math.log((r + 0.003) / (g + 0.003))
+const middleOf = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]
+
+/**
+ * The look of a film: many filters and evening light turn everything dark in a photo red, and with it the skin. When even the
+ * least red things that are as bright as the skin are red, so much of it is not the skin's own. A brown wall alone does not do that.
+ */
+export function redTint({ image, size }: Pick<View, 'image' | 'size'>, skin: ArrayLike<number>): number {
+  const levels = Array.from({ length: skin.length / 3 }, (_, i) => luminance(skin[i * 3], skin[i * 3 + 1], skin[i * 3 + 2]))
+  if (!levels.length) return 0
+  const level = middleOf(levels)
+  const reds: number[] = []
+  for (let y = 0; y < size; y += 4)
+    for (let x = 0; x < size; x += 4) {
+      const i = (y * size + x) * 4
+      if (!image.data[i + 3]) continue
+      const [r, g, b] = [0, 1, 2].map((c) => byteToLinear(image.data[i + c]))
+      const own = luminance(r, g, b)
+      if (own < level * ALIKE && own > level / ALIKE) reds.push(rednessOf(r, g))
+    }
+  if (reds.length < PLENTY) return 0
+  return Math.max(0, reds.sort((a, b) => a - b)[Math.floor(LEAST_RED * reds.length)])
+}
+
+/**
+ * Lightness of the skin whose colours a photo shows. `usual` is what it would be if the photo were exposed for this person,
+ * and `tint` the redness that everything in the photo has.
+ */
+export function depthOf(colors: ArrayLike<number>, usual: number, tint = 0): number {
   const skin = Array.from({ length: colors.length / 3 }, (_, i) => [colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]] as Vec3).sort((a, b) => luminance(...a) - luminance(...b))
   // neither shadows nor highlights
   const plain = skin.slice(Math.floor(skin.length * 0.35), Math.ceil(skin.length * 0.85))
   if (!plain.length) return usual
-  const red = plain.map(([r, g]) => Math.log((r + 0.003) / (g + 0.003))).sort((a, b) => a - b)[plain.length >> 1]
+  const red = middleOf(plain.map(([r, g]) => rednessOf(r, g))) - tint
   const [r, g, b] = plain[plain.length >> 1]
   const [, x, y] = linearToLab(r, g, b)
   let k = 1
@@ -233,11 +282,11 @@ export function balance({ light, albedo, exposure }: MeasuredLight, depth = line
   const [, a, b] = linearToLab(hues[0] * level, hues[1] * level, hues[2] * level)
   const chroma = Math.hypot(a, b)
   // grey skin comes from a photo without colours and gets the middle hue
-  const middle = (HUE[0] + HUE[1]) / 2
+  const range = rangeAt(l)
+  const middle = (range.hue[0] + range.hue[1]) / 2
   const off = ((((Math.atan2(b, a) * 180) / Math.PI - middle + 540) % 360) - 180) * Math.min(1, chroma / 4)
-  const hue = ((middle + clamp(off, HUE[0] - middle, HUE[1] - middle)) * Math.PI) / 180
-  // the darkest skins have less colour than brown ones
-  const vivid = clamp(chroma, CHROMA[0], CHROMA[1] - 8 * smoothstep(50, 30, l))
+  const hue = ((middle + clamp(off, range.hue[0] - middle, range.hue[1] - middle)) * Math.PI) / 180
+  const vivid = clamp(chroma, range.chroma[0], range.chroma[1])
   const skin = labToLinear(l, vivid * Math.cos(hue), vivid * Math.sin(hue))
   const gain = skin.map((v, c) => Math.max(0.002, v) / albedo[0][c])
   return { light: light.map((v, i) => v / gain[i % 3]), albedo: albedo.map((own) => own.map((v, c) => v * gain[c]) as Vec3), exposure: (exposure * luminance(...albedo[0])) / luminance(...skin) }
@@ -320,7 +369,7 @@ export function lightOn(view: View, mask: Plane): PersonLight {
     sizes[g]++
     if (Math.min(colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]) > BURNT) burnt[g]++
   })
-  const depth = clothedDepth(measured, depthOf(skin, linearToLab(...measured.albedo[0])[0]), sizes, burnt.map((n, g) => n / Math.max(1, sizes[g])))
+  const depth = clothedDepth(measured, depthOf(skin, linearToLab(...measured.albedo[0])[0], redTint(view, skin)), sizes, burnt.map((n, g) => n / Math.max(1, sizes[g])))
   const all = balance(measured, depth)
   const own = balance(measured, depth, hueOfSkin(skin) ?? measured.albedo[0])
   return { ...all, albedo: [own.albedo[0], ...all.albedo.slice(1)], onSkin: own.light }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { balance, clothedDepth, depthOf, lightOn, type MeasuredLight } from '@/bake/light'
+import { balance, clothedDepth, depthOf, lightOn, redTint, type MeasuredLight } from '@/bake/light'
 import { toByte } from '@/bake/texels'
 import { labToLinear, linearToLab, plane, rgba } from '@/core/image'
 import type { View } from '@/photo/types'
@@ -36,6 +36,52 @@ describe('how dark skin is', () => {
     const dark = linearToLab(...(shaded.slice(0, 3) as [number, number, number]))[0]
     expect(dark).toBeLessThan(35)
     expect(depthOf(shaded, dark)).toBeGreaterThan(55)
+  })
+
+  it('does not follow from the red shadows of a film look', () => {
+    const size = 160
+    const skin = labToLinear(38, 14, 18)
+    const film = (color: number[], strong: number) => color.map((v, c) => v * strong * [1.5, 1, 0.95][c])
+    /** The photo of a tanned person in the street: asphalt, a wall and some leaves. */
+    const street = (wall: [number, number, number], strong: number, look = film) => {
+      const image = rgba(size, size)
+      for (let i = 0; i < size * size; i++) {
+        const spot = ((i % size) >> 2) + (Math.floor(i / size) >> 2) * 40
+        const own = spot % 21 ? [labToLinear(40, 0, 0), wall][spot % 2] : labToLinear(42, -14, 16)
+        image.data.set([...look(own, strong).map(toByte), 255], i * 4)
+      }
+      return { image, size }
+    }
+    const seen = Array.from({ length: 60 }, () => film(skin, 1)).flat()
+    const plain = Array.from({ length: 60 }, () => skin).flat()
+    const tint = redTint(street(labToLinear(40, 2, 6), 1), seen)
+    expect(tint).toBeGreaterThan(0.12)
+    expect(tint).toBeLessThan(0.45)
+    expect(depthOf(seen, 38, tint)).toBeGreaterThan(depthOf(seen, 38) + 4)
+    // walls of red brick are no film look, and what is much brighter than the skin says nothing about it
+    expect(redTint(street(labToLinear(40, 35, 30), 1, (c) => c), plain)).toBe(0)
+    expect(redTint(street(labToLinear(40, 2, 6), 4), seen)).toBe(0)
+  })
+})
+
+describe('the colour of skin', () => {
+  const own = (depth: number, hues: [number, number, number]) => {
+    const [l, a, b] = linearToLab(...balance(measured(depth, [[0.3, 0.3, 0.3]]), depth, hues).albedo[0])
+    return { l, chroma: Math.hypot(a, b), hue: (Math.atan2(b, a) * 180) / Math.PI }
+  }
+
+  it('is never that of a salmon, however red the light is', () => {
+    const fair = own(68, labToLinear(60, 34, 22))
+    expect(fair.l).toBeCloseTo(68, 0)
+    expect(fair.chroma).toBeLessThan(26)
+    expect(fair.hue).toBeGreaterThan(51)
+  })
+
+  it('may be rich in brown skin and stays as it is when it is possible', () => {
+    expect(own(48, labToLinear(48, 26, 32)).chroma).toBeGreaterThan(29)
+    const tanned = own(60, labToLinear(60, 13, 19))
+    expect(tanned.chroma).toBeCloseTo(Math.hypot(13, 19), 0)
+    expect(tanned.hue).toBeCloseTo((Math.atan2(19, 13) * 180) / Math.PI, 0)
   })
 })
 
