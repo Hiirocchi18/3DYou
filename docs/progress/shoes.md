@@ -159,3 +159,9 @@ A gloved hand used to become a bare hand with stains, or a coat that ran down ov
   when leather and leg differ clearly, for each foot, and takes the longer shaft.
 - Up to 27.5 cm (`SHAFT`) the shaft is a part of the shoe now, a tube around the calf with a clean edge. Before, that ended at 20 cm
   and everything above was painted on a layer of the clothes. Only taller boots still get that layer.
+
+## Lost bracelets (Dec 25)
+
+`tubeOf` in `src/bake/wristTube.ts` lays the forearm out around the bone. In some people the flesh lies beside the bone by more than a
+centimetre, so the arm folded over itself and had a hole right at the wrist: 141 lost three bracelets and 017 its left one. The tube
+now runs through the middle of the flesh (`middleLine`).

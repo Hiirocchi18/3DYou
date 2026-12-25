@@ -44,11 +44,39 @@ export function outwards(axis: Vec3, x: number): Vec3 {
   return add(mul(front, Math.cos(angle)), mul(side, Math.sin(angle)))
 }
 
+/** Slices of the forearm by which its middle is found, in metres from the wrist, and the vertices that one needs. */
+const SLICES = [[-0.115, -0.065], [-0.035, 0.005]]
+const FULL = 8
+
+/**
+ * A line through the middle of the forearm. The skin of a person can lie beside the bones of the rig by more than a centimetre,
+ * and seen from a line at its edge the arm would fold over itself and have a hole right at the wrist.
+ */
+function middleLine(rest: ArrayLike<number>, arm: number[], wrist: Vec3, axis: Vec3): { axis: Vec3; through: Vec3 } {
+  const [front, aside] = [outwards(axis, 0), outwards(axis, AROUND / 4)]
+  const middles = SLICES.map(([low, high]): Vec3 | null => {
+    const box = [Infinity, -Infinity, Infinity, -Infinity]
+    let count = 0
+    for (const v of arm) {
+      const p = sub([rest[v * 3], rest[v * 3 + 1], rest[v * 3 + 2]], wrist)
+      const along = dot(p, axis)
+      if (along < low || along > high) continue
+      const [a, b] = [dot(p, front), dot(p, aside)]
+      if (Math.hypot(a, b) > WIDEST) continue
+      count++
+      box[0] = Math.min(box[0], a)
+      box[1] = Math.max(box[1], a)
+      box[2] = Math.min(box[2], b)
+      box[3] = Math.max(box[3], b)
+    }
+    return count < FULL ? null : add(add(wrist, mul(axis, (low + high) / 2)), add(mul(front, (box[0] + box[1]) / 2), mul(aside, (box[2] + box[3]) / 2)))
+  })
+  const [upper, lower] = middles
+  return upper && lower ? { axis: unit(sub(lower, upper)), through: lower } : { axis, through: wrist }
+}
+
 export function tubeOf(model: Pick<BodyModel, 'skinBones' | 'skinWeights'>, rest: ArrayLike<number>, triangles: ArrayLike<number>, joints: Joints, side: Side): Tube {
   const [elbow, wrist] = [joints[`lowerarm_${side}`], joints[`hand_${side}`]]
-  const axis = unit(sub(wrist, elbow))
-  const from = sub(wrist, mul(axis, ABOVE))
-  const [front, aside] = [outwards(axis, 0), outwards(axis, AROUND / 4)]
   const bones = FOREARM(side)
   const { skinBones, skinWeights } = model
   const onArm = (v: number) => {
@@ -56,10 +84,13 @@ export function tubeOf(model: Pick<BodyModel, 'skinBones' | 'skinWeights'>, rest
     for (let k = 0; k < 4; k++) if (bones.has(skinBones[v * 4 + k])) share += skinWeights[v * 4 + k]
     return share > 0.5
   }
+  const arm = Array.from({ length: SKIN_VERTS }, (_, v) => v).filter(onArm)
+  const { axis, through } = middleLine(rest, arm, wrist, unit(sub(wrist, elbow)))
+  const from = add(through, mul(axis, dot(sub(wrist, through), axis) - ABOVE))
+  const [front, aside] = [outwards(axis, 0), outwards(axis, AROUND / 4)]
   /** Column, row and distance from the axis of every vertex on the arm. */
   const at = new Float32Array(SKIN_VERTS * 3).fill(NaN)
-  for (let v = 0; v < SKIN_VERTS; v++) {
-    if (!onArm(v)) continue
+  for (const v of arm) {
     const p = sub([rest[v * 3], rest[v * 3 + 1], rest[v * 3 + 2]], from)
     const [a, b] = [dot(p, front), dot(p, aside)]
     const far = Math.hypot(a, b)
