@@ -30,7 +30,7 @@ export function PictureDialog(props: Parameters<typeof Picture>[0]) {
 function Picture({ open, onClose }: { open: boolean; onClose: () => void }) {
   const session = useSession()
   const [shape, setShape] = useState<Shape>('portrait')
-  const [size, setSize] = useState<Size>('2160')
+  const [size, setSize] = useState<Size>(session?.stage.quality === 'low' ? '1080' : '2160')
   const [transparent, setTransparent] = useState(false)
   const [shot, setShot] = useState<{ blob: Blob; url: string } | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
