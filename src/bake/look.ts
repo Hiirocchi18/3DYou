@@ -134,6 +134,8 @@ export function readLook(input: LookInput): Look[] {
     looks.forEach((look) => soberDark(look, g, black))
     plainWhite(looks, g)
     paleDye(looks, g)
+    // below a coat trousers can count as tights
+    if (slot === 'socks') hiddenLeg(looks, g)
     if (slot !== 'bottom' || input.unrolled.skirt) return
     looks.forEach((look) => isLeg(look.roll.part) && withoutThings(look, g))
     withoutGround(looks, g)
