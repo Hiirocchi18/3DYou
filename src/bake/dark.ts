@@ -13,6 +13,8 @@ const DARK = 14
 /** Strength of colour (Lab) of dark cloth up to which it is a tint of the photo, and from which on it is a dye. */
 const TINT = 4
 const DYE = 9
+/** Navy is the usual colour of dark clothes, while filters turn blacks green, teal or brown: half as much blue is a dye. */
+const NAVY = 0.45
 /** The same where another dark garment tells how the photo tints its blacks: what differs from that is a dye. */
 const LIKE = [2, 4.5]
 /** Fewest dark cells of a garment that tell its tint. */
@@ -62,7 +64,8 @@ export function soberDark({ roll: { columns: W, rows: H }, known, label, own, li
     const [leans, shown] = [parts(a), parts(b)]
     const [much, least] = [Math.hypot(...leans), Math.hypot(...shown)]
     if (much < 0.05) continue
-    const share = dark * Math.max(1 - least / much, Math.min(1 - smoothstep(TINT, DYE, Math.hypot(red, yellow)), black ? 1 - smoothstep(LIKE[0], LIKE[1], Math.hypot(red - black[0], yellow - black[1])) : 1))
+    const navy = smoothstep(-1.5, -3.5, yellow) * smoothstep(-3.5, -1.5, red)
+    const share = dark * Math.max(1 - least / much, Math.min(1 - smoothstep(TINT, DYE, Math.hypot(red, yellow) / (1 - NAVY * navy)), black ? 1 - smoothstep(LIKE[0], LIKE[1], Math.hypot(red - black[0], yellow - black[1])) : 1))
     if (share <= 0) continue
     for (let k = 0; k < 3; k++) {
       const factor = Math.exp(-share * leans[k])

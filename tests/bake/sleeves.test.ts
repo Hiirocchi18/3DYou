@@ -33,6 +33,19 @@ describe('sleeves', () => {
     expect(tone[(10 * W + 5) * 3]).toBeCloseTo((W - 1 - 5) / W, 1)
   })
 
+  it('are not told by a strip of the scarf beside them', () => {
+    const { looks, backs } = arms(false)
+    for (const [part, share, colour] of [[ARM_L, 0.5, 0.01], [ARM_R, 0.12, 0.7]] as const) {
+      const look = looks[part] as unknown as { known: Uint8Array; label: Int8Array; own: Float32Array }
+      look.own = new Float32Array(W * H * 3).fill(colour)
+      for (let i = 0; i < W * 50; i++) {
+        look.known[i] = i % W < W * share ? 1 : 0
+        look.label[i] = backs[part].label[i] = 1
+      }
+    }
+    expect(lostSleeve(looks, backs, new Set([1]))).toBe(1)
+  })
+
   it('leave an arm alone that the photo shows bare', () => {
     const { looks, backs } = arms(true)
     expect(lostSleeve(looks, backs, new Set([1]))).toBe(-1)

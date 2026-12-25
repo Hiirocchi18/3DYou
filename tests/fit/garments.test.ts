@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hemOf, tidy } from '@/fit/garments'
+import { corner, hemOf, tidy } from '@/fit/garments'
 
 const SIZE = 60
 const CROTCH = 0.8
@@ -49,5 +49,24 @@ describe('islands of a garment', () => {
   it('belong to the top beside its hem and to the trousers further down', () => {
     expect(picture(20)).toBe(0)
     expect(picture(45)).toBe(1)
+  })
+})
+
+describe('the corner of an open coat', () => {
+  it('may hang in front of a knee, but no boot joins it', () => {
+    const size = 40
+    const pixels = Array.from({ length: size * size }, (_, i) => i)
+    const at = Int32Array.from(pixels)
+    const row = (i: number) => (i / size) | 0
+    // black down to row 15, and at one side to row 25; tights below, black boots from row 34 on
+    const black = (i: number) => row(i) < 15 || (i % size < 12 && row(i) < 25) || row(i) >= 34
+    const groups = Uint8Array.from(pixels, (i) => (black(i) ? 0 : 1))
+    const legs = pixels.map((i) => (row(i) < 15 ? 0 : 1))
+    const high = Float32Array.from(pixels, (i) => 0.8 - row(i) * 0.01)
+    const low = corner(legs, pixels, at, size, groups, () => true, high)
+    expect(legs[20 * size + 5]).toBe(2)
+    expect(legs[20 * size + 30]).toBe(1)
+    expect(legs[36 * size + 5]).toBe(1)
+    expect(low).toBeCloseTo(0.56, 1)
   })
 })

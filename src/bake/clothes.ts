@@ -19,6 +19,7 @@ import { openCoat } from './coat'
 import type { Look } from './look'
 import { evenCollar } from './neck'
 import { compose, emptyFill, type Fill } from './quilt'
+import { raiseStripes } from './rise'
 import { sew } from './sew'
 import { shoesOn } from './last'
 import { bakeShoes, type ShoesInput } from './shoe'
@@ -100,6 +101,8 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   withoutPeeps(looks[TRUNK], backs[TRUNK], usual)
   if (unrolled.skirt?.coat) openCoat(looks[TRUNK], backs[TRUNK], unrolled.skirt.garment, unrolled.skirt.row)
   if (tights >= 0) for (const leg of [LEG_L, LEG_R]) if (looks[leg].known.length > 1) withoutPeeps(looks[leg], backs[leg], usual, true)
+  const trousers = unrolled.skirt ? -1 : garments.findIndex((g) => g.slot === 'bottom')
+  if (trousers >= 0) raiseStripes(rolled(TRUNK), [LEG_L, LEG_R].map(rolled), seamOf(input.shell, unrolled), trousers)
   backs.forEach((back, part) => {
     const look = looks[part]
     fills[part] = look.known.length > 1 ? compose(look, back) : emptyFill(1)
@@ -119,7 +122,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   fills[SEAT] = seat.fill
   borrow(looks, backs, fills)
   const bottoms = (part: number, cell: number) => garments[backs[part].label[cell]]?.slot === 'bottom'
-  const slender = plainLegs({ ...input, outer: slim(input, backs, tights, bare, unrolled.skirt ? -1 : garments.findIndex((g) => g.slot === 'bottom')) }, unrolled.skirt ? Infinity : input.shot.image.height - 3, bottoms)
+  const slender = plainLegs({ ...input, outer: slim(input, backs, tights, bare, trousers) }, unrolled.skirt ? Infinity : input.shot.image.height - 3, bottoms)
   const folded = hang(input, closed({ ...input, outer: lost < 0 ? slender : widenSleeve(input, slender, lost) }, backs, fills), backs, fills, spanOf(garments, usual, looks[TRUNK], backs[TRUNK]))
   const points = shoe < 0 ? folded : shoesOn(input, folded)
   const wanted = input.wanted ?? (() => true)

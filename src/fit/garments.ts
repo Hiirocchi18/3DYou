@@ -177,6 +177,7 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
     // below the hem begins what is worn on the legs. The last centimetres between the two are found in the picture
     const legs = pixels.map((i, k): number => (best[k] > BOTTOM ? -1 : part[i] === 3 || part[i] === 4 ? (high[i] > hem + BORDER ? 0 : high[i] < hem - BORDER ? 1 : 2) : part[i] < 0 ? 2 : 0))
     legwear = legs.filter((g) => g === 1).length > 150
+    if (legwear) hem = Math.min(hem, corner(legs, pixels, at, size, groups, (k) => (part[pixels[k]] === 3 || part[pixels[k]] === 4) && high[pixels[k]] > hem - CORNER, high))
     const divided = legwear ? divide(legs, 2, groups, pixels, size, lab) : null
     // a top of another colour above it makes it a skirt
     const above = pixels.map((i, k) => (best[k] > BOTTOM || divided?.[k] === 1 ? -1 : part[i] === 1 || part[i] === 2 || high[i] > chest ? 0 : high[i] >= 0 && high[i] < crotch + 0.03 ? 1 : 2))
@@ -215,6 +216,35 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
   const garments = names.flatMap((name, g) => (total[g] > 60 ? [{ id: `photo:${name}`, ...SLOTS[name], share: shares[g] }] : []))
   const hanging = garments.findIndex((g) => g.id === `photo:${dress ? 'dress' : best.includes(BOTTOM) ? 'bottom' : 'top'}`)
   return { garments, skirt: skirt ? hanging : -1, hem }
+}
+
+/** How far the corner of an open coat may hang below the hem that spans both legs, in metres. */
+const CORNER = 0.2
+
+/**
+ * One side of a coat often hangs lower than the hem that spans both legs, in front of a knee. What joins the skirt there in
+ * colours that the skirt has and the legs have not may be either (2 in `legs`). Returns the lowest height it reaches.
+ */
+export function corner(legs: number[], pixels: number[], at: Int32Array, size: number, groups: Uint8Array, near: (k: number) => boolean, high: Float32Array): number {
+  const [skirt, below] = histograms(groups, Int8Array.from(legs, (g) => (g === 2 ? -1 : g)), 2)
+  const seen = new Uint8Array(legs.length)
+  const front: number[] = []
+  legs.forEach((g, k) => {
+    if (g !== 0 && g !== 2) return
+    seen[k] = 1
+    front.push(k)
+  })
+  const heights: number[] = []
+  for (let q = 0; q < front.length; q++)
+    for (const d of [1, -1, size, -size]) {
+      const j = at[pixels[front[q]] + d]
+      if (j === undefined || j < 0 || seen[j] || legs[j] !== 1 || !near(j) || skirt[groups[j]] < 2 * below[groups[j]]) continue
+      seen[j] = 1
+      legs[j] = 2
+      heights.push(high[pixels[j]])
+      front.push(j)
+    }
+  return heights.length < 60 ? Infinity : heights.sort((a, b) => a - b)[Math.floor(heights.length * 0.03)]
 }
 
 const alike = (a: Float64Array, b: Float64Array) => a.reduce((s, v, g) => s + Math.sqrt(v * b[g]), 0)

@@ -9,7 +9,7 @@ import type { ClothFit } from '@/fit/cloth'
 import type { MeasuredSurface } from '@/fit/surface'
 import { Patch, unpose } from '@/fit/patch'
 import { FOOT_L, LEG_L, shellOf } from '@/fit/shell'
-import { closeHem, fitSkirt, hull, over, type SkirtFit } from '@/fit/skirt'
+import { closeHem, fitSkirt, hull, levelled, over, type SkirtFit } from '@/fit/skirt'
 import type { Worn } from '@/fit/worn'
 
 const SIZE = 256
@@ -127,5 +127,14 @@ describe('a leg that is further forward than at rest', () => {
     const out = over(cloth, shell, body, 0, columns)
     for (let i = 0; i < columns * rows; i++) expect(out[i * 3 + 2]).toBeLessThan(-0.004)
     expect(out[2]).toBeCloseTo(-0.03, 5)
+  })
+})
+
+describe('the hem of a coat', () => {
+  it('is as low where something hides it as elsewhere', () => {
+    const hem = levelled(Float32Array.from({ length: 60 }, (_, k) => (k < 12 ? 6 : k < 30 ? -1 : 22 + (k % 2))))
+    expect(hem[5]).toBe(-1)
+    expect(hem[40]).toBe(22)
+    expect(Math.min(...closeHem(hem))).toBeGreaterThan(20)
   })
 })

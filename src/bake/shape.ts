@@ -61,6 +61,7 @@ export function closed({ shell, unrolled, looks, outer }: ClothesBake, backs: Ba
 
 /** How far sleeves and tights can stand off, in metres. */
 const SLEEVE = 0.045
+const CUFF = 0.02
 const TIGHTS = 0.005
 /** The same for trousers around the hips, and what is added per row down the legs. A hand in a pocket must not push out a ledge. */
 const HIPS = 0.024
@@ -103,7 +104,9 @@ export function slim({ shell, body, outer, looks, unrolled }: Pick<ClothesBake, 
       const place = Math.min(own.length - 1, Math.max(0, r / RING - 0.5))
       const n = Math.floor(place)
       share[v] = own[n] + (own[Math.min(own.length - 1, n + 1)] - own[n]) * (place - n)
-      most[v] = SLEEVE
+      // towards the hand a sleeve closes, unless both of them are seen to be wide there
+      const both = Math.min(...arms.map(({ sure }) => sure[Math.min(sure.length - 1, Math.max(0, Math.floor(r / RING)))]))
+      most[v] = SLEEVE - (SLEEVE - Math.max(CUFF, both === Infinity ? 0 : Math.min(SLEEVE, 1.4 * both))) * smoothstep(0.55, 0.85, r / roll.rows)
     }
   }
   if (bare[0] || bare[1]) hugEdges({ shell, looks, unrolled }, backs[TRUNK].label, bare, most)

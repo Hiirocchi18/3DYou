@@ -3,7 +3,7 @@
  * would stay bare. It gets the sleeve of the other arm, mirrored.
  */
 import { ARM_L, ARM_R, normalsOf } from '@/fit/shell'
-import type { Back } from './back'
+import { apart, type Back } from './back'
 import type { ClothesBake } from './clothes'
 import type { Look } from './look'
 
@@ -12,6 +12,9 @@ const UPPER = 0.45
 const SKIN = 0.04
 /** Share of the upper arm below which what the photo shows of its sleeve is only a glimpse, often of something else. */
 const GLIMPSE = 0.05
+/** The same where that shows quite another colour than the other sleeve: a scarf or a wall and no sleeve. */
+const STRANGE = 0.3
+const OTHER = 25
 /** Share of the upper arm that a garment has to cover on the other side. */
 const DRESSED = 0.7
 const FEW = 500
@@ -26,23 +29,28 @@ type Seen = Pick<Look, 'roll' | 'known' | 'firm' | 'label'>
 type Dressed = Pick<Back, 'label' | 'tone'>
 
 /** The arm (0 left, 1 right) that has to be dressed like the other one, or -1. `tops` are the garments that have sleeves. */
-export function lostSleeve(looks: Pick<Seen, 'roll' | 'known' | 'label'>[], backs: Pick<Back, 'label'>[], tops: ReadonlySet<number>): number {
+export function lostSleeve(looks: (Pick<Seen, 'roll' | 'known' | 'label'> & { own?: Float32Array })[], backs: Pick<Back, 'label'>[], tops: ReadonlySet<number>): number {
   const arms = [ARM_L, ARM_R].map((part) => {
-    const { roll: { triangle, columns, rows }, known, label } = looks[part]
+    const { roll: { triangle, columns, rows }, known, label, own } = looks[part]
     let [all, skin, cloth, dressed] = [0, 0, 0, 0]
+    const colours: number[][] = [[], [], []]
     for (let i = 0; i < columns * Math.floor(rows * UPPER); i++) {
       if (triangle[i] < 0) continue
       all++
       if (tops.has(backs[part].label[i])) dressed++
       if (!known[i]) continue
       if (label[i] < 0) skin++
-      else cloth++
+      else {
+        cloth++
+        if (own) colours.forEach((list, k) => list.push(own[i * 3 + k]))
+      }
     }
-    return { all, skin, cloth, dressed }
+    return { all, skin, cloth, dressed, colour: cloth && own ? colours.map((list) => list.sort((a, b) => a - b)[list.length >> 1]) : null }
   })
   return arms.findIndex((own, n) => {
     const other = arms[1 - n]
-    return own.all > 0 && (own.dressed < 0.3 * own.all || own.cloth < GLIMPSE * own.all) && own.skin < SKIN * own.all && other.cloth > FEW && other.dressed > DRESSED * other.all
+    const strange = !!own.colour && !!other.colour && own.cloth < STRANGE * own.all && own.cloth < 0.7 * other.cloth && apart(own.colour, other.colour) > OTHER
+    return own.all > 0 && (own.dressed < 0.3 * own.all || own.cloth < GLIMPSE * own.all || strange) && own.skin < SKIN * own.all && other.cloth > FEW && other.dressed > DRESSED * other.all
   })
 }
 

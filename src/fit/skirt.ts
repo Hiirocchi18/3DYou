@@ -48,6 +48,8 @@ export interface SkirtInput {
   /** Share of each pixel that shows the garment, and its lowest point at rest in metres. */
   share: Plane
   hem: number
+  /** A coat is cut level: where its front hides behind something it still reaches as far down as elsewhere. */
+  level?: boolean
 }
 
 export interface SkirtFit {
@@ -133,7 +135,7 @@ export function fitSkirt(input: SkirtInput): SkirtFit | null {
   shaped.set(start.subarray(0, loop.length * 3))
 
   // the part above the hem
-  const hem = hemOf(shaped, triangles, columns, rows, camera, share, worn, at)
+  const hem = hemOf(shaped, triangles, columns, rows, camera, share, worn, at, input.level)
   const flat = unpose(shaped, skin.bones, skin.weights, matrices)
   const own = columns * (rows + 1)
   const final = { rest: new Float32Array(own * 3), posed: new Float32Array(own * 3), bones: new Uint16Array(own * 4), weights: new Float32Array(own * 4), ids: new Uint16Array(own * 3), shares: new Float32Array(own * 3) }
@@ -473,7 +475,7 @@ export function over(posed: Float32Array, { triangles, partOf }: Pick<Shell, 'tr
 }
 
 /** Row of the hem per column, as a fraction: measured where the photo shows it, and closed evenly around the back. */
-function hemOf(points: Float32Array, triangles: Uint32Array, columns: number, rows: number, camera: PhotoCamera, share: Plane, worn: Worn, at: (row: number, column: number) => number): Float32Array {
+function hemOf(points: Float32Array, triangles: Uint32Array, columns: number, rows: number, camera: PhotoCamera, share: Plane, worn: Worn, at: (row: number, column: number) => number, level = false): Float32Array {
   const view = projectPoints(camera, points)
   const { inverse } = renderDepth(view, triangles, camera.width, camera.height)
   const normals = vertexNormals(points, triangles)
@@ -502,7 +504,18 @@ function hemOf(points: Float32Array, triangles: Uint32Array, columns: number, ro
     // below a bag the hem is somewhere further down
     found[k] = covered > last && covered - last < 3 ? -1 : last
   }
-  return closeHem(found)
+  return closeHem(level ? levelled(found) : found)
+}
+
+/** Rows that the hem of a coat may lie higher at one place than at most others. */
+const UNEVEN = 5
+
+/** Takes the places that end too high out of the hem of a coat, or hides them as unknown (-1). */
+export function levelled(found: Float32Array): Float32Array {
+  const deep = [...found].filter((h) => h > 0).sort((a, b) => a - b)
+  if (!deep.length) return found
+  const usual = deep[Math.floor(deep.length * 0.8)]
+  return found.map((h) => (h < usual - UNEVEN ? -1 : h))
 }
 
 const middleOfFew = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]

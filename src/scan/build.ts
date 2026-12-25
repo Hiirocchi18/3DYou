@@ -17,6 +17,8 @@ import { garmentOfHat, hairUnderHat, pressHair, shapeOfHat, spareHat, type HatPl
 import { behindHairline } from '@/bake/roots'
 import { bakeSkin, beardShare } from '@/bake/skin'
 import { unroll } from '@/bake/unroll'
+import { bakeGloves } from '@/bake/glove'
+import { findGloves, withHands, type Gloves } from '@/bake/gloveFind'
 import { bakeWrists } from '@/bake/wrist'
 import { averageShape, SKIN_VERTS, type BodyModel, type Expression } from '@/body/BodyModel'
 import { eyeOf, PUPIL } from '@/body/eyes'
@@ -123,6 +125,7 @@ export class ScanBuilder {
   private garments: ScanGarment[] = []
   /** The view of the body as the networks see it, before clothes and arms were told apart. */
   private uncorrected: View | null = null
+  private gloves: { found: Gloves; shot: Shot } | null = null
   private strands: { hair: Strands | null; beard: Strands | null } = { hair: null, beard: null }
   private readonly triangles: Uint32Array
   private readonly reading: Reading
@@ -268,11 +271,12 @@ export class ScanBuilder {
   clothes(): void {
     const { assets, body: b, light, reading, report, triangles } = this
     const { model, suit } = assets
+    // the later steps read the corrected classes as well, except for wrists: to clothes a bracelet is a part of the arm
+    this.uncorrected = reading.body
+    this.handsOf(reading)
     const { crop, size } = reading.body
     const shoulder = (b.state.rig.joints.upperarm_l[1] + b.state.rig.joints.upperarm_r[1]) / 2
     const worn = readWorn({ view: reading.body, mask: b.mask, camera: viewCamera(b.camera, crop, size), points: b.points, triangles, height: (v) => b.own.rest[v * 3 + 1], bones: model.skinBones, crotch: b.state.rig.joints.thigh_l[1] - 0.07, shoulder })
-    // the later steps read the corrected classes as well, except for wrists: to clothes a bracelet is a part of the arm
-    this.uncorrected = reading.body
     reading.body = worn.view
     const { view, mask } = worn
     this.cloth = this.wrap(worn)
@@ -308,13 +312,23 @@ export class ScanBuilder {
     const { looks, bake } = layer(first, hung && { from: hung.from, garment: skirt })
     // an open coat hangs around the legs in a layer of its own, and what is worn below it is whole
     const coat = hung ? null : coatIn(looks, garments, plain.crotch)
-    const tails = coat && fitSkirt({ model, shell: plain, cloth: this.cloth, body: smooth, outer, rest: b.rest, matrices: b.state.matrices, worn, camera, share: garments[coat.garment].share, hem: coat.hem })
+    const tails = coat && fitSkirt({ model, shell: plain, cloth: this.cloth, body: smooth, outer, rest: b.rest, matrices: b.state.matrices, worn, camera, share: garments[coat.garment].share, hem: coat.hem, level: true })
     if (coat && tails) underCoat(looks, coat.garment)
     report(0.6)
     const made = bake({ shoes, ...(coat && tails ? { wanted: (g: number) => g !== coat.garment } : {}) })
     if (coat && tails) made.push(...layer(tails, { from: tails.from, garment: coat.garment, coat: true }).bake({ shoes: null, wanted: (g) => g === coat.garment }))
     this.garments = made.map((g) => underLight(g, light.exposure))
     report(1)
+  }
+
+  /** Finds the gloves of the person. From here on they count as hands before the clothes, and are worn as a garment of their own. */
+  private handsOf(reading: Reading): void {
+    const { body: b, triangles } = this
+    const shot = new Shot(reading.detail, b.camera, reading, b.points, triangles)
+    const found = findGloves({ reading, shot, metre: pixelsPerMetre(reading.pose) })
+    if (!found) return
+    this.gloves = { found, shot }
+    for (const view of ['body', 'head'] as const) reading[view] = withHands(reading[view], reading.detail, found)
   }
 
   /** The second skin over body, arms and legs, brought to the outline and the folds of the clothes. */
@@ -353,7 +367,8 @@ export class ScanBuilder {
     const beard = strands.beard && beardShare(model)
     const tips = (hand: Float32Array | null) => (hand ? [4, 8, 12, 16, 20].map((id): [number, number] => [(hand[id * 3] - detail.x) * detail.scale, (hand[id * 3 + 1] - detail.y) * detail.scale]) : [])
     const held = heldIn(shot, light.onSkin, tone, b.points, this.handTriangles().map((triangles, k) => ({ triangles, tips: tips(reading.hands[k ? 'r' : 'l']) })))
-    const covered: Cover | null = held && this.covered ? (x, y) => Math.max(held(x, y), this.covered!(x, y)) : (held ?? this.covered)
+    const covers = [held, this.covered, this.gloves?.found.at].filter((cover) => !!cover)
+    const covered: Cover | null = covers.length ? (x, y) => covers.reduce((most, cover) => Math.max(most, cover(x, y)), 0) : null
     const cast = castShadows({ shot, detail, light: light.onSkin, tone, face, points: b.points, triangles: this.triangles, beard, covered })
     const photoSkin: SkinPhoto = { points: b.points, shot, detail, light: light.onSkin, face, tone, cast, beard, covered }
     const near = b.closeUp && this.portraitSkin(b.closeUp, beard)
@@ -367,8 +382,10 @@ export class ScanBuilder {
     const shoes = shoesOn(this.garments, b.own.rest, rig, b.state.matrices)
     const placement = placeInWorld(rig, world, up, shoes.points.reduce(joined, b.points), shoes.lift)
     const glasses = this.glasses(shot)
+    const hands = { model, joints: rig.joints, rest: b.own.rest, points: b.points, triangles: this.triangles, light: light.light }
+    const gloves = this.gloves && bakeGloves({ ...hands, surface, shot: this.gloves.shot }, this.gloves.found)
     const wristShot = new Shot(detail, b.camera, { ...reading, body: this.uncorrected ?? reading.body }, b.points, [])
-    const wrists = bakeWrists({ model, joints: rig.joints, rest: b.own.rest, points: b.points, triangles: this.triangles, shot: wristShot, light: light.light })
+    const wrists = gloves ? [gloves] : bakeWrists({ ...hands, shot: wristShot })
     const hat = this.hat && this.hatShape && garmentOfHat(this.hatPlace(this.hat), this.hatShape, { shot, detail, light: light.light, model })
     // what sits on the head but cannot be copied comes from the wardrobe
     const spare = this.hat && !hat && spareHat(this.hatPlace(this.hat), this.hatShape?.kind ?? null, !!reading.face, { shot, detail, light: light.light })

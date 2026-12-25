@@ -17,6 +17,9 @@ const SHOWN = 400
 const TWINS = 24
 /** Rows over which the edge of an opening is evened out, and those that a single look at it may miss. */
 const CALM = 24
+/** Share of the rows of an opening whose edges are measured, and the most columns per row that they lean below. */
+const STEADY = 0.7
+const LEANS = 0.25
 /** Fewest cells in a row that make an opening. */
 const WIDE = 4
 /** Distance over which the drawn edge is certain, in cells. */
@@ -66,6 +69,19 @@ export function underCoat(looks: Look[], garment: number): void {
   }
 }
 
+/** Columns per row by which an edge leans, at most as much as flaps that somebody pushes aside. */
+function straight(values: number[], from: number, to: number): number {
+  const n = Math.max(1, to - from)
+  let [mean, top, all] = [0, 0, 0]
+  for (let r = from; r < to; r++) mean += values[r] / n
+  for (let r = from; r < to; r++) {
+    const d = r - (from + to - 1) / 2
+    top += d * (values[r] - mean)
+    all += d * d
+  }
+  return all ? Math.min(LEANS, Math.max(-LEANS, top / all)) : 0
+}
+
 /** Left and right edge of the opening per row, in columns, or null where nothing below the coat was ever seen. */
 export function openingOf(open: Uint8Array, W: number, H: number, from: number): { left: Float32Array; right: Float32Array } | null {
   const found: ([number, number] | null)[] = Array.from({ length: H }, (_, r) => {
@@ -84,6 +100,10 @@ export function openingOf(open: Uint8Array, W: number, H: number, from: number):
       const few = list.length > 4 ? list : [...rows].sort((a, b) => Math.abs(a - r) - Math.abs(b - r)).slice(0, 9)
       return few.map((q) => found[q]![side]).sort((a, b) => a - b)[few.length >> 1]
     })
+    // at the hem the corner of the coat and what shows below it mix, so the edge goes on as straight as it came down
+    const until = rows[Math.floor(rows.length * STEADY)]
+    const line = straight(near, Math.max(from, rows[0]), until)
+    for (let r = until; r < H; r++) near[r] = near[until - 1] + line * (r - until + 1)
     return Float32Array.from(near, (_, r) => {
       let [sum, n] = [0, 0]
       for (let q = Math.max(from, r - CALM); q <= Math.min(H - 1, r + CALM); q++) {
