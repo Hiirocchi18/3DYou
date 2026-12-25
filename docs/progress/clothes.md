@@ -43,7 +43,8 @@ Still open: the scarf of 402 is painted on the coat and not a loop of its own. T
 **In the middle of:** nothing. 102, 141, 017, 125 and 145 were seen from all sides with the newest pieces. Speed: 26 to 48 s of processor time per person on a crowded
 machine, not measured on a free one (15 s is the goal).
 
-**Still gives the avatar away:** the jacket of 145 follows waist and seat like a tight dress when seen from behind and from the side: it should fall straight from the
+**Still gives the avatar away:** the coat of 402 has grey brown patches on the hidden arm and thigh (scraps of the pale scarf on the hidden arm seem to set the tone of the black coat
+there, see `backOf`) and her trousers run over the boots; the lower edge of the belt of 102 is still a little ragged at one side; the jacket of 145 follows waist and seat like a tight dress when seen from behind and from the side: it should fall straight from the
 shoulder blades to the hem (`hang.ts`, first thing to do next); the sleeves of 141 differ (one bright, one dark red from behind; `oneDye.ts` could do for sleeves what it does for legs) and their stripes
 are muddled at the armpit; the forearm of 141 sinks into the shirt (fit of the body); a small spike on the collar of 102; the shirt of 017 follows the seat too closely
 and is a little greener in the studio than in the photo; the skirt of 000 hangs too low on the hidden side; the bare neck of 405 above its roll neck; small notches at cuffs.
