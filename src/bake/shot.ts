@@ -3,6 +3,7 @@ import { distanceTo, gaussianBlur, samplePlane, type Plane, type Rgba } from '@/
 import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
 import { smoothstep } from '@/core/linalg'
 import type { Detail, NormalMap, Reading, View } from '@/photo/types'
+import { fringeOf } from './fringe'
 
 /** Materials in the order of `Shot.material`. */
 export const HAIR = 0
@@ -24,12 +25,17 @@ interface Entry {
   view: View
   /** Pixels to the edge of the person. */
   border: Plane
+  /** How much the background shines through at the edge. */
+  fringe: Plane
   /** Share of skin and of hair around a pixel. */
   skin: Plane
   hair: Plane
   /** Pixels to the nearest skin. */
   away: Plane
 }
+
+/** The same photo is asked for many things. */
+const fringes = new WeakMap<View, Plane>()
 
 export class Shot {
   /** The photo's camera in pixels of the detail image. */
@@ -57,9 +63,12 @@ export class Shot {
     this.front = widen(this.inverse, Math.max(1, Math.round((0.0025 * this.camera.focal) / distance(points))))
     const [near, far] = [reading.head, reading.body].map((view) => {
       const { bodySkin, faceSkin } = view.classes
+      const border = distanceTo({ ...view.matte, data: view.matte.data.map((a) => 1 - a) }, 0.5)
+      if (!fringes.has(view)) fringes.set(view, fringeOf(view, border))
       return {
         view,
-        border: distanceTo({ ...view.matte, data: view.matte.data.map((a) => 1 - a) }, 0.5),
+        border,
+        fringe: fringes.get(view)!,
         skin: gaussianBlur({ ...bodySkin, data: bodySkin.data.map((v, i) => v + faceSkin.data[i]) }, 2.2),
         hair: gaussianBlur(view.classes.hair, 4),
         away: distanceTo({ ...bodySkin, data: bodySkin.data.map((v, i) => v + faceSkin.data[i]) }, 0.5),
@@ -121,13 +130,13 @@ export class Shot {
   material(x: number, y: number, out: Float32Array): number {
     let safe = 0
     out[HAIR] = out[SKIN] = out[CLOTH] = out[OTHER] = 0
-    this.read(x, y, ({ view: { classes, crop, size }, border }, u, v, share) => {
+    this.read(x, y, ({ view: { classes, crop, size }, border, fringe }, u, v, share) => {
       out[HAIR] += share * samplePlane(classes.hair, u, v)
       out[SKIN] += share * (samplePlane(classes.bodySkin, u, v) + samplePlane(classes.faceSkin, u, v))
       out[CLOTH] += share * samplePlane(classes.clothes, u, v)
       out[OTHER] += share * samplePlane(classes.other, u, v)
       // the outermost pixels mix with the background
-      safe += share * smoothstep(0.6, 2.4, (samplePlane(border, u, v) * 2 * crop.half) / size)
+      safe += share * smoothstep(0.6, 2.4, (samplePlane(border, u, v) * 2 * crop.half) / size) * (1 - samplePlane(fringe, u, v))
     })
     return safe
   }

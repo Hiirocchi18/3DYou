@@ -33,3 +33,7 @@ build/scan/                    the files of pictures/; pictures land here
 | A part of the photo beside the same part of the avatar, with and without hair | `part.py <port> <pack> <key> x0,y0,x1,y1 photo,studio /hair out.jpg`, from gallery pictures `necks.py` and `facepart.py` |
 | Any other view | `node pictures/run.cjs <pack> <prefix> '[{"shot":"face","light":"studio"}]'` |
 | Pose of a photo in several crops | `poses/run.cjs`, `poses/arms.cjs`, `poses/draw.py` |
+| Where the wall behind somebody shines through at their edge | `./run.sh fringes.ts 017 145` |
+| Garments with their layers, triangles, colours and bones | `./run.sh ringof.ts g1_062` |
+| What the garment finder decides and why, from a copy of the code with prints | `probe.py`, then `ROOT=… TAG=401 ./run.sh coatwhy.ts g1 401` |
+| The whole test suite and eslint in five parts at once | `alltests.sh`, logs `test_<part>.log` |

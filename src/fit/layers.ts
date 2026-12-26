@@ -78,7 +78,7 @@ export function overTrousers({ best, pixels, size, lab, groups, part, high }: Op
  * Whether one cloth lies on both sides of the trunk and another one between them all the way from the hip to the chest, as an open
  * coat shows what is worn in it. On a dress the parts lie above each other. For photos that end above the knees.
  */
-export function wornOpen({ best, pixels, size, lab, part, high }: Omit<Opened, 'groups'>, hip: number, chest: number, has = (k: number) => best[k] <= BOTTOM && part[pixels[k]] === TRUNK): boolean {
+export function wornOpen({ best, pixels, size, lab, part, high }: Omit<Opened, 'groups'>, hip: number, chest: number, { rim, side, alike, along }: Sides = CLOSE, has = (k: number) => best[k] <= BOTTOM && part[pixels[k]] === TRUNK): boolean {
   const bands: number[][] = Array.from({ length: BANDS }, () => [])
   pixels.forEach((i, k) => {
     const band = Math.floor(((high[i] - hip) / (chest - hip)) * BANDS)
@@ -89,15 +89,26 @@ export function wornOpen({ best, pixels, size, lab, part, high }: Omit<Opened, '
   const told = bands.filter((band) => band.length > 40)
   const open = told.filter((band) => {
     band.sort((a, b) => (a % size) - (b % size))
-    const end = Math.ceil(band.length * SIDE)
-    const [left, right] = [usual(band.slice(0, end)), usual(band.slice(-end))]
-    if (apart(left, right) > ALIKE) return false
+    const [from, end] = [Math.floor(band.length * rim), Math.ceil(band.length * side)]
+    const [left, right] = [usual(band.slice(from, end)), usual(band.slice(-end, band.length - from))]
+    if (apart(left, right) > alike) return false
     const inner = band.flatMap((i, at) => (Math.min(...[left, right].map((side) => apart(side, lab.subarray(i * 3, i * 3 + 3)))) > UNLIKE ? [at / band.length] : []))
     // a stripe or a row of buttons is narrower, and what reaches one side is no inside
-    return inner.length > INSIDE * band.length && inner.filter((at) => at < SIDE || at > 1 - SIDE).length < 0.05 * inner.length
+    return inner.length > INSIDE * band.length && inner.filter((at) => (at >= rim && at < SIDE) || (at > 1 - SIDE && at <= 1 - rim)).length < 0.05 * inner.length
   })
-  return told.length > BANDS / 2 && open.length > ALONG * told.length
+  return told.length > BANDS / 2 && open.length > along * told.length
 }
+
+/** Which parts of the width of a band tell the colours of both sides, how alike those have to be, and the share of the bands in which they have to be so. */
+interface Sides {
+  rim: number
+  side: number
+  alike: number
+  along: number
+}
+const CLOSE: Sides = { rim: 0, side: SIDE, alike: ALIKE, along: ALONG }
+/** Below crossed arms a jacket is lit from one side only, and its rim shines. Its lowest corner may end above that of the trousers. */
+const SHADED: Sides = { rim: 0.05, side: 0.2, alike: 15, along: 0.55 }
 
 const middle = (list: number[], lab: Float32Array) => [0, 1, 2].map((c) => list.map((i) => lab[i * 3 + c]).sort((a, b) => a - b)[list.length >> 1])
 
@@ -116,7 +127,7 @@ export function jacketGoesOn(opened: Omit<Opened, 'groups'>, hem: number): boole
   const [own, above] = [middle(lower, lab), middle(sleeves, lab)]
   if (Math.hypot(own[1] - above[1], own[2] - above[2]) > DYED) return false
   const waist = lower.map((i) => high[i]).sort((a, b) => a - b)[Math.floor(lower.length * 0.97)]
-  return wornOpen(opened, hem, waist, (k) => best[k] === BOTTOM && part[pixels[k]] !== 1 && part[pixels[k]] !== 2)
+  return wornOpen(opened, hem, waist, SHADED, (k) => best[k] === BOTTOM && part[pixels[k]] !== 1 && part[pixels[k]] !== 2)
 }
 
 /** Fewest pixels of a coat in front of the legs, the least share of them that has something else beside it, and how unlike that is. */

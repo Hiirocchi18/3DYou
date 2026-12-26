@@ -191,6 +191,8 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
   const beneath = sides && hemOf(view, label.map((l) => (l === TOP ? -1 : l)), part, high, size, crotch, true)
   const coated = !!beneath && beneath.from - beneath.spans > STEADY && (skirt || beneath.from - beneath.hem > STEADY)
   if (coated) [skirt, hem] = [true, beneath.spans]
+  // a coat is cut level, so what lies further down than nearly all of it is something else
+  const tails = coated && sides ? sides[Math.floor(sides.length * 0.08)] : null
   let dress = false
   let legwear = false
   // an open coat spans both legs as well, but the trousers show in it up to the crotch
@@ -219,7 +221,7 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
     best.forEach((g, k) => {
       if (g > BOTTOM) return
       // the rest of a bag beside a bare leg is nothing that is worn
-      if (coated && !legwear && legs[k] === 1) best[k] = NOTHING
+      if (tails !== null && ((!legwear && legs[k] === 1) || (g === TOP && part[pixels[k]] >= 3 && high[pixels[k]] < tails - 0.05))) best[k] = NOTHING
       else best[k] = divided?.[k] === 1 ? LEGS : upper?.[k] === 1 ? BOTTOM : TOP
     })
     if (upper && !coated) levelWaist(best, pixels, high, part, size)
@@ -264,7 +266,7 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
   }
   const garments = names.flatMap((name, g) => (total[g] > 60 ? [{ id: `photo:${name}`, ...SLOTS[name], share: shares[g] }] : []))
   const hanging = garments.findIndex((g) => g.id === `photo:${dress ? 'dress' : best.includes(BOTTOM) ? 'bottom' : 'top'}`)
-  return { garments, skirt: skirt ? hanging : -1, hem, coat: coated && sides ? sides[Math.floor(sides.length * 0.02)] : null }
+  return { garments, skirt: skirt ? hanging : -1, hem, coat: tails }
 }
 
 /** Whether the photo shows one of the legs without cloth below the hem of a skirt. Tights are worn on both. */
