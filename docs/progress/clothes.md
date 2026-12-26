@@ -210,3 +210,6 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
   front of the other. `trousersBetween` (`src/fit/layers.ts`): the same clear hue far below that is no skirt. Now both halves hang down to one hem (seen from five sides).
   **An open jacket in a portrait** (704): where the photo shows only its collar, `openShirt` now takes the middle from the neckline (`neckOf`), not from the shoulders, one of which is cut off, and
   believes a pale shirt in a jacket of quite another hue (`OTHER_HUE`). The jacket is then a garment of its own, open down to the hem, with a whole T-shirt in it. Being looked at with the new pose of the lead.
+- Dec 26, 12:15 UTC (coats) — **Front edges of open jackets have no step at the hip** (145): `openCoat` draws one edge through the trunk and the tube below it, and `goesUnder` lets the trousers go on 3 cm below the
+  jacket. **A scarf or a shirt ends where it ends** (402's grey stain): `crispPieces` (`src/bake/pieces.ts`) gives each hidden cell between two cloths of one garment to one of them. **A coat between two lights has one
+  colour** (303 salmon and pink): `oneCoat` (`src/bake/twoLights.ts`). A sleeve in other light than its twin is kept (`whole` in `lostSleeve`). Being looked at on 303, 145, 402, 704.

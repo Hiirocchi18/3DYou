@@ -73,7 +73,8 @@ export function lostSleeve(looks: (Pick<Seen, 'roll' | 'known' | 'label'> & { ow
     const { roll: { triangle, columns, rows }, known, label, own } = looks[part]
     let [all, skin, cloth, dressed] = [0, 0, 0, 0]
     // of a bent arm the photo may show no more than the lower half of the sleeve
-    const lower = known.reduce((n, k, i) => n + (k && i >= columns * Math.floor(rows * UPPER) && tops.has(label[i]) ? 1 : 0), 0)
+    const below = [...known.keys()].filter((i) => known[i] && i >= columns * Math.floor(rows * UPPER) && tops.has(label[i]))
+    const lower = below.length
     const colours: number[][] = [[], [], []]
     for (let i = 0; i < columns * Math.floor(rows * UPPER); i++) {
       if (triangle[i] < 0) continue
@@ -86,11 +87,15 @@ export function lostSleeve(looks: (Pick<Seen, 'roll' | 'known' | 'label'> & { ow
         if (own) colours.forEach((list, k) => list.push(own[i * 3 + k]))
       }
     }
-    return { all, skin, cloth, dressed, lower, colour: cloth && own ? colours.map((list) => list.sort((a, b) => a - b)[list.length >> 1]) : null }
+    const usual = (list: number[]) => list.sort((a, b) => a - b)[list.length >> 1]
+    const [colour, sleeve] = own ? [cloth ? colours.map(usual) : null, lower ? [0, 1, 2].map((k) => usual(below.map((i) => own[i * 3 + k]))) : null] : [null, null]
+    // a sleeve that has one colour down to the hand is there, only in other light than its twin
+    const whole = lower > HALF * all && !!colour && !!sleeve && apart(colour, sleeve) < OTHER
+    return { all, skin, cloth, dressed, lower, colour, whole }
   })
   return arms.findIndex((own, n) => {
     const other = arms[1 - n]
-    const strange = !!own.colour && !!other.colour && own.cloth < STRANGE * own.all && own.cloth < 0.7 * other.cloth && apart(own.colour, other.colour) > OTHER
+    const strange = !own.whole && !!own.colour && !!other.colour && own.cloth < STRANGE * own.all && own.cloth < 0.7 * other.cloth && apart(own.colour, other.colour) > OTHER
     return own.all > 0 && (own.dressed < 0.3 * own.all || (own.cloth < GLIMPSE * own.all && own.lower < HALF * own.all) || strange) && own.skin < SKIN * own.all && other.cloth > FEW && other.dressed > DRESSED * other.all
   })
 }

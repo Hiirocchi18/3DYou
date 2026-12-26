@@ -25,6 +25,7 @@ import { drawStripes } from './stripe'
 import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
 import { dotsOf, withoutStrap } from './dots'
 import { wholeTights, withoutHem } from './tights'
+import { oneCoat } from './twoLights'
 import type { Roll, Unrolled } from './unroll'
 import { withoutSleeveStains } from './underSleeve'
 import { paleDye, plainWhite } from './whites'
@@ -166,6 +167,7 @@ export function readLook(input: LookInput): Look[] {
     oneDye(looks, g)
   })
   looks.forEach(withoutIslands)
+  input.garments.forEach(({ slot }, g) => (slot === 'top' || slot === 'dress' || slot === 'outer') && oneCoat(looks, g))
   input.garments.forEach(({ slot }, g) => slot === 'top' && oneDyeSleeves(looks, g))
   input.garments.forEach(({ slot }, g) => slot === 'top' && withoutSleeves(looks[TRUNK], g))
   drawStripes(looks, input.garments.length, new Set(input.garments.flatMap(({ slot }, g) => (slot === 'top' || slot === 'outer' ? [g] : []))))

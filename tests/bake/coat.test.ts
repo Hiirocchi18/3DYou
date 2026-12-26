@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { coatIn, onlySleeve, openCoat, openingOf, underCoat } from '@/bake/coat'
+import { coatIn, goesUnder, onlySleeve, openCoat, openingOf, underCoat } from '@/bake/coat'
 import { wholeTights } from '@/bake/tights'
 import type { Look } from '@/bake/look'
 import { ARM_L, LEG_L, LEG_R, TRUNK } from '@/fit/shell'
@@ -60,6 +60,20 @@ describe('coats', () => {
     expect(back.label[60 * W + 40]).toBe(-1)
     expect(back.label[60 * W + 5]).toBe(0)
     expect(back.label[30 * W + 40]).toBe(0)
+  })
+
+  it('has no step in its front edge where the tube begins, and trousers below that edge', () => {
+    // the trunk shows the trousers from row 25 on between the columns 32 and 48, the tube from row 40 on between 26 and 54
+    const trunk = look(TRUNK, 1.4, 0.3, (c, r) => (r >= 25 && r < 40 && c >= 32 && c < 48 ? 1 : 0))
+    trunk.open = Uint8Array.from({ length: W * H }, (_, i) => (i / W >= 40 && i % W >= 26 && i % W < 54 ? 1 : 0))
+    const back = { label: trunk.label.slice(), tone: new Float32Array(W * H * 3) }
+    openCoat(trunk, back, 0, 40, 1, [0.02, 0.02, 0.02])
+    const width = (r: number) => back.label.subarray(r * W, (r + 1) * W).reduce((n, l) => n + (l === 0 ? 0 : 1), 0)
+    for (let r = 28; r < 60; r++) expect(Math.abs(width(r + 1) - width(r))).toBeLessThan(3)
+    const under = look(TRUNK, 1.4, 0.3, (c, r) => (r >= 25 && r < 40 && c >= 32 && c < 48 ? 1 : 0))
+    const below = { label: under.label.slice(), tone: new Float32Array(W * H * 3) }
+    goesUnder(under, below, 1, 0, [0.4, 0.02, 0.02])
+    for (let r = 28; r < 40; r++) for (let c = 0; c < W; c++) if (back.label[r * W + c] === 1) expect(below.label[r * W + c]).toBe(1)
   })
 
   it('stays closed where the photo shows it closed', () => {

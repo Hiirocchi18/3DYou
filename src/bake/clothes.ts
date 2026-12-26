@@ -15,11 +15,12 @@ import { hangsOver, hemAtHip, layersOf, longLegs, plainLegs } from './cutOff'
 import { borrow, cutsOf, seatOf } from './cuts'
 import { hang, spanOf } from './hang'
 import { calmHem, levelCuff } from './hem'
-import { onlySleeve, openCoat } from './coat'
+import { goesUnder, onlySleeve, openCoat } from './coat'
 import { belowCollar, continuePrint, openFront } from './openShirt'
 import type { Look } from './look'
 import { evenCollar } from './neck'
 import { compose, emptyFill, type Fill } from './quilt'
+import { crispPieces } from './pieces'
 import { raiseStripes } from './rise'
 import { sew } from './sew'
 import { shoesOn } from './last'
@@ -76,6 +77,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   looks.forEach((look, part) => {
     if (part === FOOT_L || part === FOOT_R || part === SEAT) return
     backs[part] = look.known.length > 1 ? backOf(look, usual, part === TRUNK ? unrolled.skirt : null, part === TRUNK ? sleevesOf(looks) : -1) : emptyBack()
+    if (part === TRUNK) crispPieces(look, backs[part], usual)
     // boots have no gaps, and tights go on into the shoes
     if (isLeg(part)) for (const g of [tights, shoe]) if (g >= 0) closeBoots(look, backs[part], g)
   })
@@ -118,7 +120,9 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   for (const pair of [[ARM_L, ARM_R], [LEG_L, LEG_R]]) garments.forEach((g, index) => g.slot !== 'shoes' && runBands(pair.map((p) => looks[p]), pair.map((p) => backs[p]), index))
   for (const g of tops) runBands([looks[TRUNK]], [backs[TRUNK]], g, true)
   withoutPeeps(looks[TRUNK], backs[TRUNK], usual)
-  if (unrolled.skirt?.coat) openCoat(looks[TRUNK], backs[TRUNK], unrolled.skirt.garment, unrolled.skirt.row)
+  const under = garments.findIndex((g) => g.slot === 'bottom')
+  if (unrolled.skirt?.coat) openCoat(looks[TRUNK], backs[TRUNK], unrolled.skirt.garment, unrolled.skirt.row, under, usual[unrolled.skirt.garment], placesOf(looks[TRUNK].roll, input, input.outer, 0))
+  else if (under >= 0) garments.forEach((g, index) => g.slot === 'top' && !wanted(index) && shirt < 0 && goesUnder(looks[TRUNK], backs[TRUNK], under, index, usual[under]))
   if (tights >= 0) for (const leg of [LEG_L, LEG_R]) if (looks[leg].known.length > 1) withoutPeeps(looks[leg], backs[leg], usual, true)
   const trousers = unrolled.skirt ? -1 : garments.findIndex((g) => g.slot === 'bottom')
   if (trousers >= 0) raiseStripes(rolled(TRUNK), [LEG_L, LEG_R].map(rolled), seamOf(input.shell, unrolled), trousers)

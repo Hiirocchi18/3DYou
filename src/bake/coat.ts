@@ -120,12 +120,74 @@ export function openingOf(open: Uint8Array, W: number, H: number, from: number):
   return { left, right }
 }
 
-/** Opens the tube of a coat in front, with a drawn edge. `row` is the first one of the tube. */
-export function openCoat({ roll, known, firm, open }: Pick<Look, 'roll' | 'known' | 'firm' | 'open'>, back: Back, garment: number, row: number): boolean {
+/** Columns by which trousers go on below the edge of an open coat, so that a straight edge leaves no gap between the two. */
+const BELOW = 16
+/** Columns by which such an edge moves at most into the coat. */
+const NUDGE = 10
+
+/** Lets the trousers go on a little below the coat on the trunk, for a layer in which the coat itself is not made. */
+export function goesUnder({ roll: { columns: W, rows: H, triangle }, known, firm }: Pick<Look, 'roll' | 'known' | 'firm'>, { label, tone }: Pick<Back, 'label' | 'tone'>, trousers: number, coat: number, usual: number[]): void {
+  for (let r = 0; r < H; r++) {
+    const here = Array.from(label.subarray(r * W, (r + 1) * W))
+    for (let c = 0; c < W; c++) {
+      if (here[c] !== coat || triangle[r * W + c] < 0) continue
+      const near = Array.from({ length: BELOW }, (_, d) => d + 1).some((d) => here[(c + d) % W] === trousers || here[(c + W - d) % W] === trousers)
+      if (!near) continue
+      const i = r * W + c
+      label[i] = trousers
+      known[i] = firm[i] = 0
+      tone.set(usual, i * 3)
+    }
+  }
+}
+
+/** Evens out an edge, a column per row, by the places at which it lies, from the row `first` on. Changes `list`. */
+export function evenInSpace(list: Float32Array, aside: Float32Array, triangle: ArrayLike<number>, W: number, first: number): void {
+  const H = list.length
+  const places = Array.from(list, (c, r) => {
+    const i = r * W + Math.min(W - 1, Math.max(0, Math.round(c)))
+    return triangle[i] < 0 ? NaN : aside[i]
+  })
+  for (let r = first; r < H; r++) {
+    let [sum, n] = [0, 0]
+    for (let q = Math.max(first, r - CALM); q <= Math.min(H - 1, r + CALM); q++) {
+      // as far down as up, or the end of a leaning edge would bend
+      if (Number.isNaN(places[q]) || Math.abs(q - r) > Math.min(r - first, H - 1 - r)) continue
+      const w = CALM + 1 - Math.abs(q - r)
+      sum += w * places[q]
+      n += w
+    }
+    if (!n) continue
+    let [best, least] = [list[r], Infinity]
+    for (let c = W >> 3; c < W - (W >> 3); c++) {
+      const i = r * W + c
+      if (triangle[i] < 0 || Math.abs(c - list[r]) > W / 8) continue
+      const off = Math.abs(aside[i] - sum / n)
+      if (off < least) [best, least] = [c + 0.5, off]
+    }
+    list[r] = best
+  }
+}
+
+/**
+ * Opens a coat in front, with a drawn edge. `row` is the first one of its tube. Where the trunk above it already shows the trousers,
+ * number `below`, the same edge goes on there, or it would have a step where the tube begins. `aside` is how far to the side each cell
+ * lies in space: the columns of the trunk run together towards the crotch, those of the tube do not.
+ */
+export function openCoat({ roll, known, firm, open }: Pick<Look, 'roll' | 'known' | 'firm' | 'open'>, back: Back, garment: number, row: number, below = -1, usual: number[] | null = null, aside: Float32Array | null = null): boolean {
   const { columns: W, rows: H, triangle } = roll
-  const edges = roll.part === TRUNK && open ? openingOf(open, W, H, row) : null
-  if (!edges) return false
+  if (roll.part !== TRUNK || !open) return false
   const { label } = back
+  const shows = (r: number) => {
+    let n = 0
+    for (let c = W >> 3; c < W - (W >> 3); c++) if (label[r * W + c] === below) n++
+    return n >= WIDE
+  }
+  let first = row
+  while (below >= 0 && first > 0 && shows(first - 1)) first--
+  const inside = first === row ? open : open.map((yes, i) => (i < row * W ? (i >= first * W && label[i] === below ? 1 : 0) : yes))
+  const edges = openingOf(inside, W, H, first)
+  if (!edges) return false
   // where the photo shows nothing of the coat beside the legs, they end there and not the coat, which hangs further out
   for (const [list, way] of [[edges.left, -1], [edges.right, 1]] as const) {
     let shown = 0
@@ -138,19 +200,28 @@ export function openCoat({ roll, known, firm, open }: Pick<Look, 'roll' | 'known
       }
     if (shown < 0.3 * (H - row)) for (let r = row; r < H; r++) list[r] += way * ASIDE * W * smoothstep(row, row + CALM, r)
   }
+  if (aside && first < row) for (const list of [edges.left, edges.right]) evenInSpace(list, aside, triangle, W, first)
   const edge = (back.edge ??= { garment, inside: new Float32Array(W * H), sure: new Float32Array(W * H) })
-  for (let r = row; r < H; r++)
+  for (let r = first; r < H; r++)
     for (let c = 0; c < W; c++) {
       const i = r * W + c
       if (triangle[i] < 0) continue
       // positive inside the cloth
       const off = Math.max(edges.left[r] - c - 0.5, c + 0.5 - edges.right[r])
-      if (off < 0) {
+      if (r < row) {
+        // the shirt in the middle of the opening stays as it is
+        const to = off >= 0 && label[i] === below ? garment : off < 0 && off > -NUDGE && label[i] === garment ? below : label[i]
+        if (to !== label[i]) {
+          label[i] = to
+          known[i] = firm[i] = 0
+          if (usual && to === garment) back.tone.set(usual, i * 3)
+        }
+      } else if (off < 0) {
         label[i] = -1
         known[i] = firm[i] = 0
       }
       edge.inside[i] = Math.min(1, Math.max(0, 0.5 + off / 4))
-      edge.sure[i] = smoothstep(SURE + 3, SURE, Math.abs(off)) * smoothstep(row, row + 0.01 / CELL, r)
+      edge.sure[i] = smoothstep(SURE + 3, SURE, Math.abs(off)) * smoothstep(first, first + 0.01 / CELL, r)
     }
   return true
 }
