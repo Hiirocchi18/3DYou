@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Back } from '@/bake/back'
 import { edgeRows, runBands } from '@/bake/bands'
 import type { Look } from '@/bake/look'
-import { ARM_L, ARM_R } from '@/fit/shell'
+import { ARM_L, ARM_R, TRUNK } from '@/fit/shell'
 
 const [W, H] = [60, 120]
 const HEM = (c: number) => 80 + Math.round(6 * Math.sin((c / W) * 2 * Math.PI))
@@ -29,5 +29,24 @@ describe('bands at the end of sleeves', () => {
       expect(back.tone[i(7)]).toBeCloseTo(0.05, 2)
       expect(back.tone[i(14)]).toBeCloseTo(0.6, 2)
     }
+  })
+})
+
+describe('the band of a neckline', () => {
+  /** Distance of a cell from the edge of a V whose sides fall two rows per column. */
+  const deep = (c: number, r: number) => (r - (60 - 2 * Math.abs(c - W / 2))) / Math.sqrt(5)
+
+  it('goes on around the neck as wide as it is in front, also beside a V', () => {
+    const at = <T>(f: (c: number, r: number) => T) => Array.from({ length: W * H }, (_, i) => f(i % W, (i / W) | 0))
+    const known = Uint8Array.from(at((c) => (c > 18 && c < 42 ? 1 : 0)))
+    const label = Int8Array.from(at((c, r) => (deep(c, r) >= 0 ? 0 : -1)))
+    const own = Float32Array.from(at((c, r) => (deep(c, r) < 6 ? blue : cloth)).flat())
+    const look = { roll: { part: TRUNK, columns: W, rows: H, triangle: new Int32Array(W * H) }, known, own, mixed: new Uint8Array(W * H) } as unknown as Look
+    const back = { label, tone: Float32Array.from(at(() => cloth).flat()) }
+    runBands([look], [back], 0, true)
+    // column 12 lies outside of what the photo shows, and its edge is in row 24
+    expect(back.tone[(28 * W + 12) * 3 + 2]).toBeCloseTo(0.4, 2)
+    expect(back.tone[(28 * W + 12) * 3]).toBeCloseTo(0.05, 2)
+    expect(back.tone[(48 * W + 12) * 3]).toBeCloseTo(0.6, 2)
   })
 })

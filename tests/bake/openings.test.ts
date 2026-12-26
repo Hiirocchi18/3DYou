@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { armholes } from '@/bake/armhole'
 import { bareArms, withoutCuffs } from '@/bake/back'
 import { bareSkin } from '@/bake/look'
+import { withoutSleeveStains } from '@/bake/underSleeve'
 import type { Roll } from '@/bake/unroll'
 import { ARM_R, TRUNK, type Shell } from '@/fit/shell'
 
@@ -81,5 +82,33 @@ describe('the edge over the seam between trunk and arm', () => {
 
   it('stays out of the way of a sleeve', () => {
     expect(armholes(input, masks(100, 100))).toBeNull()
+  })
+})
+
+describe('a wide sleeve in front of a plain trunk', () => {
+  const cells = W * H
+  /** White cloth up to column 45, with a stain of the sleeve at its end and a badge amid it. */
+  const read = (dots: boolean) => {
+    const known = Uint8Array.from({ length: cells }, (_, i) => (i % W < 45 ? 1 : 0))
+    const lab = new Float32Array(cells * 3)
+    for (let i = 0; i < cells; i++) {
+      const [c, r] = [i % W, Math.floor(i / W)]
+      const odd = (c > 38 && r > 40 && r < 55) || (c > 32 && c < 40 && r > 70 && r < 78) || (dots && c % 5 < 2 && r % 5 < 2)
+      lab.set(odd ? [50, 40, 30] : [92, 0, 2], i * 3)
+    }
+    const look = { roll: { columns: W, rows: H } as Roll, known, firm: known.slice(), label: new Int8Array(cells), lab }
+    withoutSleeveStains(look, Uint8Array.from({ length: cells }, (_, i) => (i % W > 30 ? 1 : 0)), new Set([0]))
+    return known
+  }
+
+  it('leaves no stripes of the sleeve on it, but a badge stays', () => {
+    const known = read(false)
+    expect(known[48 * W + 42]).toBe(0)
+    expect(known[74 * W + 36]).toBe(1)
+    expect(known[20 * W + 42]).toBe(1)
+  })
+
+  it('leaves printed cloth alone', () => {
+    expect(read(true)[48 * W + 42]).toBe(1)
   })
 })

@@ -129,3 +129,6 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - Dec 26, 03:34 UTC — **An open coat is no dress** (403): in a photo that ends above the knees an open coat over a shirt hangs across both legs like a dress, and people who wear a dress
   get no trousers, so the avatar stood there with bare legs. `wornOpen` in `src/fit/layers.ts`: one cloth at both sides of the trunk and another one between them all the way from the hip to
   the chest is worn open (403: ten bands out of ten). Only where the photo itself shows no legs below the hem. Tests in `tests/fit/garments.test.ts`.
+- 03:43 UTC — A wide sleeve that hangs in front of a plain trunk leaves no stripes, shade or black gap on it any more (`underSleeve.ts`, 058; not yet looked at in pictures). The band of a neckline is read and
+  painted in rings around the opening, so it also goes on beside a V (`cellsAt` in `bands.ts`), and the shade of the chin beside a dark collar is no cloth (`withoutChin`, 141). A collar that hair
+  hides for a stretch does not dip there (`withoutDips` in `neck.ts`: the black spike beside the neck of 601 and 402). The ends of sleeves lie closer (`closeCuffs` in `shape.ts`).
