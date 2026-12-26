@@ -171,8 +171,8 @@ export class PhotoHead {
     return Math.max(least, nape * flat * ((at(x0, y0) * (1 - tx) + at(x0 + 1, y0) * tx) * (1 - ty) + (at(x0, y0 + 1) * (1 - tx) + at(x0 + 1, y0 + 1) * tx) * ty))
   }
 
-  /** Finds the way of combing that best explains the lines in the photo, and turns it into expected directions. */
-  readComb(view: PhotoHair, field: BodyField, fringe: number): Float32Array {
+  /** Finds the way of combing that best explains the lines in the photo, and turns it into expected directions. Braids run `back` from the hairline. */
+  readComb(view: PhotoHair, field: BodyField, fringe: number, back = false): Float32Array {
     const { size, camera, depth, mask, lines } = view
     interface Spot { i: number; q: Vec3; n: Vec3; on: number }
     const spots: Spot[] = []
@@ -224,11 +224,13 @@ export class PhotoHead {
         sure++
       }
     this.mess = sure > 50 ? 1 - smoothstep(0.35, 0.65, clear / sure) : 0
-    const parts = Array.from({ length: 19 }, (_, i) => (i - 9) / 12)
+    // the parting of braids does not show in their lines
+    if (back) for (const sides of [0.3, 0.8]) for (const forward of [-4, -2.5]) try1({ part: 0, sides, forward }, 0)
+    const parts = back ? [] : Array.from({ length: 19 }, (_, i) => (i - 9) / 12)
     for (const part of parts) for (const forward of [-0.7, 0, 0.5]) try1({ part, sides: 1.6, forward }, -0.01 * Math.abs(part) - (forward > 0 ? 0.08 * (1 - fringe) : 0))
-    for (const part of [-3, 3]) for (const forward of [-1, 0, 1]) try1({ part, sides: 1.2, forward }, -0.06)
+    if (!back) for (const part of [-3, 3]) for (const forward of [-1, 0, 1]) try1({ part, sides: 1.2, forward }, -0.06)
     try1({ part: 0, sides: 0, forward: -2 }, -0.04)
-    try1({ part: 0, sides: 0.2, forward: 2 }, fringe > 0.5 ? 0 : -0.12)
+    if (!back) try1({ part: 0, sides: 0.2, forward: 2 }, fringe > 0.5 ? 0 : -0.12)
     const prior = new Float32Array(size * size * 2)
     for (const { i, q, n: normal, on } of spots) {
       this.fall(q, normal, this.comb, t)

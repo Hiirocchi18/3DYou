@@ -23,7 +23,7 @@ export interface Texture {
 const SCALES = [0.001, 0.002, 0.004, 0.008]
 
 /** What the kinds look like when nothing has been measured. */
-export const usualTexture = (kind: HairKind): Texture => ({ kind, size: { straight: 0, wavy: 0.05, curly: 0.014, coily: 0.0035, braids: 0.011, locs: 0.0105 }[kind], turn: 0, contrast: [0, 0, 0, 0] })
+export const usualTexture = (kind: HairKind): Texture => ({ kind, size: { straight: 0, wavy: 0.05, curly: 0.014, coily: 0.0035, braids: 0.012, locs: 0.0105 }[kind], turn: 0, contrast: [0, 0, 0, 0] })
 
 /** `view` has to be as fine as the picture itself, `grain` is the size of its pixels at the head in metres. */
 export function readTexture(view: PhotoHair, grain: number, long: boolean, height: number): Texture {

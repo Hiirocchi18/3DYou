@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groom, PLAIN } from '@/hair/groom'
+import { groom, natural, PLAIN } from '@/hair/groom'
 import { bed, model, scalp, styleStrands } from './setup'
 
 const skin = Float32Array.from({ length: 56 * 16 }, (_, i) => (i % 16 % 5 ? 0 : 1))
@@ -31,5 +31,13 @@ describe('own hue of photographed hair', () => {
     const red = own((s) => (s % 3 ? [150, 6, 10] : [16, 5, 13]))
     expect(red.even).toBeLessThan(brown.even * 0.6)
     expect(red.hue[0] / red.hue[2]).toBeGreaterThan(6)
+  })
+  it('is never khaki', () => {
+    const khaki: [number, number, number] = [1.29, 0.95, 0.64]
+    const ratio = (hue: number[]) => hue[0] / hue[1]
+    expect(ratio(natural(khaki, 1))).toBeGreaterThan(1.55)
+    expect(ratio(natural(khaki, 0))).toBeCloseTo(ratio(khaki), 5)
+    // black hair stays black
+    expect(ratio(natural([1.02, 1, 0.95], 1))).toBeLessThan(1.1)
   })
 })

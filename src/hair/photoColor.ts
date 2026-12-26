@@ -96,6 +96,8 @@ function pureColor(view: PhotoHair, pixel: number): (x: number, y: number, out: 
   }
 }
 
+/** Metres outside the outline of the photo that still take the colour of its edge. */
+const BESIDE = 0.03
 /** Metres over which the colour of braids is averaged. */
 const BROAD = 0.006
 
@@ -170,7 +172,10 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge, weave 
     // whatever the camera sees of the avatar's hair has to look like the photo there, however deep it was expected
     const under = d - view.nearest(fronts.get(view)!, px[0], px[1])
     const seen = 1 - smoothstep(0.003, 0.012, under)
-    const w = Math.max(seen, 1 - smoothstep(0.012, 0.035, deep)) * smoothstep(0.1, 0.5, mask) * Math.max(seen, smoothstep(-0.1, 0.35, facing))
+    // hair of the avatar that stands a little over the outline goes on in the colour of the hair beside it. By guess it would be a flat
+    // band there, in the full light of a side that the photo does not show
+    const beside = front <= 0 ? seen * (1 - smoothstep(BESIDE / 3, BESIDE, (-samplePlane(view.edge, px[0], px[1]) * d) / view.camera.focal)) : 0
+    const w = Math.max(seen, 1 - smoothstep(0.012, 0.035, deep)) * Math.max(beside, smoothstep(0.1, 0.5, mask)) * Math.max(seen, smoothstep(-0.1, 0.35, facing))
     if (w <= 0) continue
     const which = scene.views.indexOf(view)
     looks[which](px[0], px[1], color)

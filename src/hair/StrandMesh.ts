@@ -4,7 +4,7 @@
  * and upper back, moved by its three guides and turned towards the camera.
  */
 import { BufferAttribute, Color, DataTexture, FloatType, InstancedBufferGeometry, Matrix4, Mesh, RGBAFormat, Sphere, UnsignedByteType, Vector2, Vector3, type Camera, type Node, type PerspectiveCamera, type Renderer } from 'three/webgpu'
-import { attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cross, dot, float, floor, Fn, fract, If, instanceIndex, int, exp2, ivec2, length, max, min, mix, modelWorldMatrix, normalize, positionViewDirection, pow, screenCoordinate, screenSize, select, sin, smoothstep, textureLoad, uniform, varyingProperty, vec2, vec3, vec4 } from 'three/tsl'
+import { attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cross, dot, exp, float, floor, Fn, fract, If, instanceIndex, int, exp2, ivec2, length, log, max, min, mix, modelWorldMatrix, normalize, positionViewDirection, pow, screenCoordinate, screenSize, select, sin, smoothstep, textureLoad, uniform, varyingProperty, vec2, vec3, vec4 } from 'three/tsl'
 import { grain } from '@/render/grain'
 import type { LightUniforms } from '@/render/lightUniforms'
 import { GUIDES, PER_ROW, type Groomed } from './groom'
@@ -269,8 +269,11 @@ export class StrandMesh {
       open: (direction) => {
         const d = toRest(direction).toVar()
         const w = d.mul(d)
-        const pick = (a: Node<'float'>, b: Node<'float'>, s: Node<'float'>) => select(s.greaterThan(0), a, b)
-        return pick(vBefore.x, vBehind.x, d.x).mul(w.x).add(pick(vBefore.y, vBehind.y, d.y).mul(w.y)).add(pick(vBefore.z, vBehind.z, d.z).mul(w.z))
+        // Depth of hair in front of a point along each axis. Light that comes at a slant leaves a hanging lock through its front and does
+        // not have to follow it all the way up to the crown, so the shallow axis counts most
+        const pick = (a: Node<'float'>, b: Node<'float'>, s: Node<'float'>) => max(log(max(select(s.greaterThan(0), a, b), 0.003)).negate(), 0.01)
+        const ways = w.x.div(pick(vBefore.x, vBehind.x, d.x)).add(w.y.div(pick(vBefore.y, vBehind.y, d.y))).add(w.z.div(pick(vBefore.z, vBehind.z, d.z)))
+        return exp(mix(float(-0.7), float(-1), u.short).div(max(ways, 0.0001)))
       },
       sky: smoothstep(0.02, 0.55, vBefore.w),
       shine: u.shine,

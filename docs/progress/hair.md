@@ -7,7 +7,16 @@
   shows: fewer than two layers in 6.3 % of them before, 0.6 % now.
 - Long locks run out into points (`pointed` in `locks.ts`), and strands that end at the same line differ by up to 3.5 cm (`UNEVEN` in `finish.ts`).
 - Braids are round and have grooves between their tresses (`weave` in `bundle.ts`), the photo only gives them its broad colours (`broadColor` in
-  `photoColor.ts`). In work: braids from the hairline of 058.
+  `photoColor.ts`). They run back from the hairline: the clearest lines of braids in a photo are their knots, which run across them, so these are
+  believed less (`KNOTS` in `fromPhoto.ts`) and the way of combing is `back` (`readComb` in `photoHead.ts`). Every hair of the scalp is drawn into the
+  braid next to it (`scalp` in `bundle.ts`), so there are no bare places between them.
+- Hair on a chest was nearly black in the studio (605). Its own colour was right: the depth table multiplied the light of a slanted ray as if it had to
+  come all the way down from the crown. Now light takes the shallow way out of a lock (`ways` in `StrandMesh.ts`), and the usual gloss is lower.
+- Streaks along a strand stay in its own colour (`STREAK` in `groom.ts`), glints, which cross strands, still go (604). Brown hair measured under
+  a grey sky is no longer khaki (`dark` in `natural`).
+- Strands a little outside the outline of the photo take the colour beside them, not a guess (`BESIDE` in `photoColor.ts`): that was the pale orange
+  band on the far side of 601.
+- Tufts of short coily hair have heights of their own (`spike` in `regrow.ts`), and hairs at a thin hairline do not wind to dark rings (141).
 - Quick tools: `build/hair/go.sh NAME keys` (grows on the `g1` scans, `PICS=0` without a browser), `build/hair/see.sh out.jpg NAME keys` draws finished
   packs without a browser in seconds, `build/hair/cover.ts` measures layers, `build/hair/tone.ts` own colour by height, `build/scan/hairpic.sh NAME key` browser sheet.
 

@@ -26,7 +26,7 @@ import { readCut } from './photoCut'
 import { PhotoHead } from './photoHead'
 import { withHairBehind } from './photoReach'
 import { PhotoHair } from './photoView'
-import { coil, lockOf, ropeOf } from './regrow'
+import { coil, lockOf, ropeOf, spike, SPIKE } from './regrow'
 import { hash, random, Scalp, taper, type Random, type Roots } from './scalp'
 import { clearance, hairLevels, poseStrands, restStrands, type HairLevels } from './skin'
 import { despike, multiply, orderStrands, POINTS, refine, resample, shuffled, smoothStrands, strandLength } from './strands'
@@ -80,6 +80,8 @@ export interface Growth {
   rest?: Float32Array
   /** For braids, share of its colour that each point shows. */
   weave?: Float32Array
+  /** Metres that its tufts may stand over the outline of the photo, which is smoother than the hair was. */
+  spikes?: number
   /** Whether hair stands on the head or falls over it. Tied hair has no such height. */
   height?: 'short' | 'long'
   /** Strands beside which `thicken` has put the ones at the end. */
@@ -113,12 +115,13 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
   const hairline = new Hairline(scene)
   const roots = scalp.sample(input.posed, head.cropped ? wanted : Math.round((wanted * ROOTED) / EACH), options.seed ?? 1, hairline.mask)
   if (!roots.count) return null
-  const growth = head.cropped ? cropped(scene, hairline, roots, rand) : styled(scene, roots, rand, wanted, Math.round((wanted * (1 - ROOTED)) / EACH), options)
+  const growth = head.cropped ? cropped(scene, hairline, roots, rand) : styled(scene, hairline, roots, rand, wanted, Math.round((wanted * (1 - ROOTED)) / EACH), options)
   if (!head.cropped && !growth.rest) {
     finish(scene, hairline, roots, growth, rand, wanted)
     // closing gaps at the outline of the photo has raised hair there again
     if (growth.height) evenHeight(growth.positions, head, field, growth.height === 'long')
-    lowerPeaks(scene, growth.positions, 0.0025)
+    if (growth.spikes) spike(growth.positions, growth.lock, field)
+    lowerPeaks(scene, growth.positions, 0.0025 + (growth.spikes ?? 0))
     addKnot(scene, roots, growth, rand)
   }
   const { positions } = growth
@@ -185,13 +188,16 @@ function settle({ positions }: Strands, field: BodyField, levels: HairLevels, ma
 }
 
 /** Hair with a shape of its own. */
-function styled(scene: Scene, roots: Roots, rand: Random, wanted: number, extra: number, options: PhotoHairOptions): Growth {
+function styled(scene: Scene, hairline: Hairline, roots: Roots, rand: Random, wanted: number, extra: number, options: PhotoHairOptions): Growth {
   const { views, head, field, input } = scene
   const cut = readCut(scene)
   // the kind shows in lines that the coarser grid of the first view has lost
   const sharp = options.kind ? null : new PhotoHair(input.head, input.head.view.size)
   const texture = options.kind ? usualTexture(options.kind) : readTexture(sharp!, -input.posed[881 * 3 + 2] / sharp!.camera.focal, cut.long, head.height)
-  const prior = head.readComb(views[0], field, cut.fringe)
+  const ropes = texture.kind === 'braids' || texture.kind === 'locs'
+  const prior = head.readComb(views[0], field, cut.fringe, ropes)
+  // the clearest lines of braids are their knots, which run across them
+  if (ropes) for (const view of views) for (let i = 0; i < view.lines.data.length; i++) view.lines.data[i] *= KNOTS
   views[0].solveFlow(prior)
   if (!cut.long) head.knot = tiedAt(scene)
   const free = cut.long || !!head.knot
@@ -211,13 +217,13 @@ function styled(scene: Scene, roots: Roots, rand: Random, wanted: number, extra:
     for (const v of row) guides.push(v)
     rootOf.push(root)
   }
-  if (texture.kind === 'braids' || texture.kind === 'locs') {
+  if (ropes) {
     cut.ragged = 0.03
     const few: Roots = { ...roots, count: Math.min(roots.count, ROPES) }
     for (let i = 0; i < few.count; i++) keep(trim(scene, line, tracer.down(few, i, rand, line), cut.long), i)
     closeHoles(few, guides, rootOf, field, 0.016)
-    fillGaps(scene, tracer, few, guides, line, keep, rand, ROPES * 0.6, [1], texture.size * 0.8)
-    return roped(scene, Float32Array.from(guides), rootOf, texture, options.seed ?? 1)
+    fillGaps(scene, tracer, few, guides, line, keep, rand, ROPES * 0.4, [1], texture.size * 0.8)
+    return roped(scene, roots, Float32Array.from(guides), rootOf, texture, options.seed ?? 1)
   }
   for (let i = 0; i < roots.count; i++) keep(trim(scene, line, tracer.down(roots, i, rand, line), cut.long), i)
   closeHoles(roots, guides, rootOf, field, 0.004)
@@ -253,9 +259,15 @@ function styled(scene: Scene, roots: Roots, rand: Random, wanted: number, extra:
   const every = positions
   positions = new Float32Array(chosen.length * POINTS * 3)
   chosen.forEach((s, k) => positions.set(every.subarray(s * POINTS * 3, (s + 1) * POINTS * 3), k * POINTS * 3))
-  if (texture.kind === 'coily') coil(positions, field, texture.size, rand)
   const of = (list: ArrayLike<number>) => Int32Array.from(chosen, (s) => list[Math.floor(s / each)])
   const lock = of(lockOfGuide)
+  const spiky = texture.kind === 'coily' && !cut.long
+  if (texture.kind === 'coily') {
+    coil(positions, field, texture.size, rand, (s) => {
+      const r = rootOf[Math.floor(chosen[s] / each)] * 3
+      return hairline.density(roots.places.subarray(r, r + 3), [positions[s * POINTS * 3], positions[s * POINTS * 3 + 1], positions[s * POINTS * 3 + 2]])
+    })
+  }
   const edge = Float32Array.from(chosen, (s) => clamp((locks.edge[Math.floor(s / each)] ?? 0.8) + (rand() - 0.5) * 0.3, 0, 1))
   if (cut.long && !curls) pointed(positions, lock, edge)
   // tied hair lies the way it is led, and long hair where it hangs
@@ -264,6 +276,7 @@ function styled(scene: Scene, roots: Roots, rand: Random, wanted: number, extra:
   const count = positions.length / (POINTS * 3)
   return {
     positions,
+    spikes: spiky ? SPIKE : 0,
     height: head.knot ? undefined : cut.long ? 'long' : 'short',
     radii: Float32Array.from({ length: count }, () => (cut.long ? 0.000102 : 0.0001) * (0.8 + 0.4 * rand())),
     root: of(rootOf),
@@ -305,10 +318,14 @@ function closeHoles({ count, positions }: Roots, guides: number[], rootOf: numbe
 }
 
 /** Braids of a usual thickness on one head. */
-const ROPES = 150
+const ROPES = 115
+/** How far their lines in the photo are believed. */
+const KNOTS = 0.3
+/** How far away the root of a hair may lie that is drawn into a braid, in metres. */
+const DRAWN = 0.045
 
 /** Lays braids or locs along the guides, in the pose of the photo for their colours and at rest for the avatar. */
-function roped(scene: Scene, guides: Float32Array, rootOf: number[], texture: Texture, seed: number): Growth {
+function roped(scene: Scene, roots: Roots, guides: Float32Array, rootOf: number[], texture: Texture, seed: number): Growth {
   const { input, field } = scene
   smoothStrands(guides, POINTS, 4)
   besideFace(scene, guides)
@@ -326,8 +343,18 @@ function roped(scene: Scene, guides: Float32Array, rootOf: number[], texture: Te
   const rope = ropeOf(texture, count, lengths.reduce((a, b) => a + b, 0))
   const tags = Uint16Array.from({ length: count * 3 }, (_, i) => Math.floor(i / 3))
   const weave: number[] = []
-  const shown = bundle(poseStrands(levels, hung, POINTS, input.matrices), tags, rope, field, random(seed), { lengths, weave })
-  const rest = bundle(hung, tags, rope, settled, random(seed), { lengths })
+  const posed = poseStrands(levels, hung, POINTS, input.matrices)
+  // every hair of the scalp is drawn into the braid next to it, so that no bare places are left where braids are far apart
+  const near = Int32Array.from({ length: roots.count }, (_, i) => {
+    let [best, least] = [-1, DRAWN]
+    for (let g = 0; g < count; g++) {
+      const d = Math.hypot(...[0, 1, 2].map((c) => roots.positions[i * 3 + c] - posed[g * POINTS * 3 + c]))
+      if (d < least) [best, least] = [g, d]
+    }
+    return best
+  })
+  const shown = bundle(posed, tags, rope, field, random(seed), { lengths, weave, scalp: { places: roots.positions, of: near } })
+  const rest = bundle(hung, tags, rope, settled, random(seed), { lengths, scalp: { places: restStrands(levels, roots.positions.subarray(0, roots.count * 3), 1, input.matrices), of: near } })
   const of = Int32Array.from({ length: shown.count }, (_, s) => shown.roots[s * 3])
   return { positions: shown.positions, rest: rest.positions, radii: shown.radii, root: of.map((g) => rootOf[kept[g]]), lock: of, edge: new Float32Array(shown.count), weave: Float32Array.from(weave) }
 }

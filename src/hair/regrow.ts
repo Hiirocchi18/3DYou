@@ -24,7 +24,7 @@ export function lockOf({ kind, size }: Texture, height: number, long: boolean): 
       return { size: size * 0.8, hold: 0.82, radius: Math.min(size * 0.36, long ? 0.009 : Math.max(0.0025, height * 0.5)), pitch: size * 1.45 }
     case 'coily':
       // small tufts that wind; without them the head would have the smooth outline of a cap
-      return long ? { size: 0.006, hold: 0.55, radius: 0, pitch: 0.1 } : { size: 0.0065, hold: 0.8, radius: 0.0016, pitch: 0.009, short: true }
+      return long ? { size: 0.006, hold: 0.55, radius: 0, pitch: 0.1 } : { size: 0.0085, hold: 0.88, radius: 0.0016, pitch: 0.011, short: true }
     case 'wavy':
       return long ? { size: 0.013, hold: 0.55, radius: 0, pitch: 0.1 } : { size: 0.009, hold: 0.78, radius: clamp(height * 0.18, 0.001, 0.0035), pitch: 0.05 }
     default:
@@ -32,8 +32,11 @@ export function lockOf({ kind, size }: Texture, height: number, long: boolean): 
   }
 }
 
-/** Winds every single hair in tight turns, the grain of coily hair. */
-export function coil(positions: Float32Array, field: BodyField, size: number, rand: Random): void {
+/**
+ * Winds every single hair in tight turns, the grain of coily hair. `full` tells how dense the hair is around a strand: single coils
+ * on the bare skin beside a hairline would look like dark rings, so hairs there wind less.
+ */
+export function coil(positions: Float32Array, field: BodyField, size: number, rand: Random, full?: (strand: number) => number): void {
   const n = positions.length / ROW
   const u = [0, 0, 0]
   for (let s = 0; s < n; s++) {
@@ -43,7 +46,7 @@ export function coil(positions: Float32Array, field: BodyField, size: number, ra
     // five points per turn are the fewest that still look round
     const turns = Math.min(length / size, (POINTS - 1) / 5)
     // longer hair can only show wider coils
-    const r = Math.min(Math.max(size * 0.42, (length / turns) * 0.17), length * 0.14) * (0.7 + 0.6 * rand())
+    const r = Math.min(Math.max(size * 0.42, (length / turns) * 0.17), length * 0.14) * (0.7 + 0.6 * rand()) * (full ? smoothstep(0.1, 0.8, full(s)) : 1)
     const o = s * ROW
     const d = [0, 1, 2].map((c) => positions[o + ROW - 3 + c] - positions[o + c])
     const l = Math.hypot(d[0], d[1], d[2]) || 1
@@ -59,6 +62,26 @@ export function coil(positions: Float32Array, field: BodyField, size: number, ra
       const grow = r * smoothstep(0, 0.25, t)
       for (let c = 0; c < 3; c++) positions[o + i * 3 + c] += ((u[c] / m) * Math.cos(a) + w[c] * Math.sin(a)) * grow
       field.push(positions, o + i * 3, 0.0006)
+    }
+  }
+}
+
+/** Tufts of coily hair stand out by so many metres over the usual height at most, and others stay as much below it. */
+export const SPIKE = 0.006
+
+/** Gives the tufts of short coily hair heights of their own. All of one height they would look like a cap. */
+export function spike(positions: Float32Array, lock: ArrayLike<number>, field: Pick<BodyField, 'at' | 'away'>): void {
+  const n: Vec3 = [0, 0, 0]
+  for (let s = 0; s < lock.length; s++) {
+    const more = SPIKE * (1.7 * hash(lock[s] * 17 + 9) - 0.7)
+    for (let i = 1; i < POINTS; i++) {
+      const o = s * ROW + i * 3
+      const height = field.at(positions[o], positions[o + 1], positions[o + 2])
+      // hair of a few millimetres stays as even as clippers leave it
+      const k = more * clamp((height - 0.003) / 0.012, 0, 1)
+      if (!k) continue
+      field.away(positions[o], positions[o + 1], positions[o + 2], n)
+      for (let c = 0; c < 3; c++) positions[o + c] += n[c] * k
     }
   }
 }

@@ -265,15 +265,21 @@ export interface Sun {
 /** Metres along the strands whose colours are compared with each other. */
 const REACH = 0.03
 /** Shares of the contrast of the photo that belong to the hair itself, from strand to strand and across the head. The rest was light. */
-const OWN = 0.7
+const OWN = 0.6
 const BROAD = 0.1
+/** The same for what a strand keeps over a long way: highlights cross the hair, while a dyed or sun-bleached streak runs along it. */
+const STREAK = 0.9
+/** Points before and behind over which a streak is measured: glints are shorter. */
+const ALONG = 6
+/** Largest difference between streaks and the hair around them, as a logarithm. */
+const DYE = 0.34
 /** Strength of the usual hue of dark hair. Its surface mirrors white light, which takes hue away in the studio; light hair hardly shows that. */
 const RICH = 1.3
 /** Share of each strand's hue that the usual hue replaces in other light: of natural hair, and of dyed hair, which has streaks of several hues. */
 const EVEN = 0.75
 const EVEN_DYED = 0.4
-/** Metres over which light changes across the hair. */
-const WIDTH = 0.02
+/** Metres over which light changes across the hair. Streaks are narrower. */
+const WIDTH = 0.035
 
 /** Factor from the colour in the photo to the hair's own colour, as the fourth byte of `behind` holds it. */
 export const ownFactor = (byte: number): number => 2 ** ((byte - 128) / 32)
@@ -327,9 +333,9 @@ function ownColors(points: Float32Array, colors: Uint8Array, behind: Uint8Array,
   // it is vivid enough, more of it would glow
   const rich = photo ? lerp(RICH, 1, Math.max(blond, dyed)) : 1
   const doubt = blond * (sun ? smoothstep(1.1, 1.2, all[0] / Math.max(0.05, all[1])) : 0)
-  const cast = sun ? (natural(withoutSun(usualHue(even, 1), doubt)).map((v, c) => clamp(v / had[c], 0.4, 2.5)) as Vec3) : ([1, 1, 1] as Vec3)
+  const cast = sun ? (natural(withoutSun(usualHue(even, 1), doubt), 1 - blond).map((v, c) => clamp(v / had[c], 0.4, 2.5)) as Vec3) : ([1, 1, 1] as Vec3)
   const own = withoutSun(usualHue(sun ? even : shares, rich), doubt)
-  const hue = sun ? natural(own) : own
+  const hue = sun ? natural(own, 1 - blond) : own
   let last = 0
   // thin bins at the longest tips follow the hair before them
   const usual = Array.from(lists, (list) => (last = list && (list.length > 60 || !last) ? percentile(list, 0.5 - 0.06 * blond + 0.25 * dyed) : last))
@@ -340,11 +346,17 @@ function ownColors(points: Float32Array, colors: Uint8Array, behind: Uint8Array,
       behind[i * 4 + 3] = 128
       continue
     }
+    const at = i % POINTS
+    const [from, to] = [i - Math.min(at, ALONG), i + Math.min(POINTS - 1 - at, ALONG)]
+    let streak = 0
+    for (let j = from; j <= to; j++) streak += (Math.log(Math.max(0.0008, light(j))) - around[j]) / (to - from + 1)
     const f = Math.min(usual.length - 1.001, Math.max(0, points[i * 4 + 3] / REACH - 0.5))
     const k = Math.floor(f)
     const goal = Math.log((usual.length > 1 ? usual[k] + (usual[k + 1] - usual[k]) * (f - k) : usual[0]) || 0.01)
     const l = Math.log(Math.max(0.0008, light(i)))
-    const own = goal + clamp((around[i] - goal) * BROAD + (l - around[i]) * OWN, -0.7, 0.6)
+    // what differs more than a streak does lies in the shade
+    const dye = clamp(streak, -DYE, DYE)
+    const own = goal + clamp((around[i] - goal + streak - dye) * BROAD + dye * STREAK + (l - around[i] - streak) * OWN, -0.8, 0.9)
     behind[i * 4 + 3] = clamp(128 + (32 * (own - l)) / Math.LN2, 0, 255)
   }
   return { hue, cast, even: lerp(EVEN, EVEN_DYED, dyed) }
@@ -365,11 +377,12 @@ function withoutSun(hue: Vec3, doubt: number): Vec3 {
 
 /**
  * What colours hair takes away blue and, half as strongly, green. Yellow without the red that belongs to it is what remains when a
- * warm light was measured too red: blond hair would be olive in the studio. Green hair, which is dyed, stays green.
+ * warm light was measured too red: blond hair would be olive in the studio. `dark` hair (1) has more red for the same lack of blue,
+ * without it brown hair under a grey sky is khaki. Green hair, which is dyed, stays green.
  */
-export function natural(hue: Vec3): Vec3 {
+export function natural(hue: Vec3, dark = 0): Vec3 {
   const [red, blue] = [hue[0] / hue[1], hue[2] / hue[1]]
-  const least = Math.min(1.7, Math.max(0.05, blue) ** -0.5)
+  const least = Math.min(1.7, Math.max(0.05, blue) ** -lerp(0.5, 1.2, dark))
   const pull = smoothstep(0.82, 0.97, red)
   if (red >= least || !pull) return hue
   const out: Vec3 = [lerp(red, least, pull), 1, blue]

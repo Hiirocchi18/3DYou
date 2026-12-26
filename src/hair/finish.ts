@@ -21,12 +21,12 @@ const FAR = 0.009
 const UNEVEN = 0.035
 
 export function finish(scene: Scene, hairline: Hairline, roots: Roots, growth: Growth, rand: Random, most: number): void {
-  const { positions, radii, root } = growth
+  const { positions, radii, root, spikes = 0 } = growth
   const { head } = scene
   const row = POINTS * 3
   const p: Vec3 = [0, 0, 0]
   const kept: number[] = []
-  tuckIn(scene, positions)
+  tuckIn(scene, positions, spikes)
   for (let s = 0; s < radii.length; s++) {
     const o = s * row
     for (let c = 0; c < 3; c++) p[c] = positions[o + c]
@@ -44,7 +44,7 @@ export function finish(scene: Scene, hairline: Hairline, roots: Roots, growth: G
       shorten(positions, POINTS, (0.4 + 0.6 * fine) * cut, o)
       radii[s] *= 0.4 + 0.6 * cut
     }
-    let free = bareFrom(scene, positions, o, rand() < FLY ? FAR * rand() : 0.0022 + 0.0015 * rand())
+    let free = bareFrom(scene, positions, o, spikes + (rand() < FLY ? FAR * rand() : 0.0022 + 0.0015 * rand()))
     if (free < 0.3) continue
     // ends that all stop at one line look like a brush
     if (free < 1 && length > 0.12) free -= Math.min(0.1, UNEVEN / length) * rand() ** 2
@@ -61,7 +61,7 @@ const OVER = 0.001
 const BACK = 0.02
 
 /** The outline of the hair is that of the photo: what stands out against the background goes back inside, a strand as a whole. */
-function tuckIn({ views, field }: Scene, positions: Float32Array): void {
+function tuckIn({ views, field }: Scene, positions: Float32Array, spikes: number): void {
   const px = [0, 0]
   const move = new Float32Array(POINTS * 3)
   for (let o = 0; o < positions.length; o += POINTS * 3) {
@@ -74,7 +74,7 @@ function tuckIn({ views, field }: Scene, positions: Float32Array): void {
       // beside something else the photo does not tell where the hair ends
       if (!view || view.nearest(view.front, px[0], px[1]) > 0) continue
       const pixel = -z / view.camera.focal
-      const out = -samplePlane(view.edge, px[0], px[1]) * pixel - OVER
+      const out = -samplePlane(view.edge, px[0], px[1]) * pixel - OVER - spikes
       if (out <= 0 || out > BACK) continue
       const gx = samplePlane(view.edge, px[0] + 2, px[1]) - samplePlane(view.edge, px[0] - 2, px[1])
       const gy = samplePlane(view.edge, px[0], px[1] - 2) - samplePlane(view.edge, px[0], px[1] + 2)

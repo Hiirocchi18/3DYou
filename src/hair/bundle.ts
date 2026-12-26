@@ -25,7 +25,7 @@ export const ropeHair = (rope: Rope): number => clamp((rope.radius * 1.3) / rope
 
 /** Strands in the middle of a rope, and hairs of the scalp that are drawn into its beginning. */
 export const CORE = 4
-export const BASE = 48
+export const BASE = 60
 
 /** What a caller may want to know or decide about the pieces. */
 export interface Pieces {
@@ -35,23 +35,29 @@ export interface Pieces {
   lengths?: ArrayLike<number>
   /** Receives for every point how much of its colour shows: the tresses of a braid are round, with dark grooves between them. */
   weave?: number[]
+  /** Hairs of the scalp and the rope that each is drawn into (-1 for none). Without them hairs are made up around every rope. */
+  scalp?: { places: ArrayLike<number>; of: ArrayLike<number> }
 }
 
 /** Light in the core of a rope, which only shows between its tresses, and on the hair of the scalp that is drawn into it. */
 const DEEP = 0.3
 const BASE_LIGHT = 0.75
+/** Turns that one piece of a tress makes. The next one begins after one turn. */
+const SPAN = 1.6
 /** Mean of what the outside of a braid shows. */
 export const WOVEN = 0.62
 /** Metres around a rope from which its hair comes. Beyond them the parting shows. */
-const ROOM = 0.012
+const ROOM = 0.015
 
-export function bundle(guides: Float32Array, triangles: Uint16Array, rope: Rope, field: BodyField, rand: Random, { from, lengths, weave }: Pieces = {}): Strands {
+export function bundle(guides: Float32Array, triangles: Uint16Array, rope: Rope, field: BodyField, rand: Random, { from, lengths, weave, scalp }: Pieces = {}): Strands {
   const ropes = guides.length / (POINTS * 3)
   const list: Float32Array[] = []
   const roots: number[] = []
   const radii: number[] = []
   const hair = ropeHair(rope)
   const frame = new Float32Array(9)
+  const drawn: number[][] | null = scalp ? Array.from({ length: ropes }, () => []) : null
+  if (scalp) for (let i = 0; i < scalp.of.length; i++) drawn![scalp.of[i]]?.push(i)
   for (let g = 0; g < ropes; g++) {
     const length = lengths?.[g] ?? strandLength(guides, POINTS, g)
     const add = (piece: Float32Array, start: number, end: number, radius: number) => {
@@ -77,11 +83,12 @@ export function bundle(guides: Float32Array, triangles: Uint16Array, rope: Rope,
       if (weave) for (let i = 0; i < POINTS; i++) weave.push(DEEP)
     }
     // hair of the scalp around the rope is drawn into it
-    for (let k = 0; k < BASE; k++) {
+    const own = drawn?.[g]
+    for (let k = 0; k < (own?.length ?? BASE); k++) {
       const [a, far] = [rand() * 6.28, ROOM * Math.sqrt(rand())]
       const end = 0.045 + 0.05 * rand()
       const piece = new Float32Array(POINTS * 3)
-      const offset = [Math.cos(a) * far, Math.sin(a) * far, (rand() - 0.5) * 2 * far]
+      const offset = own ? [0, 1, 2].map((c) => scalp!.places[own[k] * 3 + c] - path[c]) : [Math.cos(a) * far, Math.sin(a) * far, (rand() - 0.5) * 2 * far]
       for (let i = 0; i < POINTS; i++) {
         const t = i / (POINTS - 1)
         at(lifted, t * Math.min(1, end / length), frame)
@@ -89,7 +96,7 @@ export function bundle(guides: Float32Array, triangles: Uint16Array, rope: Rope,
         for (let c = 0; c < 3; c++) piece[i * 3 + c] = frame[c] + offset[c] * apart
         settleOn(piece, i * 3, field, 0.0004 + rope.radius * 0.6 * smoothstep(0, 0.6, t))
       }
-      add(piece, 0, Math.min(1, end / length), 0.00011)
+      add(piece, 0, Math.min(1, end / length), own ? 0.00024 : 0.00011)
       if (weave) for (let i = 0; i < POINTS; i++) weave.push(BASE_LIGHT)
     }
     const phase = rand() * 6.28
@@ -104,8 +111,8 @@ export function bundle(guides: Float32Array, triangles: Uint16Array, rope: Rope,
         const stray = rand() < rope.fuzz * 0.25
         const piece = new Float32Array(POINTS * 3)
         for (let i = 0; i < POINTS; i++) {
-          // pieces overlap, so that no joint shows
-          const turn = k + skip - 0.5 + (i / (POINTS - 1)) * 1.25
+          // pieces overlap, because the view lets each end in a fine point: with less the tresses would be loose wires there
+          const turn = k + skip - 0.5 + (i / (POINTS - 1)) * SPAN
           const t = Math.min(1, Math.max(0, turn / pieces))
           at(lifted, t, frame)
           const taper = size * (1 - 0.55 * smoothstep(0.8, 1, t)) * (0.55 + 0.45 * smoothstep(0, 0.05, t))
@@ -132,7 +139,7 @@ export function bundle(guides: Float32Array, triangles: Uint16Array, rope: Rope,
           }
           for (let c = 0; c < 3; c++) piece[i * 3 + c] = frame[c] + (frame[3 + c] * x + frame[6 + c] * y) * taper
         }
-        add(piece, clamp((k + skip - 0.5) / pieces, 0, 1), clamp((k + skip + 0.75) / pieces, 0, 1), hair * (0.8 + 0.4 * rand()))
+        add(piece, clamp((k + skip - 0.5) / pieces, 0, 1), clamp((k + skip - 0.5 + SPAN) / pieces, 0, 1), hair * (0.8 + 0.4 * rand()))
       }
     }
   }
