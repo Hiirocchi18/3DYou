@@ -132,3 +132,9 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - 03:43 UTC — A wide sleeve that hangs in front of a plain trunk leaves no stripes, shade or black gap on it any more (`underSleeve.ts`, 058; not yet looked at in pictures). The band of a neckline is read and
   painted in rings around the opening, so it also goes on beside a V (`cellsAt` in `bands.ts`), and the shade of the chin beside a dark collar is no cloth (`withoutChin`, 141). A collar that hair
   hides for a stretch does not dip there (`withoutDips` in `neck.ts`: the black spike beside the neck of 601 and 402). The ends of sleeves lie closer (`closeCuffs` in `shape.ts`).
+- What hangs beside the body no longer spreads along the soft outline of arms, legs and hair (`thickOf` in `worn.ts`): it took a centimetre off the sleeves of everybody with a bag (000, 017, 141, 207).
+  Bags in the colour of the clothes are found when they are large and hang free (014).
+- The straps of a backpack that hides behind the person are bands in another hue beside the armholes, with the same coat on both sides (`backpackStraps`, 405). A lapel lies between two garments and stays (302).
+- A scarf goes on around the neck, but not over shoulders whose plain cloth is seen (`share` in `aroundNeck`, `scarf.ts`; 605's green patch where the strap was).
+- Trousers have no ledge at the hips (`bake/ledge.ts`): cloth that stands off more than its surroundings allow comes in.
+- Left: 601's scarf stains, 402's black patch at the hip, 602's pale knee, then the rest of the gallery.

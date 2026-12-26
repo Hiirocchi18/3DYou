@@ -48,3 +48,24 @@ describe.each([['fades into black', 60, true], ['has a black panel', 2, false]])
     else expect(look.own[at]).toBeLessThan(0.02)
   })
 })
+
+describe.each([['folds of pale satin that mirror skin', 26, true], ['a red print with a sharp edge', 1, false]])('%s', (_, border, fold) => {
+  const [W, H] = [200, 200]
+  const [pale, red] = [[0.55, 0.47, 0.4], [0.24, 0.14, 0.105]]
+  const share = (c: number, r: number) => Math.min(1, Math.max(0, 0.5 + (22 - Math.hypot(c - 100, r - 100)) / border))
+  const own = Float32Array.from({ length: W * H * 3 }, (_, o) => {
+    const i = (o / 3) | 0
+    return pale[o % 3] * (red[o % 3] / pale[o % 3]) ** share(i % W, (i / W) | 0)
+  })
+  const lab = new Float32Array(W * H * 3)
+  for (let i = 0; i < W * H; i++) lab.set(linearToLab(own[i * 3], own[i * 3 + 1], own[i * 3 + 2]), i * 3)
+  const roll: Roll = { part: TRUNK, columns: W, rows: H, triangle: new Int32Array(W * H), b1: new Float32Array(1), b2: new Float32Array(1), near: new Int32Array(1), arc: new Float32Array(1), girth: new Float32Array(1), high: 1, low: 0 }
+  const look = { roll, known: new Uint8Array(W * H).fill(1), own, lab, label: new Int8Array(W * H), mixed: new Uint8Array(W * H), lit: new Float32Array(W * H * 3).fill(1) } as unknown as Look
+  it(fold ? 'lose their red in other light' : 'keeps its colour', () => {
+    settleCloth([look], 0)
+    const at = (100 * W + 100) * 3
+    const strength = look.own[at] / look.own[at + 2] / (pale[0] / pale[2])
+    if (fold) expect(strength).toBeLessThan(1.25)
+    else expect(strength).toBeGreaterThan(1.5)
+  })
+})

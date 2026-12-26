@@ -25,6 +25,7 @@ import { sew } from './sew'
 import { shoesOn } from './last'
 import { bakeShoes, type ShoesInput } from './shoe'
 import { besideShoes, shaftsSeen } from './shoeShaft'
+import { withoutLedges } from './ledge'
 import { closed, slim } from './shape'
 import { lostSleeve, mirrorSleeve, widenSleeve } from './sleeves'
 import { pairShoes } from './shoes'
@@ -129,7 +130,8 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   fills[SEAT] = seat.fill
   borrow(looks, backs, fills)
   const bottoms = (part: number, cell: number) => garments[backs[part].label[cell]]?.slot === 'bottom'
-  const slender = plainLegs({ ...input, outer: slim(input, backs, tights, bare, trousers, tops) }, unrolled.skirt ? Infinity : input.shot.image.height - 3, bottoms)
+  const plain = plainLegs({ ...input, outer: slim(input, backs, tights, bare, trousers, tops) }, unrolled.skirt ? Infinity : input.shot.image.height - 3, bottoms)
+  const slender = trousers >= 0 ? withoutLedges(input, plain, bottoms) : plain
   const folded = hang(input, closed({ ...input, outer: lost < 0 ? slender : widenSleeve(input, slender, lost) }, backs, fills), backs, fills, spanOf(garments, usual, looks[TRUNK], backs[TRUNK]))
   const points = shoe < 0 ? folded : shoesOn(input, folded)
   if (shirt >= 0 && wanted(shirt)) continuePrint(looks, backs, fills, garments[shirt], shirt, input.crop, input.shot, pixelsPerCell(looks))

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { plane } from '@/core/image'
+import { backpackStraps } from '@/fit/strap'
 import { carriedThings } from '@/fit/worn'
 import type { ClassMap } from '@/photo/types'
 
@@ -39,5 +40,22 @@ describe('a black bag beside black trousers', () => {
     let marked = 0
     for (let i = 0; i < 110 * n; i++) marked += out[i]
     expect(marked).toBe(0)
+  })
+})
+
+/** A grey strap over an olive coat, whose right half lies in the shade: 1000 pixels per metre, the arm begins at column 180. */
+describe.each([['the strap of a backpack', 34, true], ['a narrow seam', 6, false], ['a panel of the coat', 110, false]])('%s', (_, wide, found) => {
+  const [n, from] = [360, 160]
+  const strap = (x: number) => x >= from && x < from + wide
+  const pixel = (x: number, y: number) => (strap(x) ? [84, 86, 104] : x < 180 ? [104, 95, 78] : [72, 68, 60]).map((v) => v + ((y * 7 + x * 3) % 5))
+  const full = (value: number) => ({ ...plane(n, n), data: new Float32Array(n * n).fill(value) })
+  const image = { width: n, height: n, data: Uint8ClampedArray.from({ length: n * n * 4 }, (_, o) => pixel((o >> 2) % n, Math.floor((o >> 2) / n))[o % 4] ?? 255) }
+  const side = Uint8Array.from({ length: n * n }, (_, i) => (i % n < 180 ? 1 : 2))
+  const out = new Set(backpackStraps({ size: n, image, classes: { clothes: full(1), bodySkin: full(0), hair: full(0) } } as never, side, (i) => Math.floor(i / n) / 1000, 1000))
+
+  it(found ? 'is no cloth' : 'stays', () => {
+    expect(out.has(150 * n + from + (wide >> 1))).toBe(found)
+    expect(out.has(150 * n + 100)).toBe(false)
+    expect(out.has(150 * n + 300)).toBe(false)
   })
 })

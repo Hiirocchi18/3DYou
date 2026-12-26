@@ -8,7 +8,7 @@ import { linearToLab, srgbToLinear, type Plane } from '@/core/image'
 import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
 import type { ClassMap, View } from '@/photo/types'
 import type { OutlinePoint } from './evidence'
-import { strapAbove } from './strap'
+import { backpackStraps, strapAbove } from './strap'
 
 /** Which limb each pixel of a view belongs to. Around the body it is the nearest one. */
 export const TORSO = 1
@@ -185,11 +185,20 @@ const TAIL = 12
 /** Share of the width of such a tail above which the jacket shows, and the share of a bag that hangs beside the body. */
 const ALL = 0.5
 const HANGS = 0.5
+/** Half the width of something solid in metres, and the least area of the middle of a bag in square metres. Outlines are neither. */
+const SOLID = 0.014
+const BAG = 0.0025
+
+/** The pixels of an island that lie well inside of it. */
+function thickOf(island: number[], size: number, half: number): number[] {
+  const all = new Set(island)
+  return island.filter((i) => [half, half * size, half * (size + 1), half * (size - 1)].every((d) => all.has(i - d) && all.has(i + d)))
+}
 
 /** Bags, ropes and other things that are neither worn on the feet nor around the neck. */
 export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { mask, crotch, shoulder }: Pick<WornInput, 'mask' | 'crotch' | 'shoulder'>, inside: Uint8Array, high: Float32Array, scale: number): Uint8Array | null {
   const { size, classes } = view
-  const { other, clothes, bodySkin } = classes
+  const { other, clothes, bodySkin, hair } = classes
   const n = size * size
   const done = new Uint8Array(n)
   const out = new Uint8Array(n)
@@ -232,23 +241,32 @@ export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { 
     const alike = [...tops.values()].filter((i) => i >= reach * size && clothes.data[i - reach * size] > 0.7 && apart(own, labAt(view, i - reach * size)) < TAIL).length
     if (alike > ALL * tops.size) continue
     // a black bag also hangs beside black trousers, but away from the body
-    if (beside.length > 20 && apart(own, middleLab(beside)) < 15 && !(free > HANGS * island.length)) continue
+    const solid = thickOf(island, size, Math.max(1, Math.round(SOLID * scale)))
+    const large = solid.length > BAG * scale * scale
+    if (beside.length > 20 && apart(own, middleLab(beside)) < 15 && !(large && free > HANGS * island.length)) continue
     any = true
     const bag = island.slice()
     for (const i of island) out[i] = 1
     // the rest of the thing: what hangs beside the body and is not clearly something else
     for (let q = 0; q < island.length; q++)
       for (const j of [island[q] - 1, island[q] + 1, island[q] - size, island[q] + size]) {
-        if (j < 0 || j >= n || out[j] || inside[j] || !(mask.data[j] > 0.3) || bodySkin.data[j] > 0.4) continue
+        if (j < 0 || j >= n || out[j] || inside[j] || !(mask.data[j] > 0.3) || bodySkin.data[j] > 0.4 || hair.data[j] > 0.4) continue
         if (clothes.data[j] > 0.85 && other.data[j] < 0.08) continue
         out[j] = 1
         done[j] = 1
         island.push(j)
       }
+    // it must not run away along the soft outline of the person
+    const half = Math.max(1, Math.round(SOLID * scale))
+    const near = new Set<number>()
+    for (const i of thickOf(island, size, half)) for (let y = -2 * half; y <= 2 * half; y += 2) for (let x = -2 * half; x <= 2 * half; x += 2) near.add(i + y * size + x)
+    for (const i of island.slice(bag.length)) if (![0, 1, size, size + 1].some((d) => near.has(i - d) || near.has(i + d))) out[i] = 0
+    if (!large) continue
     const top = Math.max(0, Math.floor(high.findIndex((h, i) => inside[i] === TORSO && h > 0 && h < shoulder + OVER) / size))
     straps.push(...strapAbove(view, bag, own, top, scale))
   }
-  if (!any) return null
+  straps.push(...backpackStraps(view, inside, (i) => shoulder - high[i], scale))
+  if (!any && !straps.length) return null
   for (const i of straps) out[i] = 1
   creep(view, out, inside, scale)
   // a margin of about a centimetre, because the border between the classes is soft

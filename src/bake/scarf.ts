@@ -5,7 +5,7 @@
 import { linearToLab } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
 import { TRUNK } from '@/fit/shell'
-import type { Look } from './look'
+import { blur, type Look } from './look'
 
 /** Rows from the top within which a scarf lies, and those above the armholes where the neckline runs beside the neck. */
 const NECK = 90
@@ -16,6 +16,8 @@ const SOFT = 3
 const ODD = 16
 /** Rows from the throat down that a scarf covers at most. What goes on further is the shirt in an open jacket, whose collar is the jacket's. */
 const LONG = 85
+/** Columns beside plain cloth of the jumper in which nothing hidden is taken for the scarf. */
+const ASIDE = 50
 
 /** Row in which the armholes begin, or 0. */
 export function armholes(triangle: Int32Array, W: number, H: number): number {
@@ -64,9 +66,18 @@ export function aroundNeck({ roll, known, own, lab }: Pick<Look, 'roll' | 'known
   if (down.sort((a, b) => a - b)[down.length >> 1] > LONG) return null
   const colour = [0, 1, 2].map((k) => Float64Array.from(cells, (i) => own[i * 3 + k]).sort()[cells.length >> 1])
   const painted = new Uint8Array(W * H)
+  // a strap or hair on the shoulder hides the jumper: beside its plain cloth there is no scarf
+  const share = new Float32Array(W * H)
+  for (let i = 0; i < Math.min(H, line + 8 * SOFT) * W; i++) {
+    const [r, c] = [(i / W) | 0, i % W]
+    let next = -1
+    for (let d = 1; d < ASIDE && next < 0; d++) next = [r * W + ((c + d) % W), r * W + ((c - d + W) % W)].find((j) => known[j] && label[j] >= 0) ?? -1
+    share[i] = next >= 0 && !odd(next) ? 0 : 1
+  }
+  const soft = blur(share, W, H, 2 * SOFT)
   for (let i = 0; i < (line + SOFT) * W; i++) {
-    if (known[i] || label[i] < 0 || triangle[i] < 0) continue
-    const s = 1 - smoothstep(-SOFT, SOFT, ((i / W) | 0) - line)
+    if (known[i] || label[i] < 0 || triangle[i] < 0 || soft[i] < 0.02) continue
+    const s = soft[i] * (1 - smoothstep(-SOFT, SOFT, ((i / W) | 0) - line))
     for (let k = 0; k < 3; k++) tone[i * 3 + k] += (colour[k] - tone[i * 3 + k]) * s
     painted[i] = 1
   }
