@@ -193,3 +193,6 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - Dec 26, 11:07 UTC — **Both legs of one pair of trousers have one colour** (062): the photo showed a hand's breadth of each leg, and a small lit spot coloured one of them down
   to the ankle. Beyond the last row that the photo shows, `backOf` now goes over to the usual colour of the garment (`ENDS` in `src/bake/back.ts`).
 - Dec 26, 11:07 UTC — Taken back: `withoutTips` for hems (saved at 11:01). The measured hem of 401's skirt has no tip, and the rule cut off one half of an open coat.
+- Dec 26, 11:14 UTC — **No hole in an open shirt** (702: bare shoulder between T-shirt and denim shirt). Two causes: `openFront` drew the edge of the shirt along its outermost
+  place within 6 cm, even across cells where the photo shows the shirt itself; now it stays there. And a T-shirt whose sleeves are hidden by the shirt counted as sleeveless, with wide
+  armholes: `hiddenSleeves` and `shortSleeves` (`src/bake/sleeves.ts`) give it the sleeves of a T-shirt, which also shows when the shirt is taken off in the studio.

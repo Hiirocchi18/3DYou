@@ -6,6 +6,7 @@ import { ARM_L, ARM_R, isArm, isLeg, normalsOf, TRUNK } from '@/fit/shell'
 import { apart, type Back } from './back'
 import type { ClothesBake } from './clothes'
 import type { Look } from './look'
+import { CELL } from './unroll'
 
 /** Share of the arm from the shoulder on that tells whether it is bare, and what share of it the photo has to show as skin for that. */
 const UPPER = 0.45
@@ -29,8 +30,39 @@ const TRACE = 0.02
 const CUFF = 0.012
 const SLEEVE = 0.045
 
+/** Metres that the sleeve of a T-shirt reaches down the arm. */
+const SHORT = 0.17
+
 type Seen = Pick<Look, 'roll' | 'known' | 'firm' | 'label'>
 type Dressed = Pick<Back, 'label' | 'tone'>
+
+/** For either arm whether a shirt or jacket hides on it what the top below has for a sleeve. */
+export function hiddenSleeves(looks: Pick<Look, 'roll' | 'known' | 'label'>[], outer: number): boolean[] {
+  return [ARM_L, ARM_R].map((part) => {
+    const { roll: { columns: W }, known, label } = looks[part]
+    let [over, other] = [0, 0]
+    for (let i = 0; i < Math.min(known.length, W * Math.round(SHORT / CELL)); i++) if (known[i]) label[i] === outer ? over++ : other++
+    return over >= other
+  })
+}
+
+/**
+ * Gives a top the sleeves of a T-shirt on the arms where another garment hides its own. Without them it would count as sleeveless,
+ * and its wide armholes would show bare shoulders beside an open shirt.
+ */
+export function shortSleeves(looks: Pick<Look, 'roll' | 'known'>[], backs: Dressed[], top: number, usual: number[], hidden: boolean[]): void {
+  ;[ARM_L, ARM_R].forEach((part, n) => {
+    const { roll: { columns: W, triangle }, known } = looks[part]
+    if (!hidden[n] || known.length <= 1) return
+    const { label, tone } = backs[part]
+    for (let i = 0; i < Math.min(known.length, W * Math.round(SHORT / CELL)); i++) {
+      if (triangle[i] < 0 || label[i] >= 0) continue
+      label[i] = top
+      known[i] = 0
+      tone.set(usual, i * 3)
+    }
+  })
+}
 
 /** The arm (0 left, 1 right) that has to be dressed like the other one, or -1. `tops` are the garments that have sleeves. */
 export function lostSleeve(looks: (Pick<Seen, 'roll' | 'known' | 'label'> & { own?: Float32Array })[], backs: Pick<Back, 'label'>[], tops: ReadonlySet<number>): number {

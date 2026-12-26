@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { innerAreas } from '@/bake/inner'
-import { bareTwin, lostSleeve, mirrorSleeve, offTheArms, offTheLegs } from '@/bake/sleeves'
+import { bareArms } from '@/bake/back'
+import { bareTwin, hiddenSleeves, lostSleeve, mirrorSleeve, offTheArms, offTheLegs, shortSleeves } from '@/bake/sleeves'
 import { ARM_L, ARM_R, LEG_L, TRUNK } from '@/fit/shell'
 
 const [W, H] = [40, 60]
@@ -31,6 +32,23 @@ describe('sleeves', () => {
     expect(label[55 * W + 5]).toBe(-1)
     // left and right change places
     expect(tone[(10 * W + 5) * 3]).toBeCloseTo((W - 1 - 5) / W, 1)
+  })
+
+  it('are short on a top below an open shirt, but not below a vest', () => {
+    const rows = 200
+    const roll = { columns: W, rows, triangle: new Int32Array(W * rows) } as never
+    const look = (label: number) => ({ roll, known: new Uint8Array(W * rows).fill(1), label: new Int8Array(W * rows).fill(label) })
+    const looks: ReturnType<typeof look>[] = []
+    // the left arm shows the sleeve of the shirt, the right one skin
+    ;[looks[ARM_L], looks[ARM_R]] = [look(1), look(-1)]
+    const hidden = hiddenSleeves(looks as never, 1)
+    expect(hidden).toEqual([true, false])
+    const backs: { label: Int8Array; tone: Float32Array }[] = []
+    for (const part of [ARM_L, ARM_R]) backs[part] = { label: new Int8Array(W * rows).fill(-1), tone: new Float32Array(W * rows * 3) }
+    shortSleeves(looks as never, backs, 0, [0.4, 0.4, 0.5], hidden)
+    expect([5, 60, 120].map((r) => backs[ARM_L].label[r * W])).toEqual([0, 0, -1])
+    expect(backs[ARM_L].tone[60 * W * 3 + 2]).toBeCloseTo(0.5)
+    expect(bareArms([backs[ARM_L], backs[ARM_R]], [W, W])).toEqual([false, true])
   })
 
   it('are not made up below an open shirt when the other arm of the top is bare', () => {

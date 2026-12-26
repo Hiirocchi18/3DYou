@@ -47,6 +47,27 @@ describe('a shirt worn open over a top', () => {
   })
 })
 
+describe('the edge of an open shirt', () => {
+  const [W, H] = [160, 200]
+  const cells = W * H
+  /** The top shows between columns 60 and 100, and further out where the inner side of a dark collar looks like it. */
+  const inner = (r: number, c: number) => c >= (r > 95 && r < 130 ? 30 : 60) && c < 100
+  const beside = (r: number, c: number) => (c >= 40 && c < 60) || (c >= 100 && c < 120) ? r > 0 : false
+  const shirt = (r: number, c: number) => !inner(r, c) && beside(r, c)
+  const fill = (f: (r: number, c: number) => number) => Array.from({ length: cells }, (_, i) => f(Math.floor(i / W), i % W))
+
+  it('stays where the photo shows it beside the top', () => {
+    const known = Uint8Array.from(fill((r, c) => (inner(r, c) || shirt(r, c) ? 1 : 0)))
+    const label = Int8Array.from(fill((r, c) => (inner(r, c) ? 0 : shirt(r, c) ? 1 : -1)))
+    const back = { label: Int8Array.from(fill((r, c) => (inner(r, c) ? 0 : 1))), tone: new Float32Array(cells * 3) }
+    const roll = { part: TRUNK, columns: W, rows: H, triangle: new Int32Array(cells) } as never
+    expect(openFront({ roll, known, firm: known.slice(), label }, back, 1, 0, [0.5, 0.2, 0.1])).toBe(true)
+    for (const r of [60, 76, 150, 165]) for (const c of [45, 55, 105]) expect([r, c, back.label[r * W + c]]).toEqual([r, c, 1])
+    expect(back.label[112 * W + 45]).toBe(0)
+    expect(back.label[150 * W + 80]).toBe(0)
+  })
+})
+
 describe('repeating a print', () => {
   it('takes the largest whole piece', () => {
     const yes = Uint8Array.from({ length: 100 }, (_, i) => (i % 10 >= 2 && i % 10 < 8 && i >= 30 ? 1 : 0))

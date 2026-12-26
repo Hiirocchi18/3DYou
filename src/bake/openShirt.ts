@@ -26,6 +26,8 @@ const COLLAR = 36
 /** Rows over which the edge follows its outermost place, and those over which it is evened out. */
 const HIDDEN = 32
 const EVEN = 14
+/** Cells of a gap over which the shirt that the photo shows still hangs together. */
+const GAP = 12
 
 /** Gives the trunk to the open shirt wherever the photo does not show the top in it. Changes both. */
 export function openFront({ roll, known, firm, label: seen, hint }: Pick<Look, 'roll' | 'known' | 'firm' | 'label' | 'hint'>, back: Back, shirt: number, inner: number, tone: number[]): boolean {
@@ -35,8 +37,17 @@ export function openFront({ roll, known, firm, label: seen, hint }: Pick<Look, '
   const edges = openingOf(inside, W, H, 0)
   if (!edges) return false
   // where hair, a hand or an armhole hides a piece of the top, the shirt does not jump in to the middle of the chest
-  for (const [list, outer] of [[edges.left, Math.min], [edges.right, Math.max]] as const) {
+  for (const [list, outer, way] of [[edges.left, Math.min, 1], [edges.right, Math.max, -1]] as const) {
     const wide = list.map((_, r) => list.subarray(Math.max(0, r - HIDDEN), r + HIDDEN + 1).reduce((a, b) => outer(a, b)))
+    // but where the photo shows the shirt itself further in, that is its edge
+    for (let r = 0; r < H; r++) {
+      let last = Math.round(wide[r])
+      for (let c = way > 0 ? last : last - 1; (W / 2 - c) * way > 0 && (c - last) * way < GAP; c += way) {
+        const i = r * W + c
+        if (inside[i]) break
+        if (known[i] && seen[i] === shirt) wide[r] = last = way > 0 ? c + 1 : c
+      }
+    }
     list.set(wide.map((_, r) => {
       const near = wide.subarray(Math.max(0, r - EVEN), r + EVEN + 1)
       return near.reduce((a, b) => a + b, 0) / near.length

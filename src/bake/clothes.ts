@@ -27,7 +27,7 @@ import { bakeShoes, type ShoesInput } from './shoe'
 import { besideShoes, shaftsSeen } from './shoeShaft'
 import { withoutLedges } from './ledge'
 import { closed, slim } from './shape'
-import { bareTwin, lostSleeve, mirrorSleeve, offTheArms, offTheLegs, widenSleeve } from './sleeves'
+import { bareTwin, lostSleeve, mirrorSleeve, offTheArms, offTheLegs, shortSleeves, widenSleeve } from './sleeves'
 import { pairShoes } from './shoes'
 import type { Shot } from './shot'
 import { strapEdges } from './strapEdge'
@@ -57,6 +57,8 @@ export interface ClothesBake {
   light?: Float32Array
   /** Garments that are made. Those left out are made elsewhere, as a coat is, but still hide what lies below them. */
   wanted?: (garment: number) => boolean
+  /** For either arm whether another garment, made elsewhere, hides the sleeve of the top. */
+  hidden?: boolean[]
   /** Brings points of the shell from rest into the pose and the place in front of the camera that they have in the photo. */
   pose?: (points: Float32Array) => Float32Array
 }
@@ -100,6 +102,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   if (tops.has(sleeve)) for (const part of [ARM_L, ARM_R]) if (looks[part].known.length > 1) onlySleeve(looks[part], backs[part], sleeve, tops, usual[sleeve])
   const lost = lostSleeve(looks, backs, tops)
   if (lost >= 0) mirrorSleeve(looks, backs, lost, tops)
+  if (input.hidden && inShirt >= 0) shortSleeves(looks, backs, inShirt, usual[inShirt], input.hidden)
   const bare = bareArms([backs[ARM_L], backs[ARM_R]], [ARM_L, ARM_R].map((part) => looks[part].roll.columns))
   const twin = bareTwin(looks, bare, tops)
   if (twin >= 0) bare[twin] = true

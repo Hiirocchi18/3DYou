@@ -5,6 +5,7 @@
 import type { Glint, PhotoHairInput, Scan, ScanGarment, ScanNote, Strands } from '@/avatar/types'
 import { bakeClothes, type ClothesBake } from '@/bake/clothes'
 import { coatIn, underCoat } from '@/bake/coat'
+import { hiddenSleeves } from '@/bake/sleeves'
 import { least, lightOn, shade, turnLight, type PersonLight } from '@/bake/light'
 import { underLight } from '@/bake/whites'
 import { readLook } from '@/bake/look'
@@ -340,8 +341,9 @@ export class ScanBuilder {
     const [inner, beneath] = shirt < 0 ? [-1, null] : [garments.findIndex((g) => g.slot === 'top'), structuredClone(looks)]
     const made = bake({ shoes, wanted: (g) => g !== inner && !(coat && tails && g === coat.garment) })
     if (beneath) {
+      const hidden = hiddenSleeves(beneath, shirt)
       underCoat(beneath, shirt, true)
-      made.push(...bake({ shoes: null, looks: beneath, wanted: (g) => g === inner }))
+      made.push(...bake({ shoes: null, looks: beneath, wanted: (g) => g === inner, hidden }))
     }
     if (coat && tails) made.push(...layer(tails, { from: tails.from, garment: coat.garment, coat: true }).bake({ shoes: null, wanted: (g) => g === coat.garment }))
     // each was made by itself, and an open jacket also lies over a shirt that hangs out below it
