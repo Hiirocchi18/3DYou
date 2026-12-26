@@ -170,3 +170,7 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
   `bake/sleeves.ts`). Tests in `tests/fit/garments.test.ts` and `tests/bake/sleeves.test.ts`.
 - 04:21 UTC — 058 looked at: stripes go on behind both sleeves, the blue neckband is back (the search for stains under a sleeve took it: it now begins at the middle of the armhole), no wings beside the
   neck. Cloth lies closer where the neck becomes the shoulder (`SLOPE` in `shape.ts`).
+- 04:23 UTC (pieces) — 401's coat is whole again (seen). An open jacket whose sides show only narrowly has no pale bands on its back (`withoutShirt` in `bake/back.ts`), a sheer blouse that looks like skin stays blouse instead of
+  turning into the jacket (`withoutPeeps`). 702: the pocket and the strip with buttons of an open shirt are no sleeve of a crossed arm (`crossed.ts`), and the shoulder beside a sleeve is taken from the photo (`bake/shoulder.ts`). Tests in
+  `tests/bake/{jacket,shoulder}.test.ts`. Being looked at: 702, 602, 405, 601, then 401 again.
+- 04:24 UTC — The pale rows of a knitted band join its strong ones (`joinBands` in `bands.ts`, sleeves of 058).

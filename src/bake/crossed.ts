@@ -11,6 +11,8 @@ const SHIRT = 0.05
 const JACKET = [0.13, 0.27]
 /** Least difference (Lab) between the two. */
 const DIFFERENT = 25
+/** Cloth is the shirt as long as it differs from it by less than this share of what it differs from the jacket: a pale strip with buttons belongs to neither. */
+const SURE = 0.6
 /** Least and largest height of a sleeve in cells, and the fewest columns that it crosses. */
 const TALL = [8, 75]
 const ACROSS = 14
@@ -38,7 +40,8 @@ export function withoutSleeves({ roll: { columns: W, rows: H }, known, firm, lab
   for (let i = 0; i < W * H; i++) {
     if (!known[i] || label[i] !== garment) continue
     const colour = own.subarray(i * 3, i * 3 + 3)
-    kind[i] = apart(colour, jacket) < apart(colour, shirt) ? 1 : 2
+    const [one, two] = [apart(colour, jacket), apart(colour, shirt)]
+    kind[i] = one < two ? 1 : two < SURE * one ? 2 : 0
   }
   // a striped shirt without a jacket has its stripes at the sides as well
   const open = Uint8Array.from({ length: H }, (_, r) => {

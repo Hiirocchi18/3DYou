@@ -10,6 +10,7 @@ import { isLamp, sameDye } from './dye'
 import { threadsOf } from './fray'
 import { blur, type Look } from './look'
 import { isArm, isLeg, TRUNK } from '@/fit/shell'
+import { goesDown } from './goesDown'
 import { aroundNeck, withoutScarf } from './scarf'
 import { CELL } from './unroll'
 
@@ -166,6 +167,7 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
   evenLabels(look, label)
   retone(look, before, label, tone)
   settle(look, label, tone, usual)
+  if (roll.part === TRUNK && !skirt) goesDown(look, label, tone)
   const { paint } = look
   const scarf = aroundNeck(look, label, tone, usual)
   if (!paint) return scarf ? { label, tone, painted: scarf } : { label, tone }
@@ -251,15 +253,19 @@ export function openArms({ roll: { columns: W, rows: H, triangle }, known }: Loo
   for (let i = 0; i < label.length; i++) if (near[i] > 0.02 && label[i] >= 0 && !known[i]) label[i] = -1
 }
 
-/** Largest patch of skin that a garment may enclose, in cells. */
+/** Largest patch of skin that a garment may enclose, in cells, and how far its colour (Lab) may be from the cloth around it to count as cloth. */
 const PEEP = 4000
+const SHEER = 14
+
+const usualOf = (cells: number[], own: Float32Array) => (cells.length < 8 ? null : [0, 1, 2].map((k) => cells.map((i) => own[i * 3 + k]).sort((a, b) => a - b)[cells.length >> 1]))
 
 /**
  * A forearm in front of the belly leaves its skin on the cloth when the measured arm lies a little beside the one
- * in the photo. Skin in the midst of one garment is such a trace, and the cloth goes on there. With `unseen` only
- * places count that the photo hardly shows, because trousers can be torn.
+ * in the photo. Skin in the midst of one garment is such a trace, and the cloth goes on there. What looks like the cloth around it, as
+ * a sheer blouse over the skin does, stays as the photo shows it. With `unseen` only places count that the photo hardly shows,
+ * because trousers can be torn.
  */
-export function withoutPeeps({ roll: { columns: W, rows: H, triangle }, known, firm }: Pick<Look, 'roll' | 'known' | 'firm'>, { label, tone }: Pick<Back, 'label' | 'tone'>, usual: number[][], unseen = false): void {
+export function withoutPeeps({ roll: { columns: W, rows: H, triangle }, known, firm, own }: Pick<Look, 'roll' | 'known' | 'firm' | 'own'>, { label, tone }: Pick<Back, 'label' | 'tone'>, usual: number[][], unseen = false): void {
   const seen = new Uint8Array(W * H)
   for (let s = 0; s < W * H; s++) {
     if (seen[s] || triangle[s] < 0 || label[s] !== -1) continue
@@ -267,6 +273,7 @@ export function withoutPeeps({ roll: { columns: W, rows: H, triangle }, known, f
     const group = [s]
     let around = -2
     let open = false
+    const border: number[] = []
     for (let k = 0; k < group.length; k++) {
       const i = group[k]
       const c = i % W
@@ -277,16 +284,22 @@ export function withoutPeeps({ roll: { columns: W, rows: H, triangle }, known, f
         else if (label[j] === -1) {
           seen[j] = 1
           group.push(j)
-        } else if (around === -2 || around === label[j]) around = label[j]
-        else open = true
+        } else if (around === -2 || around === label[j]) {
+          around = label[j]
+          if (known[j]) border.push(j)
+        } else open = true
       }
     }
     if (open || around < 0 || group.length > PEEP) continue
     if (unseen && group.filter((i) => known[i]).length > 0.1 * group.length) continue
+    // the shirt in an open jacket has a colour of its own
+    const cloth = usualOf(border, own) ?? usual[around]
+    const inside = usualOf(group.filter((i) => known[i]), own)
+    const same = inside && border.length > 0 && apart(inside, cloth) < SHEER
     for (const i of group) {
       label[i] = around
-      known[i] = firm[i] = 0
-      tone.set(usual[around], i * 3)
+      if (!same || !known[i]) known[i] = firm[i] = 0
+      tone.set(cloth, i * 3)
     }
   }
 }
@@ -502,6 +515,9 @@ export function withoutMarks(ends: (Pick<End, 'label' | 'near' | 'wide'> | null)
   )
 }
 
+/** By how much (Lab) the edge of what is seen differs more from its middle than its wider surroundings do, where those are half shirt. */
+const NARROW = 8
+
 /**
  * Arms crossed in front of an open jacket end the visible part at the shirt, which does not go on around the back.
  * Where most rows end in another cloth than the one in their middle, the others take the tone of those above and below.
@@ -511,13 +527,15 @@ export function withoutShirt(ends: (Pick<End, 'label' | 'near' | 'wide'> | null)
     const core = middle[r]
     return end && core && end.label === core.label && end.label >= 0 ? apart(end.wide, core.wide) : -1
   })
+  // where little of the jacket shows, its wider surroundings are half shirt
+  const narrow = ends.map((end, r) => off[r] >= 0 && apart(end!.near, middle[r]!.wide) > off[r] + NARROW)
   const outer = off.filter((v) => v > 14).length
   if (outer < 25 || outer < off.filter((v) => v >= 0 && v < 9).length) return
   const was = ends.slice()
   ends.forEach((end, r) => {
-    if (!end || off[r] < 0 || off[r] > 11) return
+    if (!end || off[r] < 0 || (off[r] > 11 && !narrow[r])) return
     const next = (way: 1 | -1) => {
-      for (let q = r; q >= 0 && q < was.length; q += way) if (was[q]?.label === end.label && off[q] > 14) return q
+      for (let q = r; q >= 0 && q < was.length; q += way) if (was[q]?.label === end.label && off[q] > 14 && !narrow[q]) return q
       return -1
     }
     const [up, down] = [next(-1), next(1)]
@@ -525,7 +543,7 @@ export function withoutShirt(ends: (Pick<End, 'label' | 'near' | 'wide'> | null)
     if (!a || !b) return
     const t = up < 0 || down < 0 ? 0 : (r - up) / Math.max(1, down - up)
     const between = (key: 'near' | 'wide') => a[key].map((v, k) => v * (1 - t) + b[key][k] * t)
-    ends[r] = { ...end, near: between('near'), wide: between('wide') }
+    ends[r] = { ...end, near: off[r] > 11 ? end.near : between('near'), wide: between('wide') }
   })
 }
 

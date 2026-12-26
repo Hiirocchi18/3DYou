@@ -20,6 +20,7 @@ import { oneDye, oneDyeSleeves } from './oneDye'
 import { evenRim } from './rim'
 import { hiddenLeg, withoutGround } from './ground'
 import { openHoles } from './ripped'
+import { shoulderOf } from './shoulder'
 import { drawStripes } from './stripe'
 import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
 import { dotsOf, withoutStrap } from './dots'
@@ -433,6 +434,7 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
   const orphan = new Uint8Array(cells)
   const glimpse = roll.part === TRUNK && !skirt ? { open: new Uint8Array(cells), own: new Float32Array(cells * 3), lit: new Float32Array(cells * 3).fill(1) } : undefined
   out.glimpse = glimpse
+  const shoulder = roll.part === TRUNK ? shoulderOf(roll) : undefined
   const nameless = (j: number) => share[CLOTH] + share[OTHER] + share[SKIN] < 0.5 || (share[CLOTH] + share[OTHER] < 0.4 && share[SKIN] < 0.5 && garments.every((g) => g.share.data[j] < 0.5))
   const dim = isLeg(roll.part) && !skirt ? (out.dim = new Uint8Array(cells)) : undefined
   for (let i = 0; i < cells; i++) {
@@ -472,7 +474,7 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
       continue
     }
     if (share[HAIR] > 0.25 || share[CLOTH] + share[OTHER] + share[SKIN] < 0.5) continue
-    if (arms[j] && roll.part === TRUNK) {
+    if (arms[j] && roll.part === TRUNK && !shoulder?.[i]) {
       if (arms[j] === 1) continue
       ;(out.aside ??= new Uint8Array(cells))[i] = 1
     }
