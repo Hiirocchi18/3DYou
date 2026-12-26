@@ -436,15 +436,17 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
   // folds of pale satin mirror skin and each other, and are red without a sharp border, which a print has
   if (!striped && main)
     for (let g = 1; g < N; g++) {
-      if (find(g) === main || !size[g] || size[g] > 0.15 * total[main * 2] || parted(g, main) || !isGlow(toneOf(g), toneOf(main))) continue
-      let [soft, all] = [0, 0]
+      if (find(g) === main || !size[g] || size[g] > 0.15 * total[main * 2] || parted(g, main)) continue
+      let [soft, all, step] = [0, 0, 0]
       for (const [q, [n, jump]] of met) {
         const [a, b] = [Math.floor(q / N), q % N]
         if ((a !== g && b !== g) || find(a === g ? b : a) !== main) continue
         soft += jump / Math.max(1, Math.hypot(...apart(a, b)))
         all += n
+        // a deep fold is reached in steps, and only the last one counts
+        if (n > 25) step = Math.max(step, Math.min(DEEPER, parts(toneOf(main)).mean - parts(toneOf(a === g ? b : a)).mean))
       }
-      if (all > 25 && soft < GENTLE * all) root[g] = main
+      if (all > 25 && soft < GENTLE * all && isGlow(toneOf(g).map((v) => v + step), toneOf(main))) root[g] = main
     }
   // shade on a leg can be so deep that nothing is left of the dye, but unlike a black panel it comes on in steps
   if (!striped && main) {
@@ -502,6 +504,8 @@ const STAIR = 0.75
 const STRIP = 5
 /** Share of the difference between two places that their common border shows at most when the one is a fold of the other. */
 const GENTLE = 0.85
+/** The most by which (in logs) such folds may lie in the shade of others. */
+const DEEPER = 0.6
 
 /** Share of every area that lies on the legs. */
 function onLegs(looks: Look[], ids: (Uint16Array | null)[], N: number): Float64Array {

@@ -122,3 +122,10 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
   The neckline at the back is 1 cm lower (`COLLAR` in `back.ts`).
 - Quick rounds: scratch folder `build/clothes/openings`: `snap.sh`, then `run.sh <keys>` draws `c_<key>on.png` (neck from five sides, no browser) and `nk_<key>_<part>.png`
   (photo, tone, labels, how far the cloth stands off before and after, edge).
+- Nobody wears trousers on an arm: what shows beside a wrist hangs behind it (`lower` in `look.ts`, 604's blue ring at the wrist was a piece of her jeans, no bracelet).
+- Deep folds of pale satin are reached in steps of shade, and count as the same cloth (`DEEPER` in `dye.ts`, 604's red patch in the studio).
+- Trousers get wider down the leg only slowly (`WIDENS` in `shape.ts`), against the step below the hips where the photo ends (603).
+
+- Dec 26, 03:34 UTC — **An open coat is no dress** (403): in a photo that ends above the knees an open coat over a shirt hangs across both legs like a dress, and people who wear a dress
+  get no trousers, so the avatar stood there with bare legs. `wornOpen` in `src/fit/layers.ts`: one cloth at both sides of the trunk and another one between them all the way from the hip to
+  the chest is worn open (403: ten bands out of ten). Only where the photo itself shows no legs below the hem. Tests in `tests/fit/garments.test.ts`.

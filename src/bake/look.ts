@@ -25,6 +25,7 @@ import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
 import { dotsOf, withoutStrap } from './dots'
 import { wholeTights, withoutHem } from './tights'
 import type { Roll, Unrolled } from './unroll'
+import { withoutSleeveStains } from './underSleeve'
 import { paleDye, plainWhite } from './whites'
 
 /** What the photo shows on one roll. */
@@ -60,6 +61,8 @@ export interface Look {
   open?: Uint8Array
   /** A leg behind the other one, of which only scraps are seen: it is dressed like the other one. */
   behind?: boolean
+  /** 1 on the trunk where a sleeve is close in the photo, which may hang in front of it. */
+  aside?: Uint8Array
   /** 1 where a badge or a print is that says nothing about the cloth around it. */
   marks?: Uint8Array
   /** Garments with polka dots or other small repeated spots. */
@@ -116,6 +119,8 @@ export function readLook(input: LookInput): Look[] {
   const sleeved = [ARM_L, ARM_R].map((limb) => ({ limb, look: lookOf(rolls[limb === ARM_L ? LEFT : RIGHT], input, new Uint8Array(0)) }))
   const arms = aroundArms(input, sleeved.filter(({ look }) => !bareSkin(look)).map(({ limb }) => limb))
   const looks = rolls.map((roll, part) => (part === LEFT || part === RIGHT ? sleeved[part - LEFT].look : lookOf(roll, input, arms)))
+  const { aside } = looks[TRUNK]
+  if (aside) withoutSleeveStains(looks[TRUNK], aside, new Set(input.garments.flatMap(({ slot }, g) => (slot === 'top' || slot === 'dress' || slot === 'outer' ? [g] : []))))
   looks.forEach(withoutWatches)
   sortBorder(looks, input.garments.length, input.garments.findIndex((g) => g.slot === 'shoes'))
   looks.forEach(rename)
@@ -194,16 +199,20 @@ export function bareSkin({ known, label }: Pick<Look, 'known' | 'label'>): boole
   return all > UPPER && skin > BARE * all
 }
 
-/** A sleeve is wider than the arm in it. This close to one, what lies in front of the trunk may be the sleeve. */
+/** Metres from an arm within which its sleeve surely covers the trunk, and within which a wide one can. */
+const SLEEVE = 0.018
+const WIDE = 0.06
+
+/** A sleeve is wider than the arm in it. This close to one (1), what lies in front of the trunk may be the sleeve, and a bit further (2) that of a wide one. */
 function aroundArms({ limbs, garments, crop, shot, points }: LookInput, sleeved: number[]): Uint8Array {
   const size = garments[0]?.share.width ?? 1
   const arm = Float32Array.from(limbs, (l) => (sleeved.includes(l) ? 1 : 0))
   if (size * size !== arm.length) return new Uint8Array(size * size)
   const depth = points.reduce((sum, v, i) => (i % 3 === 2 ? sum - v : sum), 0) / (points.length / 3)
   const scale = shot.toPhoto(1, 0)[0] - shot.toPhoto(0, 0)[0]
-  const reach = ((0.018 * shot.camera.focal * scale) / depth) * (size / (2 * crop.half))
+  const reach = ((SLEEVE * shot.camera.focal * scale) / depth) * (size / (2 * crop.half))
   const far = distanceTo({ width: size, height: size, data: arm })
-  return Uint8Array.from(far.data, (d) => (d < reach ? 1 : 0))
+  return Uint8Array.from(far.data, (d) => (d < reach ? 1 : d < (reach * WIDE) / SLEEVE ? 2 : 0))
 }
 
 /** Largest share of a leg or sleeve that counts as a scrap. */
@@ -439,7 +448,7 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
     const [u, v] = shot.toPhoto(at[0], at[1])
     const j = Math.min(size - 1, Math.max(0, Math.floor((v - crop.cy + crop.half) * toView))) * size + Math.min(size - 1, Math.max(0, Math.floor((u - crop.cx + crop.half) * toView)))
     // a bag in front of the waist has no name left at all
-    if (glimpse && facing > GLIMPSE && share[CLOTH] + share[OTHER] + share[SKIN] > NAMED && !arms[j] && !hands[(at[1] | 0) * shot.image.width + (at[0] | 0)]) {
+    if (glimpse && facing > GLIMPSE && share[CLOTH] + share[OTHER] + share[SKIN] > NAMED && arms[j] !== 1 && !hands[(at[1] | 0) * shot.image.width + (at[0] | 0)]) {
       shot.color(at[0], at[1], rgb)
       shade(light, nx, ny, nz, lit)
       glimpse.open[i] = share[SKIN] > 0.5 ? 2 : 1
@@ -462,7 +471,10 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
       continue
     }
     if (share[HAIR] > 0.25 || share[CLOTH] + share[OTHER] + share[SKIN] < 0.5) continue
-    if (arms[j] && roll.part === TRUNK) continue
+    if (arms[j] && roll.part === TRUNK) {
+      if (arms[j] === 1) continue
+      ;(out.aside ??= new Uint8Array(cells))[i] = 1
+    }
     // what surely is cloth goes to the likeliest garment
     let best = share[CLOTH] > 0.85 ? 0.3 : 0.5
     let mine = -1
