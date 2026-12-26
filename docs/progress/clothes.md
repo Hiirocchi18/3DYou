@@ -139,7 +139,10 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - Trousers have no ledge at the hips (`bake/ledge.ts`): cloth that stands off more than its surroundings allow comes in.
 - Sleeves are of one dye with the trunk: a blue shade on them is light (`oneDyeSleeves`, 405).
 - At the border to another garment a cell that differs much from the cloth tells nothing about its light (`UNLIKE` in `asShown.ts`): the hem of the coat left dark smudges on 602's tights in the photo's light.
-- Left: 601's black rectangle below the scarf, 402's black patch at the hip, 606's black patch on the raised arm, then the rest of the gallery.
+- The tails of a coat have no side stripes (`drawStripes` in `stripe.ts`): the red trousers beside 601's and 402's coat were taken for one, which was drawn up to the chest as a black rectangle below the scarf.
+- A vest under an open jacket does not come out of its sleeve (`onlySleeve` in `coat.ts`, 606's black patch on the raised arm).
+- In the middle of: 605 is a dress again since bags no longer eat the outline (`divide` finds arms and skirt too alike).
+- Left: 402's black patch at the hip, then the rest of the gallery.
 - Dec 26, 03:52 UTC — **Tops hang over trousers** (403–405, 606, 607): clothes of the photo lay in the layers 0 to 4 and trousers of the wardrobe in 18, so a jumper was stuffed into every pair of
   trousers that is not from the photo, with a wide waistband around it. `hangsOver` in `bake/cutOff.ts`: a top, coat or jacket that ends lower than 15 cm above the crotch lies in layer 20 and above
   (`OVER`), over trousers and below the jackets of the wardrobe, and so does every top that the photo cuts off. Cropped and tucked ones stay below the waistband. A skirt that takes tops into its
@@ -151,3 +154,7 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
   while its other arm was bare. `bareTwin` in `bake/sleeves.ts`: an arm on which the photo shows no cloth of the tops goes bare when the other one does. And an open jacket always lies over the
   top in it, although both are made by themselves (`build.ts`). Test in `tests/bake/sleeves.test.ts`; lab: `coatwhy.ts` prints layers and arms, `onarms.ts` counts cloth on arms.
 - 04:00 UTC — Light cloth that hair leaves almost black between its strands keeps its place, but gets the usual colour (`withoutDarkGaps` in `neck.ts`): the dark blue smudge beside the neck of 058 is gone.
+- 04:05 UTC — 603 looked at from five sides: neckline and cuffs lie on the body, no flaps, no black inside. A sleeve of which the photo shows little takes the bands of the other one, moved to where its
+  own traces of them are (`movedBands` in `bands.ts`, right sleeve of 058, not yet looked at).
+- Dec 26, 04:05 UTC — **A coat beside shopping bags stays whole** (401): the network was only half sure about its lower panels and half sure tied them to the bags, so both went. `sameCloth` in `fit/worn.ts`:
+  cloth goes on from where the network is sure as long as its colour does, and only what is left can be a bag. Tests in `tests/fit/worn.test.ts`; lab: `classes.ts` draws what the network says.

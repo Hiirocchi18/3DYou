@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Back } from '@/bake/back'
-import { edgeRows, runBands } from '@/bake/bands'
+import { edgeRows, movedBands, runBands } from '@/bake/bands'
 import type { Look } from '@/bake/look'
 import { ARM_L, ARM_R, TRUNK } from '@/fit/shell'
 
@@ -61,5 +61,18 @@ describe('the band of a neckline', () => {
     expect(back.tone[(28 * W + 12) * 3 + 2]).toBeCloseTo(0.4, 2)
     expect(back.tone[(28 * W + 12) * 3]).toBeCloseTo(0.05, 2)
     expect(back.tone[(48 * W + 12) * 3]).toBeCloseTo(0.6, 2)
+  })
+})
+
+describe('movedBands', () => {
+  const [white, blue] = [[90, 0, 0], [60, -4, -27]]
+  const best = Array.from({ length: 48 }, (_, d) => (d >= 6 && d < 14 ? blue : white))
+
+  it('finds the bands of the other sleeve again above a hem that was guessed', () => {
+    expect(movedBands(Array.from({ length: 48 }, (_, d) => (d < 18 ? null : d >= 24 && d < 32 ? blue : white)), best)).toBe(18)
+  })
+
+  it('knows nothing where no trace of them is seen', () => {
+    expect(movedBands(Array.from({ length: 48 }, (_, d) => (d < 30 ? null : white)), best)).toBe(null)
   })
 })

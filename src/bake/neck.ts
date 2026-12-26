@@ -114,18 +114,20 @@ export function withoutDarkGaps({ roll: { columns: W, rows: H }, known, firm, ow
       const gap = [start]
       seen[start] = 1
       let open = false
+      let skin = 0
       for (let q = 0; q < gap.length; q++) {
         const c = gap[q] % W
         const row = gap[q] - c
         for (const j of [row + ((c + 1) % W), row + ((c + W - 1) % W), gap[q] - W, gap[q] + W]) {
           if (j >= 0 && j < known.length && !known[j]) open = true
+          if (j >= 0 && j < known.length && known[j] && label[j] < 0) skin++
           if (!dark(j)) continue
           seen[j] = 1
           gap.push(j)
         }
       }
-      // a print lies amid the cloth
-      if (!open || gap.length > GAP) continue
+      // a print lies amid the cloth, and beside the skin of the neck it is a band around the opening
+      if (!open || gap.length > GAP || skin > Math.sqrt(gap.length) / 2) continue
       for (const i of gap)
         for (let dr = -DIMMED; dr <= DIMMED; dr++)
           for (let dc = -DIMMED; dc <= DIMMED; dc++) {

@@ -28,6 +28,8 @@ const SAME = 15
 /** Colour per row above the hem, null where it is plain cloth, and how many columns tell so. */
 interface Bands {
   colour: (number[] | null)[]
+  /** The usual colour (Lab) of each row, bands or not. */
+  rows?: (number[] | null)[]
   columns: number
   /** Rows by which each column of this limb has them lower than the others. */
   shift: Int8Array
@@ -176,7 +178,38 @@ function bandsAt({ roll: { columns: W }, known, own, mixed }: Look, cells: [cell
   // the last rows before the edge belong to the band beside them
   for (let d = MIXED - 1; d >= 0; d--) colour[d] ??= colour[d + 1] && (neck || !rows[d].length) ? colour[d + 1] : null
   // garments with stripes all over have no plain cloth to tell a band from
-  return colour.filter(Boolean).length > 0.75 * tall ? { colour: colour.map(() => null), columns, shift } : { colour, columns, shift }
+  if (colour.filter(Boolean).length > 0.75 * tall) return { colour: colour.map(() => null), columns, shift }
+  return { colour, columns, shift, rows: rows.map((list, d) => (there[d].size < COLUMNS / 2 ? null : labOf(middle(list)))) }
+}
+
+/** How many times more columns the better seen limb has to show, and most rows by which the hem of the other one was guessed wrongly. */
+const BETTER = 1.5
+const GUESSED = 30
+/** How well its traces have to fit to the bands of the better one (1 is the same course), and how strong they have to be (Lab, squared, over all rows). */
+const FITS = 0.5
+const TRACE = 400
+
+/**
+ * Both limbs have the same bands. The one of which the photo shows little gets those of the other, moved to where its own
+ * traces of them are: its hem is often hidden and only guessed. Rows by which they lie higher there, or null.
+ */
+export function movedBands(mine: (number[] | null)[], best: (number[] | null)[]): number | null {
+  // how much each row differs from the plain cloth, as traces are pale where the photo shows them from the side
+  const course = (rows: (number[] | null)[]) => {
+    const seen = rows.filter((l) => l !== null)
+    const plain = [0, 1, 2].map((k) => median(seen.map((l) => l[k])))
+    return rows.map((l) => l && [(l[0] - plain[0]) / 2, l[1] - plain[1], l[2] - plain[2]])
+  }
+  const [a, b] = [course(mine), course(best)]
+  const power = (rows: (number[] | null)[]) => rows.reduce((sum, l) => sum + (l ? l[0] ** 2 + l[1] ** 2 + l[2] ** 2 : 0), 0)
+  const scale = Math.sqrt(power(a) * power(b))
+  if (power(a) < TRACE || power(b) < TRACE) return null
+  let [found, most]: [number | null, number] = [null, FITS]
+  for (let move = -GUESSED; move <= GUESSED; move++) {
+    const fit = a.reduce((sum, l, d) => sum + (l && b[d - move] ? l.reduce((s, v, k) => s + v * (b[d - move]?.[k] ?? 0), 0) : 0), 0) / scale
+    if (fit > most) [found, most] = [move, fit]
+  }
+  return found
 }
 
 /** Share of the usual brightness beside a collar below which it lies in the shade of the chin. */
@@ -211,12 +244,14 @@ export function runBands(looks: Look[], backs: Back[], garment: number, neck = f
   looks.forEach(({ roll, known }, n) => {
     const { label, tone } = backs[n]
     if (known.length < 2) return
-    const mine = found[n]?.colour.some(Boolean) ? found[n] : null
+    const traces = found[n]
+    const moved = traces?.rows && best.rows && best.columns > BETTER * traces.columns ? movedBands(traces.rows, best.rows) : null
+    const mine = moved === null && traces?.colour.some(Boolean) ? traces : null
     const { colour } = mine ?? best
     const painted = (backs[n].painted ??= new Uint8Array(known.length))
     if (neck) withoutChin(looks[n], backs[n], garment, colour)
     for (const [i, d] of cellsAt(roll, label, garment, neck)) {
-      const band = colour[Math.max(0, d + (mine?.shift[i % roll.columns] ?? 0))]
+      const band = colour[Math.max(0, d + (mine?.shift[i % roll.columns] ?? 0) - (moved ?? 0))]
       if (!band || known[i] || roll.triangle[i] < 0) continue
       tone.set(band, i * 3)
       painted[i] = 1
