@@ -118,6 +118,8 @@ const DARK = 14
 const GAP = 0.02
 /** How far it is followed over the shoulder, in metres. */
 const OVER = 0.09
+/** What belongs to it on both sides, in metres. */
+const EDGES = 0.012
 /** Mean change from row to row below which there is no photo. */
 const STILL = 0.7
 
@@ -224,7 +226,9 @@ export function backpackStraps({ size, image, classes: { clothes, bodySkin, hair
       }
     }
     if (strap.length < TALL * scale * 0.8) continue
-    for (const { y, from, to } of strap) for (let x = from; x < to; x++) out.push(y * size + x)
+    // its edges lie in their own shadow
+    const rim = Math.round(EDGES * scale)
+    for (const { y, from, to } of strap) for (let x = Math.max(0, from - rim); x < Math.min(size, to + rim); x++) out.push(y * size + x)
     // over the shoulder it turns to the back, and is no band across the rows any more
     const top = strap.reduce((m, r) => (r.y < m.y ? r : m))
     const over = Array.from({ length: top.to - top.from }, (_, k) => top.y * size + top.from + k)

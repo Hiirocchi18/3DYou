@@ -33,6 +33,9 @@ const SLACK = 0.012
 /** Sum of the three linear colours from which on cloth is pale, and the share of it that a shadow leaves at least. */
 const PALE = 0.3
 const SHADOW = 0.4
+/** Share of the garment from which a pixel is all its own, and how much darker or brighter (in logs) others may be. */
+const MINE = 0.97
+const UNLIKE = 0.6
 /** Keeps the noise of black cloth from counting. */
 const FLOOR = 0.002
 
@@ -74,7 +77,11 @@ export function shownLight({ shell, looks, shot, light, crop, garments, pose }: 
       shot.color(at[0], at[1], rgb)
       // a watch or a pocket that shows where pale cloth was made up is no shadow on it, and a bright road beside a leg no light
       const [seen, made] = [rgb[0] + rgb[1] + rgb[2], (lit[0] * own[i * 3] + lit[1] * own[i * 3 + 1] + lit[2] * own[i * 3 + 2]) / texels[i]]
-      if (!(look.known[i] && look.label[i] === garment) && ((made > PALE && seen < SHADOW * made) || seen > made / SHADOW + 0.05)) continue
+      const guess = !(look.known[i] && look.label[i] === garment)
+      if (guess && ((made > PALE && seen < SHADOW * made) || seen > made / SHADOW + 0.05)) continue
+      // at its edge another garment shows through: the hem of a dark coat is no shadow on the tights below it
+      const edge = shareAt(at[0], at[1]) < MINE || !look.firm[i] || look.mixed[i]
+      if (edge && Math.abs(Math.log((seen + FLOOR) / (made + FLOOR))) > UNLIKE) continue
       sure[i] = 1
       for (let k = 0; k < 3; k++) {
         photo[i * 3 + k] = rgb[k]

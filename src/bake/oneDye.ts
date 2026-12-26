@@ -4,7 +4,7 @@
  */
 import { linearToLab } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
-import { isLeg, TRUNK } from '@/fit/shell'
+import { isArm, isLeg, TRUNK } from '@/fit/shell'
 import type { Look } from './look'
 
 /** Metres between two bands around a leg that are compared, and half the height of a band. */
@@ -91,6 +91,35 @@ export function oneDye(looks: Part[], garment: number): void {
   if (!trunk || !seat || thighs.length < 3) return
   const thigh = [0, 1, 2].map((k) => (thighs.length > 3 ? (thighs[k] + thighs[k + 3]) / 2 : thighs[k])) as Colour
   if (!twoCloths(seat, thigh)) move(trunk, garment, () => thigh.map((v, k) => v - seat[k]))
+}
+
+/** Differences of hue (Lab) between a sleeve and the trunk that are light: less is nothing, more is another cloth. The same for lightness. */
+const TINGE = [2, 11]
+const DIMMER = 14
+/** Cloth whose own hue varies more than this has a pattern. */
+const PLAIN = 5
+
+/** Sleeves are of one cloth with the trunk: the blue shade on one of them, or the sun on the other, is no dye. */
+export function oneDyeSleeves(looks: Part[], garment: number): void {
+  const trunk = looks.find(({ roll }) => roll.part === TRUNK)
+  const plain = (look: Part): Colour | null => {
+    const mine: number[] = []
+    for (let i = 0; i < look.known.length; i += 3) if (look.known[i] && look.label[i] === garment) mine.push(i)
+    if (mine.length * 3 < ENOUGH * 4) return null
+    const lab = [0, 1, 2].map((k) => median(mine.map((i) => look.lab[i * 3 + k]))) as Colour
+    return median(mine.map((i) => Math.hypot(look.lab[i * 3 + 1] - lab[1], look.lab[i * 3 + 2] - lab[2]))) > PLAIN ? null : lab
+  }
+  const usual = trunk && trunk.known.length > 1 ? plain(trunk) : null
+  if (!trunk || !usual) return
+  for (const arm of looks) {
+    if (!isArm(arm.roll.part) || arm.known.length < 2) continue
+    const own = plain(arm)
+    if (!own || Math.abs(own[0] - usual[0]) > DIMMER) continue
+    const off = Math.hypot(own[1] - usual[1], own[2] - usual[2])
+    if (off < TINGE[0] || off > TINGE[1]) continue
+    const [from, to] = [arm, trunk].map((look) => bandOf(look, garment, look.roll.low, look.roll.high))
+    if (from && to) move(arm, garment, () => to.map((v, k) => v - from[k]))
+  }
 }
 
 /** Colour (Lab) from which on cloth counts as fully dyed. */

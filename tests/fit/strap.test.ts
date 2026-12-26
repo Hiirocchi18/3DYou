@@ -47,7 +47,7 @@ describe('a black bag beside black trousers', () => {
 describe.each([['the strap of a backpack', 34, true], ['a narrow seam', 6, false], ['a panel of the coat', 110, false]])('%s', (_, wide, found) => {
   const [n, from] = [360, 160]
   const strap = (x: number) => x >= from && x < from + wide
-  const pixel = (x: number, y: number) => (strap(x) ? [84, 86, 104] : x < 180 ? [104, 95, 78] : [72, 68, 60]).map((v) => v + ((y * 7 + x * 3) % 5))
+  const pixel = (x: number, y: number) => (strap(x) ? [84, 86, 104] : x < 180 ? [104, 95, 78] : [74, 67, 54]).map((v) => v + ((y * 7 + x * 3) % 5))
   const full = (value: number) => ({ ...plane(n, n), data: new Float32Array(n * n).fill(value) })
   const image = { width: n, height: n, data: Uint8ClampedArray.from({ length: n * n * 4 }, (_, o) => pixel((o >> 2) % n, Math.floor((o >> 2) / n))[o % 4] ?? 255) }
   const side = Uint8Array.from({ length: n * n }, (_, i) => (i % n < 180 ? 1 : 2))

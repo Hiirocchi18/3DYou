@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { linearToLab } from '@/core/image'
-import { oneDye, twoCloths } from '@/bake/oneDye'
-import { LEG_L, LEG_R } from '@/fit/shell'
+import { oneDye, oneDyeSleeves, twoCloths } from '@/bake/oneDye'
+import { ARM_L, LEG_L, LEG_R, TRUNK } from '@/fit/shell'
 
 const [W, H] = [60, 300]
 const leg = (part: number, colour: number[]) => {
@@ -46,5 +46,17 @@ describe('the legs of trousers', () => {
   it('keep two colours that somebody chose', () => {
     expect(twoCloths(log([0.4, 0.02, 0.02]), log([0.02, 0.05, 0.4]))).toBe(true)
     expect(twoCloths(log([0.03, 0.035, 0.045]), log([0.05, 0.13, 0.3]))).toBe(false)
+  })
+})
+
+describe.each([['in the blue shade', [0.045, 0.045, 0.055], true], ['of black leather', [0.006, 0.006, 0.007], false], ['of red cloth', [0.12, 0.02, 0.02], false]])('a sleeve %s on a brown coat', (_, colour, light) => {
+  it(light ? 'is brown as well' : 'keeps its colour', () => {
+    const [trunk, arm] = [leg(TRUNK, [0.055, 0.045, 0.04]), leg(ARM_L, colour)]
+    for (const part of [trunk, arm]) for (let i = 0; i < W * H; i++) part.lab.set(linearToLab(part.own[i * 3], part.own[i * 3 + 1], part.own[i * 3 + 2]), i * 3)
+    oneDyeSleeves([trunk, arm] as never, 0)
+    const at = 150 * W * 3 + 90
+    if (light) expect(arm.own[at + 2]).toBeLessThan(arm.own[at])
+    else expect(arm.own[at]).toBeCloseTo(colour[0], 4)
+    expect(arm.own[at + 2] * arm.lit[at + 2]).toBeCloseTo(colour[2], 4)
   })
 })
