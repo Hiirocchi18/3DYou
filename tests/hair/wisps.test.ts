@@ -32,4 +32,12 @@ describe('single hairs over the throat', () => {
     expect(dropWisps(positions, [0], 1.5, 0)).toEqual([0])
     expect(dropWisps(positions, [1], 1.2, 0)).toEqual([1])
   })
+  it('go at the temple without touching what hangs over the throat', () => {
+    // alone from the start, and one that leaves its lock only below the ear
+    const positions = hang([...lock, [0, 0.12], [0.055, 0.105]], 0.4)
+    const all = [...lock, 0, 0].map((_, s) => s)
+    const end = positions.slice((62 * POINTS - 1) * 3)
+    expect(dropWisps(positions, all, 1.58, 0, 1.45)).toEqual(all.filter((s) => s !== 60))
+    expect([...positions.subarray((62 * POINTS - 1) * 3)]).toEqual([...end])
+  })
 })

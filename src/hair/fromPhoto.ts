@@ -150,8 +150,8 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
     closeBack(scene, poseStrands(levels, hair.positions, POINTS, input.matrices), hair.positions)
     settle(hair, settled, levels, margin)
     const strands = dropWisps(hair.positions, [...cutStrays(scene, hair, levels, kept)], levels.head, levels.ridge)
-    // nor do single hairs hang over temple and ear
-    const beside = growth.height === 'long' ? dropWisps(hair.positions, strands, input.rest[MARK.brow * 3 + 1] + TEMPLE, input.rest[MARK.ear * 3 + 2] - TEMPLE / 2) : strands
+    // nor do single hairs hang over the temple
+    const beside = growth.height === 'long' ? dropWisps(hair.positions, strands, input.rest[MARK.brow * 3 + 1] + TEMPLE, input.rest[MARK.ear * 3 + 2] + TEMPLE, levels.head) : strands
     hair = closeGaps(scene, hair, growth, beside, levels, wanted, rand)
   }
   if (!head.cropped) overEars(hair.positions, earsOf(scalp, input.rest))

@@ -12,7 +12,9 @@
 - The old caches `lab/hin_<key>.bin` are deleted; `build/hair/inputs.ts` makes them again.
 - Long hair on top of the head (`rise.ts`): strands went straight up from the scalp and made humps up to 6 cm high (605, 404). They leave the scalp at a slant
   now, stay below the height that the photo shows, and ends that lie on top go below the hair around them.
-- Single hairs over temple and ear (603, 404) go the way of those over the throat: `dropWisps` a second time, for long hair only. Has no test of its own.
+- Single hairs over the temple (603, 403) go the way of those over the throat: `dropWisps` a second time, for long hair, from the chin up to the brows and only
+  well before the ear. Nearer to the ear it tore a gap into the hair, lower it thinned the hair before the throat.
+- Tried and taken back: believing dark pixels of thin blond locks less (403). It changed nothing that one sees.
 - `build/hair/quick2.ts` now draws what the view really shows (clothes, guides of the simulation, hair drawn nearer); `EXACT=1` leaves the guides out,
   `PACK=g2` takes the hair of a finished scan. `build/hair/in.sh keys` keeps the input of the hair step, hats included (`lab/g1_input_<key>.bin`).
 

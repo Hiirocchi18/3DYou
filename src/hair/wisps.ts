@@ -17,13 +17,13 @@ const LEAST = 0.35
 /** Metres that a strand may cross alone from one lock to another. */
 const CROSSING = 0.03
 
-/** Shortens strands at rest in place and returns those of `kept` that stay. Points count below `top` and before `back`. */
-export function dropWisps(positions: Float32Array, kept: readonly number[], top: number, back: number): number[] {
+/** Shortens strands at rest in place and returns those of `kept` that stay. Points count between `bottom` and `top` and before `back`. */
+export function dropWisps(positions: Float32Array, kept: readonly number[], top: number, back: number, bottom = -Infinity): number[] {
   const cells = new Map<number, number>()
   const last = new Map<number, number>()
   const spot = new Float32Array(3)
   const at = (p: Float32Array, o: number, i = 0, j = 0, k = 0) => (Math.floor(p[o] / CELL) + i + 512) * 4194304 + (Math.floor(p[o + 1] / CELL) + j + 512) * 2048 + Math.floor(p[o + 2] / CELL) + k + 512
-  const low = (o: number) => positions[o + 1] < top && positions[o + 2] > back
+  const low = (o: number) => positions[o + 1] < top && positions[o + 1] > bottom && positions[o + 2] > back
   for (const s of kept)
     for (let i = 1; i < POINTS; i++) {
       const o = (s * POINTS + i) * 3
