@@ -54,6 +54,8 @@ const OUTER = 4
 /** How far below the crotch cloth has to hang across the legs to need a shape of its own, and to be a dress (metres). */
 const HANGS = 0.05
 const DRESS = 0.09
+/** Metres without a view of both legs after which cloth across the ankles does not prove a skirt. */
+const UNSEEN = 0.12
 
 type Piece = 'top' | 'bottom' | 'shoes' | 'dress' | 'legs' | 'outer'
 
@@ -167,7 +169,8 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
   tidy(best, pixels, at, size, high)
   const label = new Int8Array(count).fill(-1)
   pixels.forEach((i, k) => (label[i] = best[k]))
-  let { hem } = hemOf(view, label, part, high, size, crotch)
+  const across = hemOf(view, label, part, high, size, crotch)
+  let { hem } = across
   // a short skirt over bare legs ends where its cloth ends
   const lowestHere = lowestOf(part, high, Uint8Array.from(label, (l) => (l === TOP || l === BOTTOM ? 1 : 0)), crotch)
   if (lowestHere > hem - 0.05) hem = Math.min(hem, lowestHere)
@@ -175,7 +178,9 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
   let dress = false
   let legwear = false
   // an open coat spans both legs as well, but the trousers show in it up to the crotch
-  const coat = skirt ? overTrousers({ best, pixels, size, lab, groups, part, high }, hem, crotch, chest) : null
+  const opened = { best, pixels, size, lab, groups, part, high }
+  // where one leg hides the other all the way down to the ankles, only the colours can tell
+  const coat = skirt ? (overTrousers(opened, hem, crotch, chest) ?? (across.unseen > UNSEEN ? overTrousers(opened, Math.max(hem, shin), crotch, chest) : null)) : null
   if (coat) {
     skirt = false
     hem = crotch
@@ -397,14 +402,16 @@ function lowestOf(part: Int8Array, high: Float32Array, cloth: Uint8Array, crotch
 
 /**
  * How far down cloth hangs across both legs, as a height at rest. Along a row of the picture the surface of a skirt
- * turns steadily from one side to the other, while trousers turn back at the crease between the legs.
+ * turns steadily from one side to the other, while trousers turn back at the crease between the legs. `unseen` is the longest
+ * stretch above the hem in which one leg hides the other, so that nobody can tell.
  */
-export function hemOf(view: Pick<View, 'size' | 'normals'>, label: Int8Array, part: Int8Array, high: Float32Array, size: number, crotch: number): { hem: number } {
+export function hemOf(view: Pick<View, 'size' | 'normals'>, label: Int8Array, part: Int8Array, high: Float32Array, size: number, crotch: number): { hem: number; unseen: number } {
   const turn = new Float32Array(size)
   const calm = new Float32Array(size)
   const worn = (i: number) => label[i] === TOP || label[i] === BOTTOM
   let hem = crotch
   let missed = 0
+  let unseen = 0
   // hands in front of one thigh leave a single trouser leg to be seen, which turns as steadily as a skirt
   const both = (y: number) => {
     const seen = [0, 0]
@@ -454,9 +461,10 @@ export function hemOf(view: Pick<View, 'size' | 'normals'>, label: Int8Array, pa
       drop = Math.max(drop, most - calm[x])
     }
     if (holes <= 3 && drop < 0.4) {
+      unseen = Math.max(unseen, hem - level)
       hem = Math.min(hem, level)
       missed = 0
     } else missed = Math.max(missed, hem - level)
   }
-  return { hem }
+  return { hem, unseen }
 }

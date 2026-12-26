@@ -65,9 +65,6 @@ const FAINT = [0.12, 0.4]
 const DARKEST = [1.6, 2.6]
 const VIVID = [0.35, 0.25]
 
-/** Metres: sizes between which stubble has more texture than bare skin. */
-const FINE = [0.0006, 0.0012, 0.0024]
-
 /** Small values stay as they are, large ones end at the limit. */
 const bend = (v: number, limit: number) => limit * Math.tanh(v / limit)
 
@@ -189,38 +186,6 @@ export function evenOut({ surface, xy, size, base }: SkinMap, seen: Pick<SeenSki
   const spots = morph(morph({ ...level, data: wide }, -MOLE / 2 / texel), MOLE / 2 / texel).data.map((v, i) => Math.max(0, wide[i] - v))
   const reach = Math.max(1, 0.0006 / texel)
   const marks = gaussianBlur(morph(found, reach), reach * 0.7).data
-  stubble()
-
-  /** Stubble is too short for the hair of the scan, but its texture is finer and stronger than that of the cheeks above it. */
-  function stubble(): void {
-    const even = plane(w, h)
-    const places = new Uint8Array(w * h)
-    over((pixel, share, bearded) => {
-      const i = place(pixel)
-      const light = shadow[pixel * 3] / USUAL
-      if (!plainly.data[i] || share < 0.9 || color.data[pixel * 4 + 3] < 200 || light < 0.74 || light > 1.3) return
-      even.data[i] = 1
-      const here = bearded()
-      places[i] = here > 0.8 ? 2 : here < 0.02 ? 1 : 0
-    })
-    const smooth = FINE.map((s) => {
-      const [sum, count] = [{ ...level, data: level.data.map((v, i) => v * even.data[i]) }, even].map((of) => gaussianBlur(of, s / texel).data)
-      return { mean: sum.map((v, i) => v / Math.max(0.01, count[i])), count }
-    })
-    const energy = [0, 1].map((k) => {
-      const sums = [0, 0, 0]
-      const counts = [0, 0, 0]
-      for (let i = 0; i < places.length; i++) {
-        if (!places[i] || smooth[k + 1].count[i] < 0.9) continue
-        sums[places[i]] += Math.min(0.09, (smooth[k].mean[i] - smooth[k + 1].mean[i]) ** 2)
-        counts[places[i]]++
-      }
-      return counts[1] > 300 && counts[2] > 300 ? { bare: Math.sqrt(sums[1] / counts[1]), here: Math.sqrt(sums[2] / counts[2]) } : { bare: 1, here: 0 }
-    })
-    const more = energy.reduce((product, { bare, here }) => product * (here / Math.max(1e-4, bare)), 1)
-    const amount = 0.85 * smoothstep(1.6, 2.2, more) * smoothstep(0.013, 0.018, energy[0].here)
-    if (amount > 0.02) over((pixel, _, bearded) => (drawn[pixel] = Math.max(drawn[pixel], Math.round(255 * amount * Math.min(1, bearded())))))
-  }
 
   // Hair is as dark and as red as it is against the skin beside it: a brow in a patch of sun is dark, whatever it measures
   over((pixel) => {

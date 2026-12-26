@@ -20,5 +20,7 @@ build/scan/                    the files of pictures/; pictures land here
 | Only the skin again | `BASE=pr FIT=pr_ NAME=ps ./run.sh skinonly.ts 183` |
 | Skin without a browser, in seconds: photo, in its light, own colours from four sides | `./run.sh skinview.ts out pr:183 ps:183 ps:183@handl` |
 | Photo, avatar in the photo's light, avatar in studio light | `PORT=5188 pictures/bodies.sh out pr 183`, `pictures/faces.sh out.jpg pr 183 058` |
+| Everything about a person on one sheet, from the pictures of `gallery.cjs` | `seen.py g1 601` |
+| Signs of stubble, of cloth that is too bright for the light, of the skin's depth, of garments | `./run.sh stub3.ts g1 161`, `whites.ts 606`, `skinraw.ts 606`, `coatwhy.ts g1 601` |
 | Any other view | `node pictures/run.cjs <pack> <prefix> '[{"shot":"face","light":"studio"}]'` |
 | Pose of a photo in several crops | `poses/run.cjs`, `poses/arms.cjs`, `poses/draw.py` |

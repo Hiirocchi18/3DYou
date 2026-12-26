@@ -21,16 +21,20 @@ function legs(skirt: boolean, hidden: (x: number, y: number) => boolean) {
       const across = skirt ? (x - 30) / 20 : ((x - 10) % 20) / 10 - 1
       normals.data[(y * 2 * SIZE * 2 + x * 2) * 3] = Math.max(-1, Math.min(1, across))
     }
-  return hemOf({ size: SIZE * 2, normals }, label, part, high, SIZE, CROTCH).hem
+  return hemOf({ size: SIZE * 2, normals }, label, part, high, SIZE, CROTCH)
 }
 
 describe('cloth below the crotch', () => {
   it('is a skirt when it hangs across both legs', () => {
-    expect(legs(true, () => false)).toBeLessThan(CROTCH - 0.2)
-    expect(legs(false, () => false)).toBe(CROTCH)
+    expect(legs(true, () => false).hem).toBeLessThan(CROTCH - 0.2)
+    expect(legs(false, () => false).hem).toBe(CROTCH)
   })
   it('stays a pair of trousers when hands hide one thigh', () => {
-    expect(legs(false, (x, y) => x < 30 && y < 40)).toBe(CROTCH)
+    expect(legs(false, (x, y) => x < 30 && y < 40).hem).toBe(CROTCH)
+  })
+  it('is not known where one leg hides the other down to the ankles', () => {
+    expect(legs(true, () => false).unseen).toBeLessThan(0.03)
+    expect(legs(true, (x, y) => x < 30 && y < 50).unseen).toBeGreaterThan(0.15)
   })
 })
 

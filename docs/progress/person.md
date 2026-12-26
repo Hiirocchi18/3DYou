@@ -235,4 +235,10 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   large eyes (`hues.ts`): 606, 062, 102 brown as before, 401, 502, 602, 603 stay blue or grey. Test: `tests/scan/unmix.test.ts`. 602's smoky eyes are dark in the studio now (seen).
 - Dec 26, 02:30 UTC — The shade below a moustache made the lips of 405 nearly black in the studio (1.6 darker than the skin as a log; bare lips are at most 0.9 darker). Lipstick may
   still be darker, but only if its red stands out from its green, because shade looks mauve and not red (`lipTone` in `src/bake/seen.ts`). Test: `tests/bake/lips.test.ts`. Tool: `lipown.ts` prints everybody's lips.
-  **Next here:** repaint 405, 017, 125 and look; then bands between face and hair (161 125 066), 141's forearm, 602 and 606 rebuilt from the start.
+- Dec 26, 02:58 UTC — **Stubble** (161) fell apart into blotches in the studio: soft darkness counts as shade and went into the light of the photo. Neither darkness nor hue tells stubble
+  from shade, but its texture does: it is rougher than the cheeks at the lip, the chin and the jaw of both halves, which no bare face is (12 people measured). `src/bake/stubble.ts` finds it
+  before the shadows are read, and the skin below it is then treated like the skin below a beard. The older check in `even.ts` is gone. **Dark lipstick** under a film look came out brown (604,
+  125): its faint light now also comes off the lips of the skin map (`black` in `src/bake/seen.ts`). **Irises** had a grey veil of mirrored light over them, which made dark brown eyes pale in
+  the studio (`CLEAR` in `src/render/eyes.ts`). Tests: `tests/bake/stubble.test.ts`. Tools: `stub3.ts`, `whites.ts`, `skinraw.ts`. Four new test people (701 to 704, CC0 photos): men with
+  short beards or stubble, one of them sitting. 606's skin comes out about ten steps of lightness too light; a photo alone cannot settle that, so the app asks.
+  **Next here:** look at 161 and 604 repainted; then bands between face and hair (161 125 066) and 141's forearm.

@@ -33,6 +33,8 @@ export interface SkinPhoto {
   beard: Float32Array | null
   /** How much glasses or a mask cover a pixel of the detail image, 0 to 1. */
   covered?: Cover | null
+  /** Light that lies over all of the photo, see photo/black.ts. It makes dark lipstick look brown. */
+  black?: Vec3
 }
 
 export interface SeenSkin {
@@ -103,7 +105,7 @@ function faceParts(face: FaceResult | null, detail: Detail): Uint8Array {
  * Own colour of the lips without light, and where they are in the photo with soft edges. The darker half of their pixels
  * tells it, because the lighter one shines.
  */
-function lipsOf(parts: Uint8Array, { shot, detail, light, cast, tone: skin, covered }: SkinPhoto): { tone: Vec3; share: (x: number, y: number) => number } | null {
+function lipsOf(parts: Uint8Array, { shot, detail, light, cast, tone: skin, covered, black = [0, 0, 0] }: SkinPhoto): { tone: Vec3; share: (x: number, y: number) => number } | null {
   const { width, height } = detail.image
   let [x0, y0, x1, y1] = [width, height, 0, 0]
   for (let i = 0; i < parts.length; i++) {
@@ -122,9 +124,9 @@ function lipsOf(parts: Uint8Array, { shot, detail, light, cast, tone: skin, cove
       if (parts[y * width + x] !== LIP || (covered && covered(x, y) > 0.2) || !shot.normal(x, y, m)) continue
       shot.color(x, y, rgb)
       shade(light, m[0], m[1], m[2], lit)
-      for (let k = 0; k < 3; k++) rgb[k] /= Math.max(weakest, lit[k])
+      for (let k = 0; k < 3; k++) rgb[k] /= lit[k] = Math.max(weakest, lit[k])
       cast.at(x, y, rgb, here)
-      const own = channelsOf(here).map((v, k) => rgb[k] / v)
+      const own = channelsOf(here).map((v, k) => Math.max(0, rgb[k] - black[k] / lit[k]) / v)
       seen.push({ level: luminance(own[0], own[1], own[2]), rgb: own })
     }
   if (seen.length < 40) return null

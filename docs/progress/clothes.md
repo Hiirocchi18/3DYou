@@ -100,3 +100,6 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - **State on Dec 25, 17:41 UTC, when the usage limit stopped the work (saved Dec 26, 02:30 UTC, compiles, tests green, not yet looked at in pictures):** the strap of a bag and strands of hair are
   taken out of what the photo shows of a dotted top, the dots go on there (`withoutStrap` in `dots.ts`, for 603); folds of pale satin that mirror skin belong to the same cloth (`GENTLE` in `dye.ts`);
   hair beside the armhole no longer lifts the neckline (`COVERED` in `back.ts`). Next: look at 603, 605, 607 with this code.
+- Dec 26, 02:58 UTC — 601's open coat and her trousers had become one dress, with bare legs on the far side. Where one leg hides the other down to the ankles, two rows of cloth at the ankles
+  "proved" a skirt. `hemOf` now also says how long nobody could tell (`unseen`), and then the colours decide: red shins, unlike coat and sleeves, whose red goes up to the crotch, are trousers.
+  Right with two different fits of the body. Test: `tests/fit/garments.test.ts`. Tool: `coatwhy.ts`.

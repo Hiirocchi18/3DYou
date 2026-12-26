@@ -16,6 +16,7 @@ import { bakeGlasses } from '@/bake/glasses'
 import { garmentOfHat, hairUnderHat, pressHair, shapeOfHat, spareHat, type HatPlace } from '@/bake/hatOn'
 import { behindHairline } from '@/bake/roots'
 import { bakeSkin, beardShare } from '@/bake/skin'
+import { bristles, stubbleOf } from '@/bake/stubble'
 import { unroll } from '@/bake/unroll'
 import { bakeGloves } from '@/bake/glove'
 import { findGloves, withHands, type Gloves } from '@/bake/gloveFind'
@@ -410,14 +411,14 @@ export class ScanBuilder {
     const base = await assets.loadSkin(nearest(assets.skins, tone).file)
     report(0.3)
     const surface = new RenderSurface(model.quads, SKIN_VERTS, { bones: model.skinBones, weights: model.skinWeights }, { quads: model.uvQuads, uvs: model.uvs })
-    const beard = strands.beard && beardShare(model)
     const tips = (hand: Float32Array | null) => (hand ? [4, 8, 12, 16, 20].map((id): [number, number] => [(hand[id * 3] - detail.x) * detail.scale, (hand[id * 3 + 1] - detail.y) * detail.scale]) : [])
     const held = heldIn(shot, light.onSkin, tone, b.points, this.handTriangles().map((triangles, k) => ({ triangles, tips: tips(reading.hands[k ? 'r' : 'l']) })))
     const covers = [held, this.covered, this.gloves?.found.at].filter((cover) => !!cover)
     const covered: Cover | null = covers.length ? (x, y) => covers.reduce((most, cover) => Math.max(most, cover(x, y)), 0) : null
+    const beard = this.beardOn(shot, b.points, light.onSkin, covered)
     const cast = castShadows({ shot, detail, light: light.onSkin, tone, face, points: b.points, triangles: this.triangles, beard, covered })
-    const photoSkin: SkinPhoto = { points: b.points, shot, detail, light: light.onSkin, face, tone, cast, beard, covered }
-    const near = b.closeUp && this.portraitSkin(b.closeUp, beard)
+    const photoSkin: SkinPhoto = { points: b.points, shot, detail, light: light.onSkin, face, tone, cast, beard, covered, black: blackOf(detail.image) }
+    const near = b.closeUp && this.portraitSkin(b.closeUp)
     const hair = strands.hair ? meanColour(strands.hair) : null
     const body = bakeSkin({ model, surface, photo: photoSkin, light: light.light, closeUp: near, base, size: SKIN_MAP, shortHair: lengthOf(strands.hair) < CROPPED, behind: behindHairline(b.own.rest, strands.hair), hair })
     report(0.9)
@@ -500,7 +501,7 @@ export class ScanBuilder {
     const headTurn = turnOf(b.state.rig, b.state.world, 'head')
     const black = blackOf(detail.image)
     const colours = face && faceColours(face, detail, shot, light, tone, browAt, this.betweenLips(headTurn), black, covers)
-    const closer = near && faceColours(near.face!, near.detail, near.shot, near.light, tone, near.cast.brows, null, blackOf(near.detail.image), near.covers)
+    const closer = near && faceColours(near.face!, near.detail, near.shot, near.light, tone, near.cast.brows, null, near.black!, near.covers)
     const best = closer && closer.sharpness > (colours?.sharpness ?? 0) ? closer : colours
     const eyes = best?.eyes ?? DEFAULT_EYES
     const known = { eyes, lips: best?.lips ?? null, brows: best?.brows ?? null }
@@ -545,15 +546,23 @@ export class ScanBuilder {
     return { look: this.mouth, usual: opening.colours(this.mouth), lamp: lamp.map((v) => Math.max(least(light), v)) }
   }
 
+  /** Where a beard darkens the skin, 0 to 1 per vertex: below hairs that were grown, and as stubble. */
+  private beardOn(shot: Shot, points: Float32Array, light: Float32Array, covered: Cover | null): Float32Array | null {
+    const { model } = this.assets
+    const share = this.strands.beard ? 1 : stubbleOf(bristles({ model, points, shot, light, covered }))
+    return share > 0.05 ? beardShare(model).map((v) => v * share) : null
+  }
+
   /** The closer photo as a source of skin, with the light measured in it. */
-  private portraitSkin({ camera, points, share }: CloseUp, beard: Float32Array | null): PortraitSkin {
+  private portraitSkin({ camera, points, share }: CloseUp): PortraitSkin {
     const { triangles } = this
     const { head, detail, face } = this.reading.portrait!
     const covers = coversOf(head, face)
     const covered = coverOn(covers, { head, detail })
     const { onSkin: light, albedo: [tone] } = lightOn(head, head.matte, this.answers.skin)
     const shot = new Shot(detail, camera, { head, body: head }, points, triangles)
-    return { points, shot, detail, light, face, tone, share, beard, covers, covered, cast: castShadows({ shot, detail, light, tone, face, points, triangles, beard, covered }) }
+    const beard = this.beardOn(shot, points, light, covered)
+    return { points, shot, detail, light, face, tone, share, beard, covers, covered, black: blackOf(detail.image), cast: castShadows({ shot, detail, light, tone, face, points, triangles, beard, covered }) }
   }
 
   /** The triangles of the skin that belong to the left and to the right hand. */
