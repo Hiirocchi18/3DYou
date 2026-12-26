@@ -33,6 +33,8 @@ export interface GlassesInput {
   color: (x: number, y: number, out: number[]) => void
   /** The lenses are too dark to look through. */
   dark: boolean
+  /** Without rims, or with rims of fine wire: the network only half sees them. */
+  fine?: boolean
 }
 
 /** A sheet in front of the eyes. `u` runs to the left side of the person, `v` upwards, in metres. */
@@ -162,7 +164,7 @@ export function traceGlasses(input: GlassesInput): Glasses | null {
   // sides that do not lie on each other well enough would take pieces from each other
   for (const alike of [true, false]) {
     const half = halfOf(input, front, alike)
-    const glasses = half && shapeOf(input, front, half, ears)
+    const glasses = half && (input.fine ? fineOf : shapeOf)(input, front, half, ears)
     if (glasses) return glasses
   }
   return null
@@ -720,6 +722,11 @@ function lensLine(outer: Signed, body: Signed, picture: Plane, [cu, cv]: [number
       cost[n * count + k] = 0.35 * Math.min(6, off * off) - Math.min(1, change / FULL)
     }
   }
+  return closedPath(cost, count).line
+}
+
+/** The cheapest smooth closed line through costs on rays, as distances from their middle, and what it costs in the mean. */
+function closedPath(cost: Float32Array, count: number): { line: Float64Array; mean: number } {
   // the best path twice around, of which the middle is taken, so that its ends meet
   const most = 6
   const moves = most * 2 + 1
@@ -749,14 +756,115 @@ function lensLine(outer: Signed, body: Signed, picture: Plane, [cu, cv]: [number
   for (let k = 1; k < sums.length; k++) if (sums[k] < sums[state]) state = k
   let [k, m] = [Math.floor(state / moves), state % moves]
   const found = new Float64Array(RAYS)
+  let mean = 0
   for (let n = long - 1; n > 0; n--) {
-    if (n >= RAYS / 2 && n < RAYS * 1.5) found[n % RAYS] = SPAN[0] + k * STRIDE
+    if (n >= RAYS / 2 && n < RAYS * 1.5) {
+      found[n % RAYS] = SPAN[0] + k * STRIDE
+      mean += cost[(n % RAYS) * count + k] / RAYS
+    }
     const move = from[(n * count + k) * moves + m]
     k -= m - most
     m = move
   }
   const soft = [0.06, 0.24, 0.4, 0.24, 0.06]
-  return found.map((_, n) => soft.reduce((sum, w, i) => sum + w * found[(n + i - 2 + RAYS) % RAYS], 0))
+  return { line: found.map((_, n) => soft.reduce((sum, w, i) => sum + w * found[(n + i - 2 + RAYS) % RAYS], 0)), mean }
+}
+
+/** Half the usual width and height of a lens, and how far one may be from that. */
+const USUAL = [26 * MM, 14.5 * MM]
+const OTHER = 8 * MM
+/** Where the middle of a lens is looked for: aside of the nose, and above and below the middle of the eyes. */
+const MIDDLES: [number, number][] = [-1, -7, -13].map((v) => [33 * MM, v * MM])
+/** Share of the edge that has to show as a line in the photo. */
+const DRAWN = 0.45
+/** Width of the edge of a glass, and height of the bars that hold it. */
+const [EDGE, BAR] = [1 * MM, 1.5 * MM]
+/** So far bars go on over the glass at the nose and at the hinge, and from the glass to the hinge. */
+const [HOLDS, OUTER] = [[4.5 * MM, 5.5 * MM], 5 * MM]
+
+/**
+ * Glasses without rims, or with rims of fine wire. The network does not see enough of them, but in the photo the edge of the glass
+ * is a fine closed line around either eye, lighter or darker than both its sides. A bar over the nose and pieces at the hinges hold it.
+ */
+function fineOf(input: GlassesInput, front: Front, half: Half, ears: GlassesInput['ears']): Glasses | null {
+  const [fine, wide] = [0.25, 1.1].map((mm) => gaussianBlur(half.level, (mm * MM) / CELL).data)
+  const lines: Plane = { ...half.level, data: fine.map((v, k) => v - wide[k]) }
+  const strong = Array.from(lines.data).filter((_, k) => uOf(k % COLUMNS) > 8 * MM && uOf(k % COLUMNS) < 70 * MM && Math.abs(vOf((k / COLUMNS) | 0) + 8 * MM) < 24 * MM).map(Math.abs).sort((a, b) => a - b)
+  const unit = strong[Math.floor(strong.length * 0.93)] || 1
+  const count = Math.round((SPAN[1] - SPAN[0]) / STRIDE)
+  const place = (u: number, v: number): [number, number] => [Math.abs(u) / CELL, (HIGH - v) / CELL]
+  const ways = Array.from({ length: RAYS }, (_, n) => [Math.cos((n / RAYS) * 2 * Math.PI), Math.sin((n / RAYS) * 2 * Math.PI)])
+  let best: { line: Float64Array; mean: number; middle: [number, number]; sign: number } | null = null
+  for (const middle of MIDDLES)
+    for (const sign of [1, -1]) {
+      const cost = new Float32Array(RAYS * count)
+      ways.forEach(([du, dv], n) => {
+        // a rectangle with round corners
+        const usual = ((Math.abs(du) / USUAL[0]) ** 4 + (Math.abs(dv) / USUAL[1]) ** 4) ** -0.25
+        for (let k = 0; k < count; k++) {
+          const r = SPAN[0] + k * STRIDE
+          const [u, v] = [middle[0] + du * r, middle[1] + dv * r]
+          if (u < 4.5 * MM || u > REACH - 2 * MM || v < LOW + 2 * MM || v > HIGH - 2 * MM) cost[n * count + k] = 5 + k * 0.1
+          else cost[n * count + k] = 0.2 * Math.min(6, ((r - usual) / OTHER) ** 2) - clamp((sign * samplePlane(lines, ...place(u, v))) / unit, -0.5, 1) - 0.4 * samplePlane(half.shown, ...place(u, v))
+        }
+      })
+      const found = closedPath(cost, count)
+      if (!best || found.mean < best.mean) best = { ...found, middle, sign }
+    }
+  const { line, middle, sign } = best!
+  const drawnAt = ways.map(([du, dv], n) => (sign * samplePlane(lines, ...place(middle[0] + du * line[n], middle[1] + dv * line[n]))) / unit > 0.35)
+  if (drawnAt.filter(Boolean).length < DRAWN * RAYS) return null
+  const edge = waves(line, drawnAt.map((v) => (v ? 1 : 0.15)), 9)
+  const glass = signed(drawn((u, v) => at(edge, u - middle[0], v - middle[1]) - Math.hypot(u - middle[0], v - middle[1])))
+  const across = ways.map(([du], n) => middle[0] + du * edge[n])
+  const [nasal, outmost] = [Math.min(...across), Math.max(...across)]
+  const [top, bottom] = extent(drawn(glass))
+  if (nasal < 3 * MM || outmost < 38 * MM || top - bottom < 16 * MM) return null
+  const hinge = Math.min(outmost + OUTER, REACH - 2 * MM)
+
+  /** How high something runs between two places aside of the nose: where the network sees it, the line in the photo tells the rest. */
+  const heightOf = (from: number, to: number, otherwise: number): number => {
+    let [sum, weight] = [0, 0]
+    for (let i = Math.max(0, Math.round(from / CELL)); i < Math.min(COLUMNS, to / CELL); i++)
+      for (let j = 0; j < ROWS; j++) {
+        if (vOf(j) > top + 4 * MM || vOf(j) < bottom) continue
+        const w = half.shown.data[j * COLUMNS + i] ** 2 * (0.1 + clamp(Math.abs(lines.data[j * COLUMNS + i]) / unit, 0, 2))
+        sum += w * vOf(j)
+        weight += w
+      }
+    return weight > 0.5 ? sum / weight : otherwise
+  }
+  const usual = top - 0.3 * (top - bottom)
+  const [bridge, held, last] = [heightOf(0, 3 * MM, usual), heightOf(nasal, nasal + HOLDS[0], usual), heightOf(outmost - 2 * MM, hinge, usual)]
+  /** A bar with round ends between two places. */
+  const bar = (a: [number, number], b: [number, number]): Signed => {
+    const [du, dv] = [b[0] - a[0], b[1] - a[1]]
+    return (u, v) => {
+      const t = clamp(((Math.abs(u) - a[0]) * du + (v - a[1]) * dv) / (du * du + dv * dv), 0, 1)
+      return BAR / 2 - Math.hypot(Math.abs(u) - a[0] - t * du, v - a[1] - t * dv)
+    }
+  }
+  const bars = [bar([0, bridge], [nasal + HOLDS[0], held]), bar([outmost - HOLDS[1], last], [hinge, last])]
+  const hold: Signed = (u, v) => Math.max(...bars.map((b) => b(u, v)))
+  const frame: Signed = (u, v) => Math.max(EDGE / 2 - Math.abs(glass(u, v)), hold(u, v))
+  const shape = drawn((u, v) => Math.max(glass(u, v) + EDGE / 2, hold(u, v)))
+  const [high, low] = extent(shape)
+  const logs = (of: Likeness) => (rgb: ArrayLike<number>) => of(Math.log(Math.max(0, rgb[0]) + DIM), Math.log(Math.max(0, rgb[1]) + DIM), Math.log(Math.max(0, rgb[2]) + DIM))
+  const material = logs(half.plastic((k) => hold(uOf(k % COLUMNS), vOf((k / COLUMNS) | 0)) > 0.2 * MM) ?? half.like)
+  return {
+    front,
+    half: hinge,
+    frame,
+    lens: (u, v) => Math.min(glass(u, v) - EDGE / 2, -hold(u, v)),
+    low,
+    high,
+    middle: [(nasal + outmost) / 2, (top + bottom) / 2],
+    size: [outmost - nasal, top - bottom],
+    rim: EDGE,
+    thin: true,
+    arms: { l: armOf(input, front, shape, hinge, ears.l, 1, true, material), r: armOf(input, front, shape, hinge, ears.r, -1, true, material) },
+    like: logs(half.like),
+  }
 }
 
 function shapeOf(input: GlassesInput, front: Front, half: Half, ears: GlassesInput['ears']): Glasses | null {

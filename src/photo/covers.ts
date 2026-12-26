@@ -14,6 +14,8 @@ export interface Covers {
   mask: Plane | null
   /** The lenses are too dark to see the eyes behind them. */
   dark: boolean
+  /** The glasses have no rims, or rims of fine wire. */
+  fine: boolean
   /** Pixels of the head view to a millimetre of the face. */
   unit: number
 }
@@ -29,12 +31,18 @@ const BEHIND = [230, 231, 450, 451]
 const BESIDE = [50, 280, 205, 425, 151]
 /** Share of the surroundings above an eye that even thin frames cover, and that no face without glasses reaches. */
 const FRAMED = 0.1
+/**
+ * Rimless glasses and those of fine wire are only half seen: this much more counts what the network sees of them, above what it sees
+ * everywhere. They cross the nose and go on so far to either side, and cover less than this. Both are shares of the distance between the eyes.
+ */
+const [FAINT, FLOOR] = [3, 0.02]
+const [ACROSS, FINE] = [0.3, 0.4]
 /** Share of the surroundings of the mouth that a mask covers. */
 const MASKED = 0.6
 /** Skin behind lenses darker than this against the skin beside them belongs to eyes that cannot be seen. */
 const DARK = 0.45
 
-const NONE: Covers = { glasses: null, mask: null, dark: false, unit: 1 }
+const NONE: Covers = { glasses: null, mask: null, dark: false, fine: false, unit: 1 }
 /** From the bridge of the nose to the chin, in millimetres. */
 const TALL = 106
 
@@ -56,7 +64,8 @@ export function coversOf({ classes, crop, size, image }: View, face: FaceResult 
   const down = [(chin[0] - bridge[0]) / tall, (chin[1] - bridge[1]) / tall]
   /** How far down the face a pixel lies: 0 at the bridge of the nose, 1 at the chin. */
   const depth = (x: number, y: number) => ((x - bridge[0]) * down[0] + (y - bridge[1]) * down[1]) / tall
-  const aside = (x: number, y: number) => Math.abs((x - bridge[0]) * down[1] - (y - bridge[1]) * down[0])
+  const across = (x: number, y: number) => (x - bridge[0]) * down[1] - (y - bridge[1]) * down[0]
+  const aside = (x: number, y: number) => Math.abs(across(x, y))
 
   /** Mean of a plane in a disc, or in the half of it that lies further up the face. */
   const around = (p: Plane, [x, y]: readonly [number, number], r: number, upper = false) => {
@@ -93,7 +102,23 @@ export function coversOf({ classes, crop, size, image }: View, face: FaceResult 
   // the upper corners of a mask reach the eyes, but not above them
   const framed = eyes.map((eye) => around(free, eye, 0.42 * apart, true))
   const worn = Math.max(...framed) > FRAMED && Math.min(...framed) > FRAMED * 0.3
-  const glasses = worn ? pieces(free, (x, y) => depth(x, y) > -0.55 && depth(x, y) < 0.62 && aside(x, y) < 1.6 * apart, eyes, 0.5 * apart) : null
+  /** What the network half sees around the eyes, if it is a fine line across the nose that goes on below or above both of them. */
+  const halfSeen = (): Plane | null => {
+    const weak = { ...free, data: free.data.map((v) => Math.min(1, Math.max(0, v - FLOOR) * FAINT)) }
+    const line = pieces(weak, (x, y) => depth(x, y) > -0.4 && depth(x, y) < 0.55 && aside(x, y) < 1.3 * apart, [bridge], 0.25 * apart)
+    if (!line) return null
+    let [right, left, cells] = [0, 0, 0]
+    line.data.forEach((v, i) => {
+      if (v <= 0.35) return
+      const at = across(i % size, Math.floor(i / size))
+      right = Math.max(right, at)
+      left = Math.max(left, -at)
+      cells++
+    })
+    return Math.min(right, left) > ACROSS * apart && cells < FINE * apart * apart ? weak : null
+  }
+  const seen = worn ? free : mask ? null : halfSeen()
+  const glasses = seen && pieces(seen, (x, y) => depth(x, y) > -0.55 && depth(x, y) < 0.62 && aside(x, y) < 1.6 * apart, eyes, 0.5 * apart)
 
   let dark = false
   if (glasses) {
@@ -105,7 +130,7 @@ export function coversOf({ classes, crop, size, image }: View, face: FaceResult 
     const [behind, beside] = [light(BEHIND, false), light(BESIDE, true)]
     dark = behind !== null && beside !== null && behind < DARK * beside
   }
-  return { glasses, mask, dark, unit: tall / TALL }
+  return { glasses, mask, dark, fine: !worn && !!glasses, unit: tall / TALL }
 }
 
 /** The face as far as it can be seen: what a mask or dark glasses hide is taken to be at rest, whatever the network guesses. */

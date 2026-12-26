@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { traceGlasses } from '@/fit/glasses'
-import { HALF, LENS, lensAt, MM, outlineAt, RIM, wearing } from './spectacles'
+import { EDGE, HALF, LENS, lensAt, MM, outlineAt, RIM, wearing } from './spectacles'
 
 /** Largest and usual distance between a traced edge and the true one, in millimetres, measured across the edge. */
 function apart(traced: (u: number, v: number) => number, real: (u: number, v: number) => number): { usual: number; most: number } {
@@ -32,6 +32,21 @@ describe('glasses in a photo', () => {
       expect(Math.abs(found.rim / MM - RIM)).toBeLessThan(1)
       expect(found.thin).toBe(false)
       expect(found.middle[0] / MM).toBeCloseTo(LENS[0], -0.3)
+    })
+
+  for (const aside of [0, 0.35])
+    it(`are traced without rims too, along the fine edge of the glass${aside ? ', from the side' : ''}`, { timeout: 90_000 }, async () => {
+      const { input } = await wearing({ aside, dark: false, fine: true })
+      const found = traceGlasses(input)!
+      expect(found).not.toBeNull()
+      const lens = apart((u, v) => found.lens(u, v) + (EDGE / 2) * MM, lensAt)
+      expect(lens.usual).toBeLessThan(0.8)
+      expect(lens.most).toBeLessThan(2.5)
+      expect(found.thin).toBe(true)
+      expect(Math.abs(found.half / MM - HALF)).toBeLessThan(5)
+      // a bar over the nose holds both glasses, with nothing above and below it
+      expect(found.frame(0, 2 * MM)).toBeGreaterThan(0)
+      for (const v of [8, -4]) expect(found.frame(0, v * MM)).toBeLessThan(0)
     })
 
   it('are found where they are when they sit further down the nose or are bent less', async () => {

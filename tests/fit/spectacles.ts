@@ -22,8 +22,13 @@ export const HALF = 68
 export const lensAt = (u: number, v: number) => box(Math.abs(u), v, LENS)
 export const outlineAt = (u: number, v: number) => Math.max(lensAt(u, v) + RIM * MM, box(u, v, [0, 3, 13, 2.4, 1]), box(Math.abs(u), v, [HALF - 6, 6, 6, 3.6, 1]))
 
-/** With `shadow`, the arm throws one on the cheek, which the network takes for a part of the glasses. */
-export async function wearing({ aside = 0, dark = true, shadow = false, tint = 'even' as 'even' | 'graded' | 'sky', front: placed = {} as Partial<Front> } = {}) {
+/** Glasses without rims: the bright edge of the glass, and the bars that hold it. */
+export const EDGE = 1
+const bars = (u: number, v: number) => Math.max(box(u, v, [0, 2, 13, 0.8, 0.5]), box(Math.abs(u), v, [HALF - 6, 2, 6, 0.8, 0.5]))
+const edgeAt = (u: number, v: number) => Math.max((EDGE / 2) * MM - Math.abs(lensAt(u, v)), bars(u, v))
+
+/** With `shadow`, the arm throws one on the cheek, which the network takes for a part of the glasses. `fine` ones have no rims, and the network hardly sees them. */
+export async function wearing({ aside = 0, dark = true, shadow = false, fine = false, tint = 'even' as 'even' | 'graded' | 'sky', front: placed = {} as Partial<Front> } = {}) {
   const model = await loadBody()
   const rest = model.shape(averageShape())
   const triangles = triangulate(model.quads.filter((_, i, all) => all.slice(i - (i % 4), i - (i % 4) + 4).every((v) => v < SKIN_VERTS)))
@@ -72,6 +77,7 @@ export async function wearing({ aside = 0, dark = true, shadow = false, tint = '
   }
   const what = (x: number, y: number) => {
     const [u, v] = meets(x, y)
+    if (fine) return edgeAt(u, v) > 0 ? 'edge' : lensAt(u, v) > 0 ? 'lens' : 'skin'
     if (lensAt(u, v) > 0) return 'lens'
     if (outlineAt(u, v) > 0 || armAt(x, y) > 0) return 'frame'
     return shadow && near * u > 50 * MM && v < 1 * MM && v > -14 * MM ? 'shadow' : 'skin'
@@ -79,9 +85,11 @@ export async function wearing({ aside = 0, dark = true, shadow = false, tint = '
   const shown = (x: number, y: number, out: Shown) => {
     const here = what(x, y)
     out.glasses = here === 'frame' || (dark && here === 'lens') ? 0.95 : here === 'shadow' ? 0.75 : 0.03
+    // it is sure of the bars, and guesses at a part of the edges
+    if (here === 'edge') out.glasses = bars(...meets(x, y)) > 0 ? 0.95 : meets(x, y)[1] > 0 ? 0.6 : 0.05
     out.hair = 0
   }
-  const colours = { frame: [0.05, 0.03, 0.02], lens: dark ? [0.012, 0.012, 0.016] : [0.48, 0.31, 0.23], skin: [0.5, 0.32, 0.24], shadow: [0.12, 0.07, 0.05] }
+  const colours = { frame: [0.05, 0.03, 0.02], edge: [0.75, 0.66, 0.6], lens: dark ? [0.012, 0.012, 0.016] : [0.48, 0.31, 0.23], skin: [0.5, 0.32, 0.24], shadow: [0.12, 0.07, 0.05] }
   const color = (x: number, y: number, out: number[]) => {
     const own = colours[what(x, y)]
     // no surface has only one colour
@@ -93,6 +101,6 @@ export async function wearing({ aside = 0, dark = true, shadow = false, tint = '
     const share = Math.min(1, Math.max(0, tint === 'graded' ? -v / 8 : (v + 2) / 6))
     for (let i = 0; i < 3; i++) out[i] += ((tint === 'graded' ? [0.25, 0.09, 0.05] : [0.3, 0.4, 0.5])[i] - out[i]) * share
   }
-  const input: GlassesInput = { rest, triangles, eyes, ears: { l: EARS.l.map(at), r: EARS.r.map(at) }, sight, towards, shown, color, dark }
+  const input: GlassesInput = { rest, triangles, eyes, ears: { l: EARS.l.map(at), r: EARS.r.map(at) }, sight, towards, shown, color, dark, fine }
   return { model, input, front, rest, at }
 }

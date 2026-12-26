@@ -270,3 +270,7 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   with it (704 stretched both arms forward). Now they are turned back before each round (`Human.turned` in `src/fit/human.ts`, `plain` in `src/fit/body.ts`). 602's gloved hand, which no network finds as a hand, had been turned away from
   the face to below the chin: a hand on the head keeps the direction that the body fit gave it (`raised` in `src/fit/hands.ts`). Looked at 11 people: 502 (used to lean 73 degrees), 504, 506, 704 stand plainly, 602 holds the hand at the ear,
   405, 404, 145, 703 as in the photo. Tests: `tests/fit/unseenArm.test.ts`, `tests/fit/head.test.ts`. Next: rimless glasses (703).
+- Dec 26, 13:22 UTC — **Rimless glasses** (703: the network hardly sees them, so the avatar had none, and the edges of the lenses were painted on the skin as pale lines). `halfSeen` in `src/photo/covers.ts`: a faint fine line that
+  crosses the nose and goes on beside both eyes means glasses; what the network half sees then counts three times. Of 36 test people exactly those seven who wear glasses are found. `fineOf` in `src/fit/glasses.ts`: the edge of such a
+  lens is a closed fine line in the unrolled photo, lighter or darker than both its sides; the smoothest path along it is the lens, a bar over the nose and pieces at the hinges hold it. Fine wire takes the same way. Tests:
+  `tests/photo/covers.test.ts`, `tests/fit/glasses.test.ts`. Lab: `faint.ts`, `finds.ts`. Now: twelve people are rebuilt (`r1`), three helpers do the last round (motion, app, looks).

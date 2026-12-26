@@ -494,7 +494,7 @@ export class ScanBuilder {
     const far = Math.hypot(...centre)
     const towards = [0, 1, 2].map((c) => -(m[c * 4] * centre[0] + m[c * 4 + 1] * centre[1] + m[c * 4 + 2] * centre[2]) / far) as Vec3
     const color = (x: number, y: number, out: number[]) => shot.color(x, y, out)
-    const input = { sight, towards, shown, color, dark: covers.dark }
+    const input = { sight, towards, shown, color, dark: covers.dark, fine: covers.fine }
     const glasses = traceGlasses({ ...input, rest, triangles, eyes, ears: { l: EARS.l.map(at), r: EARS.r.map(at) } })
     if (!glasses) return null
     const weakest = least(light)

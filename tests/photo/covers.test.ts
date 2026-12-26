@@ -51,6 +51,26 @@ describe('what covers a face', () => {
     expect(at(80, 40)).toBe(0)
   })
 
+  it('can be glasses without rims, of which the network sees no more than a trace', () => {
+    /** The head view with so faint traces of things where the function says so, and hardly anything elsewhere. */
+    const traces = (where: (x: number, y: number) => boolean) => {
+      const seen = view(() => false)
+      seen.classes.other.data.forEach((_, i, all) => (all[i] = where(i % SIZE, Math.floor(i / SIZE)) ? 0.25 : 0.016))
+      return seen
+    }
+    const fine = (x: number, y: number) => (lens(x, y, 16) && !lens(x, y, 14.5)) || (Math.abs(y - 60) < 1.5 && Math.abs(x - 80) < 5)
+    const seen = traces(fine)
+    const covers = coversOf(seen, face())
+    expect(covers).toMatchObject({ mask: null, dark: false, fine: true })
+    const at = coverOn(covers, { head: seen, detail })!
+    expect(at(61, 48)).toBeGreaterThan(0.6)
+    expect(at(61, 64)).toBeLessThan(0.1)
+    // neither a line that does not cross the nose, nor something that lies over the whole face
+    expect(coversOf(traces((x, y) => fine(x, y) && x > 82), face()).glasses).toBeNull()
+    expect(coversOf(traces((_, y) => y > 40 && y < 100), face()).glasses).toBeNull()
+    expect(coversOf(view(frame), face()).fine).toBe(false)
+  })
+
   it('hides the relief of the skin under whole lenses, in every view of the photo', () => {
     const seen = view(frame)
     const covers = coversOf(seen, face())
