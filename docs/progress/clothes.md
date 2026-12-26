@@ -222,3 +222,5 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
   058's sleeve is broken, a thin grey line beside the scarf of 402 and 601 on her left. Full builds of 303, 402 and 602 with the final code are running (`coats_<key>.pack`).
 - Dec 26, 13:08 UTC (coats) — The full build of 303 showed that her right forearm had stayed salmon and looked bare: since the change of 12:35 the trunk is even before `oneCoat` looks, and its search only began with left against right. It
   now also begins with one sleeve against the rest (SLEEVE .06) and lets the line run along an armhole; two sleeves of one dye stay as they are. Test in `twoLights`, false with the old code.
+- Dec 26, 13:17 UTC (coats) — Full build of 402 seen from the front in both lights: coat, scarf, shirt and red trousers as in the photo, a narrow teal strip beside the scarf on her left stays. `oneCoat` leaves 183, 401, 402 and 601 alone.
+  303 with the last change was seen without hair and hands only; 602 was not built in full.
