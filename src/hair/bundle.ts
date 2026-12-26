@@ -23,8 +23,9 @@ export interface Rope {
 /** Radius of one drawn hair of a rope, so that few of them close it. */
 export const ropeHair = (rope: Rope): number => clamp((rope.radius * 1.3) / rope.strands, 0.0001, 0.00055)
 
-const CORE = 4
-const BASE = 90
+/** Strands in the middle of a rope, and hairs of the scalp that are drawn into its beginning. */
+export const CORE = 4
+export const BASE = 48
 
 /** What a caller may want to know or decide about the pieces. */
 export interface Pieces {
@@ -32,9 +33,19 @@ export interface Pieces {
   from?: number[]
   /** Lengths of the ropes that decide how many turns each gets, so that the same ropes in another pose get the same pieces. */
   lengths?: ArrayLike<number>
+  /** Receives for every point how much of its colour shows: the tresses of a braid are round, with dark grooves between them. */
+  weave?: number[]
 }
 
-export function bundle(guides: Float32Array, triangles: Uint16Array, rope: Rope, field: BodyField, rand: Random, { from, lengths }: Pieces = {}): Strands {
+/** Light in the core of a rope, which only shows between its tresses, and on the hair of the scalp that is drawn into it. */
+const DEEP = 0.3
+const BASE_LIGHT = 0.75
+/** Mean of what the outside of a braid shows. */
+export const WOVEN = 0.62
+/** Metres around a rope from which its hair comes. Beyond them the parting shows. */
+const ROOM = 0.012
+
+export function bundle(guides: Float32Array, triangles: Uint16Array, rope: Rope, field: BodyField, rand: Random, { from, lengths, weave }: Pieces = {}): Strands {
   const ropes = guides.length / (POINTS * 3)
   const list: Float32Array[] = []
   const roots: number[] = []
@@ -63,10 +74,11 @@ export function bundle(guides: Float32Array, triangles: Uint16Array, rope: Rope,
       }
       // wide, because it only has to stop the light between the locks
       add(core, 0, 1, size * 0.4)
+      if (weave) for (let i = 0; i < POINTS; i++) weave.push(DEEP)
     }
     // hair of the scalp around the rope is drawn into it
     for (let k = 0; k < BASE; k++) {
-      const [a, far] = [rand() * 6.28, 0.017 * Math.sqrt(rand())]
+      const [a, far] = [rand() * 6.28, ROOM * Math.sqrt(rand())]
       const end = 0.045 + 0.05 * rand()
       const piece = new Float32Array(POINTS * 3)
       const offset = [Math.cos(a) * far, Math.sin(a) * far, (rand() - 0.5) * 2 * far]
@@ -78,6 +90,7 @@ export function bundle(guides: Float32Array, triangles: Uint16Array, rope: Rope,
         settleOn(piece, i * 3, field, 0.0004 + rope.radius * 0.6 * smoothstep(0, 0.6, t))
       }
       add(piece, 0, Math.min(1, end / length), 0.00011)
+      if (weave) for (let i = 0; i < POINTS; i++) weave.push(BASE_LIGHT)
     }
     const phase = rand() * 6.28
     const pieces = Math.max(1, Math.ceil(length / rope.pitch))
@@ -103,11 +116,14 @@ export function bundle(guides: Float32Array, triangles: Uint16Array, rope: Rope,
             const f = turn * 2 * Math.PI + third
             x = Math.sin(f) * 0.62 + Math.cos(u) * v * 0.4
             y = Math.sin(f * 2) * 0.36 + Math.sin(u) * v * 0.42
+            // light falls on the middle of a tress where it crosses over the others
+            weave?.push((1 - 0.6 * (Math.cos(u) * v) ** 2) * (0.4 + 0.6 * Math.abs(Math.sin(f * 2))))
           } else {
             const f = wrap + turn * slope
             const lump = 1 + 0.13 * Math.sin(phase + t * length * 260) + 0.08 * Math.sin(phase * 3 + t * length * 610)
             x = Math.cos(f) * lump * (0.82 + 0.18 * v)
             y = Math.sin(f) * lump * (0.82 + 0.18 * v)
+            weave?.push(1)
           }
           if (stray) {
             const out = 1 + 0.9 * (i / (POINTS - 1)) ** 2

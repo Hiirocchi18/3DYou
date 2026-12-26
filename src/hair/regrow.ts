@@ -6,7 +6,7 @@ import type { Strands } from '@/avatar/types'
 import type { BodyModel } from '@/body/BodyModel'
 import { clamp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
-import { bundle, type Rope } from './bundle'
+import { BASE, bundle, CORE, WOVEN, type Rope } from './bundle'
 import { BodyField } from './field'
 import { usualTexture, type HairKind, type Texture } from './kind'
 import { gatherLocks, type LockShape } from './locks'
@@ -66,7 +66,7 @@ export function coil(positions: Float32Array, field: BodyField, size: number, ra
 /** The ropes of braids and locs of a thickness. */
 export function ropeOf({ kind, size }: Texture, ropes: number, metres: number): Rope {
   const pitch = kind === 'locs' ? size * 2.6 : size * 1.9
-  const strands = clamp(Math.floor((MOST - ropes * 95) / (metres / pitch + ropes)), 6, 18)
+  const strands = clamp(Math.floor((MOST - ropes * (BASE + CORE)) / (metres / pitch + ropes)), 6, 24)
   return { kind: kind === 'locs' ? 'loc' : 'braid', radius: size / 2, pitch, strands, fuzz: 0.2 }
 }
 
@@ -134,14 +134,15 @@ export function regrow(model: BodyModel, from: Strands, rest: Float32Array, kind
     const rope = ropeOf(texture, chosen.length, metres)
     const parts: number[] = []
     const triangles = Uint16Array.from(chosen.flatMap((s) => [...strands.roots.subarray(s * 3, s * 3 + 3)]))
-    const made = bundle(guides, triangles, rope, field, rand, { from: parts })
+    const weave: number[] = []
+    const made = bundle(guides, triangles, rope, field, rand, { from: parts, weave })
     for (let s = 0; s < made.count; s++) {
       const g = chosen[parts[s * 3]]
       const [a, b] = [parts[s * 3 + 1], parts[s * 3 + 2]]
       const own = 0.8 + 0.4 * rand()
       for (let i = 0; i < POINTS; i++) {
         const at = (g * POINTS + Math.round((a + ((b - a) * i) / (POINTS - 1)) * (POINTS - 1))) * 3
-        for (let c = 0; c < 3; c++) made.colors[(s * POINTS + i) * 3 + c] = Math.min(255, strands.colors[at + c] * own)
+        for (let c = 0; c < 3; c++) made.colors[(s * POINTS + i) * 3 + c] = Math.min(255, strands.colors[at + c] * own * (weave[s * POINTS + i] / WOVEN))
       }
     }
     return made

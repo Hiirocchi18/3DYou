@@ -1,6 +1,6 @@
 /** Colours for strands grown from a photo: the photo itself where it shows them, its statistics elsewhere. */
 import type { Strands } from '@/avatar/types'
-import { floatImage, plane, pullPush, samplePlane, type FloatImage, type Plane } from '@/core/image'
+import { floatImage, gaussianBlur, plane, pullPush, samplePlane, type FloatImage, type Plane } from '@/core/image'
 import { percentile } from '@/core/image'
 import { clamp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
@@ -9,6 +9,7 @@ import { hairShade, lightTable } from './openness'
 import { signedDistance, type PhotoHair } from './photoView'
 import type { BodyField } from './field'
 import { carry, hairWeights, type HairLevels } from './skin'
+import { WOVEN } from './bundle'
 import { hash, type Random } from './scalp'
 import { halfway } from './strands'
 
@@ -39,6 +40,8 @@ export interface Order {
   /** Number of the lock of each strand, and its place in it: 0 in the middle, 1 at the edge. */
   lock: Int32Array
   edge: Float32Array
+  /** For braids, share of its colour that each point shows, see `Pieces`. */
+  weave?: Float32Array
 }
 
 /** The strands at rest: the view looks up there how much light reaches them. */
@@ -93,15 +96,31 @@ function pureColor(view: PhotoHair, pixel: number): (x: number, y: number, out: 
   }
 }
 
+/** Metres over which the colour of braids is averaged. */
+const BROAD = 0.006
+
+/**
+ * Colour of braided hair around a pixel. The knots of the avatar's braids do not lie where those of the photo do, so the pattern of
+ * the photo would only be noise on them. They get its colours without it, and the light and dark of their own tresses.
+ */
+function broadColor({ size, mask, edge, color }: PhotoHair, pixel: number): (x: number, y: number, out: Float32Array) => void {
+  const sure = mask.data.map((m, i) => (m > 0.8 && edge.data[i] > 1 ? 1 : 0.001))
+  const weight = gaussianBlur({ width: size, height: size, data: sure }, BROAD / pixel).data
+  const parts = [0, 1, 2].map((c) => gaussianBlur({ width: size, height: size, data: sure.map((w, i) => w * color.data[i * 3 + c]) }, BROAD / pixel).data)
+  const broad = floatImage(size, size, 3)
+  for (let i = 0; i < size * size; i++) for (let c = 0; c < 3; c++) broad.data[i * 3 + c] = parts[c][i] / Math.max(1e-6, weight[i])
+  return (x, y, out) => sampleColor(broad, x, y, out)
+}
+
 /** Paints the strands and returns the colours halfway to the next point of each, see `refine`. */
-export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Order, rand: Random, rest?: AtRest): Uint8Array {
+export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge, weave }: Order, rand: Random, rest?: AtRest): Uint8Array {
   const { count, points, positions, colors } = hair
   const px = [0, 0]
   const rgb = new Float32Array(count * points * 3)
   /** What the photo shows at each point, and in which view: 0 for none. */
   const raw = new Float32Array(count * points * 3)
   const from = new Uint8Array(count * points)
-  const looks = scene.views.map((v, k) => pureColor(v, k ? -positions[2] / v.camera.focal : scene.grain))
+  const looks = scene.views.map((v, k) => (weave ? broadColor : pureColor)(v, k ? -positions[2] / v.camera.focal : scene.grain))
   const known = new Float32Array(count * points)
   const along = new Float32Array(count * points)
   /** Share of a pixel's own hue that is believed. */
@@ -208,6 +227,7 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
       const b = Math.floor(bin)
       const w = known[i]
       carry *= 0.8
+      const woven = weave ? weave[i] / WOVEN : 1
       // deep strands of blond hair still get light from the others, which the light of the photo does not know
       const lift = hairShade(before[i * 4 + 3] / 255) ** (-0.6 * blond)
       for (let c = 0; c < 3; c++) {
@@ -219,7 +239,7 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
         const shown = rgb[i * 3 + c] * (0.92 + 0.16 * own)
         if (w > 0.5) shift[c] = shown - guess
         // dark hair has only a few steps of eight bits, so neighbours round differently
-        colors[i * 3 + c] = Math.floor(255 * clamp((guess * dim + (shown - guess * dim) * w) * turns[i * 3 + c], 0.002, 0.995) + rand())
+        colors[i * 3 + c] = Math.floor(255 * clamp((guess * dim + (shown - guess * dim) * w) * turns[i * 3 + c] * woven, 0.002, 0.995) + rand())
       }
       if (w > 0.5) carry = 1
     }
@@ -233,7 +253,7 @@ export function paintFromPhoto(scene: Scene, hair: Strands, { lock, edge }: Orde
       const j = i % points
       if (j === points - 1) continue
       const o = i * 3
-      const w = from[i] && from[i] === from[i + 1] ? Math.min(known[i], known[i + 1]) : 0
+      const w = !weave && from[i] && from[i] === from[i + 1] ? Math.min(known[i], known[i + 1]) : 0
       if (w > 0) {
         const view = scene.views[from[i] - 1]
         view.project(halfway(positions, o, j), halfway(positions, o + 1, j), halfway(positions, o + 2, j), px)

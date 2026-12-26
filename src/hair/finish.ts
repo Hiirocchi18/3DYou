@@ -17,6 +17,9 @@ import { POINTS, shorten, shuffled, strandLength } from './strands'
 const FLY = 0.035
 const FAR = 0.009
 
+/** Metres by which long hairs that end at the same line differ. */
+const UNEVEN = 0.035
+
 export function finish(scene: Scene, hairline: Hairline, roots: Roots, growth: Growth, rand: Random, most: number): void {
   const { positions, radii, root } = growth
   const { head } = scene
@@ -41,8 +44,10 @@ export function finish(scene: Scene, hairline: Hairline, roots: Roots, growth: G
       shorten(positions, POINTS, (0.4 + 0.6 * fine) * cut, o)
       radii[s] *= 0.4 + 0.6 * cut
     }
-    const free = bareFrom(scene, positions, o, rand() < FLY ? FAR * rand() : 0.0022 + 0.0015 * rand())
+    let free = bareFrom(scene, positions, o, rand() < FLY ? FAR * rand() : 0.0022 + 0.0015 * rand())
     if (free < 0.3) continue
+    // ends that all stop at one line look like a brush
+    if (free < 1 && length > 0.12) free -= Math.min(0.1, UNEVEN / length) * rand() ** 2
     shorten(positions, POINTS, free, o)
     kept.push(s)
   }
@@ -153,15 +158,22 @@ export function pick(growth: Growth, kept: number[], added: { of: number; way: F
 const FULL = 4.5
 const DEEP = 0.022
 
-/** Closes places where the photo shows hair, or that are `needed`, and light would still fall through: strands beside them get neighbours. */
-export function thicken(scene: Scene, growth: Growth, most: number, rand: Random, needed?: Plane[]): void {
+/** Strands that may be added beyond the number asked for. As many others leave again where hair is crowded. */
+const EXTRA = 0.35
+
+/**
+ * Closes places where the photo shows hair, or that are `needed`, and light would still fall through: strands beside them get
+ * neighbours. Hair at the outline has only air behind it and needs them most. Returns which of the strands that were there stay.
+ */
+export function thicken(scene: Scene, growth: Growth, most: number, rand: Random, needed?: Plane[]): number[] {
   const { views, field } = scene
   const { positions, radii } = growth
   const count = radii.length
   const row = POINTS * 3
   const added: { of: number; way: Float32Array }[] = []
   const px = [0, 0]
-  const wider = new Float32Array(Math.max(most, count)).fill(1)
+  const limit = Math.max(count, Math.round(most * (1 + EXTRA)))
+  const wider = new Float32Array(limit).fill(1)
   for (const [k, view] of views.entries()) {
     const { size, mask, edge, camera } = view
     const cover = new Float32Array(size * size)
@@ -184,9 +196,9 @@ export function thicken(scene: Scene, growth: Growth, most: number, rand: Random
     }
     for (let s = 0; s < count; s++) draw(positions.subarray(s * row, (s + 1) * row), s)
     for (const { of, way } of added) draw(way, of)
-    for (const goal of [0.8, 1.8, 3])
+    for (const goal of [0.8, 1.8, 3, FULL])
       for (const j of shuffled(size * size, 9)) {
-        if (count + added.length >= most) break
+        if (count + added.length >= limit) break
         if (cover[j] >= goal || (needed ? !needed[k].data[j] : mask.data[j] < 0.7 || edge.data[j] < 1)) continue
         const [x, y] = [j % size, Math.floor(j / size)]
         const d = view.depth.data[j]
@@ -217,9 +229,54 @@ export function thicken(scene: Scene, growth: Growth, most: number, rand: Random
     for (let s = 0; s < count; s++) broaden(positions.subarray(s * row, (s + 1) * row), s)
     added.forEach(({ way }, i) => broaden(way, count + i))
   }
-  if (added.length) pick(growth, Array.from({ length: count }, (_, s) => s), added)
-  for (let s = 0; s < growth.radii.length; s++) growth.radii[s] *= wider[s]
+  for (let s = 0; s < count; s++) radii[s] *= wider[s]
+  const stay = leastCrowded(positions, count, added.map((a) => a.way), Math.min(count, most - added.length))
+  pick(growth, stay, added)
+  for (let k = 0; k < added.length; k++) growth.radii[stay.length + k] *= wider[count + k] / wider[added[k].of]
+  return stay
 }
+
+/** Metres of a cell in which strands are counted. */
+const CELL = 0.008
+
+/**
+ * Picks `goal` of the first `count` strands. Those go that run through crowded hair on their whole way, evenly, so that the densest
+ * parts all end up equally dense and nobody sees that some are missing.
+ */
+export function leastCrowded(positions: Float32Array, count: number, others: readonly Float32Array[], goal: number): number[] {
+  const all = Array.from({ length: count }, (_, s) => s)
+  if (goal >= count) return all
+  const cells = new Map<number, number>()
+  const cell = (p: Float32Array, o: number) => (Math.floor(p[o] / CELL) + 512) * 1048576 + (Math.floor(p[o + 1] / CELL) + 512) * 1024 + Math.floor(p[o + 2] / CELL) + 512
+  const visit = (p: Float32Array, o: number) => {
+    // metres of hair per cell, because points of short hair are closer together
+    for (let i = 1; i < POINTS; i++) {
+      const a = o + i * 3
+      const at = cell(p, a)
+      cells.set(at, (cells.get(at) ?? 0) + Math.hypot(p[a] - p[a - 3], p[a + 1] - p[a - 2], p[a + 2] - p[a - 1]))
+    }
+  }
+  for (const s of all) visit(positions, s * POINTS * 3)
+  for (const way of others) visit(way, 0)
+  const ways = new Float32Array(POINTS - 1)
+  const crowd = all.map((s) => {
+    for (let i = 1; i < POINTS; i++) ways[i - 1] = cells.get(cell(positions, (s * POINTS + i) * 3)) ?? 0
+    return ways.sort()[3]
+  })
+  let [low, high] = [0, Math.max(...sample(crowd))]
+  const share = (s: number, level: number) => Math.min(1, level / Math.max(1e-6, crowd[s]))
+  for (let round = 0; round < 24; round++) {
+    const level = (low + high) / 2
+    let sum = 0
+    for (const s of all) sum += share(s, level)
+    if (sum > goal) high = level
+    else low = level
+  }
+  return all.filter((s) => hash(s * 5 + 3) < share(s, low))
+}
+
+/** Enough of a long list to know its largest value about. */
+const sample = (list: number[]): number[] => list.filter((_, i) => i % (1 + Math.floor(list.length / 5000)) === 0)
 
 function nearby({ size }: PhotoHair, who: Int32Array, x: number, y: number): number {
   for (let r = 0; r < 7; r++)

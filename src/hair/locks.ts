@@ -8,7 +8,7 @@ import type { Vec3 } from '@/core/vec'
 import type { BodyField } from './field'
 import type { Scene } from './fromPhoto'
 import { hash } from './scalp'
-import { POINTS, smoothStrands, strandLength } from './strands'
+import { POINTS, shorten, smoothStrands, strandLength } from './strands'
 
 export interface LockShape {
   /** Distance between locks in metres. */
@@ -125,6 +125,40 @@ export function gatherLocks(positions: Float32Array, field: BodyField, shape: Lo
   }
   for (let o = 0; o < positions.length; o += 3) if ((o / 3) % POINTS) field.push(positions, o, 0.0012)
   return locks
+}
+
+/** Share of its length after which a lock closes, and how closely it does. */
+const CLOSING = 0.62
+const CLOSED = 0.72
+
+/**
+ * Long locks run out into soft points: towards their ends strands come together, and those from the edge of a lock end first.
+ * `lock` holds a number per strand, `edge` how far from the middle it lies.
+ */
+export function pointed(positions: Float32Array, lock: ArrayLike<number>, edge: ArrayLike<number>): void {
+  const row = POINTS * 3
+  const from = Math.floor(CLOSING * (POINTS - 1))
+  const middles = new Map<number, { n: number; way: Float32Array }>()
+  for (let s = 0; s < lock.length; s++) {
+    let middle = middles.get(lock[s])
+    if (!middle) middles.set(lock[s], (middle = { n: 0, way: new Float32Array(row) }))
+    middle.n++
+    for (let i = from * 3; i < row; i++) middle.way[i] += positions[s * row + i]
+  }
+  for (const { n, way } of middles.values()) for (let i = 0; i < row; i++) way[i] /= n
+  for (let s = 0; s < lock.length; s++) {
+    const { n, way } = middles.get(lock[s])!
+    if (n < 4) continue
+    const o = s * row
+    // a strand that ends somewhere else does not belong to this point
+    const away = Math.hypot(positions[o + row - 3] - way[row - 3], positions[o + row - 2] - way[row - 2], positions[o + row - 1] - way[row - 1])
+    const hold = CLOSED * (0.6 + 0.4 * hash(s * 7 + 3)) * (1 - smoothstep(0.015, 0.04, away))
+    for (let i = from + 1; i < POINTS; i++) {
+      const k = hold * smoothstep(CLOSING, 1, i / (POINTS - 1))
+      for (let c = 0; c < 3; c++) positions[o + i * 3 + c] += (way[i * 3 + c] - positions[o + i * 3 + c]) * k
+    }
+    shorten(positions, POINTS, 1 - 0.1 * edge[s] * hash(s * 11 + 5), o)
+  }
 }
 
 /**

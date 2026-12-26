@@ -1,5 +1,16 @@
 # Hair
 
+**New (Dec 26, night round before shipping):**
+
+- Hair at the outline is dense (607 fell apart into single threads): the 48000 strands were used up before the last gaps were closed. `thicken` in
+  `finish.ts` may now add 35 % more, and as many strands leave where hair is crowded (`leastCrowded`). Measured by layers of hair per pixel the photo
+  shows: fewer than two layers in 6.3 % of them before, 0.6 % now.
+- Long locks run out into points (`pointed` in `locks.ts`), and strands that end at the same line differ by up to 3.5 cm (`UNEVEN` in `finish.ts`).
+- Braids are round and have grooves between their tresses (`weave` in `bundle.ts`), the photo only gives them its broad colours (`broadColor` in
+  `photoColor.ts`). In work: braids from the hairline of 058.
+- Quick tools: `build/hair/go.sh NAME keys` (grows on the `g1` scans, `PICS=0` without a browser), `build/hair/see.sh out.jpg NAME keys` draws finished
+  packs without a browser in seconds, `build/hair/cover.ts` measures layers, `build/hair/tone.ts` own colour by height, `build/scan/hairpic.sh NAME key` browser sheet.
+
 **New (Dec 25, evening round), what changed and why:**
 
 - Dyed hair keeps its hues (`EVEN_DYED`, `dyed` in `groom.ts`, uniform `even` in `StrandMesh.ts`): its usual hue is read from the lit quarter of the
