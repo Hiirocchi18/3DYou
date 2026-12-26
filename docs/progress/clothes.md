@@ -162,3 +162,5 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - Dec 26, 04:20 UTC — **An open jacket below crossed arms is no skirt** (703): its lower half lies in the shade and is darker, so it was cut off and became a skirt with bare legs. `jacketGoesOn` in `fit/layers.ts`:
   one dye at both sides, the hue of the sleeves, and another cloth between them all the way down. **Black bags** that the network calls cloth hang beside the body and touch nothing that is worn (`looseCloth` in
   `fit/worn.ts`, 401). Tests in `tests/fit/{garments,worn}.test.ts`.
+- 04:13 UTC (pieces) — **Coat tails and sleeves behind shopping bags come back** (401): where the network sees nothing but bags, cloth goes on from sure cloth in its colour if what hangs beside the body does not have that colour
+  (`clothBehind` in `fit/worn.ts`). `sameCloth` needs cloth rather than bag beside the body, or a black bag beside black trousers became trousers. Lab: `pieces/cwx.sh` draws what counts as carried, old and new. Not yet seen on the avatar.
