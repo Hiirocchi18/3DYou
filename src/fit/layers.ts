@@ -119,6 +119,25 @@ export function jacketGoesOn(opened: Omit<Opened, 'groups'>, hem: number): boole
   return wornOpen(opened, hem, waist, (k) => best[k] === BOTTOM && part[pixels[k]] !== 1 && part[pixels[k]] !== 2)
 }
 
+/** Fewest pixels of a coat in front of the legs, the least share of them that has something else beside it, and how unlike that is. */
+const SIDES = 150
+const FLANKED = 0.7
+const OTHERS = 10
+
+/** Heights of what a top shows in front of the legs, the lowest first, when that lies beside something else as the sides of an open coat do. */
+export function coatSides({ best, pixels, size, lab, part, high }: Omit<Opened, 'groups'>, crotch: number): number[] | null {
+  const legs = pixels.map((i, k) => ((part[i] === 3 || part[i] === 4) && high[i] < crotch - 0.04 && best[k] <= BOTTOM ? best[k] : -1))
+  const [sides, between] = [TOP, BOTTOM].map((g) => pixels.filter((_, k) => legs[k] === g))
+  if (sides.length < SIDES || between.length < SIDES) return null
+  const rows = new Int32Array(size)
+  for (const i of between) rows[Math.floor(i / size)]++
+  // the upper and the lower half of a dress lie above each other
+  if (sides.filter((i) => rows[Math.floor(i / size)] >= 8).length < FLANKED * sides.length) return null
+  const [a, b] = [middle(sides, lab), middle(between, lab)]
+  if (Math.hypot((a[0] - b[0]) * 0.6, a[1] - b[1], a[2] - b[2]) < OTHERS) return null
+  return sides.map((i) => high[i]).sort((x, y) => x - y)
+}
+
 interface Opened {
   best: ArrayLike<number>
   pixels: number[]

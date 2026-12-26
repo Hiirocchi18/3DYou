@@ -308,7 +308,7 @@ export class ScanBuilder {
     const plain = shellOf(patch, suit.pieces, suit.layout, smooth)
     const camera = viewCamera(b.camera, crop, size)
     const height = Float32Array.from({ length: patch.triangles.length / 3 }, (_, t) => (smooth[patch.triangles[t * 3] * 3 + 1] + smooth[patch.triangles[t * 3 + 1] * 3 + 1] + smooth[patch.triangles[t * 3 + 2] * 3 + 1]) / 3)
-    const { garments, skirt, hem, coat: open } = findGarments({ view, mask, materials: materialMap(view.classes), camera, points: joined(b.points, points), triangles: joinedTriangles(triangles, patch.triangles, b.points.length / 3), first: triangles.length / 3, partOf: plain.partOf, height, crotch: plain.crotch })
+    const { garments, skirt, hem, coat: open } = findGarments({ view, mask, materials: materialMap(view.classes), camera, points: joined(b.points, points), triangles: joinedTriangles(triangles, patch.triangles, b.points.length / 3), first: triangles.length / 3, partOf: plain.partOf, height, crotch: plain.crotch, within: this.cloth.within })
     if (!garments.length) return report(1)
     report(0.4)
 

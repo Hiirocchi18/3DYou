@@ -27,7 +27,7 @@ import { bakeShoes, type ShoesInput } from './shoe'
 import { besideShoes, shaftsSeen } from './shoeShaft'
 import { withoutLedges } from './ledge'
 import { closed, slim } from './shape'
-import { bareTwin, lostSleeve, mirrorSleeve, widenSleeve } from './sleeves'
+import { bareTwin, lostSleeve, mirrorSleeve, offTheArms, widenSleeve } from './sleeves'
 import { pairShoes } from './shoes'
 import type { Shot } from './shot'
 import { strapEdges } from './strapEdge'
@@ -65,6 +65,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   const { looks, garments, unrolled } = input
   const shoe = garments.findIndex((g) => g.slot === 'shoes')
   const tights = garments.findIndex((g) => g.slot === 'socks')
+  offTheArms(looks, new Set(garments.flatMap(({ slot }, g) => (slot === 'bottom' || slot === 'socks' || slot === 'shoes' ? [g] : []))))
   const usual = usualTones(looks, garments.length)
   const backs: Back[] = []
   const fills: Fill[] = []

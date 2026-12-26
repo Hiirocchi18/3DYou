@@ -10,7 +10,7 @@ import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
 import type { View } from '@/photo/types'
 import { cluster } from '@/bake/light'
 import { COLOURS, divide, histograms, plainlyTwo, walk } from './divide'
-import { BORDER, BOTTOM, TOP, jacketGoesOn, openShirt, overTrousers, wornOpen } from './layers'
+import { BORDER, BOTTOM, TOP, coatSides, jacketGoesOn, openShirt, overTrousers, wornOpen } from './layers'
 import { TRUNK } from './shell'
 import { MATERIALS } from './surface'
 
@@ -35,6 +35,8 @@ export interface GarmentInput {
   partOf: Uint8Array
   height: Float32Array
   crotch: number
+  /** The part of the view that shows the photo: left, top, right, bottom. What lies beyond only repeats its edge. */
+  within?: readonly [number, number, number, number]
 }
 
 export interface GarmentMap {
@@ -60,8 +62,10 @@ const DRESS = 0.09
 const KNEES = 0.62
 /** Metres without a view of both legs after which cloth across the ankles does not prove a skirt. */
 const UNSEEN = 0.12
-/** Fewest pixels that a coat has to have in front of the legs. */
-const FLAPS = 150
+/** What lies in front of the legs and belongs to nobody's clothes. */
+const NOTHING = 9
+/** Length over which what shows between the sides of a coat has to be a skirt, in metres. */
+const STEADY = 0.08
 
 type Piece = 'top' | 'bottom' | 'shoes' | 'dress' | 'legs' | 'outer'
 
@@ -74,7 +78,7 @@ export const SLOTS: Record<Piece, { label: string; slot: GarmentSlot; layer: num
   outer: { label: 'Open shirt from the photo', slot: 'outer', layer: 4 },
 }
 
-export function findGarments({ view, mask, materials, camera, points, triangles, first, partOf, height, crotch }: GarmentInput): GarmentMap {
+export function findGarments({ view, mask, materials, camera, points, triangles, first, partOf, height, crotch, within = [0, 0, Infinity, Infinity] }: GarmentInput): GarmentMap {
   // half the view's resolution is plenty: the borders are refined at the end
   const size = view.size >> 1
   const cam: PhotoCamera = { width: size, height: size, focal: camera.focal / 2, cx: camera.cx / 2, cy: camera.cy / 2 }
@@ -88,6 +92,7 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
     for (let x = 0; x < size; x++) {
       const i = y * size + x
       const j = y * 2 * view.size + x * 2
+      if (x * 2 < within[0] - 1 || y * 2 < within[1] - 1 || x * 2 > within[2] || y * 2 > within[3]) continue
       const four = [j, j + 1, j + view.size, j + view.size + 1]
       const m = four.reduce((s, k) => s + (materials[k] === CLOTHES || materials[k] === OTHER ? 1 : 0), 0)
       if (m >= 2 && mask.data[j] > 0.5) cloth[i] = 1
@@ -182,10 +187,10 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
   if (lowestHere > hem - 0.05) hem = Math.min(hem, lowestHere)
   let skirt = crotch - hem > (lowestHere > hem - 0.05 ? HANGS - 0.02 : HANGS)
   // the sides of an open coat hang in front of a skirt, and what their folds do says nothing about it
-  const sides = pixels.flatMap((i, k) => (best[k] === TOP && (part[i] === 3 || part[i] === 4) && high[i] < crotch - 0.04 ? [high[i]] : [])).sort((a, b) => a - b)
-  const beneath = skirt || sides.length < FLAPS ? crotch : hemOf(view, label.map((l) => (l === TOP ? -1 : l)), part, high, size, crotch, true).hem
-  const coated = crotch - beneath > HANGS
-  if (coated) [skirt, hem] = [true, beneath]
+  const sides = coatSides({ best, pixels, size, lab, part, high }, crotch)
+  const beneath = sides && hemOf(view, label.map((l) => (l === TOP ? -1 : l)), part, high, size, crotch, true)
+  const coated = !!beneath && beneath.from - beneath.spans > STEADY && (skirt || beneath.from - beneath.hem > STEADY)
+  if (coated) [skirt, hem] = [true, beneath.spans]
   let dress = false
   let legwear = false
   // an open coat spans both legs as well, but the trousers show in it up to the crotch
@@ -203,7 +208,7 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
   if (skirt) {
     // below the hem begins what is worn on the legs. The last centimetres between the two are found in the picture
     const legs = pixels.map((i, k): number => (best[k] > BOTTOM || (coated && best[k] === TOP) ? -1 : part[i] === 3 || part[i] === 4 ? (high[i] > hem + BORDER ? 0 : high[i] < hem - BORDER ? 1 : 2) : part[i] < 0 ? 2 : 0))
-    legwear = legs.filter((g) => g === 1).length > 150
+    legwear = legs.filter((g) => g === 1).length > 150 && !(coated && oneLegBare(legs, pixels, part, high, mask, size, hem))
     if (legwear) hem = Math.min(hem, corner(legs, pixels, at, size, groups, (k) => (part[pixels[k]] === 3 || part[pixels[k]] === 4) && high[pixels[k]] > hem - CORNER, high))
     const divided = legwear ? divide(legs, 2, groups, pixels, size, lab) : null
     // a top of another colour above it makes it a skirt
@@ -213,12 +218,15 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
     dress = !upper
     best.forEach((g, k) => {
       if (g > BOTTOM) return
-      best[k] = divided?.[k] === 1 ? LEGS : upper?.[k] === 1 ? BOTTOM : TOP
+      // the rest of a bag beside a bare leg is nothing that is worn
+      if (coated && !legwear && legs[k] === 1) best[k] = NOTHING
+      else best[k] = divided?.[k] === 1 ? LEGS : upper?.[k] === 1 ? BOTTOM : TOP
     })
     if (upper && !coated) levelWaist(best, pixels, high, part, size)
     if (dress && enough[BOTTOM] && !legwear && crotch - hem < DRESS) dress = false
     // where a photo ends above the knees an open coat looks like a dress, but there are trousers below it
-    const goesOn = part.some((p, i) => (p === 3 || p === 4) && high[i] < hem - 0.05 && mask.data[(Math.floor(i / size) * view.size + (i % size)) * 2] > 0.5)
+    const [legsSeen, further] = part.reduce(([all, low], p, i) => (p === 3 || p === 4 ? [all + 1, low + (high[i] < hem - 0.05 && mask.data[(Math.floor(i / size) * view.size + (i % size)) * 2] > 0.5 ? 1 : 0)] : [all, low]), [0, 0])
+    const goesOn = further > 0.02 * legsSeen
     const cut = !legwear && !goesOn && hem > KNEES * crotch && !coated
     if (dress && cut && wornOpen(opened, crotch, chest)) dress = false
     if (!dress && cut && jacketGoesOn(opened, hem)) best.forEach((g, k) => g === BOTTOM && (best[k] = TOP))
@@ -238,6 +246,7 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
   const planes = names.map(() => plane(size, size))
   const total = names.map(() => 0)
   pixels.forEach((i, k) => {
+    if (best[k] === NOTHING) return
     planes[pieceOf(best[k])].data[i] = 1
     total[pieceOf(best[k])]++
   })
@@ -255,7 +264,23 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
   }
   const garments = names.flatMap((name, g) => (total[g] > 60 ? [{ id: `photo:${name}`, ...SLOTS[name], share: shares[g] }] : []))
   const hanging = garments.findIndex((g) => g.id === `photo:${dress ? 'dress' : best.includes(BOTTOM) ? 'bottom' : 'top'}`)
-  return { garments, skirt: skirt ? hanging : -1, hem, coat: coated ? sides[Math.floor(sides.length * 0.02)] : null }
+  return { garments, skirt: skirt ? hanging : -1, hem, coat: coated && sides ? sides[Math.floor(sides.length * 0.02)] : null }
+}
+
+/** Whether the photo shows one of the legs without cloth below the hem of a skirt. Tights are worn on both. */
+export function oneLegBare(below: ArrayLike<number>, pixels: number[], part: Int8Array, high: Float32Array, mask: Plane, size: number, hem: number): boolean {
+  const worn = new Uint8Array(size * size)
+  pixels.forEach((i, k) => (worn[i] = below[k] === 1 ? 1 : 0))
+  const [all, cloth] = [[0, 0], [0, 0]]
+  const step = mask.width / size
+  for (let i = 0; i < size * size; i++) {
+    // shoes and long boots say nothing
+    if ((part[i] !== 3 && part[i] !== 4) || high[i] > hem - BORDER || high[i] < 0.55 * hem) continue
+    if (!(mask.data[Math.floor(i / size) * step * mask.width + (i % size) * step] > 0.5)) continue
+    all[part[i] - 3]++
+    cloth[part[i] - 3] += worn[i]
+  }
+  return all.some((n, leg) => n > 80 && cloth[leg] < 0.3 * n)
 }
 
 /** How far the corner of an open coat may hang below the hem that spans both legs, in metres. */
@@ -328,12 +353,12 @@ function bareWaist(label: Int8Array, part: Int8Array, high: Float32Array, crotch
 export function tidy(best: Uint8Array, pixels: number[], at: Int32Array, size: number, high: Float32Array): void {
   const n = pixels.length
   const total = [0, 0, 0, 0]
-  for (let k = 0; k < n; k++) total[best[k]]++
+  for (let k = 0; k < n; k++) if (best[k] !== NOTHING) total[best[k]]++
   const heights = pixels.flatMap((i, k) => (best[k] === TOP && high[i] > 0 ? [high[i]] : [])).sort((a, b) => a - b)
   const hem = heights[Math.floor(heights.length * 0.04)] ?? 0
   const seen = new Uint8Array(n)
   for (let k = 0; k < n; k++) {
-    if (seen[k]) continue
+    if (seen[k] || best[k] === NOTHING) continue
     const own = best[k]
     const island = [k]
     const beside = [0, 0, 0, 0]
@@ -341,7 +366,7 @@ export function tidy(best: Uint8Array, pixels: number[], at: Int32Array, size: n
     for (let q = 0; q < island.length; q++)
       for (const d of [1, -1, size, -size]) {
         const j = at[pixels[island[q]] + d]
-        if (j === undefined || j < 0) continue
+        if (j === undefined || j < 0 || best[j] === NOTHING) continue
         if (best[j] !== own) beside[best[j]]++
         else if (!seen[j]) {
           seen[j] = 1
@@ -420,14 +445,15 @@ function lowestOf(part: Int8Array, high: Float32Array, cloth: Uint8Array, crotch
  * How far down cloth hangs across both legs, as a height at rest. Along a row of the picture the surface of a skirt
  * turns steadily from one side to the other, while trousers turn back at the crease between the legs. `unseen` is the longest
  * stretch above the hem in which one leg hides the other, so that nobody can tell. What an open coat `leaves` to be seen of a
- * skirt can begin further down than at the crotch.
+ * skirt can begin further down than at the crotch, at `from`. Down to `spans` it covers both legs without a gap, whatever its folds.
  */
-export function hemOf(view: Pick<View, 'size' | 'normals'>, label: Int8Array, part: Int8Array, high: Float32Array, size: number, crotch: number, leaves = false): { hem: number; unseen: number } {
+export function hemOf(view: Pick<View, 'size' | 'normals'>, label: Int8Array, part: Int8Array, high: Float32Array, size: number, crotch: number, leaves = false): { hem: number; unseen: number; from: number; spans: number } {
   const turn = new Float32Array(size)
   const calm = new Float32Array(size)
   const worn = (i: number) => label[i] === TOP || label[i] === BOTTOM
   let hem = crotch
   let from = leaves ? NaN : crotch
+  let spans = crotch
   let missed = 0
   let unseen = 0
   // hands in front of one thigh leave a single trouser leg to be seen, which turns as steadily as a skirt
@@ -438,7 +464,7 @@ export function hemOf(view: Pick<View, 'size' | 'normals'>, label: Int8Array, pa
   }
   const sides = Uint8Array.from({ length: size }, (_, y) => (both(y) ? 1 : 0))
   const frontal = sides.includes(1)
-  for (let y = 0; y < size && missed < 0.025; y++) {
+  for (let y = 0; y < size && (missed < 0.025 || leaves); y++) {
     if (frontal && !sides[y]) continue
     let left = size
     let right = -1
@@ -456,7 +482,7 @@ export function hemOf(view: Pick<View, 'size' | 'normals'>, label: Int8Array, pa
     if (legs < 8) continue
     level /= legs
     if (level > crotch - 0.015) continue
-    if (Number.isNaN(from)) from = level
+    if (Number.isNaN(from)) from = spans = level
     let holes = 0
     for (let x = left; x <= right; x++) {
       if (!worn(y * size + x)) holes++
@@ -473,6 +499,8 @@ export function hemOf(view: Pick<View, 'size' | 'normals'>, label: Int8Array, pa
         }
       calm[x] = sum / n
     }
+    if (holes <= 3 && spans - level < 0.05) spans = Math.min(spans, level)
+    if (missed >= 0.025) continue
     let most = -1
     let drop = 0
     for (let x = left; x <= right; x++) {
@@ -485,5 +513,5 @@ export function hemOf(view: Pick<View, 'size' | 'normals'>, label: Int8Array, pa
       missed = 0
     } else missed = Math.max(missed, Math.min(hem, from) - level)
   }
-  return { hem, unseen }
+  return { hem, unseen, from, spans }
 }

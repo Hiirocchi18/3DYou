@@ -164,3 +164,7 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
   `fit/worn.ts`, 401). Tests in `tests/fit/{garments,worn}.test.ts`.
 - 04:13 UTC (pieces) — **Coat tails and sleeves behind shopping bags come back** (401): where the network sees nothing but bags, cloth goes on from sure cloth in its colour if what hangs beside the body does not have that colour
   (`clothBehind` in `fit/worn.ts`). `sameCloth` needs cloth rather than bag beside the body, or a black bag beside black trousers became trousers. Lab: `pieces/cwx.sh` draws what counts as carried, old and new. Not yet seen on the avatar.
+- Dec 26, 04:19 UTC — **Nothing beyond the edge of a photo counts as cloth**: the square around a person can reach beyond the photo, where the last row of pixels is repeated for the networks, and `findGarments` read
+  hems and skirts from those rows (703). **A skirt below an open coat** (401) is looked for between the sides of the coat (`coatSides`, `hemOf(…, leaves)`), and the coat hangs around it in a layer of its own as it does
+  around trousers. What is left of a bag beside a bare leg is no legwear (`oneLegBare`). **Trousers stay off the arms** (062: a strip of the jeans beside the hand became a ring around the wrist, `offTheArms` in
+  `bake/sleeves.ts`). Tests in `tests/fit/garments.test.ts` and `tests/bake/sleeves.test.ts`.

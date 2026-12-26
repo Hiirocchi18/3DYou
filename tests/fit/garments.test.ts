@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { corner, hemOf, sleeves, tidy } from '@/fit/garments'
+import { corner, hemOf, oneLegBare, sleeves, tidy } from '@/fit/garments'
 import { plainlyTwo } from '@/fit/divide'
-import { jacketGoesOn, overTrousers, wornOpen } from '@/fit/layers'
+import { coatSides, jacketGoesOn, overTrousers, wornOpen } from '@/fit/layers'
 
 const SIZE = 60
 const CROTCH = 0.8
@@ -168,5 +168,29 @@ describe('the colours of a top and what is below it', () => {
   it('are one on a dress, also with a print', () => {
     expect(run(() => white, () => [80, 1, 5])).toBe(false)
     expect(run((k) => (k % 2 ? white : green), (k) => (k % 2 ? green : white))).toBe(false)
+  })
+})
+
+describe('a skirt below an open coat', () => {
+  const pixels = Array.from({ length: 1600 }, (_, i) => i)
+  const high = Float32Array.from(pixels, (i) => 0.9 - Math.floor(i / 40) * 0.015)
+  const part = Int8Array.from(pixels, (i) => (i % 40 < 20 ? 3 : 4))
+  const run = (top: (x: number, y: number) => boolean, colour: number[]) => {
+    const best = pixels.map((i) => (top(i % 40, Math.floor(i / 40)) ? 0 : 1))
+    return coatSides({ best, pixels, size: 40, part, high, lab: Float32Array.from(best.flatMap((g) => (g ? [30, 0, -4] : colour))) }, 0.9)
+  }
+  it('has the sides of the coat beside it', () => {
+    const sides = run((x, y) => (x < 10 || x > 30) && y < 24, [20, 25, 8])!
+    expect(sides[0]).toBeCloseTo(0.9 - 23 * 0.015, 3)
+  })
+  it('is told from the lower half of a dress and from a coat of its own colour', () => {
+    expect(run((_, y) => y < 18, [20, 25, 8])).toBeNull()
+    expect(run((x, y) => (x < 10 || x > 30) && y < 24, [31, 0, -4])).toBeNull()
+  })
+  it('goes with tights when both legs have them, and not when a bag hangs beside one', () => {
+    const mask = { width: 40, height: 40, channels: 1 as const, data: new Float32Array(1600).fill(1) }
+    const below = (cloth: (x: number) => boolean) => pixels.map((i) => (i >= 800 && cloth(i % 40) ? 1 : 0))
+    expect(oneLegBare(below(() => true), pixels, part, high, mask, 40, 0.6)).toBe(false)
+    expect(oneLegBare(below((x) => x > 32), pixels, part, high, mask, 40, 0.6)).toBe(true)
   })
 })

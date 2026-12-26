@@ -77,6 +77,20 @@ export function bareTwin(looks: Pick<Seen, 'roll' | 'known' | 'label'>[], bare: 
   })
 }
 
+/** Nobody wears trousers or shoes on an arm: what looks like that there lies beside or behind it. `lower` are those garments. Changes `looks`. */
+export function offTheArms(looks: (Pick<Look, 'roll' | 'known' | 'firm' | 'label'> & Partial<Pick<Look, 'mixed' | 'hint' | 'torn'>>)[], lower: ReadonlySet<number>): void {
+  for (const { roll, known, firm, label, mixed, hint, torn } of looks) {
+    if (!isArm(roll.part)) continue
+    for (let i = 0; i < known.length; i++) {
+      for (const marks of [hint, torn]) if (marks?.[i] && lower.has(marks[i] - 1)) marks[i] = 0
+      if (!lower.has(label[i])) continue
+      label[i] = -1
+      known[i] = firm[i] = 0
+      if (mixed) mixed[i] = 0
+    }
+  }
+}
+
 /** The cell of the other arm that lies opposite to a cell. */
 const opposite = (from: Look['roll'], to: Look['roll'], i: number) => {
   const [r, c] = [Math.floor(i / from.columns), i % from.columns]

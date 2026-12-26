@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { innerAreas } from '@/bake/inner'
-import { bareTwin, lostSleeve, mirrorSleeve } from '@/bake/sleeves'
+import { bareTwin, lostSleeve, mirrorSleeve, offTheArms } from '@/bake/sleeves'
 import { ARM_L, ARM_R } from '@/fit/shell'
 
 const [W, H] = [40, 60]
@@ -44,6 +44,17 @@ describe('sleeves', () => {
     // a little of the trunk beside the arm counts for nothing
     for (let i = 0; i < 0.01 * W * H; i++) [looks[ARM_R].known[i], looks[ARM_R].label[i]] = [1, 1]
     expect(bareTwin(looks, [true, false], tops)).toBe(1)
+  })
+
+  it('are never made of the trousers beside an arm', () => {
+    const cells = () => ({ known: Uint8Array.from([1, 1, 1]), firm: Uint8Array.from([1, 1, 1]), label: Int8Array.from([0, 1, -1]), hint: Uint8Array.from([1, 2, 0]) })
+    const looks = [ARM_L, ARM_L + 100].map((part) => ({ roll: { part }, ...cells() })) as never as Parameters<typeof offTheArms>[0]
+    // garment 1 are the trousers, and the second look is no arm
+    offTheArms(looks, new Set([1]))
+    expect([...looks[0].label]).toEqual([0, -1, -1])
+    expect([...looks[0].known]).toEqual([1, 0, 1])
+    expect([...looks[0].hint!]).toEqual([1, 0, 0])
+    expect([...looks[1].label]).toEqual([0, 1, -1])
   })
 
   it('are not told by a strip of the scarf beside them', () => {

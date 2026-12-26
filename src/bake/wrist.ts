@@ -5,10 +5,10 @@ import { SIDES, type Joints, type Side } from '@/body/skeleton'
 import { clamp, lerp } from '@/core/linalg'
 import { vertexNormals } from '@/core/mesh'
 import { unit } from '@/core/vec'
-import { findBands, strangeness, type Band } from './wristFind'
+import { findBands, strangeness } from './wristFind'
 import { drawRings, ringPicture } from './wristPaint'
 import { ringOf, type Ring } from './wristRing'
-import { onlyCloth, seenOn, type Seen } from './wristShown'
+import { seenOn, type Seen } from './wristShown'
 import { AROUND, CELL, outwards, ROWS, tubeOf, type Tube } from './wristTube'
 import type { Shot } from './shot'
 
@@ -47,17 +47,16 @@ export function bakeWrists(input: WristBake): ScanGarment[] {
   const { model, joints, rest, points, triangles, shot, light } = input
   return SIDES.flatMap((side) => {
     const tube = tubeOf(model, rest, triangles, joints, side)
-    const seen = seenOn(tube, shot, light, points, triangles)
-    const garment = wearOn(side, tube, seen, rest, model, (band) => onlyCloth(seen, band, shot))
+    const garment = wearOn(side, tube, seenOn(tube, shot, light, points, triangles), rest, model)
     return garment ? [garment] : []
   })
 }
 
-/** What the photo shows on one wrist, or null when it is bare. `strays` tells the bands that are not worn. */
-export function wearOn(side: Side, tube: Tube, seen: Seen, rest: ArrayLike<number>, model: WristBake['model'], strays = (_: Band) => false): ScanGarment | null {
+/** What the photo shows on one wrist, or null when it is bare. */
+export function wearOn(side: Side, tube: Tube, seen: Seen, rest: ArrayLike<number>, model: WristBake['model']): ScanGarment | null {
   const at = (x: number, y: number) => seen.seen[Math.min(ROWS - 1, Math.max(0, y)) * AROUND + x]
   const strange = strangeness(seen)
-  const found = findBands(seen, strange).filter((band) => !strays(band)).flatMap((band) => {
+  const found = findBands(seen, strange).flatMap((band) => {
     const ring = ringOf(band, at)
     return ring ? [{ ring, picture: ringPicture(ring, seen, band.strange) }] : []
   })
