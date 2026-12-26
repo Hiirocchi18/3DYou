@@ -196,7 +196,7 @@ export class ScanBuilder {
     // shoulders and hips tell it together: a portrait alone would lead to one end or the other by chance
     const told = answers.frame === null && showsHips(reading.pose, reading)
     const options = { start, frameSpread: told ? 0.3 : 0.12, height: answers.height }
-    const { camera, mask, state } = this.throughRightLens(reading, options)
+    const { camera, mask, state, touches } = this.throughRightLens(reading, options)
     let { shape, world, rig } = state
     let expression: Expression = {}
     let size = 1
@@ -206,13 +206,13 @@ export class ScanBuilder {
     const joined = joinHead(model, shape, { rig, world }, size)
     ;({ rig, world } = joined)
     if (this.hat) armsBehindHat(world, camera, this.hat, reading.hands)
-    // a hand that was not found cannot be in front of the face, and hardly beside the person
+    // a hand that was not found cannot be in front of the face, unless it lies on the head, and hardly beside the person
     const { crop, size: side, classes } = reading.body
     const k = side / (2 * crop.half)
     fitHands(rig, world, camera, reading.hands, (x, y) => {
       const [u, v] = [(x - crop.cx + crop.half) * k, (y - crop.cy + crop.half) * k]
       return u < 0 || v < 0 || u >= side || v >= side ? 0 : 1.4 * samplePlane(classes.faceSkin, u, v) + 0.3 * (1 - samplePlane(mask, u, v))
-    })
+    }, { l: !!touches.l, r: !!touches.r })
     return this.withFeet({ camera, mask, expression, closeUp, feet: null, offsets: joined.offsets, state: { ...state, shape, rig, world, matrices: skinMatrices(rig, world) } })
   }
 

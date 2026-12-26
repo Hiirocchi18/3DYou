@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { averageShape } from '@/body/BodyModel'
 import { BONE } from '@/body/skeleton'
 import { plane } from '@/core/image'
+import { dot, sub, unit } from '@/core/vec'
 import { fitBody } from '@/fit/body'
 import { Human } from '@/fit/human'
 import { startPose } from '@/fit/start'
@@ -61,5 +62,21 @@ describe('an arm that hangs straight', () => {
     const world = startPose(rig, person([0.24, -0.24, 0], [0.29, 0.01, -0.02]), [0, 0, -3])
     const fitted = human.evaluate(human.encode(world, [0, 0, -3])).world.p
     expect(bend(['upperarm_l', 'lowerarm_l', 'hand_l'].map((bone) => fitted[BONE[bone]]))).toBeLessThan(8)
+  })
+
+  it('goes on hanging when the trunk leans to the side after all', async () => {
+    const model = await loadBody()
+    const human = new Human(model, averageShape())
+    const pose = person([0.2, -0.22, 0], [0.2, 0.02, -0.02])
+    const x = human.encode(startPose(human.evaluate(Float64Array.from(human.knobs, (k) => k.prior)).rig, pose, [0, 0, -3]), [0, 0, -3])
+    const [upper, fore] = ['upperarm_l', 'lowerarm_l']
+    const hangs = human.evaluate(x).world
+    const plain = new Map([upper, fore].map((bone) => [bone, hangs.q[BONE[bone]]]))
+    const down = ({ p }: typeof hangs) => unit(sub(p[BONE.hand_l], p[BONE[upper]]))
+    const before = down(hangs)
+    x[human.at('pelvis.z')] += 0.4
+    // the arm swings with the trunk, and then hangs as before
+    expect(dot(down(human.evaluate(x).world), before)).toBeLessThan(0.95)
+    expect(dot(down(human.evaluate(human.turned(x, plain)).world), before)).toBeGreaterThan(0.9999)
   })
 })

@@ -3,7 +3,7 @@
  * matching the body's surface to the outline and to the measured surface directions refine it.
  */
 import { SKIN_VERTS, type BodyModel, type BodyShape } from '@/body/BodyModel'
-import { skinMatrices } from '@/body/skeleton'
+import { BONE, skinMatrices } from '@/body/skeleton'
 import { components, gaussianBlur, resizePlane, samplePlane, type Plane } from '@/core/image'
 import { lerp, levenbergMarquardt, smoothstep } from '@/core/linalg'
 import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
@@ -13,7 +13,7 @@ import { pixelsPerMetre } from '@/photo/scale'
 import { signedDistance } from './evidence'
 import { Human, placeOf, project, skinPoints, type HumanState } from './human'
 import { usualLens } from './lens'
-import { EAR, elbowsOfHands, handsAtHead, handsInFront, hangUnseen, MADE_UP, NOSE, ON_ARM, standUnseen, startPose, toCamera, touchesOf, withoutImagined } from './start'
+import { EAR, elbowsOfHands, handsAtHead, handsInFront, hangUnseen, MADE_UP, NOSE, ON_ARM, standUnseen, startPose, toCamera, touchesOf, withoutImagined, type Touch } from './start'
 import { isTucked, settleHand, tuckHand } from './tuck'
 
 export interface BodyFit {
@@ -25,6 +25,8 @@ export interface BodyFit {
   ppm: number
   /** The person without loose blobs of background, on the grid of the body view. */
   mask: Plane
+  /** Where raised hands touch the head. */
+  touches: { l: Touch | null; r: Touch | null }
 }
 
 export interface BodyOptions {
@@ -83,8 +85,8 @@ const LIMBS: [from: number, to: number, places: [string, string], sigma: number]
 ]
 
 /**
- * How far an arm or a leg whose marks are made up may stray from there, in radians. More would let the shoulder of a thick coat lift
- * the arm, and balance bend the body at the hips. Thighs count as seen as soon as the hips are.
+ * How far an arm or a leg whose marks are made up may stray within a round from the way it hangs or stands, in radians. More would let
+ * the shoulder of a thick coat lift the arm, and balance bend the body at the hips. Thighs count as seen as soon as the hips are.
  */
 const UNSEEN: [mark: number, bone: string, spread: number][] = [[13, 'upperarm', 0.1], [15, 'lowerarm', 0.08], [15, 'hand', 0.1], [23, 'thigh', 0.1], [25, 'calf', 0.08]]
 
@@ -276,15 +278,12 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
   const depth = focal / ppm0
   const hip: Vec3 = [((hipX - camera.cx) / focal) * depth, (-(hipY - camera.cy) / focal) * depth, -depth]
   const first = human.evaluate(Float64Array.from(human.knobs, (k) => k.prior))
-  const begin = human.encode(startPose(first.rig, pose, hip), hip)
+  const still = startPose(first.rig, pose, hip)
+  const begin = human.encode(still, hip)
   let x = from ? throughLens(human, from.x, focal / from.focal) : begin
-  // nothing in the photo tells about an arm or a leg that is not in it: it keeps the way it hangs or stands
-  for (const [k, s] of ['l', 'r'].entries())
-    for (const [mark, bone, spread] of UNSEEN)
-      if (pose[mark + k].visibility === MADE_UP)
-        human.knobs.forEach((knob, i) => {
-          if (knob.name.startsWith(`${bone}_${s}.`)) Object.assign(knob, { prior: begin[i], sigma: spread })
-        })
+  // nothing in the photo tells about an arm or a leg that is not in it
+  const unseen = ['l', 'r'].flatMap((s, k) => UNSEEN.filter(([mark]) => pose[mark + k].visibility === MADE_UP).map(([, bone, spread]) => ({ bone: `${bone}_${s}`, spread })))
+  const plain = new Map(unseen.map(({ bone }) => [bone, still.q[BONE[bone]]]))
 
   const seenAt = (i: number) => (i > 12 && i < 23 && pose[i].visibility === MADE_UP ? 0 : pose[i].visibility)
   const handPoints = (['l', 'r'] as const).flatMap((s) => {
@@ -318,6 +317,12 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
   ].slice(from ? 2 : 0, rounds)
   plan.forEach((round, index) => {
     onRound(index, plan.length)
+    // it hangs or stands as plainly as before, although the trunk may have turned in the last round
+    if (unseen.length) x = human.turned(x, plain)
+    for (const { bone, spread } of unseen)
+      human.knobs.forEach((knob, i) => {
+        if (knob.name.startsWith(`${bone}.`)) Object.assign(knob, { prior: x[i], sigma: spread })
+      })
     const now = human.evaluate(x)
     const scale = ppm()
     let seen: number[] = []
@@ -552,7 +557,7 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
     for (const side of ['l', 'r'] as const) (tucked[side] ? tuckHand : settleHand)(input, world, side)
     state.matrices.set(skinMatrices(rig, world))
   }
-  return { human, x, state, camera, ppm: ppm(), mask }
+  return { human, x, state, camera, ppm: ppm(), mask, touches }
 }
 
 export function quadTriangles(quads: ArrayLike<number>): Uint32Array {

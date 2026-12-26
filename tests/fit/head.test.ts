@@ -105,4 +105,18 @@ describe('hands', () => {
     const far = (points: [number, number][]) => points.reduce((sum, p) => sum + ((p[0] - at[0]) * (before[0] - at[0]) + (p[1] - at[1]) * (before[1] - at[1])) / dist([...before, 0], [...at, 0]), 0) / points.length
     expect(far(tips)).toBeLessThan(far(['index_03_l', 'middle_03_l', 'ring_03_l'].map((b) => seen(free.p[BONE[b]]))) - 5)
   })
+
+  it('that lie on the head keep their direction, although the face is behind them', () => {
+    const rig = makeRig(model.joints(model.shape(averageShape())))
+    const world = standing(rig)
+    const [wrist, knuckle] = [BONE.hand_l, BONE.middle_01_l]
+    const before = seen(world.p[knuckle])
+    const at = seen(world.p[wrist])
+    const taken = (x: number, y: number) => ((x - at[0]) * (before[0] - at[0]) + (y - at[1]) * (before[1] - at[1]) > 0 ? 2 : 0)
+    fitHands(rig, world, camera, { l: null, r: null }, taken, { l: true, r: false })
+    expect(seen(world.p[knuckle])[0]).toBeCloseTo(before[0], 3)
+    expect(seen(world.p[knuckle])[1]).toBeCloseTo(before[1], 3)
+    // its fingers are loose all the same
+    expect(dist(world.p[BONE.thumb_03_l], world.p[BONE.index_02_l])).toBeLessThan(0.045)
+  })
 })

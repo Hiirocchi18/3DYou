@@ -170,16 +170,28 @@ export class Human {
     x[this.at('ty')] = hip[1] / -hip[2]
     const { rig } = this.shaped(x)
     const pose = toPose(rig, world)
-    const put = (bone: string, q: Quat) => {
-      const v = qToVector(q)
-      AXES.forEach((a, k) => {
-        const i = this.index.get(`${bone}.${a}`)
-        if (i !== undefined) x[i] = Math.min(this.knobs[i].high, Math.max(this.knobs[i].low, v[k]))
-      })
-    }
-    put('pelvis', pose.q[0])
-    for (const [bone] of POSE) put(bone, qMul(qInv(rig.restLocal[BONE[bone]]), pose.q[BONE[bone]]))
+    this.put(x, 'pelvis', pose.q[0])
+    for (const [bone] of POSE) this.put(x, bone, qMul(qInv(rig.restLocal[BONE[bone]]), pose.q[BONE[bone]]))
     return x
+  }
+
+  /** The same person, but with these bones at rotations in the world, whatever the bones above them do. */
+  turned(x: ArrayLike<number>, turns: ReadonlyMap<string, Quat>): Float64Array {
+    const out = Float64Array.from(x)
+    const { rig, world } = this.evaluate(out)
+    const q = [...world.q]
+    turns.forEach((to, bone) => (q[BONE[bone]] = to))
+    const pose = toPose(rig, { q, p: world.p })
+    for (const bone of turns.keys()) this.put(out, bone, qMul(qInv(rig.restLocal[BONE[bone]]), pose.q[BONE[bone]]))
+    return out
+  }
+
+  private put(x: Float64Array, bone: string, q: Quat): void {
+    const v = qToVector(q)
+    AXES.forEach((a, k) => {
+      const i = this.index.get(`${bone}.${a}`)
+      if (i !== undefined) x[i] = Math.min(this.knobs[i].high, Math.max(this.knobs[i].low, v[k]))
+    })
   }
 
   shapeOf(x: ArrayLike<number>): BodyShape {

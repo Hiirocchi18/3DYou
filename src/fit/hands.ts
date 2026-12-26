@@ -224,9 +224,10 @@ export function readHand(rig: Rig, world: WorldPose, camera: PhotoCamera, marks:
 /**
  * Bends the fingers of both hands in place. Hands the network did not find hang loosely where the photo has room for
  * them: `wrong` tells how much a place of the photo speaks against a hand there, for example because it shows the face.
+ * But those that lie on the head, `raised`, lie before the face or the hair, the way the marks of the body have them.
  * `world` is the camera-space pose of the body.
  */
-export function fitHands(rig: Rig, world: WorldPose, camera: PhotoCamera, hands: { l: Float32Array | null; r: Float32Array | null }, wrong: (x: number, y: number) => number = () => 0): { l: boolean; r: boolean } {
+export function fitHands(rig: Rig, world: WorldPose, camera: PhotoCamera, hands: { l: Float32Array | null; r: Float32Array | null }, wrong: (x: number, y: number) => number = () => 0, raised = { l: false, r: false }): { l: boolean; r: boolean } {
   const found = { l: false, r: false }
   for (const side of ['l', 'r'] as const) {
     const wrist = BONE[`hand_${side}`]
@@ -238,7 +239,7 @@ export function fitHands(rig: Rig, world: WorldPose, camera: PhotoCamera, hands:
     }
     if (!marks) {
       const start = hanging(rig, side)
-      world.q[wrist] = looseWrist(rig, world, camera, side, start, wrong)
+      if (!raised[side]) world.q[wrist] = looseWrist(rig, world, camera, side, start, wrong)
       fingersOf(rig, world.q[wrist], at, start, side, world, 1)
       continue
     }
