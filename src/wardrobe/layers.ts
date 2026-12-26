@@ -409,6 +409,62 @@ function hemOf(outer: readonly FittedGarment[]): number {
 const BORDER = 0.014
 const SWAYS = 0.03
 
+/** Directions in which the surroundings of a scrap are searched for outer cloth, evenly spread, and how far, in metres. */
+const WAYS = Array.from({ length: 26 }, (_, i) => {
+  const y = 1 - (2 * i + 1) / 26
+  const r = Math.sqrt(1 - y * y)
+  return [r * Math.cos(i * 2.399963), y, r * Math.sin(i * 2.399963)]
+})
+const ROOM = 0.35
+/** Share of these directions in which the outer cloth lies around a scrap. Of cuffs and collars that show it is at most 0.78, in an armpit at least 0.84. */
+const ENCLOSED = 0.81
+/** Places of a scrap that are looked at, all islands of a mesh together and each one at least and at most. */
+const LOOKS = [1500, 4, 24]
+
+/**
+ * Leaves out the islands that trimming has left deep inside the outer cloth, as in an armpit, where no cloth lies right above them.
+ * A raised arm would bring them out.
+ */
+function withoutScraps(kept: number[], cut: Uint8Array, positions: Float32Array, outer: readonly RigMesh[]): number[] {
+  const weld = weldVertices(positions, 1e-5)
+  const root = Uint32Array.from({ length: weld.count }, (_, i) => i)
+  const find = (a: number) => {
+    while (root[a] !== a) a = root[a] = root[root[a]]
+    return a
+  }
+  for (let i = 0; i < kept.length; i++) root[find(weld.id[kept[i]])] = find(weld.id[kept[i - (i % 3)]])
+  const islands = new Map<number, { places: number[]; cut: boolean }>()
+  for (const v of kept) {
+    const at = find(weld.id[v])
+    let island = islands.get(at)
+    if (!island) islands.set(at, (island = { places: [], cut: false }))
+    island.places.push(v)
+    if (cut[v]) island.cut = true
+  }
+  // a button that lies in sight was an island from the start
+  const list = [...islands].filter(([, island]) => island.cut)
+  const looks = Math.min(LOOKS[2], Math.max(LOOKS[1], Math.floor(LOOKS[0] / Math.max(1, list.length))))
+  const points = new Float32Array(list.length * looks * 3)
+  list.forEach(([, { places }], n) => {
+    for (let k = 0; k < looks; k++) {
+      const v = places[Math.floor((k * places.length) / looks)] * 3
+      points.set(positions.subarray(v, v + 3), (n * looks + k) * 3)
+    }
+  })
+  const hits = new Uint16Array(list.length)
+  for (const way of WAYS) {
+    const all = Float32Array.from(points, (_, i) => way[i % 3])
+    const found = new Uint8Array(points.length / 3)
+    for (const { positions: p, indices } of outer) shelter(points, all, p, indices, ROOM, 0, true).forEach((d, i) => d >= 0 && (found[i] = 1))
+    found.forEach((yes, i) => (hits[Math.floor(i / looks)] += yes))
+  }
+  const gone = new Set(list.flatMap(([at], n) => (hits[n] > ENCLOSED * looks * WAYS.length ? [at] : [])))
+  if (!gone.size) return kept
+  const left: number[] = []
+  for (let i = 0; i < kept.length; i += 3) if (!gone.has(find(weld.id[kept[i]]))) left.push(kept[i], kept[i + 1], kept[i + 2])
+  return left
+}
+
 /**
  * Removes inner cloth that lies under an outer garment, except for a border along the edges of the outer one.
  * Buttons and folds below a closed jacket would otherwise poke through it in some pose.
@@ -440,8 +496,14 @@ export function trimCovered(inner: FittedGarment, outer: readonly FittedGarment[
     ...inner,
     parts: parts.flatMap(({ part, under, indices, positions: p }) => {
       const gone = under.map((u, v) => (u && !close.has(cell(p[v * 3], p[v * 3 + 1], p[v * 3 + 2])) ? 1 : 0))
-      const kept: number[] = []
-      for (let i = 0; i < indices.length; i += 3) if (!(gone[indices[i]] && gone[indices[i + 1]] && gone[indices[i + 2]])) kept.push(indices[i], indices[i + 1], indices[i + 2])
+      let kept: number[] = []
+      const cut = new Uint8Array(under.length)
+      for (let i = 0; i < indices.length; i += 3) {
+        const three = [indices[i], indices[i + 1], indices[i + 2]]
+        if (three.every((v) => gone[v])) for (const v of three) cut[v] = 1
+        else kept.push(...three)
+      }
+      if (inner.slot !== 'shoes' && inner.slot !== 'socks' && kept.length < indices.length) kept = withoutScraps(kept, cut, p, outer.flatMap((g) => g.parts.map(({ mesh }) => mesh)))
       if (!kept.length) return []
       return [{ ...part, mesh: { ...part.mesh, indices: Uint32Array.from(kept) } }]
     }),

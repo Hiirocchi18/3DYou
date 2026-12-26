@@ -8,7 +8,7 @@ import { Form, formPlan } from '@/wardrobe/form'
 import { hiddenSkin, shelter } from '@/wardrobe/layers'
 import { RECIPE } from '@/wardrobe/recipes'
 import { photoSample } from '@/wardrobe/sample'
-import { touch } from '@/wardrobe/tailor'
+import { touch, weldVertices } from '@/wardrobe/tailor'
 import { packsFromDisk } from './packs'
 import { BODIES, loadBody } from './setup'
 
@@ -120,6 +120,23 @@ describe('an outfit', () => {
     const count = (g: FittedGarment) => g.parts.reduce((s, p) => s + p.mesh.indices.length, 0)
     expect(count(tee)).toBeLessThan(count(alone) * 0.7)
     expect(jacket.layer).toBeGreaterThan(tee.layer)
+  }, 90000)
+
+  it('leaves no scraps of the inner cloth in the armpits', async () => {
+    const body = { model, positions: shapes.get('average')! }
+    const [shirt] = await fitOutfit([wear('crew-long-sleeve'), wear('field-jacket')], body)
+    // cloth between the arm and the trunk that hangs together with nothing in sight
+    let most = 0
+    for (const { mesh: { positions: p, indices } } of shirt.parts) {
+      const { id, count } = weldVertices(p, 1e-5)
+      const root = Uint32Array.from({ length: count }, (_, i) => i)
+      const find = (a: number): number => (root[a] === a ? a : (root[a] = find(root[a])))
+      for (let i = 0; i < indices.length; i++) root[find(id[indices[i]])] = find(id[indices[i - (i % 3)]])
+      const reach = new Map<number, number>()
+      for (const v of indices) reach.set(find(id[v]), Math.max(reach.get(find(id[v])) ?? 0, Math.hypot(Math.abs(p[v * 3]) - 0.18, p[v * 3 + 1] - 1.22, p[v * 3 + 2])))
+      for (const far of reach.values()) if (far < 0.14) most++
+    }
+    expect(most).toBe(0)
   }, 90000)
 
   it('presses loose clothes in below a jacket', async () => {
