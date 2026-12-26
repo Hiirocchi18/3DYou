@@ -213,3 +213,6 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - Dec 26, 12:15 UTC (coats) — **Front edges of open jackets have no step at the hip** (145): `openCoat` draws one edge through the trunk and the tube below it, and `goesUnder` lets the trousers go on 3 cm below the
   jacket. **A scarf or a shirt ends where it ends** (402's grey stain): `crispPieces` (`src/bake/pieces.ts`) gives each hidden cell between two cloths of one garment to one of them. **A coat between two lights has one
   colour** (303 salmon and pink): `oneCoat` (`src/bake/twoLights.ts`). A sleeve in other light than its twin is kept (`whole` in `lostSleeve`). Being looked at on 303, 145, 402, 704.
+- Dec 26, 12:35 UTC (coats) — Seen on 303, 402, 145, 704, 602, 403, 404 from five sides: all coats and jackets whole and open, one colour. **No hand on 602's sleeve**: an upper arm that points at the camera shows
+  only its folds, so it gets the sleeve of the other arm (`folds` in `lostSleeve`). **No grey bands around the back** (303, 403): `pieceNear` in `back.ts` tells the mixed edge of a scarf or shirt from the coat.
+  **403's grey shirt is not blackened at its edge**: `evenRim` took the shirt for a jacket in lamp light (`LAMP`), and `withoutSleeves` its flecks for a sleeve (`SOLID`). Next: 403 again, 601, 405, 058.

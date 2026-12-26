@@ -48,6 +48,12 @@ describe('the rim of what the photo shows', () => {
     expect(look.own[(30 * W + 32) * 3]).toBeCloseTo(0.85, 3)
   })
 
+  it('leaves a grey shirt grey that goes over slowly into a black jacket', () => {
+    const look = leg((c) => [0, 0, 0].map(() => 0.4 * Math.exp(-3.8 * Math.min(1, Math.max(0, (c - 33) / 37)))))
+    evenRim(look, 0)
+    expect(look.own[(30 * W + 34) * 3]).toBeCloseTo(0.4 * Math.exp(-3.8 / 37), 3)
+  })
+
   it.each([['into the same cloth', 0.3, true], ['but not from a white scarf into a black coat', 0.004, false]])('fades from the visible side %s', (_, coat, soft) => {
     const look = leg(() => [0.3, 0.3, 0.3])
     const fill = emptyFill(cells)

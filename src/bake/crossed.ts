@@ -16,6 +16,8 @@ const SURE = 0.6
 /** Least and largest height of a sleeve in cells, and the fewest columns that it crosses. */
 const TALL = [8, 75]
 const ACROSS = 14
+/** Share of that height that has to be the cloth of the jacket: a flecked shirt has dark threads, but between them it is the shirt. */
+const SOLID = 0.6
 /** Cells at the edge of the sleeve that mix it with the shirt. */
 const EDGE = 4
 
@@ -59,7 +61,9 @@ export function withoutSleeves({ roll: { columns: W, rows: H }, known, firm, lab
       if (now === 1 && above >= 0 && top < 0) top = r
       if (now !== 2) continue
       const tall = top < 0 ? 0 : r - top
-      if (tall >= TALL[0] && tall <= TALL[1] && open[above] && (!bars[c] || tall > bars[c]![1] - bars[c]![0])) bars[c] = [top, r]
+      let solid = 0
+      for (let q = top; tall && q < r; q++) if (kind[q * W + c] === 1) solid++
+      if (tall >= TALL[0] && tall <= TALL[1] && solid >= SOLID * tall && open[above] && (!bars[c] || tall > bars[c]![1] - bars[c]![0])) bars[c] = [top, r]
       above = r
       top = -1
     }

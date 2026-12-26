@@ -163,7 +163,11 @@ export function evenInSpace(list: Float32Array, aside: Float32Array, triangle: A
       const i = r * W + c
       if (triangle[i] < 0 || Math.abs(c - list[r]) > W / 8) continue
       const off = Math.abs(aside[i] - sum / n)
-      if (off < least) [best, least] = [c + 0.5, off]
+      if (off >= least) continue
+      // between two cells, or the edge would have a tooth in every row
+      const wide = triangle[i + 1] < 0 || triangle[i - 1] < 0 ? 0 : (aside[i + 1] - aside[i - 1]) / 2
+      const step = Math.abs(wide) > 1e-5 ? (sum / n - aside[i]) / wide : 0
+      ;[best, least] = [c + 0.5 + Math.min(0.5, Math.max(-0.5, step)), off]
     }
     list[r] = best
   }

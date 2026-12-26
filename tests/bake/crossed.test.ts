@@ -28,4 +28,10 @@ describe('crossed arms', () => {
     expect(withoutSleeves(trunk((c, r) => jacket(c, r, false)) as never, 0)).toBe(0)
     expect(withoutSleeves(trunk((_, r) => (r % 40 < 15 ? BEIGE : WHITE)) as never, 0)).toBe(0)
   })
+
+  it('are not the dark threads of a flecked shirt', () => {
+    const between = [0.5, 0.42, 0.33]
+    const shirt = (c: number, r: number) => (c > 90 && c < 118 && r >= 120 && r < 150 ? (r < 125 ? BEIGE : between) : null)
+    expect(withoutSleeves(trunk((c, r) => shirt(c, r) ?? jacket(c, r, false)) as never, 0)).toBe(0)
+  })
 })

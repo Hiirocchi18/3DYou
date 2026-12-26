@@ -18,6 +18,8 @@ const HALF = 0.12
 /** The same where that shows quite another colour than the other sleeve: a scarf or a wall and no sleeve. */
 const STRANGE = 0.3
 const OTHER = 17
+/** How much more of the other sleeve the photo has to show where one shows no more than folds. */
+const MORE = 2
 /** Share of the upper arm that a garment has to cover on the other side. */
 const DRESSED = 0.7
 const FEW = 500
@@ -96,7 +98,9 @@ export function lostSleeve(looks: (Pick<Seen, 'roll' | 'known' | 'label'> & { ow
   return arms.findIndex((own, n) => {
     const other = arms[1 - n]
     const strange = !own.whole && !!own.colour && !!other.colour && own.cloth < STRANGE * own.all && own.cloth < 0.7 * other.cloth && apart(own.colour, other.colour) > OTHER
-    return own.all > 0 && (own.dressed < 0.3 * own.all || (own.cloth < GLIMPSE * own.all && own.lower < HALF * own.all) || strange) && own.skin < SKIN * own.all && other.cloth > FEW && other.dressed > DRESSED * other.all
+    // an upper arm that points at the camera shows a few folds on top of each other, like the print of a hand on a plain sleeve
+    const folds = own.cloth < STRANGE * own.all && own.lower < TRACE * own.all && other.cloth > MORE * own.cloth && other.lower > HALF * other.all
+    return own.all > 0 && (folds || own.dressed < 0.3 * own.all || (own.cloth < GLIMPSE * own.all && own.lower < HALF * own.all) || strange) && own.skin < SKIN * own.all && other.cloth > FEW && other.dressed > DRESSED * other.all
   })
 }
 

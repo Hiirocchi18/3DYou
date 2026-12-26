@@ -88,6 +88,19 @@ describe('sleeves', () => {
     expect(lostSleeve(looks, backs, new Set([1]))).toBe(1)
   })
 
+  it('are taken from the other arm when one points at the camera and shows only its folds', () => {
+    const { looks, backs } = arms(false)
+    for (const part of [ARM_L, ARM_R]) {
+      const look = looks[part] as unknown as { known: Uint8Array; label: Int8Array; own: Float32Array }
+      look.own = new Float32Array(W * H * 3).fill(0.02)
+      for (let i = 0; i < W * H; i++) {
+        look.known[i] = i % W < W * (part === ARM_L ? 0.5 : 0.2) && (part === ARM_L || i < 0.4 * W * H) ? 1 : 0
+        look.label[i] = backs[part].label[i] = 1
+      }
+    }
+    expect(lostSleeve(looks, backs, new Set([1]))).toBe(1)
+  })
+
   it('stay as the photo shows them when a lamp lights one of them down to the hand', () => {
     const { looks, backs } = arms(false)
     for (const [part, share, colour] of [[ARM_L, 0.5, [0.33, 0.22, 0.24]], [ARM_R, 0.2, [0.6, 0.3, 0.12]]] as const) {

@@ -43,16 +43,18 @@ const ENDS = [0.02, 0.14]
 export const emptyBack = (): Back => ({ label: new Int8Array(1).fill(-2), tone: new Float32Array(3) })
 
 /** Cells around the edge of a scarf or a shirt in which its pure colour is looked for, and the steps of that search: right at the edge it is mixed already. */
-const PURE = 20
+const PURE = 32
 const STEP = 4
 /** Difference (Lab) of a place that may be such a mixed edge. */
-const EDGE = 8
+const EDGE = 3
+/** Least difference of that other cloth, a dark red jumper in a black coat. */
+const PIECE = 17
 
 /** Colour of the other cloth, a scarf on a coat, that a known cell of a garment belongs to or borders on, or null where all around it is the usual cloth. */
 export function pieceNear(i: number, usual: number[], { known, label, tone }: { known: Uint8Array; label: Int8Array; tone: Float32Array }, W: number): number[] | null {
   const colour = (j: number) => [tone[j * 3], tone[j * 3 + 1], tone[j * 3 + 2]]
   if (apart(colour(i), usual) < EDGE) return null
-  let [best, most]: [number[] | null, number] = [null, OTHER]
+  let [best, most]: [number[] | null, number] = [null, PIECE]
   for (let y = -PURE; y <= PURE; y += STEP)
     for (let x = -PURE; x <= PURE; x += STEP) {
       const j = i + y * W + x

@@ -49,6 +49,9 @@ export function ringsFrom(marked: ArrayLike<number>, open: (i: number) => boolea
   return { steps, from }
 }
 
+/** Most that a lamp at the side bleaches cloth (in logs). */
+const LAMP = 1.5
+
 /**
  * Moves the odd tone of the rim from the own colour of a garment into its light. `kinds` tells which of its cloths each
  * cell shows: a jacket is not compared with the shirt in it.
@@ -104,6 +107,8 @@ function evenKind({ roll: { columns: W, rows: H, triangle }, known, own, lit, la
     const b = off(deep) > 0.9 ? usual : deep
     if (off(a) < off(b) && off(b) > 0.45) continue
     const brighter = a[0] + a[1] + a[2] - b[0] - b[1] - b[2]
+    // no lamp makes black cloth white: that is the shirt in a black jacket
+    if (brighter > 3 * LAMP) continue
     // deep shade between the legs is lit by the sky alone, and a lamp at the side bleaches slowly, while stripes have an edge
     if (brighter > 3 * BRIGHTER || !sameDye(a, b, 2.6, brighter < -1.5 ? 0.6 : 0.4)) if (brighter < 0 || steepest(i) > EDGE || !(isLamp(b, a) || sameDye(a, b, 1.2, 0.9))) continue
     const s = smoothstep(RIM, RIM / 3, steps[i])
