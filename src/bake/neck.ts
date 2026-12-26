@@ -86,6 +86,29 @@ export function overShoulders(armhole: ArrayLike<number>): Float32Array {
   return line
 }
 
+/** Columns to both sides over which an edge that nobody sees is evened out, and how often. */
+const QUIET = 7
+const TIMES = 3
+
+/** An edge (row per column, -1 for none) that is evened out where it is not `seen`. */
+export function quietEdge(edge: ArrayLike<number>, seen: (column: number) => boolean): Float32Array {
+  const W = edge.length
+  let line = Float32Array.from(edge)
+  for (let round = 0; round < TIMES; round++)
+    line = line.map((v, c) => {
+      if (v < 0 || seen(c)) return v
+      let [sum, n] = [0, 0]
+      for (let d = -QUIET; d <= QUIET; d++) {
+        const o = line[(c + d + W) % W]
+        if (o < 0) continue
+        sum += o
+        n++
+      }
+      return sum / n
+    })
+  return line
+}
+
 /** Share of the usual brightness of a cloth below which it lies in the dark between strands of hair, and the most cells of such a place. */
 const DARK = 0.07
 const GAP = 900
@@ -188,4 +211,12 @@ export function evenCollar(look: Pick<Look, 'roll' | 'known' | 'firm' | 'own'>, 
     return r < NECK ? r : -1
   })
   fill(overShoulders(armhole), edgeOf().map((e, c) => (armhole[c] >= 0 && (e < 0 || e > armhole[c]) ? armhole[c] : e)))
+  // where nobody sees it, it runs calmly from one seen part to the next
+  const last = edgeOf()
+  const quiet = quietEdge(last, (c) => known[last[c] * W + c] > 0)
+  fill(quiet, last)
+  quiet.forEach((line, c) => {
+    if (last[c] < 0) return
+    for (let r = last[c]; r < Math.floor(line) && !known[r * W + c]; r++) label[r * W + c] = -1
+  })
 }

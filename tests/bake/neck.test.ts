@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Roll } from '@/bake/unroll'
-import { collarLine, overShoulders, withoutDips, withoutDarkGaps } from '@/bake/neck'
+import { collarLine, overShoulders, quietEdge, withoutDips, withoutDarkGaps } from '@/bake/neck'
 
 describe('collarLine', () => {
   const W = 200
@@ -60,5 +60,15 @@ describe('withoutDarkGaps', () => {
     expect(tone[at(55, 25) * 3]).toBeCloseTo(0.8)
     expect(known[at(24, 54)]).toBe(1)
     expect(known[at(30, 25)]).toBe(1)
+  })
+})
+
+describe('quietEdge', () => {
+  it('evens what nobody sees and leaves the rest', () => {
+    const edge = Int16Array.from({ length: 100 }, (_, c) => (c < 40 ? 30 : c % 6 < 3 ? 20 : 26))
+    const line = quietEdge(edge, (c) => c < 40)
+    expect(line[39]).toBe(30)
+    expect(Math.abs(line[70] - line[73])).toBeLessThan(1)
+    expect(line[41]).toBeGreaterThan(line[70])
   })
 })

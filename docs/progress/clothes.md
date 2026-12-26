@@ -159,3 +159,6 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - Dec 26, 04:05 UTC — **A coat beside shopping bags stays whole** (401): the network was only half sure about its lower panels and half sure tied them to the bags, so both went. `sameCloth` in `fit/worn.ts`:
   cloth goes on from where the network is sure as long as its colour does, and only what is left can be a bag. Tests in `tests/fit/worn.test.ts`; lab: `classes.ts` draws what the network says.
 - 04:09 UTC — 403 looked at: no slit at her shoulder any more. The edge of a collar that nobody sees is evened out (`quietEdge` in `neck.ts`, ragged under the hair of 601).
+- Dec 26, 04:20 UTC — **An open jacket below crossed arms is no skirt** (703): its lower half lies in the shade and is darker, so it was cut off and became a skirt with bare legs. `jacketGoesOn` in `fit/layers.ts`:
+  one dye at both sides, the hue of the sleeves, and another cloth between them all the way down. **Black bags** that the network calls cloth hang beside the body and touch nothing that is worn (`looseCloth` in
+  `fit/worn.ts`, 401). Tests in `tests/fit/{garments,worn}.test.ts`.
