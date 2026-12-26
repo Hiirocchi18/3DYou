@@ -25,6 +25,7 @@ build/scan/                    the files of pictures/; pictures land here
 | Darkness of brows against the forehead, in the skin map and in pictures | `./run.sh marksof.ts 161`, `./run.sh ownbrow.ts g1_161`, `browval.py @g1 161` |
 | Notes and garments of scans, own colours of garments | `./run.sh notes.ts g1_403`, `./run.sh shoetone.ts g1_174` |
 | How high the hem of the photo's top and the waistband of trousers go; packs with another layer for tops | `./run.sh waist.ts g1_404`, `./run.sh layered.ts g1 y 404` |
+| What the network says about a photo; hue of the irises; colours of skin, hair, brows and eyes | `./run.sh classes.ts 401`, `./run.sh hues.ts 703`, `./run.sh tonesof.ts g1_703` |
 | Leather that the network took for skin | `./run.sh leathers.ts 701 125` (with a print in `src/photo/leather.ts` of the snapshot) |
 | Skin in photo light and in the studio, in numbers | `skinshift.py g1` |
 | A snapshot with only your own unfinished files | `snapmine.sh <name> <port> files…` |

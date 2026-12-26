@@ -195,6 +195,41 @@ function thickOf(island: number[], size: number, half: number): number[] {
   return island.filter((i) => [half, half * size, half * (size + 1), half * (size - 1)].every((d) => all.has(i - d) && all.has(i + d)))
 }
 
+/** How much of a place has to be cloth for the network, and how far its colour may lie from that of the sure cloth it goes on from (Lab). */
+const DOUBT = 0.25
+const ONE = 9
+
+/**
+ * The panel of a coat beside a shopping bag, or a sheer blouse: the network is not sure about them, and what is half `other` would tie
+ * the bag to the clothes and take them away with it. Cloth goes on from where it is sure as long as its colour does.
+ */
+export function sameCloth(view: Pick<View, 'size' | 'classes' | 'image'>, mask: Plane): Uint8Array {
+  const { size, classes: { clothes, other } } = view
+  const n = size * size
+  const out = new Uint8Array(n)
+  const tone = new Float32Array(n * 3)
+  const queue: number[] = []
+  for (let i = 0; i < n; i++) {
+    if (!(clothes.data[i] > 0.8) || other.data[i] > 0.15 || !(mask.data[i] > 0.5)) continue
+    out[i] = 1
+    tone.set(labAt(view, i), i * 3)
+    queue.push(i)
+  }
+  for (let q = 0; q < queue.length; q++) {
+    const i = queue[q]
+    for (const j of [i - 1, i + 1, i - size, i + size]) {
+      if (j < 0 || j >= n || out[j] || !(clothes.data[j] > DOUBT) || !(mask.data[j] > 0.3)) continue
+      const here = labAt(view, j)
+      if (apart(here, [tone[i * 3], tone[i * 3 + 1], tone[i * 3 + 2]]) > ONE) continue
+      out[j] = 1
+      // the colour changes slowly along the cloth, and at once where something else begins
+      for (let k = 0; k < 3; k++) tone[j * 3 + k] = tone[i * 3 + k] + (here[k] - tone[i * 3 + k]) * 0.08
+      queue.push(j)
+    }
+  }
+  return out
+}
+
 /** Bags, ropes and other things that are neither worn on the feet nor around the neck. */
 export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { mask, crotch, shoulder }: Pick<WornInput, 'mask' | 'crotch' | 'shoulder'>, inside: Uint8Array, high: Float32Array, scale: number): Uint8Array | null {
   const { size, classes } = view
@@ -205,9 +240,10 @@ export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { 
   const foot = 0.3 * crotch
   const neck = crotch + 0.78 * (shoulder - crotch)
   const straps: number[] = []
+  const worn = sameCloth(view, mask)
   let any = false
   for (let start = 0; start < n; start++) {
-    if (done[start] || !(other.data[start] > 0.4) || !(mask.data[start] > 0.3)) continue
+    if (done[start] || worn[start] || !(other.data[start] > 0.4) || !(mask.data[start] > 0.3)) continue
     const island = [start]
     done[start] = 1
     let low = 0
@@ -219,7 +255,7 @@ export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { 
       if (high[i] >= 0 && high[i] < foot) low++
       if (high[i] > neck) up++
       for (const j of [i - 1, i + 1, i - size, i + size]) {
-        if (j < 0 || j >= n || done[j] || !(other.data[j] > 0.25)) continue
+        if (j < 0 || j >= n || done[j] || worn[j] || !(other.data[j] > 0.25)) continue
         done[j] = 1
         island.push(j)
       }
@@ -250,7 +286,7 @@ export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { 
     // the rest of the thing: what hangs beside the body and is not clearly something else
     for (let q = 0; q < island.length; q++)
       for (const j of [island[q] - 1, island[q] + 1, island[q] - size, island[q] + size]) {
-        if (j < 0 || j >= n || out[j] || inside[j] || !(mask.data[j] > 0.3) || bodySkin.data[j] > 0.4 || hair.data[j] > 0.4) continue
+        if (j < 0 || j >= n || out[j] || worn[j] || inside[j] || !(mask.data[j] > 0.3) || bodySkin.data[j] > 0.4 || hair.data[j] > 0.4) continue
         if (clothes.data[j] > 0.85 && other.data[j] < 0.08) continue
         out[j] = 1
         done[j] = 1

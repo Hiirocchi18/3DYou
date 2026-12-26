@@ -252,4 +252,5 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 - Dec 26, 03:43 UTC — **Shadows below the brow are no eye shadow** (174, high sun): the lids came out dark red in the studio, because the skin beside *that* eye happened to be sunlit, so nothing explained how dark
   the lid was. One sun shines on both eyes: in hard light the deepest shadow beside either eye counts for both (`lidsOf` in `src/bake/lids.ts`). **Studio**: a weaker rim lamp (1.05 instead of 1.5) and less oily
   skin (`shine` 0.2 instead of 0.3) take the white patches off foreheads and short hair (174, 701). Skin in the studio measured for 16 people (`skinshift.py`): hue 48 to 59 degrees, chroma 18 to 27, as real skin.
-
+- Dec 26, 04:05 UTC — **Brown eyes behind glasses stay brown** (703: grey-green in the studio, since the lenses mirrored a pink and blue sheen on them). `brownBelow` in `src/scan/colours.ts`: below black brows an iris
+  that looks only half cool is brown, and one that is clearly blue or green is that (602, 603: blue eyes below painted brows stay blue). Tests in `tests/scan/unmix.test.ts`; lab: `hues.ts`, `tonesof.ts`.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { luminance } from '@/core/image'
 import type { Vec3 } from '@/core/vec'
+import { brownBelow } from '@/scan/colours'
 import { irisHue, lightEyes, unmixEye, type EyePlace } from '@/scan/unmix'
 
 const PARTS: Record<'white' | 'iris' | 'pupil' | 'skin' | 'lashes', Vec3> = { white: [0.3, 0.27, 0.25], iris: [0.03, 0.06, 0.08], pupil: [0.004, 0.004, 0.004], skin: [0.45, 0.25, 0.17], lashes: [0.03, 0.02, 0.014] }
@@ -141,5 +142,18 @@ describe('small eyes', () => {
       // brown, brown below a white sky, and black below a blue one
       for (const brown of [[0.1, 0.045, 0.02], [0.13, 0.09, 0.07], [0.05, 0.05, 0.08]] as Vec3[]) expect(judge(brown, lamp)).toBeLessThan(0.2)
     }
+  })
+})
+
+describe('irises below black brows', () => {
+  it('are brown when only half of what they show is cool, as behind glasses', () => {
+    const [cool, red, blue] = brownBelow(1, 0.5, 1.16, 0.6)
+    expect(cool).toBeLessThan(0.05)
+    expect(red).toBeGreaterThan(2)
+    expect(blue).toBeLessThan(0.4)
+  })
+  it('stay blue when they are clearly blue, and hazel below brown brows', () => {
+    expect(brownBelow(1, 0.95, 0.8, 1.1)).toEqual([0.95, 0.8, 1.1])
+    expect(brownBelow(0.5, 0.4, 1.3, 0.5)).toEqual([0.4, 1.3, 0.5])
   })
 })

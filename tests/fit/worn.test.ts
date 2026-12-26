@@ -48,3 +48,30 @@ describe('something that the networks have no name for', () => {
     expect(run([150, 20, 30])?.[80 * n + 70]).toBe(1)
   })
 })
+
+describe('a coat beside shopping bags', () => {
+  const n = 120
+  const at = (value: (x: number, y: number) => number) => ({ ...plane(n, n), data: Float32Array.from({ length: n * n }, (_, i) => value(i % n, Math.floor(i / n))) })
+  // the network is sure about the coat above, half sure about its lower panel, and the bag hangs right beside that
+  const panel = (x: number, y: number) => x >= 40 && x < 70 && y >= 60 && y < 100
+  const bag = (x: number, y: number) => x >= 70 && x < 100 && y >= 60 && y < 100
+  const run = (of: number[]) => {
+    const pixel = (x: number, y: number) => (bag(x, y) ? [230, 230, 225] : panel(x, y) ? of : [92, 22, 34])
+    const zero = at(() => 0)
+    const clothes = at((x, y) => (bag(x, y) ? 0.02 : panel(x, y) ? 0.5 : x >= 40 && x < 100 && y < 60 ? 1 : 0))
+    const other = at((x, y) => (bag(x, y) ? 0.95 : panel(x, y) ? 0.5 : 0))
+    const image = { width: n, height: n, data: Uint8ClampedArray.from({ length: n * n * 4 }, (_, o) => pixel((o >> 2) % n, Math.floor((o >> 2) / n))[o % 4] ?? 255) }
+    const mask = at((x, y) => (x >= 40 && x < 100 && y < 100 ? 1 : 0))
+    const inside = Uint8Array.from({ length: n * n }, (_, i) => (i % n < 70 ? 1 : 0))
+    return carriedThings({ size: n, classes: { background: zero, hair: zero, bodySkin: zero, faceSkin: zero, clothes, other }, image } as never, { mask, crotch: 0.8, shoulder: 1.4 }, inside, new Float32Array(n * n).fill(0.8), 400)
+  }
+
+  it('keeps its lower panel, which goes on in its colour', () => {
+    const out = run([88, 24, 36])
+    expect(out?.[80 * n + 85]).toBe(1)
+    expect(out?.[80 * n + 50]).toBe(0)
+  })
+  it('does not lend its colour to something else that hangs in front of it', () => {
+    expect(run([40, 90, 160])?.[80 * n + 50]).toBe(1)
+  })
+})
