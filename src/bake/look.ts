@@ -25,7 +25,7 @@ import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
 import { dotsOf, withoutStrap } from './dots'
 import { wholeTights, withoutHem } from './tights'
 import type { Roll, Unrolled } from './unroll'
-import { withoutSleeveStains, withoutTongues } from './underSleeve'
+import { withoutSleeveStains } from './underSleeve'
 import { paleDye, plainWhite } from './whites'
 
 /** What the photo shows on one roll. */
@@ -117,10 +117,8 @@ export function readLook(input: LookInput): Look[] {
   // the arms first: only a sleeve can lie in front of the trunk, not the skin of a bare arm
   const { rolls } = input.unrolled
   const sleeved = [ARM_L, ARM_R].map((limb) => ({ limb, look: lookOf(rolls[limb === ARM_L ? LEFT : RIGHT], input, new Uint8Array(0)) }))
-  const dressed = sleeved.filter(({ look }) => !bareSkin(look)).map(({ limb }) => limb)
-  const arms = aroundArms(input, dressed)
+  const arms = aroundArms(input, sleeved.filter(({ look }) => !bareSkin(look)).map(({ limb }) => limb))
   const looks = rolls.map((roll, part) => (part === LEFT || part === RIGHT ? sleeved[part - LEFT].look : lookOf(roll, input, arms)))
-  if (dressed.length === 2) withoutTongues(looks[TRUNK])
   const { aside } = looks[TRUNK]
   if (aside) withoutSleeveStains(looks[TRUNK], aside, new Set(input.garments.flatMap(({ slot }, g) => (slot === 'top' || slot === 'dress' || slot === 'outer' ? [g] : []))))
   looks.forEach(withoutWatches)

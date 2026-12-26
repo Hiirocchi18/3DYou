@@ -63,9 +63,88 @@ export function withoutDips(edge: ArrayLike<number>, skin: (row: number, column:
   })
 }
 
+/** Cells by which cloth with sleeves goes over the top of a shoulder at least, and its steepest rise from there to the neck, in rows per column. */
+const SHOULDER = 16
+const RISE = 0.8
+
+/**
+ * A top with sleeves hangs on both shoulders. Where hair hides one of them, the opening of the front may not run into the armhole:
+ * a slit would divide the back from the front there. The highest row for each column that such a top has to reach, from the rows
+ * at which the armholes begin (-1 for columns without one).
+ */
+export function overShoulders(armhole: ArrayLike<number>): Float32Array {
+  const W = armhole.length
+  const line = new Float32Array(W).fill(Infinity)
+  for (let c = 0; c < W; c++) {
+    if (armhole[c] < 0) continue
+    const top = armhole[c] - SHOULDER
+    for (let d = -W >> 2; d <= W >> 2; d++) {
+      const o = (c + d + W) % W
+      line[o] = Math.min(line[o], top + RISE * Math.abs(d))
+    }
+  }
+  return line
+}
+
+/** Share of the usual brightness of a cloth below which it lies in the dark between strands of hair, and the most cells of such a place. */
+const DARK = 0.12
+const PEEP = 900
+/** Largest share of dark cells in cloth that has none of its own, and cells around a dark place that are dimmed by it. */
+const DARKEST = 0.08
+const DIMMED = 6
+
+/**
+ * Between strands of hair the photo shows the shoulder of light cloth almost black. That there is cloth is right, its colour is
+ * not: it gets the usual one. Changes `known`, `firm` and `tone`.
+ */
+export function withoutPeeps({ roll: { columns: W, rows: H }, known, firm, own }: Pick<Look, 'roll' | 'known' | 'firm' | 'own'>, { label, tone }: Pick<Back, 'label' | 'tone'>, tops: ReadonlySet<number>): void {
+  const bright = (of: Float32Array, i: number) => 0.21 * of[i * 3] + 0.72 * of[i * 3 + 1] + 0.07 * of[i * 3 + 2]
+  for (const g of tops) {
+    const cloth: number[] = []
+    for (let i = 0; i < known.length; i++) if (known[i] && label[i] === g) cloth.push(i)
+    if (cloth.length < 1000) continue
+    const middle = (value: (i: number) => number) => cloth.map(value).sort((a, b) => a - b)[cloth.length >> 1]
+    const least = DARK * middle((i) => bright(own, i))
+    if (cloth.filter((i) => bright(own, i) < least).length > DARKEST * cloth.length) continue
+    const usual = [0, 1, 2].map((k) => middle((i) => own[i * 3 + k]))
+    const seen = new Uint8Array(W * Math.min(H, NECK))
+    const dark = (i: number) => i >= 0 && i < seen.length && !seen[i] && known[i] > 0 && label[i] === g && bright(own, i) < least
+    for (let start = 0; start < seen.length; start++) {
+      if (!dark(start)) continue
+      const peep = [start]
+      seen[start] = 1
+      let open = false
+      for (let q = 0; q < peep.length; q++) {
+        const c = peep[q] % W
+        const row = peep[q] - c
+        for (const j of [row + ((c + 1) % W), row + ((c + W - 1) % W), peep[q] - W, peep[q] + W]) {
+          if (j >= 0 && j < known.length && !known[j]) open = true
+          if (!dark(j)) continue
+          seen[j] = 1
+          peep.push(j)
+        }
+      }
+      // a print lies amid the cloth
+      if (!open || peep.length > PEEP) continue
+      for (const i of peep)
+        for (let dr = -DIMMED; dr <= DIMMED; dr++)
+          for (let dc = -DIMMED; dc <= DIMMED; dc++) {
+            const r = Math.floor(i / W) + dr
+            const j = r * W + (((i % W) + dc + W) % W)
+            if (r < 0 || r >= H || label[j] !== g || (known[j] && bright(own, j) > 5 * least)) continue
+            known[j] = firm[j] = 0
+            tone.set(usual, j * 3)
+          }
+    }
+  }
+}
+
 /** Cuts the shards off the upper edge of tops with sleeves, and fills dips that the photo does not show. Changes all of them. */
-export function evenCollar({ roll: { part, columns: W, rows: H, triangle }, known, firm }: Pick<Look, 'roll' | 'known' | 'firm'>, { label, tone }: Pick<Back, 'label' | 'tone'>, tops: ReadonlySet<number>): void {
+export function evenCollar(look: Pick<Look, 'roll' | 'known' | 'firm' | 'own'>, back: Pick<Back, 'label' | 'tone'>, tops: ReadonlySet<number>): void {
+  const { roll: { part, columns: W, rows: H, triangle }, known, firm } = look
+  const { label, tone } = back
   if (part !== TRUNK || H <= NECK) return
+  withoutPeeps(look, back, tops)
   const edgeOf = () =>
     Int16Array.from({ length: W }, (_, c) => {
       for (let r = 0; r < NECK; r++) if (tops.has(label[r * W + c])) return r
@@ -81,16 +160,30 @@ export function evenCollar({ roll: { part, columns: W, rows: H, triangle }, know
       known[i] = firm[i] = 0
     }
   })
-  const calm = edgeOf()
-  withoutDips(calm, (r, c) => known[r * W + c] > 0 && label[r * W + c] < 0).forEach((line, c) => {
-    if (line < 0) return
-    const from = calm[c] * W + c
-    for (let r = line; r < calm[c]; r++) {
-      const i = r * W + c
-      if (triangle[i] < 0) continue
-      label[i] = label[from]
-      known[i] = firm[i] = 0
-      for (let k = 0; k < 3; k++) tone[i * 3 + k] = tone[from * 3 + k]
+  const skin = (r: number, c: number) => known[r * W + c] > 0 && label[r * W + c] < 0
+  const fill = (lines: ArrayLike<number>, calm: ArrayLike<number>) => {
+    for (let c = 0; c < W; c++) {
+      if (calm[c] < 0 || lines[c] < 0) continue
+      let from = calm[c]
+      while (from < H - 1 && (triangle[from * W + c] < 0 || !tops.has(label[from * W + c]))) from++
+      const like = from * W + c
+      for (let r = calm[c] - 1; r >= Math.max(0, Math.ceil(lines[c])) && !skin(r, c); r--) {
+        const i = r * W + c
+        if (triangle[i] < 0) continue
+        label[i] = label[like]
+        known[i] = firm[i] = 0
+        for (let k = 0; k < 3; k++) tone[i * 3 + k] = tone[like * 3 + k]
+      }
     }
+  }
+  const calm = edgeOf()
+  fill(withoutDips(calm, skin), calm)
+  // below the neck, whose cells have no surface either
+  const armhole = Int16Array.from({ length: W }, (_, c) => {
+    let r = 0
+    while (r < H && triangle[r * W + c] < 0) r++
+    while (r < H && triangle[r * W + c] >= 0) r++
+    return r < NECK ? r : -1
   })
+  fill(overShoulders(armhole), edgeOf())
 }

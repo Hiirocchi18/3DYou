@@ -137,10 +137,13 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - The straps of a backpack that hides behind the person are bands in another hue beside the armholes, with the same coat on both sides (`backpackStraps`, 405). A lapel lies between two garments and stays (302).
 - A scarf goes on around the neck, but not over shoulders whose plain cloth is seen (`share` in `aroundNeck`, `scarf.ts`; 605's green patch where the strap was).
 - Trousers have no ledge at the hips (`bake/ledge.ts`): cloth that stands off more than its surroundings allow comes in.
-- Left: 601's scarf stains, 402's black patch at the hip, 602's pale knee, then the rest of the gallery.
+- Sleeves are of one dye with the trunk: a blue shade on them is light (`oneDyeSleeves`, 405).
+- At the border to another garment a cell that differs much from the cloth tells nothing about its light (`UNLIKE` in `asShown.ts`): the hem of the coat left dark smudges on 602's tights in the photo's light.
+- Left: 601's black rectangle below the scarf, 402's black patch at the hip, 606's black patch on the raised arm, then the rest of the gallery.
 - Dec 26, 03:52 UTC — **Tops hang over trousers** (403–405, 606, 607): clothes of the photo lay in the layers 0 to 4 and trousers of the wardrobe in 18, so a jumper was stuffed into every pair of
   trousers that is not from the photo, with a wide waistband around it. `hangsOver` in `bake/cutOff.ts`: a top, coat or jacket that ends lower than 15 cm above the crotch lies in layer 20 and above
   (`OVER`), over trousers and below the jackets of the wardrobe, and so does every top that the photo cuts off. Cropped and tucked ones stay below the waistband. A skirt that takes tops into its
   waistband takes that of the photo, too (`workshop.ts`). Scans saved before keep their old layers. Tests in `tests/bake/cutOff.test.ts` and `tests/wardrobe/fit.test.ts`; lab: `waist.ts`, `layered.ts`.
-- 03:52 UTC — Stripes on a sleeve are followed although they run aslant to its hem, so all of them go on behind the arm and on the hidden sleeve (`slantOf` in `bands.ts`, 058). Narrow dark tongues of
-  cloth seen between strands of hair on the shoulders are not trusted (`withoutTongues` in `underSleeve.ts`, 058). 141: the black patch at the collar is gone, its black band goes on all around (looked at).
+- 03:52 UTC — Stripes on a sleeve are followed although they run aslant to its hem, so all of them go on behind the arm and on the hidden sleeve (`slantOf` in `bands.ts`, 058). 141: the black patch at the collar is gone, its black band goes on all around (looked at).
+- 03:56 UTC — Tried and taken out again: not trusting narrow tongues of cloth between strands of hair (`withoutTongues`): the neckband of 058 went with them and the neckline fell to the armholes.
+  A top with sleeves goes over the shoulders wherever hair hides them (`overShoulders` in `neck.ts`, 403: a slit between the front and the back of her coat).

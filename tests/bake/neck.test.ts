@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { collarLine, withoutDips } from '@/bake/neck'
+import type { Roll } from '@/bake/unroll'
+import { collarLine, overShoulders, withoutDips, withoutPeeps } from '@/bake/neck'
 
 describe('collarLine', () => {
   const W = 200
@@ -31,5 +32,33 @@ describe('withoutDips', () => {
     // wider than what hair hides
     const wide = Float32Array.from({ length: W }, (_, c) => (c >= 60 && c < 140 ? 45 : 20))
     expect(withoutDips(wide, () => false)[100]).toBe(45)
+  })
+})
+
+describe('overShoulders', () => {
+  it('keeps the opening of the front away from the armholes', () => {
+    const line = overShoulders(Int16Array.from({ length: 200 }, (_, c) => (c >= 40 && c < 60 ? 50 : -1)))
+    expect(line[50]).toBeLessThan(40)
+    expect(line[70]).toBeGreaterThan(line[60])
+    expect(line[70] - line[60]).toBeLessThan(15)
+    expect(line[150]).toBe(Infinity)
+  })
+})
+
+describe('withoutPeeps', () => {
+  it('forgets the colour of light cloth between dark hair, not the cloth, and leaves a print', () => {
+    const [W, H] = [80, 100]
+    const known = Uint8Array.from({ length: W * H }, (_, i) => (i % W < 60 ? 1 : 0))
+    const dark = (i: number) => (i % W >= 52 && i % W < 60 && Math.floor(i / W) >= 20 && Math.floor(i / W) < 30) || (i % W >= 20 && i % W < 28 && Math.floor(i / W) >= 50 && Math.floor(i / W) < 58)
+    const own = Float32Array.from({ length: W * H * 3 }, (_, k) => (dark(Math.floor(k / 3)) ? 0.01 : 0.8))
+    const label = new Int8Array(W * H)
+    const tone = own.slice()
+    withoutPeeps({ roll: { columns: W, rows: H } as Roll, known, firm: known.slice(), own }, { label, tone }, new Set([0]))
+    const at = (c: number, r: number) => r * W + c
+    expect(known[at(55, 25)]).toBe(0)
+    expect(label[at(55, 25)]).toBe(0)
+    expect(tone[at(55, 25) * 3]).toBeCloseTo(0.8)
+    expect(known[at(24, 54)]).toBe(1)
+    expect(known[at(30, 25)]).toBe(1)
   })
 })
