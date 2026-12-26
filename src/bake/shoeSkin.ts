@@ -32,6 +32,8 @@ export interface Panel {
   told: Float32Array
   /** The colour that times the smooth light of the photo is exactly what it shows, also where that light can hardly be right. */
   shown?: Float32Array
+  /** What the photo shows there, light and all. */
+  seen?: Float32Array
   /** Height at rest up to which a shaft is leather for sure, whatever its colour: zips and buckles are brighter than tights. */
   sure?: number
   /** Corners of the sheet around the foot. */
@@ -188,9 +190,11 @@ export function shootPanels(panels: Panel[], photo: ShoePhoto, around: Surroundi
       if (sure <= 0.01 && !(open && upper && told[i] > 0.01)) return
       shade(light, nx, ny, nz, lit)
       panel.shown ??= new Float32Array(color.length)
+      panel.seen ??= new Float32Array(color.length)
       for (let k = 0; k < 3; k++) {
         color[i * 3 + k] = rgb[k] / Math.max(lit[k], least, 0.02)
         panel.shown[i * 3 + k] = rgb[k] / Math.max(lit[k], 0.02)
+        panel.seen[i * 3 + k] = rgb[k]
       }
       weight[i] = sure
       rim[i] = own ? SURELY : shaft ? 1 : rimOf(at[0], at[1], rgb)

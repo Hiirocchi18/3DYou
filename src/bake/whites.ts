@@ -22,7 +22,9 @@ export function underLight(garment: ScanGarment, exposure: number): ScanGarment 
   levels.sort((a, b) => a - b)
   const bright = Math.max(0.01, levels[Math.floor(levels.length * 0.85)])
   const own = 1 / exposure
-  const wanted = exposure > 1 ? lerp(own, 1, smoothstep(0.5, 0.8, bright)) : own
+  // white leather is no brighter than its laces allow (`shoeLight.ts`)
+  const [from, to] = garment.slot === 'shoes' ? [0.45, 0.6] : [0.5, 0.8]
+  const wanted = exposure > 1 ? lerp(own, 1, smoothstep(from, to, bright)) : own
   const gain = Math.min(wanted, clamp(WHITE / bright, Math.min(1, own), Math.max(1, own)))
   const table = Uint8ClampedArray.from(linear, (v) => toByte(v * gain))
   const data = color.data.map((v, i) => (i % 4 === 3 ? v : table[v]))

@@ -5,7 +5,7 @@ import type { BodyPackData } from '@/body/pack'
 import { BONE, BONES, makeRig, SIDES, skinMatrices, type Rig } from '@/body/skeleton'
 import { bakeShoes } from '@/bake/shoe'
 import { showsToes } from '@/bake/shoeCollar'
-import { evenLight, mainOf, settleLight } from '@/bake/shoeLight'
+import { evenLight, mainOf, settleLight, whiteOf } from '@/bake/shoeLight'
 import { goOn } from '@/bake/shoeSock'
 import { clearLines } from '@/bake/shoeSheet'
 import { cutStraps } from '@/bake/shoeStraps'
@@ -129,6 +129,25 @@ describe('the look of shoes', () => {
     expect(0.4 * Math.exp(glow[0][at])).toBeCloseTo(0.6, 2)
     expect(0.7 * Math.exp(glow[2][at])).toBeCloseTo(0.5, 2)
     expect(glow[0][30 * w + 78]).toBeCloseTo(0.1, 5)
+  })
+
+  it('is white when the photo shows it white, however strong and warm the sun was', () => {
+    const shoe = (own: number[], seen: number[]) => {
+      const all = (rgb: number[]) => Float32Array.from({ length: 3000 }, (_, i) => rgb[i % 3])
+      const more = whiteOf([{ color: all(own), weight: new Float32Array(1000).fill(1), seen: all(seen) }], own)
+      return own.map((v, k) => v * Math.exp(more[k]))
+    }
+    // grey and blue without the light of the sun
+    const white = shoe([0.22, 0.27, 0.38], [0.86, 0.88, 0.85])
+    expect(Math.min(...white)).toBeGreaterThan(0.55)
+    expect(white[2] / white[0]).toBeLessThan(1.15)
+    // cream stays cream
+    const cream = shoe([0.3, 0.26, 0.19], [0.85, 0.76, 0.6])
+    expect(cream[0]).toBeGreaterThan(0.4)
+    expect(cream[2] / cream[0]).toBeCloseTo(0.19 / 0.3, 2)
+    // grey shoes in the shade, black ones, and the white stripe of a black one
+    expect(shoe([0.2, 0.2, 0.2], [0.3, 0.3, 0.3])).toEqual([0.2, 0.2, 0.2])
+    expect(shoe([0.02, 0.02, 0.02], [0.05, 0.05, 0.05])).toEqual([0.02, 0.02, 0.02])
   })
 
   it('keeps laces on black leather clear and the grain of it calm', () => {

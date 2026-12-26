@@ -1,5 +1,9 @@
 # Shoes and feet, watches and bracelets
 
+- Dec 26, 03:34 UTC — **White shoes in the sun** (174, 058) turned slate grey in the studio: the sun makes white leather brighter than a photo can show, so photo divided by light is grey, and
+  blue where the light is warm. `whiteOf` in `src/bake/shoeLight.ts`: what the photo itself shows as white (`Panel.seen`) is white, and the light map gets less by as much, so in the photo's light
+  nothing changes. Cream stays cream. `underLight` in `src/bake/whites.ts` no longer darkens white leather either. Tests in `tests/bake/shoes.test.ts`.
+
 ## Wrists (new on Dec 25, 01:20 UTC)
 
 Watches and bracelets are garments of their own: `photo:wrist-l` and `photo:wrist-r`, slot `accessory`, made by `bakeWrists` (`src/bake/wrist.ts`)

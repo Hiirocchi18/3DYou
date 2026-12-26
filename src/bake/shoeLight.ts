@@ -15,6 +15,11 @@ const REACH = [28, 80]
 const LINE = [0.25, 0.6] as const
 /** Brightest usual colour of a shoe. White leather is no whiter, and its laces need room above it. */
 const WHITE = 0.62
+/** The weakest channel that the photo shows on the better lit part of a shoe, from where on it may be white and where it is, and how much of red there has to be in blue. */
+const CLEAR = [0.45, 0.65] as const
+const NEUTRAL = [0.8, 0.93] as const
+/** Share of the tint that the light leaves on white leather, and that is taken off. */
+const TINT = 0.8
 /** Side of a texel of the light map, in those of the colours. */
 export const COARSE = 4
 /** Most that light changes a colour, as a log, and most that it changes its hue. */
@@ -33,6 +38,7 @@ export function takeLight(pair: (Panel | null)[]): (Glow | null)[] {
   const warm = Math.log((main.color[0] + EPS) / (main.color[2] + EPS)) > 0.35
   const usual = main.color.map((v) => Math.log(v + EPS))
   const over = Math.max(0, Math.log(Math.max(...main.color) / WHITE))
+  const more = whiteOf(some, main.color)
   return pair.map((panel) => {
     if (!panel) return null
     const { width, height, color, weight } = panel
@@ -80,10 +86,37 @@ export function takeLight(pair: (Panel | null)[]): (Glow | null)[] {
     stepsOf(logs, glow, own, width, height)
     if (warm) shineOf(logs, glow, weight, width, height)
     for (const list of glow) pullPush({ width, height, channels: 1, data: list }, { width, height, data: known.map((v) => smoothstep(0.02, 0.2, v)) })
-    for (const list of glow) for (let i = 0; i < list.length; i++) list[i] += over
+    glow.forEach((list, k) => {
+      for (let i = 0; i < list.length; i++) list[i] += over - more[k]
+    })
     for (let i = 0; i < weight.length; i++) if (weight[i]) for (let k = 0; k < 3; k++) color[i * 3 + k] = Math.max(0, Math.exp(Math.log(color[i * 3 + k] + EPS) - glow[k][i]) - EPS)
     return glow
   })
+}
+
+/**
+ * The sun makes white leather brighter than any photo can show, so without that light it would be grey, and blue where the light is
+ * warm. What the photo itself shows as white is white. Returns how much more there is of each channel than in the colour `main`, as logs.
+ */
+export function whiteOf(pictures: Pick<Panel, 'color' | 'weight' | 'seen'>[], main: number[]): number[] {
+  const grey = luminance(main[0], main[1], main[2])
+  const list: { weakest: number; blue: number }[] = []
+  for (const { color, weight, seen } of pictures) {
+    if (!seen) continue
+    for (let i = 0; i < weight.length; i += 5) {
+      // the other half of a shoe in two colours does not count
+      if (weight[i] < 0.5 || Math.abs(Math.log((luminance(color[i * 3], color[i * 3 + 1], color[i * 3 + 2]) + EPS) / (grey + EPS))) > 0.6) continue
+      const [r, g, b] = [seen[i * 3], seen[i * 3 + 1], seen[i * 3 + 2]]
+      list.push({ weakest: Math.min(r, g, b), blue: b / Math.max(EPS, r) })
+    }
+  }
+  if (list.length < 60) return [0, 0, 0]
+  list.sort((a, b) => a.weakest - b.weakest)
+  const { weakest } = list[Math.floor(list.length * 0.7)]
+  const lit = list.slice(list.length >> 1).map((v) => v.blue).sort((a, b) => a - b)
+  const sure = smoothstep(CLEAR[0], CLEAR[1], weakest)
+  const plain = TINT * smoothstep(NEUTRAL[0], NEUTRAL[1], lit[lit.length >> 1])
+  return main.map((v) => sure * (Math.max(0, Math.log(WHITE / Math.max(EPS, grey))) + plain * Math.log((grey + EPS) / (v + EPS))))
 }
 
 /** Texels over which the colours of a shoe, all taken together, are those of the photo. */

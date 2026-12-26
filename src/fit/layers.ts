@@ -25,6 +25,13 @@ const FLAPS = 0.04
 /** Share of the middle that may have the colours of the sleeves: chains, a collar. */
 const STRAY = 0.15
 
+/** Bands of the trunk in which an open coat has to show what is worn in it, the share of their width at each side that is coat, how alike both sides are, how unlike the inside is, and its least share. */
+const BANDS = 10
+const SIDE = 0.08
+const ALIKE = 12
+const UNLIKE = 16
+const INSIDE = 0.15
+
 /** Share of the shins in colours that arms and chest hardly have, the least share of those on the thighs, and that of the bands of the thighs that show them. */
 const OWN = 0.35
 const SHOWS = 0.12
@@ -65,6 +72,31 @@ export function overTrousers({ best, pixels, size, lab, groups, part, high }: Op
   if (shown < SHOWS * all || bands.filter(([n, yes]) => yes > 0.5 * SHOWS * n && yes > 2).length < ALONG * bands.length) return null
   const sure = must.map((g, k): number => (g !== 2 || part[pixels[k]] < 0 ? g : above[groups[k]] > 4 * below[groups[k]] ? 0 : leg(pixels[k]) && below[groups[k]] > 4 * above[groups[k]] ? 1 : 2))
   return divide(sure, 1, groups, pixels, size, lab)
+}
+
+/**
+ * Whether one cloth lies on both sides of the trunk and another one between them all the way from the hip to the chest, as an open
+ * coat shows what is worn in it. On a dress the parts lie above each other. For photos that end above the knees.
+ */
+export function wornOpen({ best, pixels, size, lab, part, high }: Omit<Opened, 'groups'>, hip: number, chest: number): boolean {
+  const bands: number[][] = Array.from({ length: BANDS }, () => [])
+  pixels.forEach((i, k) => {
+    const band = Math.floor(((high[i] - hip) / (chest - hip)) * BANDS)
+    if (best[k] <= BOTTOM && part[i] === TRUNK && band >= 0 && band < BANDS) bands[band].push(i)
+  })
+  const usual = (list: number[]) => [0, 1, 2].map((c) => list.map((i) => lab[i * 3 + c]).sort((a, b) => a - b)[list.length >> 1])
+  const apart = (a: ArrayLike<number>, b: ArrayLike<number>) => Math.hypot((a[0] - b[0]) * 0.6, a[1] - b[1], a[2] - b[2])
+  const told = bands.filter((band) => band.length > 40)
+  const open = told.filter((band) => {
+    band.sort((a, b) => (a % size) - (b % size))
+    const end = Math.ceil(band.length * SIDE)
+    const [left, right] = [usual(band.slice(0, end)), usual(band.slice(-end))]
+    if (apart(left, right) > ALIKE) return false
+    const inner = band.flatMap((i, at) => (Math.min(...[left, right].map((side) => apart(side, lab.subarray(i * 3, i * 3 + 3)))) > UNLIKE ? [at / band.length] : []))
+    // a stripe or a row of buttons is narrower, and what reaches one side is no inside
+    return inner.length > INSIDE * band.length && inner.filter((at) => at < SIDE || at > 1 - SIDE).length < 0.05 * inner.length
+  })
+  return told.length > BANDS / 2 && open.length > ALONG * told.length
 }
 
 interface Opened {

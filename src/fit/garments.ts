@@ -10,7 +10,7 @@ import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
 import type { View } from '@/photo/types'
 import { cluster } from '@/bake/light'
 import { COLOURS, divide, histograms, walk } from './divide'
-import { BORDER, BOTTOM, TOP, openShirt, overTrousers } from './layers'
+import { BORDER, BOTTOM, TOP, openShirt, overTrousers, wornOpen } from './layers'
 import { TRUNK } from './shell'
 import { MATERIALS } from './surface'
 
@@ -54,6 +54,8 @@ const OUTER = 4
 /** How far below the crotch cloth has to hang across the legs to need a shape of its own, and to be a dress (metres). */
 const HANGS = 0.05
 const DRESS = 0.09
+/** Height of the knees as a share of that of the crotch, and a little more. */
+const KNEES = 0.62
 /** Metres without a view of both legs after which cloth across the ankles does not prove a skirt. */
 const UNSEEN = 0.12
 
@@ -206,6 +208,9 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
     })
     if (upper) levelWaist(best, pixels, high, part, size)
     if (dress && enough[BOTTOM] && !legwear && crotch - hem < DRESS) dress = false
+    // where a photo ends above the knees an open coat looks like a dress, but there are trousers below it
+    const goesOn = part.some((p, i) => (p === 3 || p === 4) && high[i] < hem - 0.05 && mask.data[(Math.floor(i / size) * view.size + (i % size)) * 2] > 0.5)
+    if (dress && !legwear && !goesOn && hem > KNEES * crotch && wornOpen(opened, crotch, chest)) dress = false
     tidy(best, pixels, at, size, high)
   }
 
