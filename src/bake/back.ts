@@ -182,18 +182,53 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
 /** Cells between a bare arm and the edge of a sleeveless top. */
 const ARMHOLE = 12
 
-/** Whether each arm is bare from the shoulder on. */
-export function bareArms(arms: Pick<Back, 'label'>[]): boolean[] {
-  return arms.map(({ label: l }) => {
-    const top = l.subarray(0, l.length / 5).filter((v) => v > -2)
+/**
+ * Whether each arm is bare from the shoulder on. The strap of a top may reach a little onto the arm at the armhole, so
+ * where the columns are known, only those count that begin at the top of the shoulder.
+ */
+export function bareArms(arms: Pick<Back, 'label'>[], columns: number[] = []): boolean[] {
+  return arms.map(({ label: l }, n) => {
+    const W = columns[n] ?? l.length
+    const until = Math.floor(l.length / 5)
+    const outer = (i: number) => {
+      for (let r = 0; r < (SHOULDER * l.length) / W; r++) if (l[r * W + (i % W)] > -2) return true
+      return false
+    }
+    const top = l.subarray(0, until).filter((v, i) => v > -2 && (W === l.length || outer(i)))
     return top.length > 50 && top.filter((v) => v < 0).length > 0.8 * top.length
   })
 }
 
-/** An arm in front of the chest catches a little of the top beside it, which would become a cuff on the bare arm. */
-export function withoutCuffs({ known, firm }: Pick<Look, 'known' | 'firm'>, { label }: Pick<Back, 'label'>, garments: Set<number>): void {
+/** Share of an arm within which its columns begin on the outer side of the shoulder. */
+const SHOULDER = 0.04
+/** Share of an arm that the edge of a top without sleeves can reach. */
+const ONTO = 0.25
+
+/**
+ * An arm in front of the chest catches a little of the top beside it, which would become a cuff on the bare arm. Only the
+ * edge that comes over the armhole from the trunk stays, as far as the photo shows it.
+ */
+export function withoutCuffs({ roll: { columns: W, rows: H, triangle }, known, firm }: Pick<Look, 'roll' | 'known' | 'firm'>, { label }: Pick<Back, 'label'>, garments: Set<number>): void {
+  const stays = new Uint8Array(label.length)
+  const queue: number[] = []
+  const add = (i: number) => {
+    if (stays[i] || !known[i] || !garments.has(label[i])) return
+    stays[i] = 1
+    queue.push(i)
+  }
+  // the armhole is where columns begin late
+  for (let c = 0; c < W; c++) {
+    let r = 0
+    while (r < H * ONTO && triangle[r * W + c] < 0) r++
+    if (r > H * SHOULDER && r < H * ONTO) add(r * W + c)
+  }
+  for (let q = 0; q < queue.length; q++) {
+    const i = queue[q]
+    const c = i % W
+    for (const j of [i - c + ((c + 1) % W), i - c + ((c + W - 1) % W), i - W, i + W]) if (j >= 0 && j < W * H * ONTO) add(j)
+  }
   for (let i = 0; i < label.length; i++) {
-    if (!garments.has(label[i])) continue
+    if (!garments.has(label[i]) || stays[i]) continue
     label[i] = -1
     known[i] = firm[i] = 0
   }
@@ -615,7 +650,7 @@ function sectionAt(plan: Border[], r: number, t: number): number {
 }
 
 /** Rows that a collar at the back rises above the shoulder joint. */
-const COLLAR = 28
+const COLLAR = 22
 /** Largest distance in rows between skin and cloth that meet. */
 const NEAR = 8
 /** Cells beside the middle of the armhole that a top with sleeves always covers: hair hid the neckline there. */

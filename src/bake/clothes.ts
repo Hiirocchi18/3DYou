@@ -94,7 +94,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   garments.forEach((g, index) => g.slot === 'bottom' && !unrolled.skirt && [LEG_L, LEG_R].forEach((part) => looks[part].known.length > 1 && levelCuff(looks[part], backs[part], index)))
   const lost = lostSleeve(looks, backs, tops)
   if (lost >= 0) mirrorSleeve(looks, backs, lost, tops)
-  const bare = bareArms([backs[ARM_L], backs[ARM_R]])
+  const bare = bareArms([backs[ARM_L], backs[ARM_R]], [ARM_L, ARM_R].map((part) => looks[part].roll.columns))
   bare.forEach((yes, n) => yes && withoutCuffs(looks[ARM_L + n], backs[ARM_L + n], tops))
   openArms(looks[TRUNK], backs[TRUNK], bare)
   if (!bare[0] && !bare[1]) evenCollar(looks[TRUNK], backs[TRUNK], tops)
@@ -129,7 +129,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   fills[SEAT] = seat.fill
   borrow(looks, backs, fills)
   const bottoms = (part: number, cell: number) => garments[backs[part].label[cell]]?.slot === 'bottom'
-  const slender = plainLegs({ ...input, outer: slim(input, backs, tights, bare, trousers) }, unrolled.skirt ? Infinity : input.shot.image.height - 3, bottoms)
+  const slender = plainLegs({ ...input, outer: slim(input, backs, tights, bare, trousers, tops) }, unrolled.skirt ? Infinity : input.shot.image.height - 3, bottoms)
   const folded = hang(input, closed({ ...input, outer: lost < 0 ? slender : widenSleeve(input, slender, lost) }, backs, fills), backs, fills, spanOf(garments, usual, looks[TRUNK], backs[TRUNK]))
   const points = shoe < 0 ? folded : shoesOn(input, folded)
   if (shirt >= 0 && wanted(shirt)) continuePrint(looks, backs, fills, garments[shirt], shirt, input.crop, input.shot, pixelsPerCell(looks))

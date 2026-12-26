@@ -6,6 +6,7 @@ import { vertexNormals } from '@/core/mesh'
 import { rasterTriangles } from '@/core/raster'
 import type { FoundGarment } from '@/fit/garments'
 import { normalsOf, type Shell } from '@/fit/shell'
+import { armholes } from './armhole'
 import { emptyTally, shownLight } from './asShown'
 import type { Back } from './back'
 import type { ClothesBake } from './clothes'
@@ -95,6 +96,7 @@ export function sew(input: ClothesBake, garment: FoundGarment, cuts: Cut[], back
   const calm = strength(looks, backs, garments.indexOf(garment))
   const got: Sample = { x: 0, y: 0, lit: [1, 1, 1], around: 0, along: 0 }
   const rgb = [0, 0, 0]
+  const armhole = garment.slot === 'shoes' ? null : armholes(input, cuts)
   const tallies = looks.map(({ roll }) => emptyTally(roll.triangle.length))
   rasterTriangles(scaled(width, height), 2, triangles, width, height, (pixel, n, b0, b1, b2) => {
     const t = mine[n]
@@ -149,7 +151,13 @@ export function sew(input: ClothesBake, garment: FoundGarment, cuts: Cut[], back
     color.data[o] = toByte(sum0 / weight)
     color.data[o + 1] = toByte(sum1 / weight)
     color.data[o + 2] = toByte(sum2 / weight)
-    let byte = Math.round(255 * Math.min(1, Math.max(0, between(cut.mask, roll.columns, roll.rows, c, r))))
+    let inside = between(cut.mask, roll.columns, roll.rows, c, r)
+    if (armhole) {
+      const [p, q, s] = [T[t * 3], T[t * 3 + 1], T[t * 3 + 2]]
+      const sure = b0 * armhole.sure[p] + b1 * armhole.sure[q] + b2 * armhole.sure[s]
+      if (sure > 0) inside += (b0 * armhole.inside[p] + b1 * armhole.inside[q] + b2 * armhole.inside[s] - inside) * sure
+    }
+    let byte = Math.round(255 * Math.min(1, Math.max(0, inside)))
     if (cut.fray?.zone[i]) {
       const [l, a, b] = linearToLab(sum0 / weight, sum1 / weight, sum2 / weight)
       byte = Math.max(TORN, Math.round(255 * threadAt(cut.fray, l, a, b)))

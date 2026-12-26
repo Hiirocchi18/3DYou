@@ -65,7 +65,7 @@ const CUFF = 0.02
 const TIGHTS = 0.005
 /** The same for trousers around the hips, and what is added per row down the legs. A hand in a pocket must not push out a ledge. */
 const HIPS = 0.024
-const WIDENS = 0.0016
+const WIDENS = 0.0007
 /** Rows of a sleeve that are looked at together, and how much wider than the other sleeve one may be there. */
 const RING = 10
 const WIDER = 1.25
@@ -75,7 +75,7 @@ const LOOSE = 0.003
  * Cloth that hangs from a bent elbow in the photo must not turn into a sack when the arm is straight, a bag beside the
  * forearm must not blow up its sleeve, and tights lie on the leg.
  */
-export function slim({ shell, body, outer, looks, unrolled }: Pick<ClothesBake, 'shell' | 'body' | 'outer' | 'looks' | 'unrolled'>, backs: Back[], tights: number, bare: boolean[] = [false, false], trousers = -1): Float32Array {
+export function slim({ shell, body, outer, looks, unrolled }: Pick<ClothesBake, 'shell' | 'body' | 'outer' | 'looks' | 'unrolled'>, backs: Back[], tights: number, bare: boolean[] = [false, false], trousers = -1, tops: ReadonlySet<number> = new Set()): Float32Array {
   const off = (v: number) => Math.hypot(outer[v * 3] - body[v * 3], outer[v * 3 + 1] - body[v * 3 + 1], outer[v * 3 + 2] - body[v * 3 + 2])
   const most = new Float32Array(shell.count).fill(Infinity)
   // both sleeves of a garment are cut alike, so the slimmer one tells how wide the other one may be
@@ -110,6 +110,10 @@ export function slim({ shell, body, outer, looks, unrolled }: Pick<ClothesBake, 
     }
   }
   if (bare[0] || bare[1]) hugEdges({ shell, looks, unrolled }, backs[TRUNK].label, bare, most)
+  if (tops.size) {
+    lieOnNeck({ shell, looks, unrolled, body }, backs[TRUNK].label, tops, most)
+    closeCuffs({ shell, looks, unrolled }, backs, tops, most)
+  }
   const out = outer.slice()
   for (let v = 0; v < shell.count; v++) {
     const l = off(v)
@@ -140,6 +144,69 @@ function hugEdges({ shell, looks, unrolled }: Pick<ClothesBake, 'shell' | 'looks
       if (r > H * 0.45 || !bare[((c % W) + W) % W >= W / 2 ? 0 : 1]) continue
       const near = Math.max(smoothstep(0.02, 0.45, skin[cellAt(roll, c, r)]), 1 - smoothstep(shoulder, shoulder + HUG, r))
       if (near > 0) most[shell.triangles[t * 3 + k]] = EDGE / near ** 2
+    }
+  }
+}
+
+/** How far cloth stands off at the neck and on the shoulders where nobody sees it, and at most where the photo shows it, in metres. */
+const COLLAR = 0.004
+const SHOULDER = 0.008
+const SHOWN = 0.02
+/** Share of the trunk in which a neckline lies. */
+const NECK = 0.35
+
+/**
+ * Cloth lies on the shoulders and around the neck, because it hangs from there. Hair on the shoulders blows up what the photo
+ * measures, and then a jumper gets wings beside the neck. Only what the photo itself shows of a collar may stand.
+ */
+export function lieOnNeck({ shell, looks, unrolled, body }: Pick<ClothesBake, 'shell' | 'looks' | 'unrolled' | 'body'>, label: Int8Array, tops: ReadonlySet<number>, most: Float32Array): void {
+  const { roll, known } = looks[TRUNK]
+  const { columns: W, rows: H, triangle } = roll
+  const skin = blur(Float32Array.from(label, (l, i) => (triangle[i] < 0 || !tops.has(l) ? 1 : 0)), W, H, HUG >> 1)
+  const shown = blur(Float32Array.from(known, (k, i) => (k && tops.has(label[i]) ? 1 : 0)), W, H, 3)
+  const normals = normalsOf(shell, body)
+  for (let t = 0; t < shell.partOf.length; t++) {
+    if (shell.partOf[t] !== TRUNK) continue
+    for (let k = 0; k < 3; k++) {
+      const [c, r] = [unrolled.corners[(t * 3 + k) * 2], unrolled.corners[(t * 3 + k) * 2 + 1]]
+      const low = 1 - smoothstep(0.7 * NECK * H, NECK * H, r)
+      if (!low) continue
+      const v = shell.triangles[t * 3 + k]
+      const i = cellAt(roll, c, r)
+      const near = low * smoothstep(0.02, 0.45, skin[i])
+      const above = low * smoothstep(0.35, 0.75, normals[v * 3 + 1])
+      const hidden = Math.min(near ? COLLAR / near ** 2 : Infinity, above ? SHOULDER / above ** 2 : Infinity)
+      if (hidden === Infinity) continue
+      const seen = smoothstep(0.3, 0.8, shown[i])
+      most[v] = Math.min(most[v], hidden + (Math.max(hidden, SHOWN) - hidden) * seen)
+    }
+  }
+}
+
+/** How far the end of a sleeve stands off, in metres. */
+const END = 0.009
+
+/** The end of a sleeve lies close around the arm unless the photo shows it wide open, or one looks into a dark pipe there. */
+function closeCuffs({ shell, looks, unrolled }: Pick<ClothesBake, 'shell' | 'looks' | 'unrolled'>, backs: Back[], tops: ReadonlySet<number>, most: Float32Array): void {
+  const maps = [ARM_L, ARM_R].map((part) => {
+    const { roll: { columns: W, rows: H, triangle }, known } = looks[part]
+    if (known.length < 2) return null
+    const { label } = backs[part]
+    const there = blur(Float32Array.from(triangle, (t) => (t < 0 ? 0 : 1)), W, H, HUG >> 1)
+    const skin = blur(Float32Array.from(label, (l, i) => (triangle[i] >= 0 && !tops.has(l) ? 1 : 0)), W, H, HUG >> 1).map((v, i) => v / Math.max(1e-3, there[i]))
+    return { skin, shown: blur(Float32Array.from(known, (k, i) => (k && tops.has(label[i]) ? 1 : 0)), W, H, 3) }
+  })
+  for (let t = 0; t < shell.partOf.length; t++) {
+    const part = shell.partOf[t]
+    const map = isArm(part) ? maps[part === ARM_L ? 0 : 1] : null
+    if (!map) continue
+    for (let k = 0; k < 3; k++) {
+      const v = shell.triangles[t * 3 + k]
+      const i = cellAt(looks[part].roll, unrolled.corners[(t * 3 + k) * 2], unrolled.corners[(t * 3 + k) * 2 + 1])
+      const near = smoothstep(0.02, 0.45, map.skin[i])
+      if (!near) continue
+      const hidden = END / near ** 2
+      most[v] = Math.min(most[v], hidden + (Math.max(hidden, SHOWN) - hidden) * smoothstep(0.3, 0.8, map.shown[i]))
     }
   }
 }
