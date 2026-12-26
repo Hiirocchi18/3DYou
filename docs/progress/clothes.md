@@ -138,3 +138,9 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - A scarf goes on around the neck, but not over shoulders whose plain cloth is seen (`share` in `aroundNeck`, `scarf.ts`; 605's green patch where the strap was).
 - Trousers have no ledge at the hips (`bake/ledge.ts`): cloth that stands off more than its surroundings allow comes in.
 - Left: 601's scarf stains, 402's black patch at the hip, 602's pale knee, then the rest of the gallery.
+- Dec 26, 03:52 UTC — **Tops hang over trousers** (403–405, 606, 607): clothes of the photo lay in the layers 0 to 4 and trousers of the wardrobe in 18, so a jumper was stuffed into every pair of
+  trousers that is not from the photo, with a wide waistband around it. `hangsOver` in `bake/cutOff.ts`: a top, coat or jacket that ends lower than 15 cm above the crotch lies in layer 20 and above
+  (`OVER`), over trousers and below the jackets of the wardrobe, and so does every top that the photo cuts off. Cropped and tucked ones stay below the waistband. A skirt that takes tops into its
+  waistband takes that of the photo, too (`workshop.ts`). Scans saved before keep their old layers. Tests in `tests/bake/cutOff.test.ts` and `tests/wardrobe/fit.test.ts`; lab: `waist.ts`, `layered.ts`.
+- 03:52 UTC — Stripes on a sleeve are followed although they run aslant to its hem, so all of them go on behind the arm and on the hidden sleeve (`slantOf` in `bands.ts`, 058). Narrow dark tongues of
+  cloth seen between strands of hair on the shoulders are not trusted (`withoutTongues` in `underSleeve.ts`, 058). 141: the black patch at the collar is gone, its black band goes on all around (looked at).

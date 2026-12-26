@@ -6,7 +6,7 @@ import { smoothstep } from '@/core/linalg'
 import { LEG_L, LEG_R, type Shell } from '@/fit/shell'
 import type { Back } from './back'
 import type { Look } from './look'
-import { cellAt, type Unrolled } from './unroll'
+import { cellAt, type Roll, type Unrolled } from './unroll'
 
 /** Cells of the legs that the photo has to show for its own hem to count. */
 const SHOWN = 300
@@ -40,6 +40,31 @@ export function hemAtHip({ look: { roll, known, firm }, back: { label } }: Rolle
       look.known[i] = look.firm[i] = 0
     })
   return true
+}
+
+/** The waistband of trousers ends 17 to 21 centimetres above the crotch. A hem lower than this covers it. */
+const BELOW_WAIST = 0.15
+/** Layers from here on lie over the trousers and skirts of the wardrobe (18) and below its jackets (42). */
+const OVER = 20
+
+/**
+ * Whether a top hangs down over whatever is worn on the legs, as jumpers do, and is not tucked in. `heights` are those of the cells
+ * of the trunk at rest.
+ */
+export function hangsOver({ roll: { columns: W, rows: H }, label }: { roll: Pick<Roll, 'columns' | 'rows'>; label: ArrayLike<number> }, garment: number, heights: ArrayLike<number>, crotch: number): boolean {
+  const ends: number[] = []
+  for (let c = 0; c < W; c++) {
+    let r = H - 1
+    while (r >= 0 && label[r * W + c] !== garment) r--
+    if (r >= 0) ends.push(heights[r * W + c])
+  }
+  // a shirt in an open jacket shows in the middle only
+  return ends.length > 0.08 * W && ends.sort((a, b) => a - b)[ends.length >> 1] < crotch + BELOW_WAIST
+}
+
+/** The layers in which garments of the photo are worn. `hanging` are those tops that hang over trousers, and whatever lies over them follows. */
+export function layersOf(garments: readonly { slot: string; layer: number }[], hanging: ReadonlySet<number>): number[] {
+  return garments.map(({ slot, layer }) => layer + ((slot === 'top' || slot === 'dress' || slot === 'outer') && [...hanging].some((g) => garments[g].layer <= layer) ? OVER : 0))
 }
 
 /** Rows above the end of a leg at which plain trousers end, and those over which they begin on the trunk. */

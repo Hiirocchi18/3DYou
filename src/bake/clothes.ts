@@ -11,7 +11,7 @@ import { backOf, bareArms, closeBoots, emptyBack, openArms, usualTones, withoutC
 import { runBands } from './bands'
 import { wearBelt } from './belt'
 import { dropHem, levelHem, seamOf } from './borders'
-import { hemAtHip, longLegs, plainLegs } from './cutOff'
+import { hangsOver, hemAtHip, layersOf, longLegs, plainLegs } from './cutOff'
 import { borrow, cutsOf, seatOf } from './cuts'
 import { hang, spanOf } from './hang'
 import { calmHem, levelCuff } from './hem'
@@ -90,7 +90,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   if (shirt >= 0 && wanted(shirt) && inShirt >= 0) openFront(looks[TRUNK], backs[TRUNK], shirt, inShirt, usual[shirt])
   const tops = new Set(garments.flatMap((g, index) => (g.slot === 'top' || g.slot === 'dress' || g.slot === 'outer' ? [index] : [])))
   const rolled = (part: number) => ({ look: looks[part], back: backs[part] })
-  hemAtHip(rolled(TRUNK), [LEG_L, LEG_R].map(rolled), new Set([...tops].filter((g) => garments[g].slot !== 'dress')))
+  const cutOff = hemAtHip(rolled(TRUNK), [LEG_L, LEG_R].map(rolled), new Set([...tops].filter((g) => garments[g].slot !== 'dress')))
   garments.forEach((g, index) => g.slot === 'bottom' && !unrolled.skirt && longLegs(rolled(TRUNK), [LEG_L, LEG_R].map(rolled), index, usual[index]))
   garments.forEach((g, index) => g.slot === 'bottom' && !unrolled.skirt && [LEG_L, LEG_R].forEach((part) => looks[part].known.length > 1 && levelCuff(looks[part], backs[part], index)))
   const lost = lostSleeve(looks, backs, tops)
@@ -142,9 +142,16 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   const made = shoe >= 0 && wanted(shoe) && shoes && light ? bakeShoes(garments[shoe], garments, shoes, { shot: input.shot, light, share: garments[shoe].share, crop: input.crop }) : null
   // shoes that nobody saw are not made up
   const unseen = shoes === null && shoe >= 0 && !shaftsSeen(looks, looks.map(({ roll }) => heightsOf(roll, input)), shoe)
+  const heights = placesOf(looks[TRUNK].roll, input, input.body, 1)
+  // jumpers and coats hang over any trousers that are worn with them, also over those that the photo does not show
+  const hanging = [...tops].filter((g) => cutOff || unrolled.skirt?.garment === g || hangsOver({ roll: looks[TRUNK].roll, label: backs[TRUNK].label }, g, heights, input.shell.crotch))
+  const layers = layersOf(garments, new Set(hanging))
   return garments.flatMap((g, index) => {
     if ((index === shoe && unseen) || !wanted(index)) return []
-    if (index !== shoe || !made) return sew(input, g, cuts[index], backs, points) ?? []
+    if (index !== shoe || !made) {
+      const sewn = sew(input, g, cuts[index], backs, points)
+      return sewn ? [{ ...sewn, layer: layers[index] }] : []
+    }
     if (made.socks) return tights >= 0 ? [made.shoes] : [made.socks, made.shoes]
     const rest = besideShoes(cuts[index], looks, looks.map(({ roll }) => heightsOf(roll, input)), made.collar, { body: input.body, outer: folded })
     const more = rest && !(rest.slot === 'socks' && tights >= 0) ? sew(input, g, rest.cuts, backs, rest.points) : null

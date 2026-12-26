@@ -91,7 +91,9 @@ export class Workshop {
         const scan = job.scans[item.garment] ?? null
         const recipe = RECIPE.get(item.garment)
         const worn = tucks && recipe?.tuck !== undefined && !item.adjust.tuck ? { ...item, adjust: { ...item.adjust, tuck: 1 } } : item
-        return { item: worn, index, scan, layer: scan ? scan.layer : layerOf(worn) }
+        // a skirt that takes tops into its waistband takes that of the photo, too
+        const layer = !scan ? layerOf(worn) : tucks && scan.slot === 'top' ? Math.min(12, scan.layer) : scan.layer
+        return { item: worn, index, scan, layer }
       })
       .sort((a, b) => a.layer - b.layer)
     let below: Float32Array | null = null

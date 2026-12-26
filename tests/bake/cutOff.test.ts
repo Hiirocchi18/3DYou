@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hemAtHip, longLegs, plainLegs } from '@/bake/cutOff'
+import { hangsOver, hemAtHip, layersOf, longLegs, plainLegs } from '@/bake/cutOff'
 import { slim } from '@/bake/shape'
 import { LEG_L, LEG_R } from '@/fit/shell'
 
@@ -99,5 +99,33 @@ describe('legs below the end of the photo', () => {
 
   it('stay as they are where the photo shows them', () => {
     expect(plainLegs(input, 5000, () => true)).toEqual(input.outer)
+  })
+})
+
+describe('a top and the trousers worn with it', () => {
+  /** A trunk of 40 columns, two centimetres per row from 1.3 m down to 0.86 m, whose top ends in row `end(column)`. */
+  const over = (end: (column: number) => number) => {
+    const [columns, rows] = [40, 23]
+    const label = Int16Array.from({ length: columns * rows }, (_, i) => (Math.floor(i / columns) <= end(i % columns) ? 0 : 1))
+    return hangsOver({ roll: { columns, rows }, label }, 0, Float32Array.from(label, (_, i) => 1.3 - 0.02 * Math.floor(i / columns)), 0.8)
+  }
+  it('hangs over them when its hem lies below the waistband', () => {
+    expect(over(() => 22)).toBe(true)
+    // a corner tucked in at the front
+    expect(over((c) => (c > 15 && c < 24 ? 12 : 21))).toBe(true)
+  })
+  it('goes into them when it ends at the waist, as cropped and tucked ones do', () => {
+    expect(over(() => 13)).toBe(false)
+    expect(over(() => -1)).toBe(false)
+  })
+  it('hangs over them in an open jacket, too', () => {
+    expect(over((c) => (c > 17 && c < 23 ? 22 : -1))).toBe(true)
+  })
+  it('never lies over the jacket that is worn over it', () => {
+    const worn = ['bottom', 'top', 'outer', 'shoes'].map((slot, i) => ({ slot, layer: [2, 3, 4, 1][i] }))
+    // a cropped jacket over a long shirt, a long coat over a tucked shirt
+    expect(layersOf(worn, new Set([1]))).toEqual([2, 23, 24, 1])
+    expect(layersOf(worn, new Set([2]))).toEqual([2, 3, 24, 1])
+    expect(layersOf(worn, new Set())).toEqual([2, 3, 4, 1])
   })
 })

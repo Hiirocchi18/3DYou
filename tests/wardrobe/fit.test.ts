@@ -166,6 +166,21 @@ describe('an outfit', () => {
     expect(top.parts[0].maps).toBe(photo.maps)
   }, 90000)
 
+  it('lets a top from the photo hang over trousers, or go into them, as its layer says', async () => {
+    const body = { model, positions: shapes.get('average')! }
+    const photo = photoSample(await fitGarment(wear('roll-neck'), body), body.positions)
+    const waist = async (layer: number) => {
+      const own = { ...photo, layer }
+      const [top, jeans] = await fitOutfit([wear(own.id), wear('straight-jeans')], body, { scans: { [own.id]: own } })
+      const heights = (g: FittedGarment) => g.parts.flatMap(({ mesh }) => Array.from(new Set(mesh.indices), (v) => mesh.positions[v * 3 + 1]))
+      return { hem: heights(top).reduce((a, b) => Math.min(a, b), 9), band: heights(jeans).reduce((a, b) => Math.max(a, b), 0) }
+    }
+    const [inside, outside] = [await waist(3), await waist(23)]
+    // nobody sees the waistband below a jumper, and nothing of the jumper below the waistband
+    expect(outside.band).toBeLessThan(inside.band - 0.05)
+    expect(outside.hem).toBeLessThan(inside.hem - 0.03)
+  }, 90000)
+
   it('is bound to the body it was cut for', async () => {
     const positions = shapes.get('average')!
     const [jeans] = await fitOutfit([wear('slim-jeans')], { model, positions })
