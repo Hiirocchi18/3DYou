@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { withoutPeeps, withoutShirt } from '@/bake/back'
+import { sheer, withoutPeeps, withoutShirt } from '@/bake/back'
 import { goesDown } from '@/bake/goesDown'
 
 const MAROON = [0.05, 0.01, 0.015]
@@ -14,11 +14,12 @@ describe('an open jacket over a blouse', () => {
   })
 
   const [W, H] = [60, 60]
-  const patch = (colour: number[]) => {
+  const patch = (colour: number[], rim = 0) => {
     const at = (i: number) => Math.abs((i % W) - 30) < 5 && Math.abs(Math.floor(i / W) - 30) < 5
     const look = {
       roll: { columns: W, rows: H, triangle: new Int32Array(W * H) },
-      known: new Uint8Array(W * H).fill(1),
+      // nothing is certain right around the patch
+      known: Uint8Array.from({ length: W * H }, (_, i) => (at(i) || Math.max(Math.abs((i % W) - 30), Math.abs(Math.floor(i / W) - 30)) > 4 + rim ? 1 : 0)),
       firm: new Uint8Array(W * H).fill(1),
       own: Float32Array.from({ length: W * H * 3 }, (_, o) => (at((o / 3) | 0) ? colour : BEIGE)[o % 3]),
     }
@@ -30,6 +31,23 @@ describe('an open jacket over a blouse', () => {
     const { look, back, middle } = patch(BEIGE.map((v) => v * 0.9))
     expect(back.label[middle]).toBe(0)
     expect(look.known[middle]).toBe(1)
+  })
+  it('stays as it is also where its edge is uncertain', () => {
+    const { look, back, middle } = patch(BEIGE.map((v) => v * 0.9), 3)
+    expect(back.label[middle]).toBe(0)
+    expect(look.known[middle]).toBe(1)
+    expect(back.tone[middle * 3]).toBeCloseTo(BEIGE[0])
+  })
+  it('keeps a part of the blouse that the networks take for skin, but not a hand', () => {
+    const run = (colour: number[]) => {
+      const { look, middle } = patch(colour, 2)
+      const seen = { ...look, label: Int8Array.from({ length: W * H }, (_, i) => (Math.abs((i % W) - 30) < 5 && Math.abs(Math.floor(i / W) - 30) < 5 ? -1 : 0)) }
+      seen.known[middle] = 0
+      sheer(seen as never)
+      return [seen.label[middle], seen.known[middle]]
+    }
+    expect(run(BEIGE.map((v) => v * 0.9))).toEqual([0, 1])
+    expect(run([0.25, 0.1, 0.05])).toEqual([-1, 0])
   })
   it('gets the colour of the blouse, not of the jacket, where a forearm left its skin', () => {
     const { look, back, middle } = patch([0.25, 0.1, 0.05])

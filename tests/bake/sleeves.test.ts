@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { innerAreas } from '@/bake/inner'
-import { bareTwin, lostSleeve, mirrorSleeve, offTheArms } from '@/bake/sleeves'
-import { ARM_L, ARM_R } from '@/fit/shell'
+import { bareTwin, lostSleeve, mirrorSleeve, offTheArms, offTheLegs } from '@/bake/sleeves'
+import { ARM_L, ARM_R, LEG_L, TRUNK } from '@/fit/shell'
 
 const [W, H] = [40, 60]
 
@@ -104,5 +104,27 @@ describe('the shirt in an open jacket', () => {
     expect(innerAreas({ ids: ids(24, 36), size, same, stands }, W).size).toBe(0)
     expect(innerAreas({ ids: ids(15, 25), size, same: () => false, stands }, W).size).toBe(0)
     expect(innerAreas({ ids: ids(15, 25), size, same, stands: () => false }, W).size).toBe(0)
+  })
+})
+
+describe('a top that ends at the waist', () => {
+  const [PINK, BLUE, PALE, RED] = [[0.7, 0.5, 0.45], [0.35, 0.45, 0.6], [0.42, 0.5, 0.6], [0.5, 0.05, 0.05]]
+  /** The trunk with the top (0) above `hem` and the trousers (1) below, and a leg with three cells: trousers, a pale spot and something red. */
+  const looksOf = (hem: number) => {
+    const count = W * H
+    const trunk = { roll: { part: TRUNK, columns: W, rows: H }, known: new Uint8Array(count).fill(1), firm: new Uint8Array(count), label: Int8Array.from({ length: count }, (_, i) => (i < hem * W ? 0 : 1)), own: new Float32Array(count * 3) }
+    const leg = { roll: { part: LEG_L, columns: 3, rows: 1 }, known: Uint8Array.from([1, 1, 1]), firm: Uint8Array.from([1, 1, 1]), label: Int8Array.from([1, 0, 0]), own: Float32Array.from([...BLUE, ...PALE, ...RED]) }
+    return [trunk, leg] as never as Parameters<typeof offTheLegs>[0]
+  }
+  it('has nothing on the legs, where a pale spot belongs to the trousers', () => {
+    const looks = looksOf(20)
+    offTheLegs(looks, new Set([0]), [PINK, BLUE])
+    expect([...looks[1].label]).toEqual([1, 1, -1])
+    expect([...looks[1].known]).toEqual([1, 1, 0])
+  })
+  it('is left alone where it hangs over the hips', () => {
+    const looks = looksOf(H - 5)
+    offTheLegs(looks, new Set([0]), [PINK, BLUE])
+    expect([...looks[1].label]).toEqual([1, 0, 0])
   })
 })

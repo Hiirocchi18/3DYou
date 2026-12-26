@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { averageShape, BodyModel, SKIN_VERTS, VERTS } from '@/body/BodyModel'
+import { averageShape, BodyModel, SKIN_VERTS, SKIRT_VERTS, VERTS } from '@/body/BodyModel'
 import { MACROS } from '@/body/macro'
 import type { BodyPackData } from '@/body/pack'
 import { BONE, BONE_COUNT, BONES, blendPoses, makeRig, mirrorPose, PARENT, reach, restPose, SKIN_BONE_COUNT, skinMatrices, solvePose, toPose } from '@/body/skeleton'
@@ -33,6 +33,12 @@ describe('body model', () => {
     let low = Infinity
     for (let v = 0; v < SKIN_VERTS; v++) low = Math.min(low, p[v * 3 + 1])
     expect(Math.abs(low)).toBeLessThan(0.01)
+  })
+
+  it('has the surface for skirts at the vertices where the wardrobe looks for it', () => {
+    const [from, to] = SKIRT_VERTS
+    for (const v of body.skirt) expect(v >= from && v < to).toBe(true)
+    for (const v of body.tights) expect(v >= from && v < to).toBe(false)
   })
 
   it('reaches a requested height', () => {

@@ -28,6 +28,7 @@ describe('the line of a hem', () => {
 
 describe('a skirt', () => {
   let fit: SkirtFit
+  let input: Parameters<typeof fitSkirt>[0]
   let crotch: number
   let before: { shell: ReturnType<typeof shellOf>; body: Float32Array }
   beforeAll(async () => {
@@ -57,7 +58,8 @@ describe('a skirt', () => {
     const cloth: ClothFit = { patch: fine, body: posed, points: posed, surface, outline: [], within: [0, 0, view.size, view.size] }
     const worn: Worn = { view, mask, carried: new Uint8Array(SIZE * SIZE), limbs: new Uint8Array(SIZE * SIZE).fill(1) }
     before = { shell, body: smooth }
-    fit = fitSkirt({ model, shell, cloth, body: smooth, outer: smooth, rest, matrices, worn, camera, share, hem })!
+    input = { model, shell, cloth, body: smooth, outer: smooth, rest, matrices, worn, camera, share, hem }
+    fit = fitSkirt(input)!
   }, 60000)
 
   it('is one closed tube with a single edge at the bottom', () => {
@@ -95,6 +97,23 @@ describe('a skirt', () => {
       if (mine < 0 || fit.shell.pieces[(mine / 3) | 0] !== 5 || y > fit.from - 0.03) continue
       const [x, z] = [fit.outer[i * 3], fit.outer[i * 3 + 2]]
       expect(Math.hypot(x, z)).toBeGreaterThan(reach(Math.atan2(-x, -z), y) - 0.002)
+    }
+  })
+
+  it('stays inside an open coat that hangs over it, at rest and in the pose of the photo', () => {
+    const coat = fitSkirt({ ...input, level: true, under: fit })!
+    for (const at of ['outer', 'points'] as const) {
+      // in front of the camera the body stands 85 cm lower and 3 m away
+      const [dy, dz] = at === 'outer' ? [0, 0] : [-0.85, -3]
+      const flat = (points: Float32Array) => points.map((v, i) => (i % 3 === 1 ? v - dy : i % 3 === 2 ? v - dz : v))
+      const reach = hull(flat(fit[at]), fit.shell, 0.3, fit.from, 0, 0)
+      const own = flat(coat[at])
+      for (let t = 0; t < coat.shell.pieces.length; t++) {
+        if (coat.shell.pieces[t] !== 5) continue
+        const i = coat.shell.triangles[t * 3] * 3
+        if (own[i + 1] > fit.from - 0.03 || own[i + 1] < crotch - 0.1) continue
+        expect(Math.hypot(own[i], own[i + 2])).toBeGreaterThan(reach(Math.atan2(-own[i], -own[i + 2]), own[i + 1]) + 0.002)
+      }
     }
   })
 

@@ -1,8 +1,8 @@
 /** Which skin and which inner cloth lies hidden below a garment, and how thick the clothes on a body are. */
-import { SKIN_VERTS } from '@/body/BodyModel'
+import { SKIN_VERTS, SKIRT_VERTS } from '@/body/BodyModel'
 import { buildAdjacency, triangulate, type Adjacency } from '@/core/mesh'
 import type { FittedGarment, RigMesh } from '@/avatar/types'
-import { isCloth } from './cloth-mesh'
+import { isCloth, type ClothMesh } from './cloth-mesh'
 import type { Form, FormPlan } from './form'
 import { clothNormals, weldVertices } from './tailor'
 
@@ -222,12 +222,30 @@ const roofed = new WeakMap<object, Uint8Array>()
 
 /** Space between two layers of cloth, in metres. */
 const APART = 0.004
+/** Room inside hanging cloth into which the layers above may press it, in metres. */
+const SWING = 0.03
+
+const spans = (id: number) => id >= SKIRT_VERTS[0] && id < SKIRT_VERTS[1]
+/** Whether cloth is bound to the surface that spans the legs, and not to the body. */
+const hangs = ({ bindIds }: ClothMesh, v: number) => spans(bindIds[v]) || spans(bindIds[v + 1]) || spans(bindIds[v + 2])
+
+/** Depth of the middle of all hanging cloth. */
+function middleOf(meshes: ClothMesh[]): number {
+  let [low, high] = [Infinity, -Infinity]
+  for (const m of meshes)
+    for (let v = 0; v < m.positions.length; v += 3) {
+      if (!hangs(m, v)) continue
+      low = Math.min(low, m.positions[v + 2])
+      high = Math.max(high, m.positions[v + 2])
+    }
+  return low < high ? (low + high) / 2 : 0
+}
 
 /**
  * Presses loose cloth in below the garments worn over it, as a jacket does with a wide T-shirt. Cloth beside
- * the outer garment eases back to its own shape over a few centimetres.
+ * the outer garment eases back to its own shape over a few centimetres. `body` are the triangles of the skin.
  */
-export function press(inner: FittedGarment, outer: readonly FittedGarment[], base: Float32Array): FittedGarment {
+export function press(inner: FittedGarment, outer: readonly FittedGarment[], base: Float32Array, body: Uint32Array | null = null): FittedGarment {
   if (!outer.length || inner.slot === 'shoes') return inner
   const meshes = inner.parts.map((p) => p.mesh).filter(isCloth)
   if (meshes.length !== inner.parts.length) return inner
@@ -237,6 +255,7 @@ export function press(inner: FittedGarment, outer: readonly FittedGarment[], bas
   const away = new Float32Array(total)
   const gap = new Float32Array(total / 3)
   const indices = new Uint32Array(meshes.reduce((n, m) => n + m.indices.length, 0))
+  const centre = middleOf(meshes)
   let [from, corner] = [0, 0]
   for (const m of meshes) {
     positions.set(m.positions, from)
@@ -244,8 +263,18 @@ export function press(inner: FittedGarment, outer: readonly FittedGarment[], bas
     for (let v = 0; v < m.positions.length; v += 3) {
       const o = from + v
       for (let k = 0; k < 3; k++) for (let c = 0; c < 3; c++) skin[o + c] += m.bindWeights[v + k] * base[m.bindIds[v + k] * 3 + c]
-      const [x, y, z] = [positions[o] - skin[o], positions[o + 1] - skin[o + 1], positions[o + 2] - skin[o + 2]]
-      const l = Math.sqrt(x * x + y * y + z * z)
+      let [x, y, z] = [positions[o] - skin[o], positions[o + 1] - skin[o + 1], positions[o + 2] - skin[o + 2]]
+      let l = Math.sqrt(x * x + y * y + z * z)
+      if (hangs(m, v)) {
+        // the surface to which it is bound may lie outside of it, so here the way out is the one away from the middle of the body
+        const [px, pz] = [positions[o], positions[o + 2] - centre]
+        const far = Math.max(1e-6, Math.sqrt(px * px + pz * pz))
+        l = Math.max(SWING, (x * px + z * pz) / far)
+        ;[x, y, z] = [(px / far) * l, 0, (pz / far) * l]
+        skin[o] = positions[o] - x
+        skin[o + 1] = positions[o + 1]
+        skin[o + 2] = positions[o + 2] - z
+      }
       gap[o / 3] = l
       if (l < 0.002) continue
       away[o] = x / l
@@ -253,6 +282,20 @@ export function press(inner: FittedGarment, outer: readonly FittedGarment[], bas
       away[o + 2] = z / l
     }
     from += m.positions.length
+  }
+  // hanging cloth has as much room below it as there is up to the legs
+  if (body && meshes.some((m) => m.bindIds.some(spans))) {
+    const room = shelter(positions, away.map((x) => -x), base, body, 0.14, 0, false, true)
+    let at = 0
+    for (const m of meshes) {
+      for (let v = 0; v < m.positions.length; v += 3) {
+        const i = (at + v) / 3
+        if (!hangs(m, v) || room[i] < 0 || room[i] >= gap[i]) continue
+        for (let c = 0; c < 3; c++) skin[at + v + c] = positions[at + v + c] - away[at + v + c] * room[i]
+        gap[i] = room[i]
+      }
+      at += m.positions.length
+    }
   }
   const weld = weldVertices(positions, 1e-5)
   const move = new Float32Array(weld.count)
@@ -362,12 +405,17 @@ function hemOf(outer: readonly FittedGarment[]): number {
   return low < 0.3 ? low + 0.045 : Infinity
 }
 
+/** The border that is left of cloth on the body and of hanging cloth, which moves in its own way below an open coat, in metres. */
+const BORDER = 0.014
+const SWAYS = 0.03
+
 /**
  * Removes inner cloth that lies under an outer garment, except for a border along the edges of the outer one.
  * Buttons and folds below a closed jacket would otherwise poke through it in some pose.
  */
-export function trimCovered(inner: FittedGarment, outer: readonly FittedGarment[], border = 0.014, reach = 0.05): FittedGarment {
+export function trimCovered(inner: FittedGarment, outer: readonly FittedGarment[], reach = 0.05): FittedGarment {
   if (!outer.length) return inner
+  const border = inner.parts.some(({ mesh }) => isCloth(mesh) && mesh.bindIds.some(spans)) ? SWAYS : BORDER
   const hem = inner.slot === 'shoes' || inner.slot === 'socks' ? hemOf(outer) : Infinity
   const parts = inner.parts.map((part) => {
     const { positions, normals, indices } = part.mesh

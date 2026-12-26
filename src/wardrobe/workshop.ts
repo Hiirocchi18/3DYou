@@ -1,6 +1,7 @@
 /** Cuts whole outfits and remembers what it made. Runs in a worker, or directly in tests. */
 import type { FittedGarment } from '@/avatar/types'
 import type { OutfitItem } from '@/avatar/spec'
+import { triangulate } from '@/core/mesh'
 import { buildGarment, layerOf } from './build'
 import { Form, type FormPlan } from './form'
 import { press, reliefOf, trimCovered } from './layers'
@@ -58,6 +59,7 @@ export class Workshop {
   /** Pieces as worn in one outfit: `pressed` complete, `seen` without the cloth nobody can see. */
   private readonly worn = new Map<string, { pressed: FittedGarment; seen: FittedGarment }>()
   private form: { key: string; bare: Form } | null = null
+  private skin: Uint32Array | null = null
 
   constructor(private readonly plan: FormPlan) {}
 
@@ -132,7 +134,7 @@ export class Workshop {
   private layer(garment: FittedGarment, over: readonly FittedGarment[], base: Float32Array): { pressed: FittedGarment; seen: FittedGarment } {
     // a suit that brings its own shirt leaves no room for another one
     if (garment.slot === 'top' && over.some((g) => RECIPE.get(g.id)?.whole)) return { pressed: garment, seen: { ...garment, parts: [] } }
-    const pressed = press(garment, over, base)
+    const pressed = press(garment, over, base, (this.skin ??= triangulate(this.plan.quads)))
     return { pressed, seen: trimCovered(pressed, over) }
   }
 

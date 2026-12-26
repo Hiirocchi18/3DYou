@@ -7,7 +7,7 @@ import type { ScanGarment } from '@/avatar/types'
 import type { FoundGarment } from '@/fit/garments'
 import { ARM_L, ARM_R, FOOT_L, FOOT_R, isLeg, LEG_L, LEG_R, SEAT, TRUNK, type Shell } from '@/fit/shell'
 import type { Crop } from '@/photo/types'
-import { backOf, bareArms, closeBoots, emptyBack, openArms, usualTones, withoutCuffs, withoutPeeps, type Back } from './back'
+import { backOf, bareArms, closeBoots, emptyBack, openArms, sheer, usualTones, withoutCuffs, withoutPeeps, type Back } from './back'
 import { runBands } from './bands'
 import { wearBelt } from './belt'
 import { dropHem, levelHem, seamOf } from './borders'
@@ -27,7 +27,7 @@ import { bakeShoes, type ShoesInput } from './shoe'
 import { besideShoes, shaftsSeen } from './shoeShaft'
 import { withoutLedges } from './ledge'
 import { closed, slim } from './shape'
-import { bareTwin, lostSleeve, mirrorSleeve, offTheArms, widenSleeve } from './sleeves'
+import { bareTwin, lostSleeve, mirrorSleeve, offTheArms, offTheLegs, widenSleeve } from './sleeves'
 import { pairShoes } from './shoes'
 import type { Shot } from './shot'
 import { strapEdges } from './strapEdge'
@@ -66,6 +66,8 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   const shoe = garments.findIndex((g) => g.slot === 'shoes')
   const tights = garments.findIndex((g) => g.slot === 'socks')
   offTheArms(looks, new Set(garments.flatMap(({ slot }, g) => (slot === 'bottom' || slot === 'socks' || slot === 'shoes' ? [g] : []))))
+  sheer(looks[TRUNK])
+  offTheLegs(looks, new Set(garments.flatMap(({ slot }, g) => (slot === 'top' || slot === 'outer' ? [g] : []))), usualTones(looks, garments.length))
   const usual = usualTones(looks, garments.length)
   const backs: Back[] = []
   const fills: Fill[] = []

@@ -178,3 +178,12 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
   yellow line down both sleeves in front of a yellow shutter, 145 a blue one on the shoulders). `bake/fringe.ts` compares every pixel within six of the outline with the pure colour further inside and with the wall
   outside; what lies between the two loses its worth and is made from the cloth or the skin beside it. Folds and shade do not count, only a hue that moves towards the wall, or light of a paler wall on dark cloth.
   An **open jacket below crossed arms** (703) is known although it is lit from one side only and its rim shines (`SHADED` in `fit/layers.ts`). Tests in `tests/bake/fringe.test.ts` and `tests/fit/garments.test.ts`.
+- Dec 26, 10:43 UTC — **An open coat hangs outside of the skirt below it** (401): both tubes were laid on the same outline and came through each other in rags. The coat now keeps clear of the skirt at rest and in
+  the pose of the photo (`under` in `fitSkirt`). Test in `tests/fit/skirt.test.ts`.
+- Dec 26, 10:49 UTC — **No holes in a skirt below an open coat** (401): `press` looked for the cloth above from the surface that carries hanging cloth. That surface can lie outside of the cloth, so it looked inwards, met
+  the back of the coat, and the front of the skirt was cut away as hidden. For hanging cloth the way out is now the one away from the middle of the body (`hangs`, `SWING` in `src/wardrobe/layers.ts`, test
+  `tests/wardrobe/layers.test.ts`). A patch that the networks take for skin in a sheer blouse is compared with the closest certain cloth, also when its edge is uncertain (`beyond` in `src/bake/back.ts`).
+- Dec 26, 10:49 UTC — The production build has passed both walks through the browser: without a photo, and with a photo plus a close-up of the face (the first time for that path).
+- Dec 26, 10:55 UTC — **Tops that end at the waist stay off the legs** (062 had one pink leg: a pale spot of the jeans was read as the top): `offTheLegs` in `src/bake/sleeves.ts`. **Sheer blouses are whole** (401):
+  a patch that the networks take for skin, but that has the colour of the cloth around it, is shown as in the photo (`sheer` in `src/bake/back.ts`), and hidden places inside a blouse take its colour and not that of the open
+  coat (`calm` in `bridge`). Only cloth on the skirt surface counts as hanging (`SKIRT_VERTS`), and it keeps its distance to the legs when a coat presses on it.

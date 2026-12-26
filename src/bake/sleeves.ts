@@ -2,7 +2,7 @@
  * Coats have two sleeves. When one arm lies outside the photo or behind the person, nothing tells that it is dressed, and it
  * would stay bare. It gets the sleeve of the other arm, mirrored.
  */
-import { ARM_L, ARM_R, isArm, normalsOf } from '@/fit/shell'
+import { ARM_L, ARM_R, isArm, isLeg, normalsOf, TRUNK } from '@/fit/shell'
 import { apart, type Back } from './back'
 import type { ClothesBake } from './clothes'
 import type { Look } from './look'
@@ -87,6 +87,43 @@ export function offTheArms(looks: (Pick<Look, 'roll' | 'known' | 'firm' | 'label
       label[i] = -1
       known[i] = firm[i] = 0
       if (mixed) mixed[i] = 0
+    }
+  }
+}
+
+/** Rows at the end of the trunk that tell whether a top reaches down to the legs, the fewest cells they have to show for that, and the share of them that a glimpse of it takes. */
+const LAST = 30
+const TELLS = 200
+const TOUCHES = 0.02
+
+/**
+ * A top that ends at the waist has nothing on the legs: what looks like it there is a pale spot of the trousers, and stays one
+ * if its colour is about theirs. `usual` are the colours of all garments. Changes `looks`.
+ */
+export function offTheLegs(looks: (Pick<Look, 'roll' | 'known' | 'firm' | 'label' | 'own'> & Partial<Pick<Look, 'mixed' | 'hint' | 'torn'>>)[], tops: ReadonlySet<number>, usual: number[][]): void {
+  const { roll: { columns, rows }, known: seen, label: worn } = looks[TRUNK]
+  const cells = new Map<number, number>()
+  let all = 0
+  for (let i = Math.max(0, rows - LAST) * columns; i < worn.length; i++) {
+    if (!seen[i] || worn[i] < 0) continue
+    cells.set(worn[i], (cells.get(worn[i]) ?? 0) + 1)
+    all++
+  }
+  if (all < TELLS) return
+  const [main] = [...cells].reduce((a, b) => (b[1] > a[1] ? b : a))
+  for (const g of tops) {
+    if (g === main || (cells.get(g) ?? 0) > TOUCHES * all) continue
+    for (const { roll, known, firm, label, mixed, hint, torn, own } of looks) {
+      if (!isLeg(roll.part)) continue
+      for (let i = 0; i < known.length; i++) {
+        for (const marks of [hint, torn]) if (marks?.[i] === g + 1) marks[i] = 0
+        if (label[i] !== g) continue
+        const same = known[i] && usual[main] && apart(own.subarray(i * 3, i * 3 + 3), usual[main]) < OTHER
+        label[i] = same ? main : -1
+        if (same) continue
+        known[i] = firm[i] = 0
+        if (mixed) mixed[i] = 0
+      }
     }
   }
 }

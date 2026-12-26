@@ -50,6 +50,8 @@ export interface SkirtInput {
   hem: number
   /** A coat is cut level: where its front hides behind something it still reaches as far down as elsewhere. */
   level?: boolean
+  /** The skirt or dress over which it hangs. */
+  under?: SkirtFit | null
 }
 
 export interface SkirtFit {
@@ -63,7 +65,7 @@ export interface SkirtFit {
 }
 
 export function fitSkirt(input: SkirtInput): SkirtFit | null {
-  const { model, shell, cloth, body, outer, rest, matrices, worn, camera, share } = input
+  const { model, shell, cloth, body, outer, rest, matrices, worn, camera, share, under } = input
   const level = shell.crotch + ABOVE
   const heightOf = (t: number) => {
     const q = (t >> 1) * 4
@@ -81,7 +83,9 @@ export function fitSkirt(input: SkirtInput): SkirtFit | null {
   if (Math.abs(Math.abs(angles[loop.length] - angles[0]) - 2 * Math.PI) > 0.5) return null
 
   const low = Math.max(0.02, input.hem - 0.07)
-  const legs = hull(body, shell, low, level + 0.02, cx, cz)
+  const bare = hull(body, shell, low, level + 0.02, cx, cz)
+  const skirt = under && hull(under.outer, under.shell, low, level + 0.02, cx, cz)
+  const legs = skirt ? (angle: number, y: number) => Math.max(bare(angle, y), skirt(angle, y)) : bare
   const girth = loop.reduce((s, v, i) => s + Math.hypot(outer[v * 3] - outer[loop[(i + 1) % loop.length] * 3], outer[v * 3 + 2] - outer[loop[(i + 1) % loop.length] * 3 + 2]), 0)
   const columns = clamp(Math.round(girth / CELL), 90, 200)
   const rows = Math.max(4, Math.round((level - low) / CELL))
@@ -131,7 +135,8 @@ export function fitSkirt(input: SkirtInput): SkirtFit | null {
   const trust: Plane = { ...share, data: share.data.map((s, i) => (worn.carried[i] ? 0 : s * worn.mask.data[i])) }
   const free = net.area.map((a, i) => (i < loop.length ? a * 60 : a * 0.02))
   const settled = settleOn({ camera, outline, signed: signedDistance(worn.mask), within: cloth.within, triangles, net, bones: skin.bones, weights: skin.weights, hold: free, inside: points.filter((_, i) => i % 3 === 1).map((y) => (y > input.hem ? 1 : 0)) }, minimum(eased), targetOf(cloth.surface, trust, 0.008), [[0.03, 0.12, 0.1], [0.012, 0.09, 0.05], [0.006, 0.06, 0.03]])
-  const shaped = over(minimum(settled), shell, cloth.body, loop.length, columns)
+  const clean = over(minimum(settled), shell, cloth.body, loop.length, columns)
+  const shaped = under ? over(clean, under.shell, under.points, loop.length, columns) : clean
   shaped.set(start.subarray(0, loop.length * 3))
 
   // the part above the hem

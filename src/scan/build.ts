@@ -332,7 +332,7 @@ export class ScanBuilder {
     // an open coat hangs around the legs in a layer of its own, and what is worn below it is whole
     const over = garments.findIndex((g) => g.slot === 'top')
     const coat = !hung ? coatIn(looks, garments, plain.crotch) : open !== null && over >= 0 ? { garment: over, hem: open } : null
-    const tails = coat && fitSkirt({ model, shell: plain, cloth: this.cloth, body: smooth, outer, rest: b.rest, matrices: b.state.matrices, worn, camera, share: garments[coat.garment].share, hem: coat.hem, level: true })
+    const tails = coat && fitSkirt({ model, shell: plain, cloth: this.cloth, body: smooth, outer, rest: b.rest, matrices: b.state.matrices, worn, camera, share: garments[coat.garment].share, hem: coat.hem, level: true, under: hung })
     if (coat && tails) underCoat(looks, coat.garment)
     report(0.6)
     // the top in an open shirt is made as if there were no shirt

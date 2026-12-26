@@ -10,6 +10,8 @@ import { FACE_UNITS, SLIDERS, type FaceUnit } from './sliders'
 /** Vertices of the full base mesh. The skin comes first, helper surfaces for clothes follow. */
 export const VERTS = 19158
 export const SKIN_VERTS = 13380
+/** Range of the vertices that span both legs, for whatever hangs around them. */
+export const SKIRT_VERTS = [18002, 18722] as const
 
 export interface BodyShape {
   macros: Macros

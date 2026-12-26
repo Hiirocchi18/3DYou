@@ -256,6 +256,8 @@ export function openArms({ roll: { columns: W, rows: H, triangle }, known }: Loo
 /** Largest patch of skin that a garment may enclose, in cells, and how far its colour (Lab) may be from the cloth around it to count as cloth. */
 const PEEP = 4000
 const SHEER = 14
+/** Where the edge of such a patch is uncertain, the cloth around it is looked for this many cells further out. */
+const RIM = 9
 
 const usualOf = (cells: number[], own: Float32Array) => (cells.length < 8 ? null : [0, 1, 2].map((k) => cells.map((i) => own[i * 3 + k]).sort((a, b) => a - b)[cells.length >> 1]))
 
@@ -292,6 +294,7 @@ export function withoutPeeps({ roll: { columns: W, rows: H, triangle }, known, f
     }
     if (open || around < 0 || group.length > PEEP) continue
     if (unseen && group.filter((i) => known[i]).length > 0.1 * group.length) continue
+    if (border.length < 8) border.push(...beyond(group, around, { W, H, label, known }))
     // the shirt in an open jacket has a colour of its own
     const cloth = usualOf(border, own) ?? usual[around]
     const inside = usualOf(group.filter((i) => known[i]), own)
@@ -302,6 +305,65 @@ export function withoutPeeps({ roll: { columns: W, rows: H, triangle }, known, f
       tone.set(cloth, i * 3)
     }
   }
+}
+
+/**
+ * A blouse can be so sheer that the networks take a part of it for skin. What a garment encloses and what has the colour of the
+ * cloth around it belongs to it, as the photo shows it. Changes the look.
+ */
+export function sheer({ roll: { columns: W, rows: H, triangle }, known, firm, label, own }: Pick<Look, 'roll' | 'known' | 'firm' | 'label' | 'own'>): void {
+  const met = new Uint8Array(W * H)
+  for (let s = 0; s < W * H; s++) {
+    if (met[s] || triangle[s] < 0 || label[s] !== -1) continue
+    met[s] = 1
+    const group = [s]
+    let around = -2
+    let open = false
+    for (let k = 0; k < group.length; k++) {
+      const i = group[k]
+      const c = i % W
+      if (i < W || i >= W * (H - 1)) open = true
+      for (const j of [i - c + ((c + 1) % W), i - c + ((c + W - 1) % W), i - W, i + W]) {
+        if (j < 0 || j >= W * H || met[j]) continue
+        if (triangle[j] < 0 || label[j] < -1 || (label[j] >= 0 && around >= 0 && around !== label[j])) open = true
+        else if (label[j] >= 0) around = label[j]
+        else {
+          met[j] = 1
+          group.push(j)
+        }
+      }
+    }
+    if (open || around < 0 || group.length > PEEP) continue
+    const shown = group.filter((i) => own[i * 3] + own[i * 3 + 1] + own[i * 3 + 2] > 0)
+    const [inside, cloth] = [usualOf(shown, own), usualOf(beyond(group, around, { W, H, label, known }), own)]
+    if (!inside || !cloth || apart(inside, cloth) > SHEER) continue
+    for (const i of group) {
+      label[i] = around
+      firm[i] = 0
+    }
+    for (const i of shown) known[i] = 1
+  }
+}
+
+/** The closest cells around a patch in which the photo shows the garment that surrounds it. */
+function beyond(group: number[], around: number, { W, H, label, known }: { W: number; H: number; label: Int8Array; known: Uint8Array }): number[] {
+  const met = new Set(group)
+  const found: number[] = []
+  let front = group
+  for (let step = 0; step < RIM && front.length; step++) {
+    const next: number[] = []
+    for (const i of front) {
+      const c = i % W
+      for (const j of [i - c + ((c + 1) % W), i - c + ((c + W - 1) % W), i - W, i + W]) {
+        if (j < 0 || j >= W * H || met.has(j) || label[j] !== around) continue
+        met.add(j)
+        if (known[j]) found.push(j)
+        else next.push(j)
+      }
+    }
+    front = next
+  }
+  return found
 }
 
 /** A boot has no gap below its upper edge. */
@@ -331,6 +393,8 @@ function bridge({ roll, known, mixed }: Look, label: Int8Array, tone: Float32Arr
   const calm = (i: number): ArrayLike<number> => {
     const [near, far] = [tone, wide].map((t) => t.subarray(i * 3, i * 3 + 3))
     const own = usual[label[i]]
+    // a blouse in an open coat has a colour of its own, all around this place
+    if (own && apart(far, own) > OTHER && apart(near, far) < ALIKE) return near
     // at the hem of what lies above, the picture shows some of that as well
     if (own && apart(near, own) > 14 && (mixed[i] || usual.some((other, g) => g !== label[i] && apart(near, other) < 0.6 * apart(near, own)))) return own
     return own && apart(near, own) > apart(far, own) + 4 ? (apart(far, own) < 12 ? own : far) : near
@@ -371,6 +435,8 @@ function bridge({ roll, known, mixed }: Look, label: Int8Array, tone: Float32Arr
 const GLARE = 16
 /** Colours further apart than this are two cloths of one garment, as an open jacket and its shirt. */
 const OTHER = 25
+/** Colours closer than this are the same cloth. */
+const ALIKE = 8
 
 /**
  * Where one cloth of a garment ends and the next begins behind a crossed arm. Their border runs straight from where it is
