@@ -245,3 +245,7 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 - Dec 26, 03:10 UTC — **Brows** of people whose skin around the brow is a little darker (single hairs, make-up) lost that share of their darkness in the skin map, because they were compared
   with the skin beside them (`SHADE` in `src/bake/even.ts`: 0.5 allowed, now 0.15 for brows). Measured with `ownbrow.ts` and `browval.py` (new): 161's brows are 1.75 darker than the forehead
   in the photo (as a log), in the studio they were 1.3. The rest is mostly the lamps' shine on them. **Irises** are clearer again (`CLEAR` 0.12, `DULL` 0.03 in `src/render/eyes.ts`).
+- Dec 26, 03:28 UTC — **Smiles** in the studio: teeth were darker than the skin and greenish (404), although the photo shows them brighter. The share of light that gets between the lips was taken
+  off twice, by `mouthLight.ts` and by the shadow map (teeth and tongue receive no shadow any more, `HeadParts.ts`), and white teeth kept too little of their brightness and hue (`KEPT` in
+  `src/scan/colours.ts`). The walls of the mouth beside the teeth glowed orange: they turn away from the lamps and are dark now (`WALLS` in `SkinMaterial.ts`). Seen on 404 in both lights.
+  Skin maps of 12 people looked at side by side (`skinmap.ts`, `skinmap.py`): even and plausible, nothing left there that gives the avatar away.

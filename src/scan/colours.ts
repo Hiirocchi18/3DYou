@@ -35,7 +35,7 @@ const TEETH: Vec3 = [0.95, 0.92, 0.88]
 /** White teeth right behind the lips are at most this much brighter than usual ones further back. */
 const BRIGHTEST = 3
 /** How much of the difference to usual teeth stays in another light, as exponents, and its limits. */
-const KEPT = { level: 0.6, hue: 0.5, least: 0.9, most: 1.45 }
+const KEPT = { level: 0.8, hue: 0.7, least: 0.9, most: 1.6 }
 /** The dark between both rows of teeth has a colour of its own from so many pixels of the photo on. */
 const GAPES = 1.4
 /** Light on eyes apart from the shade of the lids, when the photo does not show enough of them. */

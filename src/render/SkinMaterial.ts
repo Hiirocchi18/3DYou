@@ -49,6 +49,8 @@ const spots = Fn(([p, density]: [Node<'vec2'>, Node<'float'>]) => {
 
 /** What the layers of oil and skin mirror on average in the light of a studio, as a colour. */
 const MIRRORED = 0.022
+/** Share of the light that the walls of the mouth throw back, against that of skin that faces the lamps. */
+const WALLS = [0.42, 0.26, 0.24] as const
 
 /**
  * Skin. charbaby's graph supplies zone roughness, the oil layer, pores and light through thin tissue; this
@@ -171,7 +173,10 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     color = mix(color, u.lips.mul(mix(float(1), shade, 0.8)), lips.mul(u.lipsAmount).mul(0.92))
     color = mix(color, u.liner, liner.mul(u.linerAmount))
     const crease = mix(float(1), clamp(grain.mul(0.5).add(mix(float(0.75), float(0.68), studio)), 0.7, 1.12), u.relief.mul(0.22))
-    this.colorNode = vec4(color.mul(crease), 1)
+    // the walls of the mouth turn away from whatever shines between the lips, so beside the teeth of a smile it is dark
+    const beside = at.y.lessThan(MOUTH_MAP.bend).select(float(MOUTH_MAP.left), float(MOUTH_MAP.above))
+    const inMouth = at.x.greaterThan(beside).and(at.y.lessThan(MOUTH_MAP.top)).select(float(1), float(0))
+    this.colorNode = vec4(color.mul(crease).mul(mix(vec3(1), vec3(...WALLS), inMouth)), 1)
 
     // --- relief ---
     // light and dark in a skin photo mostly follow creases, so the colour map also gives shape
@@ -213,8 +218,6 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     this.extraNodes.push(extra)
     // hollows are lit by light that has bounced off skin, so they turn red rather than grey
     // light gets into the mouth between the lips alone, however dark its walls are when it is closed
-    const beside = at.y.lessThan(MOUTH_MAP.bend).select(float(MOUTH_MAP.left), float(MOUTH_MAP.above))
-    const inMouth = at.x.greaterThan(beside).and(at.y.lessThan(MOUTH_MAP.top)).select(float(1), float(0))
     const sheltering = mix(min(zone.g, reach), attribute<'float'>('inside', 'float'), inMouth)
     const bounced = (open: Node<'float'>) => pow(vec3(open), vec3(0.82, 1.02, 1.08))
     // in its own light, the photo shows where its shadows lie. They stay out of the colours, so that they vanish in other light.

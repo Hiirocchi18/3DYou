@@ -107,7 +107,8 @@ export class HeadParts {
       material.roughnessNode = kind === 'teeth' ? mix(float(0.35), float(0.2), crown.a) : float(0.4)
       material.clearcoatNode = kind === 'teeth' ? got.mul(0.45).mul(studio) : float(0)
       material.specularIntensityNode = got.mul(0.8).mul(studio)
-      this.add(bound.geometry, material, kind)
+      // the share that gets between the lips is known already, their shadow would take it away once more
+      this.add(bound.geometry, material, kind).receiveShadow = false
     }
 
     // --- brows ---
