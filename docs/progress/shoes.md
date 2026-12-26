@@ -206,3 +206,5 @@ now runs through the middle of the flesh (`middleLine`).
 - **Stacked bracelets** repeat their beads on the hidden side (`wristPaint.ts`): 145 beads, 141 turquoise bands. A band low on the hand still sinks into the ball of the thumb (141 left).
 - **Socks taken for boots** (`sockFrom` and `huesOf` in `shoeCollar.ts`): the network saw the bright socks of 145 as shoe up to 16 cm, and they became brown boots. A sock is
   looked for before a boot is believed, on crossed legs also beside the front.
+- Dec 26, 04:20 UTC — **White shoes stay white in the studio** (174, 058): white leather in the sun looks blue in its own colours, and the brightest channel, blue, was taken as the limit of how light leather can be. So
+  they came out a third too dark. `takeLight` in `bake/shoeLight.ts` takes the tint off first. Test in `tests/bake/shoes.test.ts`.

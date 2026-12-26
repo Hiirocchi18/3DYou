@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { corner, hemOf, sleeves, tidy } from '@/fit/garments'
 import { plainlyTwo } from '@/fit/divide'
-import { overTrousers, wornOpen } from '@/fit/layers'
+import { jacketGoesOn, overTrousers, wornOpen } from '@/fit/layers'
 
 const SIZE = 60
 const CROTCH = 0.8
@@ -137,6 +137,23 @@ describe('what hangs across both legs where the photo ends', () => {
     expect(open((x) => x > 18 && x < 22)).toBe(false)
     expect(open((x, y) => y < 14 && x > 8 && x < 32)).toBe(false)
     expect(open((x) => x > 19)).toBe(false)
+  })
+})
+
+describe('the lower half of an open jacket in the shade of crossed arms', () => {
+  // sleeves in the first ten rows, and below them something darker of which nobody knows yet what it is
+  const run = (lower: number[], pale: (x: number) => boolean) => {
+    const pixels = Array.from({ length: 1600 }, (_, i) => i)
+    const arms = (i: number) => i < 400
+    return jacketGoesOn({
+      best: pixels.map((i) => (arms(i) ? 0 : 1)), pixels, size: 40, part: Int8Array.from(pixels, (i) => (arms(i) ? 1 : i < 1000 ? 0 : 3)), high: Float32Array.from(pixels, (i) => 1.1 - Math.floor(i / 40) * 0.0125),
+      lab: Float32Array.from(pixels.flatMap((i) => (arms(i) ? [38, 2, 3] : pale(i % 40) ? [80, 0, 8] : lower))),
+    }, 0.6)
+  }
+  it('is no skirt when a shirt shows between its sides', () => expect(run([20, 1, 0], (x) => x > 14 && x < 24)).toBe(true))
+  it('is a skirt when it is closed or of another dye', () => {
+    expect(run([20, 1, 0], () => false)).toBe(false)
+    expect(run([30, 40, 20], (x) => x > 14 && x < 24)).toBe(false)
   })
 })
 

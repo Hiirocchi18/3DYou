@@ -78,13 +78,13 @@ export function overTrousers({ best, pixels, size, lab, groups, part, high }: Op
  * Whether one cloth lies on both sides of the trunk and another one between them all the way from the hip to the chest, as an open
  * coat shows what is worn in it. On a dress the parts lie above each other. For photos that end above the knees.
  */
-export function wornOpen({ best, pixels, size, lab, part, high }: Omit<Opened, 'groups'>, hip: number, chest: number): boolean {
+export function wornOpen({ best, pixels, size, lab, part, high }: Omit<Opened, 'groups'>, hip: number, chest: number, has = (k: number) => best[k] <= BOTTOM && part[pixels[k]] === TRUNK): boolean {
   const bands: number[][] = Array.from({ length: BANDS }, () => [])
   pixels.forEach((i, k) => {
     const band = Math.floor(((high[i] - hip) / (chest - hip)) * BANDS)
-    if (best[k] <= BOTTOM && part[i] === TRUNK && band >= 0 && band < BANDS) bands[band].push(i)
+    if (band >= 0 && band < BANDS && has(k)) bands[band].push(i)
   })
-  const usual = (list: number[]) => [0, 1, 2].map((c) => list.map((i) => lab[i * 3 + c]).sort((a, b) => a - b)[list.length >> 1])
+  const usual = (list: number[]) => middle(list, lab)
   const apart = (a: ArrayLike<number>, b: ArrayLike<number>) => Math.hypot((a[0] - b[0]) * 0.6, a[1] - b[1], a[2] - b[2])
   const told = bands.filter((band) => band.length > 40)
   const open = told.filter((band) => {
@@ -97,6 +97,26 @@ export function wornOpen({ best, pixels, size, lab, part, high }: Omit<Opened, '
     return inner.length > INSIDE * band.length && inner.filter((at) => at < SIDE || at > 1 - SIDE).length < 0.05 * inner.length
   })
   return told.length > BANDS / 2 && open.length > ALONG * told.length
+}
+
+const middle = (list: number[], lab: Float32Array) => [0, 1, 2].map((c) => list.map((i) => lab[i * 3 + c]).sort((a, b) => a - b)[list.length >> 1])
+
+/** How far the hue (Lab) of an open jacket may be from that of its own upper half, which is lighter where the arms leave the lower one in shade. */
+const DYED = 7
+
+/**
+ * Whether what looks like a skirt below a top is the lower half of that top: an open jacket, darker below crossed arms, with another
+ * cloth between its sides all the way down. For photos that end above the knees, where no leg tells.
+ */
+export function jacketGoesOn(opened: Omit<Opened, 'groups'>, hem: number): boolean {
+  const { best, pixels, lab, part, high } = opened
+  const lower = pixels.filter((i, k) => best[k] === BOTTOM && part[i] !== 1 && part[i] !== 2 && high[i] > hem)
+  const sleeves = pixels.filter((i, k) => best[k] === TOP && (part[i] === 1 || part[i] === 2))
+  if (lower.length < TELLING || sleeves.length < TELLING) return false
+  const [own, above] = [middle(lower, lab), middle(sleeves, lab)]
+  if (Math.hypot(own[1] - above[1], own[2] - above[2]) > DYED) return false
+  const waist = lower.map((i) => high[i]).sort((a, b) => a - b)[Math.floor(lower.length * 0.97)]
+  return wornOpen(opened, hem, waist, (k) => best[k] === BOTTOM && part[pixels[k]] !== 1 && part[pixels[k]] !== 2)
 }
 
 interface Opened {

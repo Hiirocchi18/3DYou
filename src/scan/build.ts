@@ -308,7 +308,7 @@ export class ScanBuilder {
     const plain = shellOf(patch, suit.pieces, suit.layout, smooth)
     const camera = viewCamera(b.camera, crop, size)
     const height = Float32Array.from({ length: patch.triangles.length / 3 }, (_, t) => (smooth[patch.triangles[t * 3] * 3 + 1] + smooth[patch.triangles[t * 3 + 1] * 3 + 1] + smooth[patch.triangles[t * 3 + 2] * 3 + 1]) / 3)
-    const { garments, skirt, hem } = findGarments({ view, mask, materials: materialMap(view.classes), camera, points: joined(b.points, points), triangles: joinedTriangles(triangles, patch.triangles, b.points.length / 3), first: triangles.length / 3, partOf: plain.partOf, height, crotch: plain.crotch })
+    const { garments, skirt, hem, coat: open } = findGarments({ view, mask, materials: materialMap(view.classes), camera, points: joined(b.points, points), triangles: joinedTriangles(triangles, patch.triangles, b.points.length / 3), first: triangles.length / 3, partOf: plain.partOf, height, crotch: plain.crotch })
     if (!garments.length) return report(1)
     report(0.4)
 
@@ -330,7 +330,8 @@ export class ScanBuilder {
 
     const { looks, bake } = layer(first, hung && { from: hung.from, garment: skirt })
     // an open coat hangs around the legs in a layer of its own, and what is worn below it is whole
-    const coat = hung ? null : coatIn(looks, garments, plain.crotch)
+    const over = garments.findIndex((g) => g.slot === 'top')
+    const coat = !hung ? coatIn(looks, garments, plain.crotch) : open !== null && over >= 0 ? { garment: over, hem: open } : null
     const tails = coat && fitSkirt({ model, shell: plain, cloth: this.cloth, body: smooth, outer, rest: b.rest, matrices: b.state.matrices, worn, camera, share: garments[coat.garment].share, hem: coat.hem, level: true })
     if (coat && tails) underCoat(looks, coat.garment)
     report(0.6)

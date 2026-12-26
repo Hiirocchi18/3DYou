@@ -5,7 +5,7 @@ import type { BodyPackData } from '@/body/pack'
 import { BONE, BONES, makeRig, SIDES, skinMatrices, type Rig } from '@/body/skeleton'
 import { bakeShoes } from '@/bake/shoe'
 import { showsToes } from '@/bake/shoeCollar'
-import { evenLight, mainOf, settleLight, whiteOf } from '@/bake/shoeLight'
+import { evenLight, mainOf, settleLight, takeLight, whiteOf } from '@/bake/shoeLight'
 import { goOn } from '@/bake/shoeSock'
 import { clearLines } from '@/bake/shoeSheet'
 import { cutStraps } from '@/bake/shoeStraps'
@@ -148,6 +148,16 @@ describe('the look of shoes', () => {
     // grey shoes in the shade, black ones, and the white stripe of a black one
     expect(shoe([0.2, 0.2, 0.2], [0.3, 0.3, 0.3])).toEqual([0.2, 0.2, 0.2])
     expect(shoe([0.02, 0.02, 0.02], [0.05, 0.05, 0.05])).toEqual([0.02, 0.02, 0.02])
+  })
+
+  it('is as bright as white leather in the sun, though it looks blue without that', () => {
+    const [w, h] = [80, 60]
+    const all = (rgb: number[]) => Float32Array.from({ length: w * h * 3 }, (_, i) => rgb[i % 3])
+    const color = all([0.57, 0.7, 0.94])
+    takeLight([{ id: 'upper', width: w, height: h, color, weight: new Float32Array(w * h).fill(1), seen: all([0.88, 0.9, 0.93]) } as unknown as Panel, null])
+    const at = (30 * w + 40) * 3
+    expect(Math.min(color[at], color[at + 1], color[at + 2])).toBeGreaterThan(0.52)
+    expect(Math.max(color[at], color[at + 1], color[at + 2])).toBeLessThan(0.65)
   })
 
   it('keeps laces on black leather clear and the grain of it calm', () => {

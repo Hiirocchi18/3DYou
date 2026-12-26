@@ -1,8 +1,9 @@
 /** What the photo shows on a forearm that is laid out flat. */
 import { least, shade } from './light'
 import { CLOTH, OTHER, SKIN, type Shot } from './shot'
-import { facesOf, placeTube, type Tube } from './wristTube'
-import type { Shown } from './wristFind'
+import { AROUND, CELL, facesOf, placeTube, type Tube } from './wristTube'
+import type { Band, Shown } from './wristFind'
+import { linearToLab } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
 import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
 
@@ -71,4 +72,57 @@ export function seenOn(tube: Tube, shot: Shot, light: ArrayLike<number>, points:
     things[i] = (material[CLOTH] + material[OTHER]) / person
   }
   return { places, faces, colors, seen, skin, things, other }
+}
+
+/** Side of the squares in which the picture beside an arm is looked at, and how far beside it, in metres. */
+const SQUARE = 0.0025
+const ASIDE = 0.03
+/** Least share of cloth in a band that is only that, the most by which its colours (Lab) differ from the cloth beside the arm, and the least share that does not. */
+const CLOTHLIKE = 0.5
+const ONE = 8
+const SAME = 0.7
+
+/**
+ * Whether a band is no bracelet but the cloth beside the arm: where the arm of the body lies a little beside that of the photo, trousers
+ * show between forearm and hand. The networks call it cloth, and right beside the arm it goes on in the same colours.
+ */
+export function onlyCloth({ places, seen, things, other }: Seen, { top, bottom }: Pick<Band, 'top' | 'bottom'>, shot: Pick<Shot, 'camera' | 'image' | 'place' | 'material' | 'color'>): boolean {
+  const { width, height } = shot.image
+  const [at, rgb, material] = [new Float64Array(3), [0, 0, 0], new Float32Array(4)]
+  let [near, count] = [0, 0]
+  for (let i = 2; i < places.length; i += 3 * 31) if (places[i] < -0.05) [near, count] = [near - places[i], count + 1]
+  if (!count) return false
+  const pixels = (metres: number) => (metres * shot.camera.focal * count) / near
+  const side = Math.max(1, pixels(SQUARE))
+  const key = (x: number, y: number) => Math.floor(y / side) * 100003 + Math.floor(x / side)
+  const labAt = (x: number, y: number) => {
+    shot.color(x, y, rgb)
+    return linearToLab(rgb[0], rgb[1], rgb[2])
+  }
+  const arm = new Set<number>()
+  const own: number[][] = []
+  let [cloth, x0, y0, x1, y1] = [0, Infinity, Infinity, -Infinity, -Infinity]
+  for (let i = 0; i < seen.length; i++) {
+    const [x, y] = [i % AROUND, Math.floor(i / AROUND)]
+    if (!(places[i * 3 + 2] < -0.05)) continue
+    shot.place(places[i * 3], places[i * 3 + 1], places[i * 3 + 2], at)
+    for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) arm.add(key(at[0] + u * side, at[1] + v * side))
+    if (!(y >= top[x] && y < bottom[x]) || seen[i] < 0.5) continue
+    cloth += things[i] - other[i]
+    own.push(labAt(at[0], at[1]))
+    ;[x0, y0, x1, y1] = [Math.min(x0, at[0]), Math.min(y0, at[1]), Math.max(x1, at[0]), Math.max(y1, at[1])]
+  }
+  if (own.length < 40 * (0.001 / CELL) || cloth < CLOTHLIKE * own.length) return false
+  const beside: number[][] = []
+  const reach = pixels(ASIDE)
+  for (let y = Math.max(1, y0 - reach); y < Math.min(height - 1, y1 + reach); y += side)
+    for (let x = Math.max(1, x0 - reach); x < Math.min(width - 1, x1 + reach); x += side) {
+      if (arm.has(key(x, y))) continue
+      shot.material(x, y, material)
+      if (material[CLOTH] > 0.6) beside.push(labAt(x, y))
+    }
+  if (beside.length < 30) return false
+  const step = Math.max(1, Math.floor(own.length / 400))
+  const some = own.filter((_, k) => k % step === 0)
+  return some.filter((a) => beside.some((b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < ONE)).length > SAME * some.length
 }

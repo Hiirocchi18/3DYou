@@ -201,9 +201,10 @@ const ONE = 9
 
 /**
  * The panel of a coat beside a shopping bag, or a sheer blouse: the network is not sure about them, and what is half `other` would tie
- * the bag to the clothes and take them away with it. Cloth goes on from where it is sure as long as its colour does.
+ * the bag to the clothes and take them away with it. Cloth goes on from where it is sure as long as its colour does. Beside the body it
+ * has to be cloth rather than anything else, because a black bag hangs beside black trousers as well.
  */
-export function sameCloth(view: Pick<View, 'size' | 'classes' | 'image'>, mask: Plane): Uint8Array {
+export function sameCloth(view: Pick<View, 'size' | 'classes' | 'image'>, mask: Plane, inside: Uint8Array): Uint8Array {
   const { size, classes: { clothes, other } } = view
   const n = size * size
   const out = new Uint8Array(n)
@@ -218,7 +219,7 @@ export function sameCloth(view: Pick<View, 'size' | 'classes' | 'image'>, mask: 
   for (let q = 0; q < queue.length; q++) {
     const i = queue[q]
     for (const j of [i - 1, i + 1, i - size, i + size]) {
-      if (j < 0 || j >= n || out[j] || !(clothes.data[j] > DOUBT) || !(mask.data[j] > 0.3)) continue
+      if (j < 0 || j >= n || out[j] || !(clothes.data[j] > DOUBT) || !(mask.data[j] > 0.3) || (!inside[j] && clothes.data[j] < other.data[j])) continue
       const here = labAt(view, j)
       if (apart(here, [tone[i * 3], tone[i * 3 + 1], tone[i * 3 + 2]]) > ONE) continue
       out[j] = 1
@@ -228,6 +229,37 @@ export function sameCloth(view: Pick<View, 'size' | 'classes' | 'image'>, mask: 
     }
   }
   return out
+}
+
+/** Least share of a loose piece of cloth that has to hang beside the body. */
+const ASIDE = 0.5
+
+/**
+ * What the network takes for cloth, but hangs beside the body, touches the `carried` things and nothing that is worn: the rest of a
+ * bag. `reach` is how far apart in pixels two things may be to touch each other.
+ */
+export function looseCloth(view: Pick<View, 'size' | 'classes'>, mask: Plane, inside: Uint8Array, carried: Uint8Array, reach: number): number[] {
+  const { size, classes: { clothes } } = view
+  const n = size * size
+  const seen = carried.slice()
+  const islands: number[][] = []
+  for (let start = 0; start < n; start++) {
+    if (seen[start] || !(clothes.data[start] > 0.5) || !(mask.data[start] > 0.3)) continue
+    const island = [start]
+    seen[start] = 1
+    for (let q = 0; q < island.length; q++)
+      for (const j of [island[q] - 1, island[q] + 1, island[q] - size, island[q] + size]) {
+        if (j < 0 || j >= n || seen[j] || !(clothes.data[j] > 0.5) || !(mask.data[j] > 0.3)) continue
+        seen[j] = 1
+        island.push(j)
+      }
+    islands.push(island)
+  }
+  const main = islands.reduce((a, b) => (b.length > a.length ? b : a), [])
+  return islands.filter((island) => {
+    if (island === main || island.filter((i) => !inside[i]).length < ASIDE * island.length) return false
+    return island.some((i) => [i - reach, i + reach, i - reach * size, i + reach * size].some((j) => carried[j]))
+  }).flat()
 }
 
 /** Bags, ropes and other things that are neither worn on the feet nor around the neck. */
@@ -240,7 +272,7 @@ export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { 
   const foot = 0.3 * crotch
   const neck = crotch + 0.78 * (shoulder - crotch)
   const straps: number[] = []
-  const worn = sameCloth(view, mask)
+  const worn = sameCloth(view, mask, inside)
   let any = false
   for (let start = 0; start < n; start++) {
     if (done[start] || worn[start] || !(other.data[start] > 0.4) || !(mask.data[start] > 0.3)) continue
@@ -304,13 +336,68 @@ export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { 
   straps.push(...backpackStraps(view, inside, (i) => shoulder - high[i], scale))
   if (!any && !straps.length) return null
   for (const i of straps) out[i] = 1
+  for (const i of looseCloth(view, mask, inside, out, Math.round(0.02 * scale))) out[i] = 1
   creep(view, out, inside, scale)
+  clothBehind(view, out, inside, worn, BAG * scale * scale)
   // a margin of about a centimetre, because the border between the classes is soft
   for (let round = 0; round < Math.max(2, Math.round(0.008 * scale)); round++) {
     const before = out.slice()
     for (let i = size; i < n - size; i++) if (!before[i] && (before[i - 1] || before[i + 1] || before[i - size] || before[i + size])) out[i] = 1
   }
   return out
+}
+
+/** Width of the boxes in which colours are counted (Lab), and how much more often than beside the body one has to be found in front of it. */
+const BOX = 6
+const MORE = 2.5
+
+/**
+ * Shopping bags in both hands make the network doubt the tails and sleeves of the coat behind them. What goes on from sure cloth in
+ * its colour is cloth, if the things that hang beside the body do not have that colour: `out` gives it back.
+ */
+export function clothBehind(view: Pick<View, 'size' | 'image' | 'classes'>, out: Uint8Array, inside: Uint8Array, worn: Uint8Array, least: number): void {
+  const { size, classes: { clothes } } = view
+  const box = (c: number[]) => c.map((v) => Math.round(v / BOX)).join()
+  const counts = [new Map<string, number>(), new Map<string, number>()]
+  const total = [0, 0]
+  for (let i = 0; i < out.length; i++) {
+    if (!out[i]) continue
+    const side = inside[i] ? 1 : 0
+    const name = box(labAt(view, i))
+    counts[side].set(name, (counts[side].get(name) ?? 0) + 1)
+    total[side]++
+  }
+  // a strap or a bag wholly in front of the body tells nothing about its colours
+  if (total[0] < least || total[1] < least) return
+  const mine = (c: number[]) => (counts[1].get(box(c)) ?? 0) / total[1] > (MORE * (counts[0].get(box(c)) ?? 0)) / total[0]
+  const tone = new Map<number, number[]>()
+  const queue: number[] = []
+  const step = (i: number, from: number[]) => {
+    for (const j of [i - 1, i + 1, i - size, i + size]) {
+      if (j < 0 || j >= out.length || !out[j] || tone.has(j) || !(inside[j] || clothes.data[j] > DOUBT)) continue
+      const here = labAt(view, j)
+      if (apart(here, from) > ONE || !mine(here)) continue
+      tone.set(j, from.map((v, k) => v + (here[k] - v) * 0.08))
+      queue.push(j)
+    }
+  }
+  for (let i = 0; i < out.length; i++) if (worn[i] && !out[i]) step(i, labAt(view, i))
+  for (let q = 0; q < queue.length; q++) step(queue[q], tone.get(queue[q]) ?? [0, 0, 0])
+  for (const i of queue) out[i] = 0
+  // buttons and zips in it do not stay behind
+  const seen = new Uint8Array(out.length)
+  for (const start of queue.flatMap((i) => [i - 1, i + 1, i - size, i + size])) {
+    if (start < 0 || start >= out.length || !out[start] || seen[start]) continue
+    const island = [start]
+    seen[start] = 1
+    for (let q = 0; q < island.length; q++)
+      for (const j of [island[q] - 1, island[q] + 1, island[q] - size, island[q] + size]) {
+        if (j < 0 || j >= out.length || !out[j] || seen[j]) continue
+        seen[j] = 1
+        island.push(j)
+      }
+    if (island.length < 0.1 * least) for (const i of island) out[i] = 0
+  }
 }
 
 /** How far a bag may reach over the clothes without being named, and how far beyond that they are themselves, in metres. */

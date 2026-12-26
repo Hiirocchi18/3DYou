@@ -37,8 +37,9 @@ export function takeLight(pair: (Panel | null)[]): (Glow | null)[] {
   // on brown leather shine is less brown than the leather
   const warm = Math.log((main.color[0] + EPS) / (main.color[2] + EPS)) > 0.35
   const usual = main.color.map((v) => Math.log(v + EPS))
-  const over = Math.max(0, Math.log(Math.max(...main.color) / WHITE))
   const more = whiteOf(some, main.color)
+  // the tint of the light goes first, or white leather in the shade would be as dark as its blue is bright
+  const over = Math.max(0, Math.log(Math.max(...main.color.map((v, k) => v * Math.exp(more[k]))) / WHITE))
   return pair.map((panel) => {
     if (!panel) return null
     const { width, height, color, weight } = panel

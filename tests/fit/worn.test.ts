@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { plane } from '@/core/image'
-import { carriedThings, withoutBackground } from '@/fit/worn'
+import { carriedThings, looseCloth, withoutBackground } from '@/fit/worn'
 import type { ClassMap } from '@/photo/types'
 
 describe('what the classes say about a person', () => {
@@ -55,11 +55,11 @@ describe('a coat beside shopping bags', () => {
   // the network is sure about the coat above, half sure about its lower panel, and the bag hangs right beside that
   const panel = (x: number, y: number) => x >= 40 && x < 70 && y >= 60 && y < 100
   const bag = (x: number, y: number) => x >= 70 && x < 100 && y >= 60 && y < 100
-  const run = (of: number[]) => {
+  const run = (of: number[], sure = 0.5) => {
     const pixel = (x: number, y: number) => (bag(x, y) ? [230, 230, 225] : panel(x, y) ? of : [92, 22, 34])
     const zero = at(() => 0)
-    const clothes = at((x, y) => (bag(x, y) ? 0.02 : panel(x, y) ? 0.5 : x >= 40 && x < 100 && y < 60 ? 1 : 0))
-    const other = at((x, y) => (bag(x, y) ? 0.95 : panel(x, y) ? 0.5 : 0))
+    const clothes = at((x, y) => (bag(x, y) ? 0.02 : panel(x, y) ? 1 - sure : x >= 40 && x < 100 && y < 60 ? 1 : 0))
+    const other = at((x, y) => (bag(x, y) ? 0.95 : panel(x, y) ? sure : 0))
     const image = { width: n, height: n, data: Uint8ClampedArray.from({ length: n * n * 4 }, (_, o) => pixel((o >> 2) % n, Math.floor((o >> 2) / n))[o % 4] ?? 255) }
     const mask = at((x, y) => (x >= 40 && x < 100 && y < 100 ? 1 : 0))
     const inside = Uint8Array.from({ length: n * n }, (_, i) => (i % n < 70 ? 1 : 0))
@@ -71,7 +71,29 @@ describe('a coat beside shopping bags', () => {
     expect(out?.[80 * n + 85]).toBe(1)
     expect(out?.[80 * n + 50]).toBe(0)
   })
+  it('keeps it also where the network only sees the bags', () => {
+    const out = run([88, 24, 36], 0.95)
+    expect(out?.[80 * n + 85]).toBe(1)
+    expect(out?.[80 * n + 50]).toBe(0)
+  })
   it('does not lend its colour to something else that hangs in front of it', () => {
     expect(run([40, 90, 160])?.[80 * n + 50]).toBe(1)
   })
+})
+
+describe('a part of a bag that the network takes for cloth', () => {
+  const n = 60
+  // trousers on the left, a sock further down, and beside them a bag whose lower half is called cloth
+  const at = (is: (x: number, y: number) => boolean) => Float32Array.from({ length: n * n }, (_, i) => (is(i % n, Math.floor(i / n)) ? 1 : 0))
+  const lower = (x: number, y: number) => x >= 34 && x < 50 && y >= 30 && y < 50
+  const clothes = at((x, y) => (x >= 10 && x < 25 && y < 40) || lower(x, y) || (x >= 12 && x < 20 && y >= 50))
+  const run = (inside: (x: number) => boolean) =>
+    looseCloth({ size: n, classes: { clothes: { ...plane(n, n), data: clothes } } } as never, { ...plane(n, n), data: at(() => true) }, Uint8Array.from(at((x) => inside(x))), Uint8Array.from(at((x, y) => x >= 34 && x < 50 && y >= 10 && y < 30)), 2)
+
+  it('goes with the rest of the bag', () => {
+    const loose = run((x) => x < 28)
+    expect(loose).toHaveLength(16 * 20)
+    expect(loose.every((i) => lower(i % n, Math.floor(i / n)))).toBe(true)
+  })
+  it('stays when it is on the body', () => expect(run(() => true)).toHaveLength(0))
 })
