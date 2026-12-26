@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { coatIn, openCoat, openingOf, underCoat } from '@/bake/coat'
+import { coatIn, onlySleeve, openCoat, openingOf, underCoat } from '@/bake/coat'
 import { wholeTights } from '@/bake/tights'
 import type { Look } from '@/bake/look'
-import { LEG_L, LEG_R, TRUNK } from '@/fit/shell'
+import { ARM_L, LEG_L, LEG_R, TRUNK } from '@/fit/shell'
 
 const W = 80
 const H = 100
@@ -82,4 +82,17 @@ describe('tights', () => {
     expect(leg.label[40 * W + 40]).toBe(-1)
     expect(leg.label[70 * W + 40]).toBe(3)
   })
+})
+
+it('lets no vest come out of the sleeve of an open jacket, but a long sleeve below a short one', () => {
+  // 0 is the vest or the long sleeve, 2 the jacket or the short sleeve
+  const vest = look(ARM_L, 1.4, 1, (c, r) => (c < 15 && r < 40 ? 0 : c < 60 && r < 80 ? 2 : null))
+  const back = { label: Int8Array.from({ length: W * H }, (_, i) => (i % W < 15 || i % W > 70 ? 0 : 2)), tone: new Float32Array(W * H * 3) }
+  onlySleeve(vest, back, 2, new Set([0, 2]), [0.5, 0.5, 0.5])
+  expect(back.label.subarray(0, 80 * W).every((l) => l === 2)).toBe(true)
+  expect(vest.known[20 * W + 5]).toBe(0)
+  const tee = look(ARM_L, 1.4, 1, (c, r) => (c > 60 ? null : r < 30 ? 2 : 0))
+  const under = { label: Int8Array.from({ length: W * H }, (_, i) => (i < 30 * W ? 2 : 0)), tone: new Float32Array(W * H * 3) }
+  onlySleeve(tee, under, 2, new Set([0, 2]), [0.5, 0.5, 0.5])
+  expect(under.label[60 * W + 5]).toBe(0)
 })

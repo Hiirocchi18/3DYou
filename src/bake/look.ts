@@ -167,7 +167,7 @@ export function readLook(input: LookInput): Look[] {
   looks.forEach(withoutIslands)
   input.garments.forEach(({ slot }, g) => slot === 'top' && oneDyeSleeves(looks, g))
   input.garments.forEach(({ slot }, g) => slot === 'top' && withoutSleeves(looks[TRUNK], g))
-  drawStripes(looks, input.garments.length)
+  drawStripes(looks, input.garments.length, new Set(input.garments.flatMap(({ slot }, g) => (slot === 'top' || slot === 'outer' ? [g] : []))))
   looks.forEach(withoutScraps)
   looks.forEach(soften)
   return looks

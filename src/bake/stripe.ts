@@ -204,10 +204,14 @@ function mirrored(stripe: Stripe, from: Look, to: Look): Stripe | null {
   return rows && against < 0.5 * rows ? out : null
 }
 
-/** Finds the stripes on sleeves and legs, and lets them run on over hidden and grazing cells: fills `paint` of the looks. */
-export function drawStripes(looks: Look[], garments: number): void {
+/**
+ * Finds the stripes on sleeves and legs, and lets them run on over hidden and grazing cells: fills `paint` of the looks. The tails
+ * of a coat (one of the `tops`) in front of the legs have none: what shows beside them are the trousers.
+ */
+export function drawStripes(looks: Look[], garments: number, tops: ReadonlySet<number> = new Set()): void {
   for (const [left, right] of [[LEG_L, LEG_R], [ARM_L, ARM_R]])
     for (let g = 0; g < garments; g++) {
+      if (left === LEG_L && tops.has(g)) continue
       const found = [left, right].map((part, n) => {
         if (looks[part].roll.rows < 40) return null
         const cells = oddCells(looks[part], g)

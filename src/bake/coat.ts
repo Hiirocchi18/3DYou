@@ -154,3 +154,25 @@ export function openCoat({ roll, known, firm, open }: Pick<Look, 'roll' | 'known
     }
   return true
 }
+
+/** Fewest cells of a row that show a sleeve for certain. */
+const RING = 12
+
+/**
+ * Down to where the photo shows the sleeve of a jacket on an arm, there is only that sleeve: the vest under an open jacket
+ * is seen beside an arm in front of the chest, but it does not come out of the sleeve. Changes the look and its back.
+ */
+export function onlySleeve({ roll: { columns: W, rows: H, triangle }, known, firm, label: seen }: Pick<Look, 'roll' | 'known' | 'firm' | 'label'>, { label, tone }: Pick<Back, 'label' | 'tone'>, garment: number, tops: ReadonlySet<number>, usual: number[]): void {
+  let last = -1
+  for (let r = 0; r < H; r++) {
+    let cells = 0
+    for (let i = r * W; i < (r + 1) * W; i++) if (known[i] && seen[i] === garment) cells++
+    if (cells >= RING) last = r
+  }
+  for (let i = 0; i < (last + 1) * W; i++) {
+    if (triangle[i] < 0 || label[i] === garment || !tops.has(label[i])) continue
+    label[i] = garment
+    known[i] = firm[i] = 0
+    tone.set(usual, i * 3)
+  }
+}
