@@ -4,7 +4,7 @@
  *   node tests/e2e/studio.mjs [folder] [photo]
  * The folder is dist by default. With the path of a full-body photo the photo is measured as well, which takes
  * minutes without a graphics card. Pictures of the photo run go to the folder in SHOTS, if that is set. With ONLY=photo
- * nothing but the way from the photo to the studio is walked.
+ * nothing but the way from the photo to the studio is walked. CLOSE is the path of a close-up of the same person's face.
  * Needs Playwright with Chromium installed globally.
  *
  * The server below behaves like GitHub Pages: a sub-path, and no special headers. Fails when a request leaves the
@@ -21,6 +21,8 @@ const { chromium } = createRequire(import.meta.url)('playwright')
 const root = resolve(process.argv[2] || 'dist')
 const photo = process.argv[3] ? resolve(process.argv[3]) : null
 if (photo && !existsSync(photo)) throw new Error(`No photo at ${photo}.`)
+const closeUp = process.env.CLOSE ? resolve(process.env.CLOSE) : null
+if (closeUp && !existsSync(closeUp)) throw new Error(`No close-up at ${closeUp}.`)
 if (!existsSync(join(root, 'index.html'))) throw new Error(`No built site in ${root}. Run "npm run build" first.`)
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.wasm': 'application/wasm', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' }
@@ -278,6 +280,10 @@ async function withPhoto({ page, begin, stage }) {
   await page.goto(`${origin}${BASE}?webgl=1`)
   await page.locator('input[type=file]').first().setInputFiles(photo)
   await page.getByLabel('Your height').waitFor()
+  if (closeUp) {
+    await page.locator('form input[type=file]').setInputFiles(closeUp)
+    await page.getByText('Close-up added').waitFor()
+  }
   await shot('photo-1-questions')
   const from = Date.now()
   await page.getByRole('button', { name: 'Take my measurements' }).click()
