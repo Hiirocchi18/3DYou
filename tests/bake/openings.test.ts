@@ -61,7 +61,16 @@ describe('the edge over the seam between trunk and arm', () => {
   const count = (across + 1) * (along + 1)
   const body = Float32Array.from(Array.from({ length: count }, (_, v) => [(v % (across + 1)) * 0.01, Math.floor(v / (across + 1)) * 0.01, 0]).flat())
   const shell = { count, quads: Uint32Array.from(quads), triangles: Uint32Array.from(triangles), partOf: Uint8Array.from(partOf) } as Shell
-  const rolls = Array.from({ length: 3 }, () => ({ columns: across + 1, rows: along + 1, near: Int32Array.from({ length: count }, (_, i) => i) }))
+  // one cell for each point of the strip, on the roll that it belongs to
+  const cornerOf = Array.from({ length: count }, (_, v) => triangles.indexOf(v))
+  const rolls = Array.from({ length: 3 }, (_, part) => ({
+    columns: across + 1,
+    rows: along + 1,
+    near: Int32Array.from({ length: count }, (_, i) => i),
+    triangle: Int32Array.from(cornerOf, (k, v) => (part === TRUNK ? v < at(0, 7) : v >= at(0, 6)) ? Math.floor(k / 3) : -1),
+    b1: Float32Array.from(cornerOf, (k) => (k % 3 === 1 ? 1 : 0)),
+    b2: Float32Array.from(cornerOf, (k) => (k % 3 === 2 ? 1 : 0)),
+  }))
   const corners = Float32Array.from(triangles.flatMap((v) => [(v % (across + 1)) + 0.5, Math.floor(v / (across + 1)) + 0.5]))
   const input = { shell, body, unrolled: { corners }, looks: rolls.map((roll) => ({ roll })) } as never
   /** Cloth up to column `edge` on both rolls. */
@@ -78,6 +87,22 @@ describe('the edge over the seam between trunk and arm', () => {
     }
     for (let y = 3; y < 9; y++) expect(Math.abs(edgeAt(y + 1) - edgeAt(y))).toBeLessThan(1.2)
     expect(edgeAt(1)).toBeLessThan(edgeAt(11))
+  })
+
+  it('leaves a strap that goes on over the seam as wide as the photo shows it', () => {
+    // cloth between columns 6 and 10 on both rolls
+    const strap = [0, 1, 2].map(() => ({ mask: Float32Array.from({ length: count }, (_, i) => Math.min(1, Math.max(0, 0.5 + (2 - Math.abs((i % (across + 1)) - 8)) / 6))) }))
+    const looks = rolls.map((roll) => ({ roll, known: new Uint8Array(count).fill(1) }))
+    const found = armholes({ ...(input as object), looks } as never, strap)!
+    for (let y = 1; y < 12; y++) {
+      let wide = 0
+      for (let x = 0; x < across; x++) {
+        const [a, b] = [found.inside[at(x, y)] - 0.5, found.inside[at(x + 1, y)] - 0.5]
+        wide += a >= 0 && b >= 0 ? 1 : a >= 0 === b >= 0 ? 0 : Math.max(a, b) / Math.abs(a - b)
+      }
+      expect(wide).toBeGreaterThan(3.3)
+      expect(wide).toBeLessThan(4.3)
+    }
   })
 
   it('stays out of the way of a sleeve', () => {

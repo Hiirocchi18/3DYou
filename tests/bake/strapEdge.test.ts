@@ -33,6 +33,21 @@ describe('edges of straps', () => {
     expect(back.edge!.sure[90 * W + W / 2 + 20]).toBe(0)
   })
 
+  it('cross the seam of the arm instead of running along it', () => {
+    // from row 30 on the roll ends at the armhole, 10 cm beside the middle, and the strap reaches it there
+    const { look, label, aside } = chest()
+    const strapped = label.map((_, i) => (Math.abs((i % W) + 0.5 - W / 2) < W / 4 && Math.floor(i / W) >= 8 && aside[i] > (i >= 40 * W ? 0 : 0.07) && aside[i] < 0.1 ? 0 : -1))
+    look.roll.triangle.forEach((_, i, all) => (all[i] = aside[i] > 0.1 && i >= 30 * W && i < 90 * W ? -1 : 0))
+    const back: Pick<Back, 'label' | 'edge'> = { label: strapped }
+    strapEdges(look, back, aside, [true, true])
+    const at = (r: number, metres: number) => back.edge!.inside[r * W + W / 2 + Math.floor(metres / CELL)]
+    // above the armhole it ends on the trunk, beside it the arm goes on with the cloth
+    expect(at(12, 0.11)).toBeLessThan(0.5)
+    expect(at(12, 0.085)).toBeGreaterThan(0.5)
+    expect(at(35, 0.099)).toBeGreaterThan(0.95)
+    expect(at(35, 0.064)).toBeLessThan(0.5)
+  })
+
   it('leave shoulders with sleeves alone', () => {
     const { look, label, aside } = chest()
     const back: Pick<Back, 'label' | 'edge'> = { label }

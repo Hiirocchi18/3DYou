@@ -255,8 +255,8 @@ export function withoutCuffs({ roll: { columns: W, rows: H, triangle }, known, f
   }
 }
 
-/** Sleeveless clothes end a little before the armhole. */
-export function openArms({ roll: { columns: W, rows: H, triangle }, known }: Look, { label }: Back, bare: boolean[]): void {
+/** Sleeveless clothes end a little before the armhole, unless the photo shows them there, if only at a grazing angle. */
+export function openArms({ roll: { columns: W, rows: H, triangle }, known, hint }: Pick<Look, 'roll' | 'known' | 'hint'>, { label }: Pick<Back, 'label'>, bare: boolean[]): void {
   if (!bare[0] && !bare[1]) return
   const hole = new Float32Array(W * H)
   for (let c = 0; c < W; c++) {
@@ -269,7 +269,7 @@ export function openArms({ roll: { columns: W, rows: H, triangle }, known }: Loo
     }
   }
   const near = blur(hole, W, H, ARMHOLE >> 1)
-  for (let i = 0; i < label.length; i++) if (near[i] > 0.02 && label[i] >= 0 && !known[i]) label[i] = -1
+  for (let i = 0; i < label.length; i++) if (near[i] > 0.02 && label[i] >= 0 && !known[i] && hint?.[i] !== label[i] + 1) label[i] = -1
 }
 
 /** Largest patch of skin that a garment may enclose, in cells, and how far its colour (Lab) may be from the cloth around it to count as cloth. */
