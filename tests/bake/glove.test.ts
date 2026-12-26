@@ -92,6 +92,21 @@ describe('gloves in the photo', () => {
     expect(findGloves(unsure)).toBeNull()
   })
 
+  it('finds leather that passes for a carried thing, also before a street as dark as it', () => {
+    const night: Paint = (x, y) => {
+      const sleeve = [200, 500].some((at) => isSleeve(x, y, at))
+      return { color: sleeve ? [0.08, 0.008, 0.014] : COAT, kind: sleeve ? CLOTH : [200, 500].some((at) => isHand(x, y, at)) ? OTHER : -1 }
+    }
+    const found = findGloves(scene(night))
+    expect(found?.seen.map(({ side }) => side)).toEqual(['l', 'r'])
+    expect(found!.at(200, 380)).toBe(1)
+    expect(found!.at(350, 380)).toBe(0)
+    // a hand that the networks do see holds the thing
+    const holding = scene(night)
+    holding.reading.hands = { l: {}, r: {} } as never
+    expect(findGloves(holding)).toBeNull()
+  })
+
   it('takes no pocket and no bag for a glove', () => {
     const coat: Paint = (x, y) => (x > 80 && x < 620 && y > 100 ? { color: COAT, kind: CLOTH } : { color: WALL, kind: -1 })
     expect(findGloves(scene(coat))).toBeNull()

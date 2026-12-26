@@ -65,6 +65,8 @@ npm run dev
 `dist/` is a folder of static files with relative links. Copy it to any host with HTTPS, at a domain root or in a
 sub-folder such as GitHub Pages. It is about 215 MB; no file is larger than 21 MB.
 
+- For GitHub Pages the repository has a workflow that somebody has to start by hand: under *Settings → Pages* choose
+  *GitHub Actions* as the source, then under *Actions* pick *Publish on GitHub Pages* and *Run workflow*.
 - No special settings are needed. The networks are faster with several processor threads, which browsers allow only
   with two headers (`Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`). If the
   host does not send them, the service worker adds them.

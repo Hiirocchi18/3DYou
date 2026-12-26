@@ -187,3 +187,7 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - Dec 26, 10:55 UTC — **Tops that end at the waist stay off the legs** (062 had one pink leg: a pale spot of the jeans was read as the top): `offTheLegs` in `src/bake/sleeves.ts`. **Sheer blouses are whole** (401):
   a patch that the networks take for skin, but that has the colour of the cloth around it, is shown as in the photo (`sheer` in `src/bake/back.ts`), and hidden places inside a blouse take its colour and not that of the open
   coat (`calm` in `bridge`). Only cloth on the skirt surface counts as hanging (`SKIRT_VERTS`), and it keeps its distance to the legs when a coat presses on it.
+- Dec 26, 11:01 UTC — **Black leather gloves at night** (401): the network called them "other things", and the street behind was as dark as they were. `findGloves` now lets
+  such a thing count when no network sees a hand or skin there and its shape is that of a hand, and tries a second time within the outline of the person. Checked on 30 people:
+  only the five who wear gloves have some (401, 402, 403, 601, 602).
+- Dec 26, 11:01 UTC — **No tip at the hem of a skirt** where a bag of its colour touches it (401): `withoutTips` in `src/fit/skirt.ts`. A hem that is longer on one side keeps its slope.

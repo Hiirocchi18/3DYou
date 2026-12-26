@@ -509,7 +509,7 @@ function hemOf(points: Float32Array, triangles: Uint32Array, columns: number, ro
     // below a bag the hem is somewhere further down
     found[k] = covered > last && covered - last < 3 ? -1 : last
   }
-  return closeHem(level ? levelled(found) : found)
+  return closeHem(level ? levelled(withoutTips(found)) : withoutTips(found))
 }
 
 /** Rows that the hem of a coat may lie higher at one place than at most others. */
@@ -521,6 +521,33 @@ export function levelled(found: Float32Array): Float32Array {
   if (!deep.length) return found
   const usual = deep[Math.floor(deep.length * 0.8)]
   return found.map((h) => (h < usual - UNEVEN ? -1 : h))
+}
+
+/** Share of the hem in sight up to which a tip hangs below it, and how many rows further down that has to be. */
+const TIP = 0.25
+const HANGS = 6
+
+/** Hides tips far below the rest of a hem as unknown (-1): there a bag or a shadow of the same colour touches the cloth. */
+export function withoutTips(found: Float32Array): Float32Array {
+  const rows = [...found].filter((h) => h > 0).sort((a, b) => a - b)
+  if (rows.length < 12) return found
+  const limit = rows[Math.floor(rows.length * 0.6)] + HANGS
+  const n = found.length
+  const out = found.slice()
+  for (let start = 0; start < n; start++) {
+    if (found[start] <= limit || found[(start + n - 1) % n] > limit) continue
+    let count = 1
+    while (count < n && found[(start + count) % n] > limit) count++
+    if (count > TIP * rows.length) continue
+    // hems that are longer on one side come down to there in a slope, and not in a jump
+    const steps = [[start, -1], [start + count - 1, 1]].flatMap(([edge, way]) => {
+      const beside = [1, 2, 3, 4].map((d) => found[(edge + way * d + n) % n]).find((h) => h >= 0)
+      return beside === undefined ? [] : [found[edge % n] - beside]
+    })
+    if (steps.some((step) => step < HANGS / 2)) continue
+    for (let d = 0; d < count; d++) out[(start + d) % n] = -1
+  }
+  return out
 }
 
 const middleOfFew = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]

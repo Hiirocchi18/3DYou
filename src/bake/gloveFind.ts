@@ -46,6 +46,16 @@ const LIGHTNESS = 0.45
 const CLOTH_FOR_SURE = 0.85
 const NO_SKIN = 0.06
 const UNLIKE_THEN = 1.5
+/**
+ * Leather may also pass for a thing that is carried. Without this much skin in the middle of the hand, and when no network sees a hand, its
+ * shape has to tell.
+ */
+const SOME_SKIN = 0.1
+/**
+ * Share of a pixel that has to belong to the person when what looks like the glove goes on without end otherwise: at night the
+ * street behind somebody may be as dark as black leather.
+ */
+const PERSON = 0.35
 /** Square metres that a gloved hand covers in the photo, seen from its edge and from its back. */
 const AREA = [0.0025, 0.028]
 /** Share of the directions in which something that looks like the glove may go on without end. */
@@ -183,7 +193,7 @@ function judge({ reading: { pose, hands, detail }, shot, metre }: GloveInput, si
   const unlike = labDistance(own, skin)
   const limit = !hands[side] && mean(CLOTH, heart) > CLOTH_FOR_SURE && mean(SKIN, heart) < NO_SKIN ? UNLIKE_THEN : UNLIKE
   if (mean(SKIN, heart) > 0.5 && (hands[side] || unlike < limit)) return { glove: null, bare: true }
-  if (unlike < limit || mean(SKIN, heart) > 0.5 || mean(OTHER, heart) > 0.4 || (pair && labDistance(own, pair) > 1.5 * LIKE)) return nothing
+  if (unlike < limit || mean(SKIN, heart) > 0.5 || (mean(OTHER, heart) > 0.4 && (hands[side] || mean(SKIN, heart) > SOME_SKIN)) || (pair && labDistance(own, pair) > 1.5 * LIKE)) return nothing
 
   // the arm comes from the wrist: what looks like the glove on that side is a sleeve
   const reach = Math.hypot(knuckles[0] - root[0], knuckles[1] - root[1])
@@ -198,14 +208,15 @@ function judge({ reading: { pose, hands, detail }, shot, metre }: GloveInput, si
   // black gloves in a black sleeve are only told by their place
   const cloth = sleeve.length > 20 ? middleOf(sleeve) : null
   const other = cloth && labDistance(cloth, own) > 0.4 * LIKE ? cloth : null
-  const isLike = (at: number, like: number) => {
+  const isLike = (at: number, like: number, person: boolean) => {
+    if (person && share[at * 4] + share[at * 4 + 1] + share[at * 4 + 2] + share[at * 4 + 3] < PERSON) return false
     const here = lab(at)
     const off = labDistance(here, own)
     return off < like && share[at * 4 + SKIN] < SURELY && !(other && labDistance(here, other) < off - LEAD)
   }
-  for (const like of pair ? [LIKE, ...FINER] : [LIKE]) {
+  for (const [like, person] of (pair ? [LIKE, ...FINER] : [LIKE]).flatMap((like) => [[like, false], [like, true]] as const)) {
     const mask = plane(size, size)
-    grow(mask, heart.filter((at) => isLike(at, like)), (at) => inside[at] > 0 && far(at) < 0.98 * AROUND && isLike(at, like))
+    grow(mask, heart.filter((at) => isLike(at, like, person)), (at) => inside[at] > 0 && far(at) < 0.98 * AROUND && isLike(at, like, person))
     const open = new Uint8Array(WAYS)
     for (let at = 0; at < mask.data.length; at++) {
       if (!mask.data[at]) continue
