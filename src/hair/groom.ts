@@ -294,6 +294,8 @@ const ALONG = 6
 const DYE = 0.34
 /** Strength of the usual hue of dark hair. Its surface mirrors white light, which takes hue away in the studio; light hair hardly shows that. */
 const RICH = 1.3
+/** Red for each part of green up to which hair is brown. */
+const REDDEST = 2
 /** Share of each strand's hue that the usual hue replaces in other light: of natural hair, and of dyed hair, which has streaks of several hues. */
 const EVEN = 0.75
 const EVEN_DYED = 0.4
@@ -350,7 +352,10 @@ function ownColors(points: Float32Array, colors: Uint8Array, behind: Uint8Array,
     had = usualHue(shares, 1)
   }
   // it is vivid enough, more of it would glow
-  const rich = photo ? lerp(RICH, 1, Math.max(blond, dyed)) : 1
+  const first = usualHue(sun ? even : shares, 1)
+  // and brown hair must not turn into red hair by that
+  const most = clamp(Math.log(REDDEST) / Math.log(Math.max(1.05, first[0] / first[1])), 1, RICH)
+  const rich = photo ? lerp(most, 1, Math.max(blond, dyed)) : 1
   const doubt = blond * (sun ? smoothstep(1.1, 1.2, all[0] / Math.max(0.05, all[1])) : 0)
   const cast = sun ? (natural(withoutSun(usualHue(even, 1), doubt), 1 - blond).map((v, c) => clamp(v / had[c], 0.4, 2.5)) as Vec3) : ([1, 1, 1] as Vec3)
   const own = withoutSun(usualHue(sun ? even : shares, rich), doubt)
@@ -402,8 +407,8 @@ function withoutSun(hue: Vec3, doubt: number): Vec3 {
 export function natural(hue: Vec3, dark = 0): Vec3 {
   const [red, blue] = [hue[0] / hue[1], hue[2] / hue[1]]
   const least = Math.min(1.7, Math.max(0.05, blue) ** -lerp(0.5, 1.2, dark))
-  // black hair mirrors the sky. Its own colour is never blue, and blue that was dyed is far more so
-  const mirror = dark * smoothstep(0.75, 0.88, red) * smoothstep(0.86, 1, blue) * (1 - smoothstep(1.35, 1.6, blue))
+  // black hair mirrors the sky. Its own colour is never blue, all the less when the light was measured too warm. Blue that was dyed is far more so
+  const mirror = dark * smoothstep(0.45, 0.6, red) * smoothstep(0.86, 1, blue) * (1 - smoothstep(1.5, 1.9, blue))
   if (mirror > 0) {
     const out: Vec3 = [lerp(red, Math.max(red, 1.08), mirror), 1, lerp(blue, 0.88, mirror)]
     const bright = 0.2126 * out[0] + 0.7152 + 0.0722 * out[2]

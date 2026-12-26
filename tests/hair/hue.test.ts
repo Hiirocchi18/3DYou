@@ -43,6 +43,7 @@ describe('own hue of photographed hair', () => {
     // and is not blue because it mirrors the sky, unless it was dyed blue
     const blue = (hue: number[]) => hue[2] / hue[1]
     expect(blue(natural([0.9, 1, 1.15], 1))).toBeLessThan(0.95)
+    expect(blue(natural([0.66, 1, 1.12], 1))).toBeLessThan(0.95)
     expect(blue(natural([0.6, 1, 2.2], 1))).toBeCloseTo(2.2, 5)
   })
   it('has no sheen where it winds tightly or is clipped', () => {
