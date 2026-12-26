@@ -23,9 +23,10 @@ Handcraft). Nothing leaves the visitor's device.
 
 ## Being worked on now
 
-Dec 26, from 02:24 UTC. The usage limit had stopped the lead and the four helpers on Dec 25 at 17:41 UTC. Everything they had made is saved: the code
-compiles, and what was half done is written down on the pages of [clothes](docs/progress/clothes.md), [shoes, gloves and wrists](docs/progress/shoes.md),
-[hair](docs/progress/hair.md), the [app](docs/progress/app.md) and [body, face and skin](docs/progress/person.md). Each of these pages is saved with the code after every step.
+Dec 26, from 10:32 UTC. The usage limit had stopped the lead and three helpers at 04:24 UTC; what they had made is saved. Now: everybody is being rebuilt
+with the newest code (pictures follow), and the checks before release run beside it. All 863 tests and the style check pass at `bbeb30b`.
+Details of each part: [clothes](docs/progress/clothes.md), [shoes, gloves and wrists](docs/progress/shoes.md), [hair](docs/progress/hair.md),
+the [app](docs/progress/app.md) and [body, face and skin](docs/progress/person.md). Each of these pages is saved with the code after every step.
 
 ## Next
 
@@ -54,6 +55,9 @@ npm run build && node tests/e2e/studio.mjs
 
 ## Log
 
+- **Dec 26, 10:39 UTC** All 863 tests pass, the style check is clean. New since the last entry: long open coats over skirts, jackets below crossed arms, shopping
+  bags leave clothes alone, walls no longer colour the edges of people, brown eyes behind glasses stay brown, white shoes stay white, calmer collars and backs,
+  hair without plastic sheen.
 - **Dec 26, 02:30 UTC** Saved after the usage limit. New since the last entry: hazel eyes stay hazel, lips below a moustache keep their colour, polka dots go on
   around the body, bright socks are not boots, full hair stays inside hats, no measuring tape for legs that the photo does not show.
 - **Dec 25, 17:26 UTC** Eyes keep their darkness under film looks, smoky make-up stays dark in the studio, hands rest on thick clothes instead of

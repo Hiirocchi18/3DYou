@@ -12,6 +12,11 @@ fi
 rm -f $log
 if [ $# -gt 0 ]; then git add -A -- "$@"; else git add -A; fi
 git diff --cached --quiet && { echo "nothing to save"; exit 0; }
+# a new file that the saved code needs, but that nobody has saved: the type check sees it here, everybody else misses it
+for f in $(git ls-files --others --exclude-standard src tests | grep '\.tsx\?$'); do
+  name=$(basename "$f" | sed 's/\.tsx\?$//')
+  git grep --cached -lE "from '[^']*/$name'" -- src tests > /dev/null && { echo "saves $f as well, the code needs it"; git add -- "$f"; }
+done
 printf '%s\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_01Bt6HLdvKVUQ6HDqYDvd94R\n' "$title" | git commit -q -F -
 for i in 1 2 3 4; do git push -q -u origin claude/modest-faraday-v8rh61 2>&1 | grep -v "set up to track"; [ "${PIPESTATUS[0]}" = 0 ] && break; sleep $((2**i)); done
 echo "saved $(git log --oneline -1)"; git status -sb | head -1
