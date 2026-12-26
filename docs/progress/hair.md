@@ -15,6 +15,9 @@
 - Single hairs over the temple (603, 403) go the way of those over the throat: `dropWisps` a second time, for long hair, from the chin up to the brows and only
   well before the ear. Nearer to the ear it tore a gap into the hair, lower it thinned the hair before the throat.
 - Tried and taken back: believing dark pixels of thin blond locks less (403). It changed nothing that one sees.
+- Left over, worst first: 605 still has a few spikes at the far side of the crown; far ends of 303 fall apart into threads; 161 has a grey clump and closed loops
+  before his left ear; light streaks of 604, braids of 058 and the black, comb-like edge of 174 are as before; 404's lock at the ear lobe is not cured for sure;
+  hairlines of 062 and 183 were not looked at again.
 - `build/hair/quick2.ts` now draws what the view really shows (clothes, guides of the simulation, hair drawn nearer); `EXACT=1` leaves the guides out,
   `PACK=g2` takes the hair of a finished scan. `build/hair/in.sh keys` keeps the input of the hair step, hats included (`lab/g1_input_<key>.bin`).
 
