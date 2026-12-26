@@ -62,6 +62,7 @@ import { strandLength } from '@/hair/strands'
 import { blackOf } from '@/photo/black'
 import { coverOn, coversOf, eyewearOn, reliefOver, visibleFace, type Cover, type Covers } from '@/photo/covers'
 import { findHat, hatCover, readAsHair, type Hat } from '@/photo/hat'
+import { showsHips } from '@/photo/portrait'
 import { pixelsPerMetre } from '@/photo/scale'
 import { readMouth, type MouthLook } from '@/photo/teeth'
 import type { Detail, FaceResult, Reading, View } from '@/photo/types'
@@ -192,7 +193,9 @@ export class ScanBuilder {
     const start = averageShape()
     start.macros.age = 0.55
     if (answers.frame !== null) start.macros.frame = answers.frame
-    const options = { start, frameSpread: answers.frame === null ? 0.3 : 0.12, height: answers.height }
+    // shoulders and hips tell it together: a portrait alone would lead to one end or the other by chance
+    const told = answers.frame === null && showsHips(reading.pose, reading)
+    const options = { start, frameSpread: told ? 0.3 : 0.12, height: answers.height }
     const { camera, mask, state } = this.throughRightLens(reading, options)
     let { shape, world, rig } = state
     let expression: Expression = {}

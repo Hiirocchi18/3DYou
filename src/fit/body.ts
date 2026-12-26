@@ -5,7 +5,7 @@
 import { SKIN_VERTS, type BodyModel, type BodyShape } from '@/body/BodyModel'
 import { skinMatrices } from '@/body/skeleton'
 import { components, gaussianBlur, resizePlane, samplePlane, type Plane } from '@/core/image'
-import { levenbergMarquardt, smoothstep } from '@/core/linalg'
+import { lerp, levenbergMarquardt, smoothstep } from '@/core/linalg'
 import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
 import { add, cross, dot, mul, sub, unit, type Vec3 } from '@/core/vec'
 import type { PosePoint, Reading, View } from '@/photo/types'
@@ -13,7 +13,7 @@ import { pixelsPerMetre } from '@/photo/scale'
 import { signedDistance } from './evidence'
 import { Human, placeOf, project, skinPoints, type HumanState } from './human'
 import { usualLens } from './lens'
-import { elbowsOfHands, handsInFront, hangUnseen, MADE_UP, ON_ARM, standUnseen, startPose, toCamera, withoutImagined } from './start'
+import { EAR, elbowsOfHands, handsAtHead, handsInFront, hangUnseen, MADE_UP, NOSE, ON_ARM, standUnseen, startPose, toCamera, touchesOf, withoutImagined } from './start'
 import { isTucked, settleHand, tuckHand } from './tuck'
 
 export interface BodyFit {
@@ -82,8 +82,17 @@ const LIMBS: [from: number, to: number, places: [string, string], sigma: number]
   [25, 27, ['calf_l', 'foot_l'], 0.2], [26, 28, ['calf_r', 'foot_r'], 0.2],
 ]
 
-/** How far an arm whose marks are made up may stray from there, in radians. More would let the shoulder of a thick coat lift it. */
-const UNSEEN: [mark: number, bone: string, spread: number][] = [[13, 'upperarm', 0.1], [15, 'lowerarm', 0.08], [15, 'hand', 0.1]]
+/**
+ * How far an arm or a leg whose marks are made up may stray from there, in radians. More would let the shoulder of a thick coat lift
+ * the arm, and balance bend the body at the hips. Thighs count as seen as soon as the hips are.
+ */
+const UNSEEN: [mark: number, bone: string, spread: number][] = [[13, 'upperarm', 0.1], [15, 'lowerarm', 0.08], [15, 'hand', 0.1], [23, 'thigh', 0.1], [25, 'calf', 0.08]]
+
+/** Metres between the ankles of somebody whose feet the photo does not show, and how far that may be wrong. Balance alone lets such legs swing apart or cross. */
+const STANCE = [0.17, 0.05]
+
+/** Weight of what the marks say about the upper arm of a hand on the head: seen from the front it looks the same with its elbow before the shoulder and behind it. */
+const RAISED = 0.5
 
 /** Share of the body's mass at joints or half way between two of them. */
 const MASS: [place: string, other: string, share: number][] = [
@@ -236,7 +245,9 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
   const ppm0 = pixelsPerMetre(reading.pose)
   const { face, hands } = reading
   const shown = hangUnseen(withoutImagined(elbowsOfHands(reading.pose, hands, body, ppm0), hands, body, ppm0), hands, body, reading, ppm0)
-  const pose = handsInFront(standUnseen(shown, reading, ppm0), hands, ppm0)
+  const standing = standUnseen(shown, reading, ppm0)
+  const touches = touchesOf(standing, hands, face, ppm0)
+  const pose = handsAtHead(handsInFront(standing, hands, ppm0), touches, ppm0)
   const focal = (reading.focal ?? usualLens(ppm0 / Math.max(width, tall))) * Math.max(width, tall)
   const camera: PhotoCamera = { width, height: tall, focal, cx: width / 2, cy: tall / 2 }
   const toView = (px: number, py: number): [number, number] => [((px - crop.cx) / crop.half + 1) * 0.5 * size, ((py - crop.cy) / crop.half + 1) * 0.5 * size]
@@ -258,7 +269,8 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
   const human = new Human(model, start, { frame: frameSpread })
   const full = new Float32Array(SKIN_VERTS * 3)
   const triangles = spreadTriangles(model, model.shape(start), 0.045)
-  const tucked = { l: isTucked(reading, 'l', ppm0), r: isTucked(reading, 'r', ppm0) }
+  // a gloved hand at the ear is not found as a hand either, but nothing hides it
+  const tucked = { l: !touches.l && isTucked(reading, 'l', ppm0), r: !touches.r && isTucked(reading, 'r', ppm0) }
   const hipX = (pose[23].x + pose[24].x) / 2
   const hipY = (pose[23].y + pose[24].y) / 2
   const depth = focal / ppm0
@@ -266,7 +278,7 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
   const first = human.evaluate(Float64Array.from(human.knobs, (k) => k.prior))
   const begin = human.encode(startPose(first.rig, pose, hip), hip)
   let x = from ? throughLens(human, from.x, focal / from.focal) : begin
-  // nothing in the photo tells about an arm that is not in it: it keeps the way it hangs
+  // nothing in the photo tells about an arm or a leg that is not in it: it keeps the way it hangs or stands
   for (const [k, s] of ['l', 'r'].entries())
     for (const [mark, bone, spread] of UNSEEN)
       if (pose[mark + k].visibility === MADE_UP)
@@ -281,6 +293,12 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
       ? KNUCKLES.map(([id, place]) => ({ place: `${place}_${s}`, x: found[id * 3], y: found[id * 3 + 1], weight: 0.8, sigma: 0.012 }))
       : HAND_POINTS[s].map(([id, place]) => ({ place, x: pose[id].x, y: pose[id].y, weight: seenAt(id), sigma: 0.025 }))
   })
+  const touching = (['l', 'r'] as const).flatMap((s) => {
+    const touch = touches[s]
+    return touch ? [{ ...touch, place: `${touch.place}_${s}` }] : []
+  })
+  const footless = [27, 28].every((i) => pose[i].visibility === MADE_UP)
+  const raised = new Set((['l', 'r'] as const).filter((s) => touches[s]).map((s) => `upperarm_${s}`))
   const steps = Float64Array.from(human.knobs, (k) => k.step)
   const lower = Float64Array.from(human.knobs, (k) => k.low)
   const upper = Float64Array.from(human.knobs, (k) => k.high)
@@ -373,7 +391,7 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
     const trunk = trunkOf(model.shape(now.shape), now)
 
     const priors = human.knobs.map((k, i) => [i, k] as const).filter(([, k]) => k.sigma < 50)
-    const total = priors.length + POINTS.length * 2 + handPoints.length * 2 + (face ? FACE_POINTS.length * 2 : 0) + LIMBS.length + 1 + 2 + HANDS.length + ARMS.length + CROSSED.length + surfaceCount * 3 + links.length + spreadCount
+    const total = priors.length + POINTS.length * 2 + handPoints.length * 2 + (face ? FACE_POINTS.length * 2 : 0) + touching.length + LIMBS.length + 1 + 2 + (footless ? 2 : 0) + HANDS.length + ARMS.length + CROSSED.length + surfaceCount * 3 + links.length + spreadCount
     const surfaceWeight = round.surface * Math.sqrt(90 / Math.max(1, surfaceCount)) / 0.22
     const outlineWeight = round.outline * Math.sqrt(160 / Math.max(1, links.length))
     const spreadWeight = round.outline * Math.sqrt(120 / Math.max(1, spreadCount))
@@ -396,22 +414,33 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
         out[n++] = w * robust((px - h.x) / pxm / h.sigma)
         out[n++] = w * robust((py - h.y) / pxm / h.sigma)
       }
+      const deep: Record<number, number> = {}
       if (face)
         FACE_POINTS.forEach((id, j) => {
           const at: Vec3 = [0, 0, 0]
           for (let k = 0; k < 3; k++) for (let c = 0; c < 3; c++) at[c] += model.faceWeights[id * 3 + k] * human.points[(faceStart + j * 3 + k) * 3 + c]
+          deep[id] = at[2]
           const [px, py] = project(camera, at)
           out[n++] = 0.6 * robust((px - face.points[id * 3]) / pxm / 0.007)
           out[n++] = 0.6 * robust((py - face.points[id * 3 + 1]) / pxm / 0.007)
         })
+      // a hand on the head is as far away as the head is there
+      for (const { place, ear, share, ahead } of touching) out[n++] = robust((placeOf(state, place)[2] - lerp(deep[NOSE], deep[EAR[ear]], share) - ahead) / 0.015, 2)
       LIMBS.forEach(([a, b, [from, to], sigma], k) => {
         const direction = unit(sub(placeOf(state, to), placeOf(state, from)))
-        out[n++] = (round.limbs * Math.sqrt(visibility(a, b)) * (direction[2] - landmarkZ[k])) / sigma
+        out[n++] = ((raised.has(from) ? Math.max(RAISED, round.limbs) : round.limbs) * Math.sqrt(visibility(a, b)) * (direction[2] - landmarkZ[k])) / sigma
       })
       out[n++] = (state.joints.head_top[1] - tallness) / (height === null ? 0.03 : 0.004)
       const lean = uprightOf(state)
       out[n++] = Math.atan2(lean[2], lean[1]) / 0.12
       out[n++] = Math.atan2(lean[0], lean[1]) / 0.12
+      if (footless) {
+        const wide = sub(placeOf(state, 'thigh_l'), placeOf(state, 'thigh_r'))
+        const [outwards, onwards] = [unit([wide[0], 0, wide[2]]), unit([-wide[2], 0, wide[0]])]
+        const apart = sub(placeOf(state, 'foot_l'), placeOf(state, 'foot_r'))
+        out[n++] = robust((dot(apart, outwards) - STANCE[0]) / STANCE[1], 2)
+        out[n++] = robust(dot(apart, onwards) / STANCE[1], 2)
+      }
       // a hand that can be seen lies in front of an arm that it crosses, not in it or behind it, and a hidden one behind it
       const onArm = { l: 0, r: 0 }
       for (const [hand, place, from, to] of CROSSED) {

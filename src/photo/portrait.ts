@@ -10,8 +10,8 @@ import type { FaceResult, PosePoint } from './types'
 const SEEN = 0.5
 /** Marks of shoulders lie 0.1 to 1.2 faces below the chin in photos of whole people. What lies so much above it is none. */
 const NO_SHOULDER = 0.1
-/** A trunk whose hips are not in the photo leans this far at most, in radians. */
-const LEAN = 0.35
+/** A trunk whose hips are not in the photo leans this far at most, in radians. More of it looks odd over legs that stand straight, because nobody sees them either. */
+const LEAN = 0.1
 /** The marks of the face network at the forehead, the chin, in front of both ears and on the nose. */
 const [FOREHEAD, CHIN, RIGHT, LEFT, NOSE] = [10, 152, 234, 454, 1]
 /** Metres from that forehead to that chin. */
@@ -23,10 +23,19 @@ const [SHOULDER, HIP, UPPER, FORE] = [0.165, 0.1, 0.26, 0.24]
 /** The body goes along with this share of the turn of a head, up to so many radians. */
 const [ALONG, TURNED] = [0.5, 0.6]
 
+interface Photo {
+  width: number
+  height: number
+}
+
+/** Whether the photo shows more of a body than its chest and arms: a hip, a knee or an ankle. */
+export function showsHips(pose: PosePoint[], { width, height }: Photo): boolean {
+  return [23, 24, 25, 26, 27, 28].some((i) => pose[i].visibility >= SEEN && pose[i].x > 0 && pose[i].y > 0 && pose[i].x < width && pose[i].y < height)
+}
+
 /** The pose with a plain body in place of one that nobody can see, or the same pose. */
-export function belowFace(pose: PosePoint[], face: Pick<FaceResult, 'points'> | null, { width, height }: { width: number; height: number }): PosePoint[] {
-  const shown = (i: number) => pose[i].visibility >= SEEN && pose[i].x > 0 && pose[i].y > 0 && pose[i].x < width && pose[i].y < height
-  if ([23, 24, 25, 26, 27, 28].some(shown)) return pose
+export function belowFace(pose: PosePoint[], face: Pick<FaceResult, 'points'> | null, photo: Photo): PosePoint[] {
+  if (showsHips(pose, photo)) return pose
   return (face && madeUp(pose, face.points) ? standing(pose, face.points) : null) ?? upright(pose)
 }
 

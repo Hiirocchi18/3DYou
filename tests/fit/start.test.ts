@@ -140,6 +140,21 @@ describe('legs that the photo does not show', () => {
     expect(ankle[1] - knee[1]).toBeGreaterThan(0.35)
   })
 
+  it('go on in the line of a trunk that leans back, but not of one that leans forward', () => {
+    // the shoulders 14 cm behind the hips, then before them
+    const [back, forward] = [0.14, -0.14].map((z) => {
+      const pose = portrait(0.1, 0.05)
+      for (const i of [11, 12]) pose[i] = { ...pose[i], world: [pose[i].world[0], pose[i].world[1], z] }
+      const out = standUnseen(pose, photo, PPM)
+      return Math.atan2(out[27].world[2] - out[23].world[2], out[27].world[1] - out[23].world[1])
+    })
+    const lean = Math.atan2(0.14, 0.5)
+    // z points away: legs that go on in the line of the trunk have the feet nearer to the viewer than the hips
+    expect(back).toBeLessThan(-lean + 0.12)
+    expect(back).toBeGreaterThan(-lean - 0.02)
+    expect(Math.abs(forward)).toBeLessThan(0.15)
+  })
+
   it('stay as they are in a photo of the whole body', () => {
     const pose = portrait(0.9, 0.9)
     expect(standUnseen(pose, photo, PPM)).toBe(pose)

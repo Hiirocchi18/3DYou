@@ -66,7 +66,7 @@ describe('a body that a portrait does not show', () => {
     const { pose, face } = portrait({ trunk: [0, 0.3, 0.36] })
     const out = belowFace(pose, face, photo)
     expect(lean(pose)).toBeGreaterThan(45)
-    expect(lean(out)).toBeCloseTo(20, 0)
+    expect(lean(out)).toBeLessThan(6)
     expect([11, 12, 13, 15].map((i) => out[i])).toEqual([11, 12, 13, 15].map((i) => pose[i]))
     // the legs come along
     expect(out[27].world[1] - out[23].world[1]).toBeCloseTo(0.8, 5)
