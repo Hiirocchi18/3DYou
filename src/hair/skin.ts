@@ -54,14 +54,38 @@ export function hairWeights(levels: HairLevels, y: number, along: number, out: n
  */
 export const HANG = 0.9
 
-/** Direction at rest from the upper back to a camera that saw it in a pose. */
-export function sightOf(matrices: ArrayLike<number>, camera: ArrayLike<number>): Vec3 {
-  const m = BONE.spine_03 * 16
-  // about where the base of the neck comes to be
-  const to = [0, 1, 2].map((c) => camera[c] - (matrices[m + 4 + c] * 1.4 + matrices[m + 12 + c]))
-  const at = [0, 4, 8].map((k) => matrices[m + k] * to[0] + matrices[m + k + 1] * to[1] + matrices[m + k + 2] * to[2])
-  const l = Math.hypot(...at) || 1
-  return at.map((v) => v / l) as Vec3
+/**
+ * The way towards the camera of a photo, at rest. Somebody who looks over the shoulder has turned head and back by a quarter turn against
+ * each other, so it is another one for hair that the head carries than for hair that hangs on the back.
+ */
+export class Sight {
+  private readonly to: Vec3
+  private readonly w = [1, 0, 0]
+  private readonly m = new Array<number>(12)
+
+  constructor(private readonly levels: HairLevels, private readonly skin: ArrayLike<number>, camera: ArrayLike<number>) {
+    const m = BONE.spine_03 * 16
+    // about where the base of the neck comes to be
+    const to = [0, 1, 2].map((c) => camera[c] - (skin[m + 4 + c] * 1.4 + skin[m + 12 + c]))
+    const l = Math.hypot(...to) || 1
+    this.to = to.map((v) => v / l) as Vec3
+  }
+
+  /** For a point at this height that lies `along` its strand. */
+  way(y: number, along: number, out: Vec3): Vec3 {
+    const { m, to, w } = this
+    blend(this.skin, hairWeights(this.levels, y, along, w), m)
+    // what hangs only turns with the bones, see poseStrands
+    const h = HANG * (1 - w[0])
+    const l = Math.hypot(m[6], m[8]) || 1
+    const [s, c] = [m[6] / l, m[8] / l]
+    out[0] = (1 - h) * (m[0] * to[0] + m[1] * to[1] + m[2] * to[2]) + h * (c * to[0] - s * to[2])
+    out[1] = (1 - h) * (m[3] * to[0] + m[4] * to[1] + m[5] * to[2]) + h * to[1]
+    out[2] = (1 - h) * (m[6] * to[0] + m[7] * to[1] + m[8] * to[2]) + h * (s * to[0] + c * to[2])
+    const f = 1 / (Math.hypot(out[0], out[1], out[2]) || 1)
+    for (let k = 0; k < 3; k++) out[k] *= f
+    return out
+  }
 }
 
 /** Turns a direction at rest as the bones of the hair carry it. */

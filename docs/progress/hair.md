@@ -1,5 +1,13 @@
 # Hair
 
+**New (Dec 26, noon round, last repairs):**
+
+- The dark brush on the cheek of 504 came only in the browser: clothes lift hair towards the camera of the photo, and the way there was measured for the
+  upper back alone. Her head is turned a quarter turn over the shoulder, so hair beside the chin was pushed across the cheek. Now every point has its own
+  way to the camera (`Sight` in `skin.ts`, used by `cloth.ts`).
+- `build/hair/quick2.ts` now draws what the view really shows (clothes, guides of the simulation, hair drawn nearer); `EXACT=1` leaves the guides out,
+  `PACK=g2` takes the hair of a finished scan. `build/hair/in.sh keys` keeps the input of the hair step, hats included (`lab/g1_input_<key>.bin`).
+
 **New (Dec 26, night round before shipping):**
 
 - Hair at the outline is dense (607 fell apart into single threads): the 48000 strands were used up before the last gaps were closed. `thicken` in

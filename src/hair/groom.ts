@@ -12,7 +12,7 @@ import { BodyField } from './field'
 import { lightTable } from './openness'
 import { lightAt } from './photoColor'
 import { hash, skullOf } from './scalp'
-import { carry, clearance, hairLevels, type HairLevels } from './skin'
+import { carry, clearance, hairLevels, Sight, type HairLevels } from './skin'
 import { coarse, FINE, POINTS, shuffled, strandLength } from './strands'
 
 /** The sliders that change the geometry, each -1 to 1. */
@@ -270,7 +270,7 @@ export interface GroomJob {
   photo?: boolean
   /** Clothes that long hair lies on. */
   cloth?: ClothLayer | null
-  /** Direction from the upper back at rest to the camera of the photo, for hair from a photo. */
+  /** Where the camera of the photo stood, for hair from a photo. */
   sight?: Vec3 | null
   /** Light of the photo and the bones in its pose. */
   sun?: Sun | null
@@ -649,7 +649,7 @@ export function groom(model: BodyModel, job: GroomJob): Groomed {
   const bare = job.cloth ? fitted.slice() : fitted
   if (job.cloth) {
     const pieces = pieceStarts(given.roots, fitted, given.count, job.to)
-    layOnCloth(fitted, given.count, job.cloth, field, heights.neck, pieces.some((v) => v > 0) ? { roots: given.roots, starts: pieces } : null, heights.ridge, job.sight)
+    layOnCloth(fitted, given.count, job.cloth, field, heights.neck, pieces.some((v) => v > 0) ? { roots: given.roots, starts: pieces } : null, heights.ridge, job.sight && job.sun ? new Sight(heights, job.sun.skin, job.sight) : null)
   }
   const { strands, every } = job.coat ? undercoat({ ...given, positions: fitted }, job.to, field) : { strands: { ...given, positions: fitted }, every: 0 }
   const { count } = strands

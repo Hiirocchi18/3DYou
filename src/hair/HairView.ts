@@ -14,7 +14,6 @@ import { ownFactor, PLAIN, type Groomed, type HairShape } from './groom'
 import type { HairHandlers, Layer } from './handlers'
 import { HairSim } from './sim'
 import { StrandMesh } from './StrandMesh'
-import { sightOf } from './skin'
 import { POINTS } from './strands'
 import type { HairKind } from './kind'
 import { styleInfo } from './styles'
@@ -190,7 +189,7 @@ export class HairView {
       const photoSkin = top && !kind ? scanSkin : null
       let result
       try {
-        result = await this.call('dress', { layer, style, key, kind, body: this.body, shape, share, again, sun: scanSkin && { light: this.scan!.light, skin: scanSkin }, ...(top ? { cloth: this.clothes(this.body), sight: photoSkin && sightOf(photoSkin, this.scan!.camera.position) } : {}), ...(style || known ? {} : { strands: strands ?? undefined, from: this.scanBody ?? undefined }) })
+        result = await this.call('dress', { layer, style, key, kind, body: this.body, shape, share, again, sun: scanSkin && { light: this.scan!.light, skin: scanSkin }, ...(top ? { cloth: this.clothes(this.body), sight: photoSkin && this.scan!.camera.position } : {}), ...(style || known ? {} : { strands: strands ?? undefined, from: this.scanBody ?? undefined }) })
       } catch (error) {
         state.sent = ''
         throw error
