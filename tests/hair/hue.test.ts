@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groom, natural, PLAIN, windingOf } from '@/hair/groom'
+import { groom, natural, PLAIN, dullness } from '@/hair/groom'
 import { POINTS } from '@/hair/strands'
 import { bed, model, scalp, styleStrands } from './setup'
 
@@ -45,19 +45,20 @@ describe('own hue of photographed hair', () => {
     expect(blue(natural([0.9, 1, 1.15], 1))).toBeLessThan(0.95)
     expect(blue(natural([0.6, 1, 2.2], 1))).toBeCloseTo(2.2, 5)
   })
-  it('has no sheen where it winds tightly', () => {
-    const points = (r: number) => {
+  it('has no sheen where it winds tightly or is clipped', () => {
+    const points = (r: number, step = 0.002) => {
       const out = new Float32Array(POINTS * 4)
       let along = 0
       for (let i = 0; i < POINTS; i++) {
         const o = i * 4
-        out.set([r * Math.cos(i * 1.25), -0.002 * i, r * Math.sin(i * 1.25)], o)
+        out.set([r * Math.cos(i * 1.25), -step * i, r * Math.sin(i * 1.25)], o)
         if (i) along += Math.hypot(out[o] - out[o - 4], out[o + 1] - out[o - 3], out[o + 2] - out[o - 2])
         out[o + 3] = along
       }
       return out
     }
-    expect(windingOf(points(0), 1)).toBe(0)
-    expect(windingOf(points(0.004), 1)).toBe(1)
+    expect(dullness(points(0), 1)).toBe(0)
+    expect(dullness(points(0.004), 1)).toBe(1)
+    expect(dullness(points(0, 0.0002), 1)).toBe(1)
   })
 })

@@ -17,7 +17,7 @@
 - Strands a little outside the outline of the photo take the colour beside them, not a guess (`BESIDE` in `photoColor.ts`): that was the pale orange
   band on the far side of 601.
 - Tufts of short coily hair have heights of their own (`spike` in `regrow.ts`), and hairs at a thin hairline do not wind to dark rings (141).
-- Coils have no sheen (`windingOf` in `groom.ts`, `DULL` in `StrandMesh.ts`), and black hair that mirrors the sky is not blue in the studio (`natural`).
+- Coils and clipped hair have no sheen (`dullness` in `groom.ts`, `DULL` in `StrandMesh.ts`), and black hair that mirrors the sky is not blue in the studio (`natural`).
 - Quick tools: `build/hair/go.sh NAME keys` (grows on the `g1` scans, `PICS=0` without a browser), `build/hair/see.sh out.jpg NAME keys` draws finished
   packs without a browser in seconds, `build/hair/cover.ts` measures layers, `build/hair/tone.ts` own colour by height, `build/scan/hairpic.sh NAME key` browser sheet.
 

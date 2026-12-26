@@ -29,7 +29,7 @@ import { PhotoHair } from './photoView'
 import { coil, lockOf, ropeOf, spike, SPIKE } from './regrow'
 import { hash, random, Scalp, taper, type Random, type Roots } from './scalp'
 import { clearance, hairLevels, poseStrands, restStrands, type HairLevels } from './skin'
-import { despike, multiply, orderStrands, POINTS, refine, resample, shuffled, smoothStrands, strandLength } from './strands'
+import { despike, multiply, orderStrands, POINTS, refine, resample, shorten, shuffled, smoothStrands, strandLength } from './strands'
 import { addKnot, tiedAt } from './tied'
 import { fillGaps, lowerPeaks, MAX_STEPS, strays, Tracer, trim } from './tracer'
 import { dropWisps } from './wisps'
@@ -238,7 +238,13 @@ function styled(scene: Scene, hairline: Hairline, roots: Roots, rand: Random, wa
     besideFace(scene, guided)
   }
   despike(guided, POINTS)
-  const locks = gatherLocks(guided, field, lockOf(texture, head.height, cut.long))
+  // how dense the hair is around the root of a guide
+  const richness = (g: number) => {
+    const r = rootOf[g] * 3
+    return hairline.density(roots.places.subarray(r, r + 3), [roots.positions[r], roots.positions[r + 1], roots.positions[r + 2]])
+  }
+  // at a thin hairline tight locks would be dark scribbles on the skin
+  const locks = gatherLocks(guided, field, lockOf(texture, head.height, cut.long), cut.long ? undefined : richness)
   lowerPeaks(scene, guided, curls ? 0.001 + texture.size * 0.4 : 0.001)
   // locks leave openings between them; where the photo shows hair there, a few loose strands close them
   const before = guided.length / (POINTS * 3)
@@ -261,13 +267,10 @@ function styled(scene: Scene, hairline: Hairline, roots: Roots, rand: Random, wa
   chosen.forEach((s, k) => positions.set(every.subarray(s * POINTS * 3, (s + 1) * POINTS * 3), k * POINTS * 3))
   const of = (list: ArrayLike<number>) => Int32Array.from(chosen, (s) => list[Math.floor(s / each)])
   const lock = of(lockOfGuide)
-  const spiky = texture.kind === 'coily' && !cut.long
-  if (texture.kind === 'coily') {
-    coil(positions, field, texture.size, rand, (s) => {
-      const r = rootOf[Math.floor(chosen[s] / each)] * 3
-      return hairline.density(roots.places.subarray(r, r + 3), [positions[s * POINTS * 3], positions[s * POINTS * 3 + 1], positions[s * POINTS * 3 + 2]])
-    })
-  }
+  const spiky = curls && !cut.long
+  // the first hairs of a hairline are short; long ones there would lie on the temple as single curls
+  if (spiky) chosen.forEach((s, k) => shorten(positions, POINTS, 0.5 + 0.5 * smoothstep(0.1, 0.9, richness(Math.floor(s / each))), k * POINTS * 3))
+  if (texture.kind === 'coily') coil(positions, field, texture.size, rand, (s) => richness(Math.floor(chosen[s] / each)))
   const edge = Float32Array.from(chosen, (s) => clamp((locks.edge[Math.floor(s / each)] ?? 0.8) + (rand() - 0.5) * 0.3, 0, 1))
   if (cut.long && !curls) pointed(positions, lock, edge)
   // tied hair lies the way it is led, and long hair where it hangs

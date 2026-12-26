@@ -32,7 +32,7 @@ export interface Locks {
 }
 
 /** Pulls the guides together in place. */
-export function gatherLocks(positions: Float32Array, field: BodyField, shape: LockShape): Locks {
+export function gatherLocks(positions: Float32Array, field: BodyField, shape: LockShape, full: (strand: number) => number = () => 1): Locks {
   const row = POINTS * 3
   const n = positions.length / row
   const mid = Math.round((POINTS - 1) * 0.6) * 3
@@ -80,12 +80,13 @@ export function gatherLocks(positions: Float32Array, field: BodyField, shape: Lo
     if (l < 0) continue
     const [a, c] = [g * row, l * row]
     const length = strandLength(positions, POINTS, g)
+    const rich = smoothstep(0.1, 0.9, full(g))
     // hair shorter than a lock is wide would only leave skin open between the locks
-    const hold = shape.hold * (shape.short ? smoothstep(0.004, 0.014, length) : smoothstep(0.008, 0.03, length)) * (0.75 + 0.5 * hash(l * 5 + 1)) * (1 - 0.45 * hash(g * 3 + 2))
+    const hold = shape.hold * (shape.short ? smoothstep(0.004, 0.014, length) : smoothstep(0.008, 0.03, length)) * (0.75 + 0.5 * hash(l * 5 + 1)) * (1 - 0.45 * hash(g * 3 + 2)) * (0.25 + 0.75 * rich)
     // a turn needs five points to look round, so long strands can only show wide curls
     const pitch = Math.max(shape.pitch, (length / (POINTS - 1)) * 4.5)
     const wide = Math.min(Math.max(shape.radius, 0.014), shape.radius * (pitch / (shape.pitch || 1)) ** 0.75)
-    const r = Math.min(wide * (0.65 + 0.7 * hash(l * 5 + 2)), length * 0.16) * (0.85 + 0.3 * hash(g * 3 + 1))
+    const r = Math.min(wide * (0.65 + 0.7 * hash(l * 5 + 2)), length * 0.16) * (0.85 + 0.3 * hash(g * 3 + 1)) * rich
     const [x, y, z] = [cores[c + mid], cores[c + mid + 1], cores[c + mid + 2]]
     const swing = shape.together ? 2.6 * Math.sin(x * 31 + z * 17) + 1.8 * Math.sin(y * 9 + x * 13) + hash(l * 5 + 3) * 1.4 : hash(l * 5 + 3) * 6.28
     const phase = swing + (hash(g * 3) - 0.5) * 0.9

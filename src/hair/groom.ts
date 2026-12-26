@@ -69,18 +69,23 @@ export interface Groomed {
   reach: number
 }
 
-/** How tightly strands wind, 0 for straight and wavy hair to 1 for coils: compares the way along them with the straight one. */
-export function windingOf(points: Float32Array, count: number): number {
+/**
+ * How little hair can shine as a whole, 0 to 1. Strands that wind tightly turn every way, which shows when the way along them is
+ * compared with the straight one, and clipped hair stands on end: neither makes the bright band of hair that lies flat.
+ */
+export function dullness(points: Float32Array, count: number): number {
   const REST = 6
-  let [far, along] = [0, 0]
+  let [far, along, length, n] = [0, 0, 0, 0]
   for (let s = 0; s < count; s += Math.max(1, Math.floor(count / 400))) {
+    length += points[(s * POINTS + POINTS - 1) * 4 + 3]
+    n++
     for (let i = REST; i < POINTS; i += REST) {
       const [a, b] = [(s * POINTS + i - REST) * 4, (s * POINTS + i) * 4]
       far += Math.hypot(points[b] - points[a], points[b + 1] - points[a + 1], points[b + 2] - points[a + 2])
       along += points[b + 3] - points[a + 3]
     }
   }
-  return along > 0 ? 1 - smoothstep(0.45, 0.8, far / along) : 0
+  return along > 0 ? 1 - smoothstep(0.45, 0.8, far / along) * smoothstep(0.006, 0.012, length / n) : 0
 }
 
 /** Moves strands from the body they were made on to another one. */
