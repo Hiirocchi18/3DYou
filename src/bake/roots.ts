@@ -6,8 +6,8 @@
  */
 import type { Strands } from '@/avatar/types'
 import { SKIN_VERTS, type BodyModel } from '@/body/BodyModel'
-import { clamp, smoothstep } from '@/core/linalg'
-import { aboveHairline, Scalp, skullOf } from '@/hair/scalp'
+import { clamp, lerp, smoothstep } from '@/core/linalg'
+import { aboveHairline, faded, Scalp, skullOf } from '@/hair/scalp'
 
 /** Metres around a vertex in which roots are counted, and the share of the usual count from which on hair grows there. */
 const REACH = 0.009
@@ -65,9 +65,23 @@ export function behindHairline(rest: Float32Array, hair: Strands | null): Float3
   }
   const [bare, grown] = [head.filter((v) => around[v] < least), head.filter((v) => around[v] >= least)]
   for (const v of grown) out[v] = nearest(v, bare)
-  if (sidesOf(rest, hair) > CLOSE_CUT) return out
+  const sides = sidesOf(rest, hair)
+  if (sides > CLOSE_CUT) return out
   const line = grown.filter((v) => out[v] < 0.015)
   for (const v of bare) out[v] = -nearest(v, line)
+  // clipped sides are faded: seen from there the line at which hair is full lies further up
+  const clipped = 1 - smoothstep(0.006, 0.012, sides)
+  if (clipped > 0) {
+    const { center, radii } = skullOf(rest)
+    for (const v of head) {
+      const p = [0, 1, 2].map((c) => (rest[v * 3 + c] - center[c]) / radii[c])
+      const l = Math.hypot(...p) || 1
+if (out[v] <= NOWHERE) continue
+      const f = faded(p[0] / l, p[1] / l, p[2] / l)
+      const full = Math.min(out[v], lerp(0, 0.02, f)) - 0.75 * (1 - f) * reachOf(angleOf(p[0], p[2]))
+      if (f < 1) out[v] = Math.max(NOWHERE, lerp(out[v], full, clipped))
+    }
+  }
   return out
 }
 
@@ -92,6 +106,9 @@ const angleOf = (x: number, z: number) => Math.abs(Math.atan2(x, z)) * (180 / Ma
 
 /** How far a fade reaches down on the skin below the last strands, in metres, and how dense it still is at the strands. */
 const FADED = 0.024
+/** The same at the temple, where the hair ends sooner. */
+const FADED_TEMPLE = 0.01
+const reachOf = (angle: number) => lerp(FADED_TEMPLE, FADED, smoothstep(62, 88, angle))
 const AT_LINE = 0.82
 
 /**
@@ -104,9 +121,10 @@ export function undercoat(model: BodyModel, behind: Float32Array): Float32Array 
   for (let v = 0; v < SKIN_VERTS; v++) {
     const b = behind[v]
     if (b <= NOWHERE || ears[v]) continue
-    const back = smoothstep(62, 88, angleOf(places[v * 3], places[v * 3 + 2]))
-    const sharp = smoothstep(0, 0.004, b)
-    const soft = b > 0 ? AT_LINE + (1 - AT_LINE) * smoothstep(0, 0.015, b) : AT_LINE * smoothstep(-FADED, 0, b) ** 1.25
+    const angle = angleOf(places[v * 3], places[v * 3 + 2])
+    const back = smoothstep(38, 58, angle)
+    const sharp = smoothstep(-0.002, 0.007, b)
+    const soft = b > 0 ? AT_LINE + (1 - AT_LINE) * smoothstep(0, 0.015, b) : AT_LINE * smoothstep(-reachOf(angle), 0, b) ** 1.25
     out[v] = sharp + (soft - sharp) * back
   }
   return out

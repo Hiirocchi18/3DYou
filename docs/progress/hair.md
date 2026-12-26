@@ -5,6 +5,11 @@
 - The dark brush on the cheek of 504 came only in the browser: clothes lift hair towards the camera of the photo, and the way there was measured for the
   upper back alone. Her head is turned a quarter turn over the shoulder, so hair beside the chin was pushed across the cheek. Now every point has its own
   way to the camera (`Sight` in `skin.ts`, used by `cloth.ts`).
+- 303: hair that covers an ear lies on its rim (`overEar.ts`). The grid of distances to the body is too coarse for a rim, so the ear came through as an oval.
+- 303: hair on the back of the head was cut where the avatar's head is a little wider than the photo's; it stays now (`onScalp`). A few thin gaps are left.
+- Clipped hair (102, 145, 141) is faded at sideburn, ear and nape (`faded` in `scalp.ts`, used by `fromPhoto.ts` and `bake/roots.ts`), the forehead keeps its
+  line. The dark block at the left temple of 145 is in the photographed skin, not in the hair.
+- The old caches `lab/hin_<key>.bin` are deleted; `build/hair/inputs.ts` makes them again.
 - `build/hair/quick2.ts` now draws what the view really shows (clothes, guides of the simulation, hair drawn nearer); `EXACT=1` leaves the guides out,
   `PACK=g2` takes the hair of a finished scan. `build/hair/in.sh keys` keeps the input of the hair step, hats included (`lab/g1_input_<key>.bin`).
 

@@ -8,7 +8,7 @@
  * Then strands gather in locks, and the photo colours them.
  */
 import type { PhotoHairInput, Strands } from '@/avatar/types'
-import { clamp, smoothstep } from '@/core/linalg'
+import { clamp, lerp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 import { behindBody, closeBack } from './behindBody'
 import { besideFace, hangBack } from './besideFace'
@@ -20,6 +20,7 @@ import { bundle } from './bundle'
 import { readTexture, usualTexture, type HairKind, type Texture } from './kind'
 import { gatherLocks, pointed, wave } from './locks'
 import { cutStrays, hairNeeded, keepOutline } from './outline'
+import { earsOf, overEars } from './overEar'
 import { beardFromPhoto } from './photoBeard'
 import { paintFromPhoto } from './photoColor'
 import { readCut } from './photoCut'
@@ -27,7 +28,7 @@ import { PhotoHead } from './photoHead'
 import { withHairBehind } from './photoReach'
 import { PhotoHair } from './photoView'
 import { coil, lockOf, ropeOf, spike, SPIKE } from './regrow'
-import { hash, random, Scalp, taper, type Random, type Roots } from './scalp'
+import { faded, hash, random, Scalp, taper, type Random, type Roots } from './scalp'
 import { clearance, hairLevels, poseStrands, restStrands, type HairLevels } from './skin'
 import { despike, multiply, orderStrands, POINTS, refine, resample, shorten, shuffled, smoothStrands, strandLength } from './strands'
 import { addKnot, tiedAt } from './tied'
@@ -113,7 +114,7 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
   const rand = random(options.seed ?? 1)
   const wanted = options.strands ?? 48000
   const hairline = new Hairline(scene)
-  const roots = scalp.sample(input.posed, head.cropped ? wanted : Math.round((wanted * ROOTED) / EACH), options.seed ?? 1, hairline.mask)
+  const roots = scalp.sample(input.posed, head.cropped ? wanted : Math.round((wanted * ROOTED) / EACH), options.seed ?? 1, head.cropped ? (place, vertex, here) => hairline.mask(place, vertex, here) * (0.1 + 0.9 * faded(place[0], place[1], place[2])) : hairline.mask)
   if (!roots.count) return null
   const growth = head.cropped ? cropped(scene, hairline, roots, rand) : styled(scene, hairline, roots, rand, wanted, Math.round((wanted * (1 - ROOTED)) / EACH), options)
   if (!head.cropped && !growth.rest) {
@@ -146,6 +147,7 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
     const strands = [...cutStrays(scene, hair, levels, kept)]
     hair = closeGaps(scene, hair, growth, dropWisps(hair.positions, strands, levels.head, levels.ridge), levels, wanted, rand)
   }
+  if (!head.cropped) overEars(hair.positions, earsOf(scalp, input.rest))
   // colours come from where the strands lie in the end, and count on the shade that they will have there
   const between = paintFromPhoto(scene, { ...hair, positions: poseStrands(levels, hair.positions, POINTS, input.matrices) }, growth, rand, { positions: hair.positions, field: settled, levels })
   return orderStrands(refine(hair, between), shuffled(hair.count))
@@ -362,6 +364,9 @@ function roped(scene: Scene, roots: Roots, guides: Float32Array, rootOf: number[
   return { positions: shown.positions, rest: rest.positions, radii: shown.radii, root: of.map((g) => rootOf[kept[g]]), lock: of, edge: new Float32Array(shown.count), weave: Float32Array.from(weave) }
 }
 
+/** Metres that a fade needs from its line to full hair, on top of what every hairline needs. */
+const SOFT_FADE = 0.01
+
 /** Clipped hair: single short hairs that stand up and lean the way the hair is combed. */
 function cropped(scene: Scene, hairline: Hairline, roots: Roots, rand: Random): Growth {
   const { head } = scene
@@ -379,8 +384,10 @@ function cropped(scene: Scene, hairline: Hairline, roots: Roots, rand: Random): 
     // the same hairs cover the whole head, seen by the photo or not: skin and strands side by side would show a border.
     // Only the first of them at the hairline are fine, there the skin keeps the picture of the photo.
     const place: Vec3 = [roots.places[i * 3], roots.places[i * 3 + 1], roots.places[i * 3 + 2]]
-    const full = smoothstep(0.1, 0.85, hairline.density(place, p))
-    const cut = taper(place[0], place[1], place[2])
+    // and where it is faded they get fewer, finer and shorter over several centimetres
+    const fade = faded(place[0], place[1], place[2])
+    const full = smoothstep(0.1, 0.85, lerp(hairline.density(place, p, -SOFT_FADE), hairline.density(place, p), fade))
+    const cut = taper(place[0], place[1], place[2]) * (0.55 + 0.45 * fade)
     radii[i] = (0.00004 + 0.00016 * full) * (0.8 + 0.4 * rand()) * cut
     const length = (0.6 + 0.4 * full) * cut * clamp(head.liftAt(q) * 1.25, 0.0018, 0.0065) * (0.65 + 0.5 * rand())
     const lean = [0, 1, 2].map((c) => n[c] * 0.62 + (t[c] / l) * 0.5 + (rand() - 0.5) * 0.55)

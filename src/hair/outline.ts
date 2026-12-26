@@ -117,7 +117,7 @@ export function cutStrays(scene: Scene, hair: Pick<Strands, 'positions'>, levels
       const [x, y, z] = [shown[a], shown[a + 1], shown[a + 2]]
       const near = ON_TOP * smoothstep(0.05, 0.2, along) * smoothstep(levels.head, levels.neck, positions[a + 1])
       // where the head is a little wider than in the photo its hair stays
-      if (eye.outside(x, y, z, near) > STRAY && !(positions[a + 1] > levels.head && onScalp(scene.head, scene.field, x, y, z, q))) end = i - 0.8
+      if (eye.outside(x, y, z, near) > STRAY && !(onScalp(scene.head, scene.field, x, y, z, q))) end = i - 0.8
     }
     if (end < POINTS - 1) {
       if (along < LEAST) continue

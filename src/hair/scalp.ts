@@ -4,7 +4,7 @@
  */
 import { averageShape, type BodyModel } from '@/body/BodyModel'
 import { triangulate } from '@/core/mesh'
-import { clamp, smoothstep } from '@/core/linalg'
+import { clamp, lerp, smoothstep } from '@/core/linalg'
 import type { Vec3 } from '@/core/vec'
 
 /** Vertices of the base mesh that mark the head, the same on every body. */
@@ -74,7 +74,9 @@ const CLOSE = 0.02
 export function onScalp(head: { place: (x: number, y: number, z: number, out: Vec3) => number }, field: { at: (x: number, y: number, z: number) => number }, x: number, y: number, z: number, q: Vec3): boolean {
   if (field.at(x, y, z) > CLOSE) return false
   const l = head.place(x, y, z, q) || 1
-  return q[1] > 0 && aboveHairline(q[0] / l, q[1] / l, q[2] / l) > 0.25
+  const above = aboveHairline(q[0] / l, q[1] / l, q[2] / l)
+  // behind the ears no face is near, there all hair of the scalp stays
+  return q[2] / l < -0.1 ? above > 0.06 : q[1] > 0 && above > 0.25
 }
 
 /** Share of its length that a short hair keeps: from the ears back a cut gets shorter towards the hairline instead of ending like a cap. */
@@ -82,6 +84,18 @@ export function taper(x: number, y: number, z: number): number {
   const behind = smoothstep(80, 110, Math.abs(Math.atan2(x, z)) * (180 / Math.PI))
   return 1 - 0.75 * behind * (1 - smoothstep(-0.02, 0.45, aboveHairline(x, y, z)))
 }
+
+/**
+ * How full clipped hair is at a place, 0 to 1: it is cut shorter from the temples and the crown down, until skin shows at the end of the
+ * sideburn, around the ears and at the nape. The forehead keeps its clear line.
+ */
+export function faded(x: number, y: number, z: number): number {
+  const az = Math.abs(Math.atan2(x, z)) * (180 / Math.PI)
+  // before the ear the sideburn goes down much further than the hair above the ear
+  const above = lerp(y + SIDEBURN, aboveHairline(x, y, z), smoothstep(66, 86, az))
+  return 1 - smoothstep(38, 58, az) * (1 - smoothstep(-0.1, 0.42, above))
+}
+const SIDEBURN = 0.27
 
 export interface Roots {
   count: number
