@@ -4,6 +4,7 @@
  */
 import { piecesOf } from './borders'
 import { blur, type Look } from './look'
+import { ringsFrom } from './rim'
 
 /** Radius in cells of the cloth that a spot is compared with, and the least difference in lightness. */
 const AROUND = 16
@@ -15,6 +16,10 @@ const FULL = 0.5
 /** Fewest spots on a garment, and their usual difference in lightness. Folds are fewer and softer. */
 const MANY = 30
 const CLEAR = 26
+/** Difference in hue (a and b of Lab) of hair that lies on the cloth, fewest cells of such a thing, and cells around it that go with it. */
+const TINGED = 9
+const THING = 30
+const RIM = 3
 
 /** The cells of the spots per look, or null for cloth without a pattern of spots. */
 export function dotsOf(looks: (Pick<Look, 'roll' | 'known' | 'label' | 'lab'> | undefined)[], garment: number): (Uint8Array | null)[] | null {
@@ -41,4 +46,35 @@ export function dotsOf(looks: (Pick<Look, 'roll' | 'known' | 'label' | 'lab'> | 
     return dots
   })
   return depths.length >= MANY && depths.sort((a, b) => a - b)[depths.length >> 1] > CLEAR ? out : null
+}
+
+/**
+ * Takes the strap of a bag and strands of hair out of what the photo shows of a dotted garment: there the pattern is
+ * continued instead. On other cloth the same dark places may be folds.
+ */
+export function withoutStrap({ roll: { columns: W, rows: H }, known, firm, label, lab }: Pick<Look, 'roll' | 'known' | 'firm' | 'label' | 'lab'>, garment: number, dots: Uint8Array): void {
+  const mine = Float32Array.from(known, (k, i) => (k && label[i] === garment && !dots[i] ? 1 : 0))
+  const cloth = Array.from(mine.keys()).filter((i) => i % 3 === 0 && mine[i])
+  if (cloth.length < 300) return
+  const [a, b] = [1, 2].map((k) => cloth.map((i) => lab[i * 3 + k]).sort((x, y) => x - y)[cloth.length >> 1])
+  const amount = blur(mine, W, H, AROUND)
+  const level = blur(mine.map((m, i) => m * lab[i * 3]), W, H, AROUND)
+  // the rims of dots mix with the cloth and are left alone
+  const near = blur(Float32Array.from(dots), W, H, 2)
+  const tests = [
+    (i: number) => level[i] / Math.max(1e-3, amount[i]) - lab[i * 3] > DARKER,
+    (i: number) => near[i] < 0.05 && Math.hypot(lab[i * 3 + 1] - a, lab[i * 3 + 2] - b) > TINGED,
+  ]
+  const off = new Uint8Array(mine.length)
+  tests.forEach((odd, dyed) => {
+    for (const { cells } of piecesOf(Uint8Array.from(mine, (m, i) => (m && odd(i) ? 1 : 0)), new Int8Array(mine.length), W, H).areas) {
+      if (cells.length < THING || cells.length > cloth.length) continue
+      // a strap hangs, while the dark line above a belt lies
+      if (!dyed && new Set(cells.map((i) => Math.floor(i / W))).size < 1.5 * new Set(cells.map((i) => i % W)).size) continue
+      for (const i of cells) off[i] = 1
+    }
+  })
+  if (!off.includes(1)) return
+  const { from } = ringsFrom(off, (i) => known[i] > 0 && label[i] === garment, W, H, RIM)
+  for (let i = 0; i < off.length; i++) if (from[i] >= 0) known[i] = firm[i] = 0
 }

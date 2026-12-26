@@ -149,7 +149,7 @@ describe('gloves on the body', async () => {
     const light = new Float32Array(27)
     light.fill(1, 0, 3)
     const mask = plane(100, 100, 1)
-    const glove = bakeGloves({ model, surface, joints, rest, points, triangles: triangulate(model.quads), shot: shot as unknown as Shot, light }, { seen: [{ side: 'l', x: 0, y: 0, step: 10, mask }], at: () => 1 })
+    const glove = bakeGloves({ model, surface, joints, rest, points, triangles: triangulate(model.quads), shot: shot as unknown as Shot, light }, { seen: [{ side: 'l', x: 0, y: 0, step: 10, mask, lab: [19, 16, 9] }], at: () => 1 })
     expect(glove.slot).toBe('accessory')
     const { color } = glove.maps
     // red over green, wherever there is a glove

@@ -233,3 +233,6 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   them nor anything shines on them (`calm`), what is brighter than an iris can be counts as mirrored, and the hue is the nearest place on the line on which all irises
   lie, from dark brown over hazel and green to blue (`irisHue` in `src/scan/unmix.ts`, used from 6.5 pixels on, alone from 11 on, in `src/scan/colours.ts`). Checked on everybody with
   large eyes (`hues.ts`): 606, 062, 102 brown as before, 401, 502, 602, 603 stay blue or grey. Test: `tests/scan/unmix.test.ts`. 602's smoky eyes are dark in the studio now (seen).
+- Dec 26, 02:30 UTC — The shade below a moustache made the lips of 405 nearly black in the studio (1.6 darker than the skin as a log; bare lips are at most 0.9 darker). Lipstick may
+  still be darker, but only if its red stands out from its green, because shade looks mauve and not red (`lipTone` in `src/bake/seen.ts`). Test: `tests/bake/lips.test.ts`. Tool: `lipown.ts` prints everybody's lips.
+  **Next here:** repaint 405, 017, 125 and look; then bands between face and hair (161 125 066), 141's forearm, 602 and 606 rebuilt from the start.

@@ -618,6 +618,8 @@ function sectionAt(plan: Border[], r: number, t: number): number {
 const COLLAR = 28
 /** Largest distance in rows between skin and cloth that meet. */
 const NEAR = 8
+/** Cells beside the middle of the armhole that a top with sleeves always covers: hair hid the neckline there. */
+const COVERED = 20
 /** Rows from the top in which the neckline is looked for. */
 const NECK = 90
 
@@ -676,7 +678,7 @@ export function neckline({ roll, known }: Pick<Look, 'roll' | 'known'>, label: I
     if (!shown) return 0.16
     for (let k = 0; k < gap.count >> 1; k++) {
       const c = side < 0 ? (gap.start + gap.count - 1 - k) % W : (gap.start + k) % W
-      if (triangle[shoulder * W + c] < 0) return Math.max(4, k) / gap.count
+      if (triangle[shoulder * W + c] < 0) return Math.max(4, k - COVERED) / gap.count
     }
     return 0.16
   })

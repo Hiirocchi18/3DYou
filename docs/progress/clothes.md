@@ -97,3 +97,6 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - A lamp can bleach half a jacket until it looks like the shirt. If a corner of the pale part lies in the shade, `dye.ts` looks for the cloth of that corner elsewhere.
 - Shade with a sharp border needs a filter that keeps borders (`guided` in `dye.ts`), or pale and dark lines run along it. Only strong blue counts as indigo that fades; grey-blue is just bluer in the shade.
 - The garment that hangs too far out hides what lies below it in the wardrobe (`press`), so a wrong skirt makes legs vanish.
+- **State on Dec 25, 17:41 UTC, when the usage limit stopped the work (saved Dec 26, 02:30 UTC, compiles, tests green, not yet looked at in pictures):** the strap of a bag and strands of hair are
+  taken out of what the photo shows of a dotted top, the dots go on there (`withoutStrap` in `dots.ts`, for 603); folds of pale satin that mirror skin belong to the same cloth (`GENTLE` in `dye.ts`);
+  hair beside the armhole no longer lifts the neckline (`COVERED` in `back.ts`). Next: look at 603, 605, 607 with this code.

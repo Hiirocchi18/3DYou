@@ -456,12 +456,14 @@ export function lipTone(seen: Vec3, skin: Vec3): Vec3 | null {
     while (steps < 24 && hueOf(paler(steps))[1] < skinRosy + than) steps++
     return steps
   }
-  if (hueOf(paler(redder(PALE)))[1] < skinRosy + PALE) return null
+  const bare = paler(redder(PALE))
+  if (hueOf(bare)[1] < skinRosy + PALE) return null
   const deep = smoothstep(0, 0.5, -DARKEST - against(seen))
   const tone = paler(redder(PALE + (BARE - PALE) * deep))
-  const [warm, rosy] = hueOf(tone)
+  const [warm] = hueOf(tone)
   const level = against(tone)
-  const lift = -DARKEST - STRONG * Math.max(0, rosy - skinRosy - RED) - level
+  const red = ([r, g]: Vec3) => Math.log((r + EPS) / (g + EPS))
+  const lift = -DARKEST - STRONG * Math.max(0, red(bare) - red(skin) - RED) - level
   if (lift <= 0) return tone
   // what dims lips below a nose or a moustache also has a hue, often a blue one
   const cooler = (1 - Math.exp(-lift)) * Math.max(0, skinWarm + 0.05 - warm)
@@ -471,10 +473,13 @@ export function lipTone(seen: Vec3, skin: Vec3): Vec3 | null {
 /** How much more `rosy` than the skin lips are at least, and how much bare ones usually are. In deep shade they mirror more of the white around them than they scatter, which makes them look grey. */
 const PALE = 0.06
 const BARE = 0.25
-/** Bare lips are at most this much darker than the skin, as a log. Lipstick can be darker, but then it is also redder, beyond `RED`. The rest is shade. */
-const DARKEST = 1.3
-const STRONG = 4
-const RED = 0.25
+/**
+ * Bare lips are at most this much darker than the skin, as a log. Lipstick can be darker, but then its red also stands out from its
+ * green by more than `RED` beyond what it does in the skin. The rest is shade, which can look mauve but not red.
+ */
+const DARKEST = 0.9
+const STRONG = 1.7
+const RED = 0.5
 
 /** Light that a highlight adds to lips whose usual colour is `tone`. */
 function whiteOn([r, g, b]: Float32Array, tone: Vec3): number {

@@ -23,11 +23,9 @@ Handcraft). Nothing leaves the visitor's device.
 
 ## Being worked on now
 
-Dec 25, from 16:17 UTC: photos that nobody had used before (601 to 607) went through the whole builder, and independent judges looked at
-everybody. Four helpers repair what they found: [clothes](docs/progress/clothes.md), [shoes, gloves and wrists](docs/progress/shoes.md),
-[hair](docs/progress/hair.md) and the [app](docs/progress/app.md) as a first visitor sees it. The lead goes through the new people one by one and
-works on [body, face and skin](docs/progress/person.md): eyes, make-up, teeth, hands on thick clothes, dark glasses.
-Each of these pages is saved with the code after every step.
+Dec 26, from 02:24 UTC. The usage limit had stopped the lead and the four helpers on Dec 25 at 17:41 UTC. Everything they had made is saved: the code
+compiles, and what was half done is written down on the pages of [clothes](docs/progress/clothes.md), [shoes, gloves and wrists](docs/progress/shoes.md),
+[hair](docs/progress/hair.md), the [app](docs/progress/app.md) and [body, face and skin](docs/progress/person.md). Each of these pages is saved with the code after every step.
 
 ## Next
 
@@ -56,6 +54,8 @@ npm run build && node tests/e2e/studio.mjs
 
 ## Log
 
+- **Dec 26, 02:30 UTC** Saved after the usage limit. New since the last entry: hazel eyes stay hazel, lips below a moustache keep their colour, polka dots go on
+  around the body, bright socks are not boots, full hair stays inside hats, no measuring tape for legs that the photo does not show.
 - **Dec 25, 17:26 UTC** Eyes keep their darkness under film looks, smoky make-up stays dark in the studio, hands rest on thick clothes instead of
   inside them, a question about the lightness of skin (one photo cannot tell), arms that a network made up are gone.
 - **Dec 25, 08:00 UTC** Cut-outs with lost arms are mended, round glasses stay round on turned heads, nobody gets a beard from a shadow, clothes and skin

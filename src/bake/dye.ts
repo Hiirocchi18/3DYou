@@ -433,6 +433,19 @@ function kindsOf(looks: Look[], calm: (Float32Array | null)[], mine: (Float32Arr
   if (!striped && main && total[main * 2] > PLAIN * all) for (let g = 1; g < N; g++) if (find(g) !== main && size[g] && !parted(g, main) && sameDye(toneOf(g), toneOf(main), 1, 0.3)) root[g] = main
   // denim is worn pale in places and lit by the sky in others, which `lightOf` tells apart only within one cloth
   if (!striped && main && indigo(toneOf(main))) for (let g = 1; g < N; g++) if (find(g) !== main && size[g] && !parted(g, main) && indigo(toneOf(g)) && sameDye(toneOf(g), toneOf(main), 1.3, 0.55)) root[g] = main
+  // folds of pale satin mirror skin and each other, and are red without a sharp border, which a print has
+  if (!striped && main)
+    for (let g = 1; g < N; g++) {
+      if (find(g) === main || !size[g] || size[g] > 0.15 * total[main * 2] || parted(g, main) || !isGlow(toneOf(g), toneOf(main))) continue
+      let [soft, all] = [0, 0]
+      for (const [q, [n, jump]] of met) {
+        const [a, b] = [Math.floor(q / N), q % N]
+        if ((a !== g && b !== g) || find(a === g ? b : a) !== main) continue
+        soft += jump / Math.max(1, Math.hypot(...apart(a, b)))
+        all += n
+      }
+      if (all > 25 && soft < GENTLE * all) root[g] = main
+    }
   // shade on a leg can be so deep that nothing is left of the dye, but unlike a black panel it comes on in steps
   if (!striped && main) {
     const leg = onLegs(looks, areas.ids, N)
@@ -487,6 +500,8 @@ export function softly(met: ReadonlyMap<number, readonly [count: number, jump: n
 const BLACK = -3.2
 const STAIR = 0.75
 const STRIP = 5
+/** Share of the difference between two places that their common border shows at most when the one is a fold of the other. */
+const GENTLE = 0.85
 
 /** Share of every area that lies on the legs. */
 function onLegs(looks: Look[], ids: (Uint16Array | null)[], N: number): Float64Array {
