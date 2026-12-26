@@ -46,8 +46,8 @@ const SPOT = 0.03
 /** Metres: over this distance skin tells in which light the hair beside it is, and how far that light may be from the usual, as logs. */
 const BESIDE = 0.0025
 const SUN: Vec3 = [1, 0.25, 0.12]
-/** The same towards darkness, for brows and for beards. Beside a beard it is mostly stubble. */
-const SHADE = [0.5, 0.08]
+/** The same towards darkness, for brows and for beards. Beside them it mostly is not shade but single hairs and stubble. */
+const SHADE = [0.15, 0.08]
 /** Metres: hues of calm skin that change faster than this are mostly the noise of the photo, and this part of them goes. */
 const NOISE = 0.0013
 const QUIET = 0.7

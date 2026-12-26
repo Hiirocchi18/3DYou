@@ -242,3 +242,6 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   the studio (`CLEAR` in `src/render/eyes.ts`). Tests: `tests/bake/stubble.test.ts`. Tools: `stub3.ts`, `whites.ts`, `skinraw.ts`. Four new test people (701 to 704, CC0 photos): men with
   short beards or stubble, one of them sitting. 606's skin comes out about ten steps of lightness too light; a photo alone cannot settle that, so the app asks.
   **Next here:** look at 161 and 604 repainted; then bands between face and hair (161 125 066) and 141's forearm.
+- Dec 26, 03:10 UTC — **Brows** of people whose skin around the brow is a little darker (single hairs, make-up) lost that share of their darkness in the skin map, because they were compared
+  with the skin beside them (`SHADE` in `src/bake/even.ts`: 0.5 allowed, now 0.15 for brows). Measured with `ownbrow.ts` and `browval.py` (new): 161's brows are 1.75 darker than the forehead
+  in the photo (as a log), in the studio they were 1.3. The rest is mostly the lamps' shine on them. **Irises** are clearer again (`CLEAR` 0.12, `DULL` 0.03 in `src/render/eyes.ts`).

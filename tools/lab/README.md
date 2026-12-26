@@ -22,5 +22,6 @@ build/scan/                    the files of pictures/; pictures land here
 | Photo, avatar in the photo's light, avatar in studio light | `PORT=5188 pictures/bodies.sh out pr 183`, `pictures/faces.sh out.jpg pr 183 058` |
 | Everything about a person on one sheet, from the pictures of `gallery.cjs` | `seen.py g1 601` |
 | Signs of stubble, of cloth that is too bright for the light, of the skin's depth, of garments | `./run.sh stub3.ts g1 161`, `whites.ts 606`, `skinraw.ts 606`, `coatwhy.ts g1 601` |
+| Darkness of brows against the forehead, in the skin map and in pictures | `./run.sh marksof.ts 161`, `./run.sh ownbrow.ts g1_161`, `browval.py @g1 161` |
 | Any other view | `node pictures/run.cjs <pack> <prefix> '[{"shot":"face","light":"studio"}]'` |
 | Pose of a photo in several crops | `poses/run.cjs`, `poses/arms.cjs`, `poses/draw.py` |

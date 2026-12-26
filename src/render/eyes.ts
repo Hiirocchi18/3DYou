@@ -65,8 +65,9 @@ const WIDEST = 0.62
 const NATURAL = 0.7
 /** What eyes mirror of the main light in other light: how much lower than it hangs, below usual lids and below low ones, how bright, and the cosine of its size. */
 const SPARK = { height: 0.62, lowest: 0.12, bright: 0.75, size: 0.972 }
-/** How much of what the wet eye mirrors lies over the iris. All of it is a grey veil that turns brown eyes pale. */
-const CLEAR = 0.35
+/** How much of what the wet eye mirrors lies over the iris, and how much its own surface shines. More is a grey veil that turns brown eyes pale. */
+const CLEAR = 0.12
+const DULL = 0.03
 /** Fibres, crypts and the dark ring take light from the iris. This gives it back, so that all of it together has the colour that was asked for. */
 const AVERAGE = 1.78
 
@@ -175,7 +176,7 @@ export class EyeMaterial extends MeshPhysicalNodeMaterial {
     this.normalNode = transformNormalToView(normalize(mix(n, bowl, inIris)))
     this.clearcoatNormalNode = transformNormalToView(n)
     this.roughnessNode = mix(float(0.42), float(0.55), inIris)
-    this.specularIntensityNode = mix(float(0.35), float(0.1), inIris).mul(float(1).sub(light.photo))
+    this.specularIntensityNode = mix(float(0.35), float(DULL), inIris).mul(float(1).sub(light.photo))
     // colours measured in the photo hold what the wet eye mirrors, except for the lamps
     // and whoever stands before a camera looks into the darker half of a room, which leaves irises clear
     this.clearcoatNode = u.catchlight.mul(1.1).clamp(0, 1).mul(mix(float(1), float(CLEAR), inIris)).mul(float(1).sub(light.photo))

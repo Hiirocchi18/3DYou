@@ -103,3 +103,6 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - Dec 26, 02:58 UTC — 601's open coat and her trousers had become one dress, with bare legs on the far side. Where one leg hides the other down to the ankles, two rows of cloth at the ankles
   "proved" a skirt. `hemOf` now also says how long nobody could tell (`unseen`), and then the colours decide: red shins, unlike coat and sleeves, whose red goes up to the crotch, are trousers.
   Right with two different fits of the body. Test: `tests/fit/garments.test.ts`. Tool: `coatwhy.ts`.
+- Dec 26, 03:10 UTC — 605's green skirt existed only in front: its dark folds have the colour of her black tights, so skirt and tights were taken for trousers in an open coat (12.7 % of
+  the cloth above the shins, 12 % are allowed). Now only what goes on from the shins without a gap counts (`joined` in `overTrousers`, `src/fit/layers.ts`). She wears top, skirt, tights and
+  shoes again, 601 keeps coat and trousers. Test with scattered folds in `tests/fit/garments.test.ts`.

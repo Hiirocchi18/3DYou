@@ -90,10 +90,10 @@ describe('sleeves', () => {
 
 describe('a long coat', () => {
   /** Sleeves in the first rows, then thighs and shins; `thigh` tells where the colour of the shins shows. */
-  const run = (thigh: (x: number) => boolean) => {
+  const run = (thigh: (x: number, y: number) => boolean) => {
     const pixels = Array.from({ length: 60 * 60 }, (_, i) => i)
     const legs = (i: number) => i >= 20 * 60
-    const red = pixels.map((i) => (i >= 45 * 60 || (legs(i) && thigh(i % 60)) ? 1 : 0))
+    const red = pixels.map((i) => (i >= 45 * 60 || (legs(i) && thigh(i % 60, Math.floor(i / 60))) ? 1 : 0))
     return overTrousers({
       best: new Uint8Array(3600),
       pixels,
@@ -113,5 +113,9 @@ describe('a long coat', () => {
 
   it('that is closed, or a skirt over tights, does not', () => {
     expect(run(() => false)).toBeNull()
+  })
+
+  it('has no trousers where only folds of a dark skirt look like the tights below it', () => {
+    expect(run((x, y) => (x + 2 * y) % 5 === 0)).toBeNull()
   })
 })

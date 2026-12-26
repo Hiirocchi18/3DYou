@@ -42,12 +42,24 @@ export function overTrousers({ best, pixels, size, lab, groups, part, high }: Op
   const [above, below] = histograms(groups, Int8Array.from(must, (g) => (g === 2 ? -1 : g)), 2)
   const own = below.map((v, g) => (above[g] < 0.25 * v ? 1 : 0))
   if (below.reduce((sum, v, g) => sum + own[g] * v, 0) < OWN) return null
+  // trousers go on from the shins, while folds of a dark skirt above black tights only look like them here and there
+  const at = new Int32Array(size * size).fill(-1)
+  pixels.forEach((i, k) => (at[i] = k))
+  const joined = Uint8Array.from(must, (g) => (g === 1 ? 1 : 0))
+  const front = must.flatMap((g, k) => (g === 1 ? [k] : []))
+  for (let q = 0; q < front.length; q++)
+    for (const d of [1, -1, size, -size]) {
+      const k = at[pixels[front[q]] + d] ?? -1
+      if (k < 0 || joined[k] || must[k] !== 2 || !leg(pixels[k]) || !own[groups[k]]) continue
+      joined[k] = 1
+      front.push(k)
+    }
   const bands = Array.from({ length: 8 }, () => [0, 0])
   pixels.forEach((i, k) => {
     if (must[k] !== 2 || !leg(i) || high[i] < hem || high[i] > crotch - 0.02) return
     const band = bands[Math.min(7, Math.floor(((high[i] - hem) / (crotch - 0.02 - hem)) * 8))]
     band[0]++
-    if (own[groups[k]]) band[1]++
+    band[1] += joined[k]
   })
   const [all, shown] = [0, 1].map((n) => bands.reduce((sum, band) => sum + band[n], 0))
   if (shown < SHOWS * all || bands.filter(([n, yes]) => yes > 0.5 * SHOWS * n && yes > 2).length < ALONG * bands.length) return null
