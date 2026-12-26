@@ -15,13 +15,18 @@ const APART = [9, 40]
 const HUE = 0.55
 /** Least share of the coloured cloth of each half, and that of all of it which one upright line has to divide rightly. */
 const SHARE = 0.14
+/** The same for a single sleeve: the lamp can reach only the arm that is held towards it, or the rest is already even. */
+const SLEEVE = 0.06
 const ASIDE = 0.88
+const MOSTLY = 0.7
 /** Most that the cells of a half differ from its middle: a print does more. */
 const PLAIN = 9
 const CALM = 6
 
 type Part = Pick<Look, 'roll' | 'known' | 'label' | 'hint' | 'own' | 'lit' | 'lab'>
 type Colour = [number, number, number]
+/** A coloured cell: where it lies across the body, 0 on the right sleeve and 1 on the left one. */
+type Cell = { part: number; i: number; at: number; a: number; b: number }
 
 const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]
 
@@ -37,7 +42,7 @@ export function oneCoat(looks: Part[], garment: number): boolean {
     for (let i = 0; i < known.length; i++) if (amount[i] > 1e-4) out.set(linearToLab(sums[0][i] / amount[i], sums[1][i] / amount[i], sums[2][i] / amount[i]), i * 3)
     return out
   })
-  const cells: { part: number; i: number; at: number; a: number; b: number }[] = []
+  const cells: Cell[] = []
   parts.forEach(({ roll: { part, columns }, known, label }, p) => {
     for (let i = 0; i < known.length; i += 3) {
       if (!known[i] || label[i] !== garment) continue
@@ -49,21 +54,33 @@ export function oneCoat(looks: Part[], garment: number): boolean {
   if (cells.length < 300) return false
   const middle = (list: typeof cells) => [median(list.map((c) => c.a)), median(list.map((c) => c.b))]
   const near = ({ a, b }: { a: number; b: number }, [x, y]: number[]) => Math.hypot(a - x, b - y)
-  let halves = [true, false].map((side) => cells.filter((c) => c.at > 0.5 === side))
-  if (halves.some((h) => h.length < SHARE * cells.length)) return false
-  let centres = halves.map(middle)
+  // one side against the other, or a whole sleeve against the rest: what differs most to begin with
+  const starts = [(c: Cell) => c.at > 0.5, (c: Cell) => c.at === 1, (c: Cell) => c.at > 0].flatMap((first, n) => {
+    const halves = [cells.filter(first), cells.filter((c) => !first(c))]
+    const least = (n ? SLEEVE : SHARE) * cells.length
+    if (halves.some((h) => h.length < least)) return []
+    const centres = halves.map(middle)
+    return [{ halves, centres, least, off: near({ a: centres[0][0], b: centres[0][1] }, centres[1]) }]
+  })
+  if (!starts.length) return false
+  const start = starts.reduce((best, one) => (one.off > best.off ? one : best))
+  let { halves, centres } = start
   for (let round = 0; round < 6; round++) {
     halves = [0, 1].map((n) => cells.filter((c) => (near(c, centres[0]) <= near(c, centres[1]) ? 0 : 1) === n))
-    if (halves.some((h) => h.length < SHARE * cells.length)) return false
+    if (halves.some((h) => h.length < start.least)) return false
     centres = halves.map(middle)
   }
   const [p, q] = centres
   const off = Math.hypot(p[0] - q[0], p[1] - q[1])
   if (off < APART[0] || off > APART[1] || (p[0] * q[0] + p[1] * q[1]) < HUE * Math.hypot(p[0], p[1]) * Math.hypot(q[0], q[1])) return false
   if (halves.some((h, n) => median(h.map((c) => near(c, centres[n]))) > PLAIN)) return false
-  const splits = Array.from({ length: 13 }, (_, n) => 0.2 + n * 0.05)
-  const right = splits.map((x) => halves[0].filter((c) => c.at > x).length + halves[1].filter((c) => c.at <= x).length)
-  if (Math.max(...right) < ASIDE * cells.length) return false
+  // one line has to divide them, and most of either half lies on its side: two sleeves of the same dye lie on both. Along an armhole
+  // that is asked more strictly, since there one sleeve stands against all the rest
+  const divides = (x: number, least: number) => {
+    const right = [halves[0].filter((c) => c.at > x).length, halves[1].filter((c) => c.at <= x).length]
+    return right[0] + right[1] >= ASIDE * cells.length && right.every((count, n) => count >= least * halves[n].length)
+  }
+  if (!Array.from({ length: 13 }, (_, n) => 0.2 + n * 0.05).some((x) => divides(x, MOSTLY)) && ![0, 0.999].some((x) => divides(x, ASIDE))) return false
   // the larger half has the light that most of the photo has
   const main = halves[0].length >= halves[1].length ? 0 : 1
   const [usual, other] = [main, 1 - main].map((n) => [0, 1, 2].map((k) => median(halves[n].map((c) => Math.log(parts[c.part].own[c.i * 3 + k] + 0.003)))) as Colour)

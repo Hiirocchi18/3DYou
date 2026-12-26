@@ -220,3 +220,5 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
   no sample for the hidden side (`mixed` in `crispPieces`), and `sew` does not carry the weave over the edge from one cloth to the other (`jumps`). Next: look at 062, 183, 401, 017, 174 for harm, then full builds.
 - Dec 26, 12:55 UTC (coats) — Looked for harm on 062, 183, 058, 401: none; 401 has her long open coat over the skirt, without the pale bands on the back. Known and left: 401's skirt hangs lower where the bag was, one stripe of
   058's sleeve is broken, a thin grey line beside the scarf of 402 and 601 on her left. Full builds of 303, 402 and 602 with the final code are running (`coats_<key>.pack`).
+- Dec 26, 13:08 UTC (coats) — The full build of 303 showed that her right forearm had stayed salmon and looked bare: since the change of 12:35 the trunk is even before `oneCoat` looks, and its search only began with left against right. It
+  now also begins with one sleeve against the rest (SLEEVE .06) and lets the line run along an armhole; two sleeves of one dye stay as they are. Test in `twoLights`, false with the old code.

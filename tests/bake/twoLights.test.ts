@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { oneCoat } from '@/bake/twoLights'
 import type { Look } from '@/bake/look'
-import { TRUNK } from '@/fit/shell'
+import { ARM_L, ARM_R, TRUNK } from '@/fit/shell'
 
-const [W, H] = [100, 60]
+const W = 100
 
 /** A coat with one colour left and another right of the middle, or above and below it. */
-function coat(one: number[], two: number[], across = false): Look {
+function coat(one: number[], two: number[], across = false, part = TRUNK, H = 60): Look {
   const n = W * H
   const first = (i: number) => (across ? i / W < H / 2 : i % W < W / 2 - 5)
   return {
-    roll: { part: TRUNK, columns: W, rows: H },
+    roll: { part, columns: W, rows: H },
     known: new Uint8Array(n).fill(1),
     label: new Int8Array(n),
     hint: new Uint8Array(n),
@@ -34,5 +34,16 @@ describe('a coat between two lights', () => {
   it('is not a jumper of two halves above each other, nor one of two dyes', () => {
     expect(oneCoat([coat(salmon, pink, true)], 0)).toBe(false)
     expect(oneCoat([coat(salmon, blue)], 0)).toBe(false)
+  })
+  it('has one sleeve in the lamp, not two sleeves of their own', () => {
+    const sleeve = (part: number, colour: number[]) => coat(colour, colour, false, part, 6)
+    const lamp = sleeve(ARM_R, salmon)
+    expect(oneCoat([coat(pink, pink), sleeve(ARM_L, pink), lamp], 0)).toBe(true)
+    for (let k = 0; k < 3; k++) expect(lamp.own[900 + k]).toBeCloseTo(pink[k], 2)
+    expect(oneCoat([coat(pink, pink), sleeve(ARM_L, salmon), sleeve(ARM_R, salmon)], 0)).toBe(false)
+    // nor when the photo shows only the middle of the front
+    const front = coat(pink, pink)
+    front.known.forEach((_, i) => (front.known[i] = i % W > 25 && i % W < 75 ? 1 : 0))
+    expect(oneCoat([front, sleeve(ARM_L, salmon), sleeve(ARM_R, salmon)], 0)).toBe(false)
   })
 })
