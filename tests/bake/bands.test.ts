@@ -32,6 +32,19 @@ describe('bands at the end of sleeves', () => {
   })
 })
 
+describe('stripes aslant to the hem', () => {
+  it('are found although no row shows them everywhere', () => {
+    const [left, right] = [sleeve(ARM_L, (c) => c > 15 && c < 45), sleeve(ARM_R, () => false)]
+    // two rows wide, and 12 rows lower at the one end of what the photo shows than at the other
+    const from = (c: number) => 12 + Math.round((c - 30) * 0.4)
+    left.look.own.set(Array.from({ length: W * H }, (_, i) => (HEM(i % W) - Math.floor(i / W) >= from(i % W) && HEM(i % W) - Math.floor(i / W) < from(i % W) + 3 ? blue : cloth)).flat())
+    runBands([left.look, right.look], [left.back, right.back], 0)
+    const at = (d: number) => right.back.tone[((HEM(3) - d) * W + 3) * 3 + 2]
+    expect(Array.from({ length: 30 }, (_, d) => at(d)).filter((b) => Math.abs(b - 0.4) < 0.02).length).toBeGreaterThanOrEqual(3)
+    expect(at(13)).toBeCloseTo(0.4, 1)
+  })
+})
+
 describe('the band of a neckline', () => {
   /** Distance of a cell from the edge of a V whose sides fall two rows per column. */
   const deep = (c: number, r: number) => (r - (60 - 2 * Math.abs(c - W / 2))) / Math.sqrt(5)

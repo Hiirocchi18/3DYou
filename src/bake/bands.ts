@@ -20,7 +20,7 @@ const EVEN = 5
 const MIXED = 3
 /** Columns that have to agree, and the share of all visible ones. */
 const COLUMNS = 14
-const AGREE = 0.5
+const AGREE = 0.42
 /** Difference in Lab from the cloth above, and among cells of one band. */
 const OTHER = 13
 const SAME = 15
@@ -29,6 +29,8 @@ const SAME = 15
 interface Bands {
   colour: (number[] | null)[]
   columns: number
+  /** Rows by which each column of this limb has them lower than the others. */
+  shift: Int8Array
 }
 
 const labOf = (c: ArrayLike<number>, o = 0) => linearToLab(c[o], c[o + 1], c[o + 2])
@@ -83,19 +85,87 @@ export function cellsAt({ columns: W, rows: H, triangle }: Pick<Look['roll'], 'c
   return out
 }
 
-function bandsOf({ roll, known, own, mixed }: Look, label: Int8Array, garment: number, neck: boolean): Bands {
-  const { columns: W } = roll
+/** Most rows by which stripes run aslant to their hem, columns from which the stripes are read first, and those on both sides that agree on a shift. */
+const ASLANT = 9
+const BLOCK = 5
+const ALIKE = 6
+
+/**
+ * Stripes hardly ever run exactly along the hem that was measured, and a thin one gets lost when columns are compared that
+ * have it in different rows. How many rows lower each column shows them than those in the middle of what the photo shows.
+ */
+export function slantOf(cells: [cell: number, distance: number][], { roll: { columns: W }, known, own }: Pick<Look, 'roll' | 'known' | 'own'>): Int8Array {
+  const shift = new Int8Array(W)
+  const seen: (number[] | undefined)[][] = Array.from({ length: W }, () => [])
+  for (const [i, d] of cells) if (d >= 0 && known[i]) seen[i % W][d] = labOf(own, i * 3)
+  const full = seen.flatMap((list, c) => (list.filter(Boolean).length > TALL / 2 ? [c] : []))
+  if (full.length < COLUMNS) return shift
+  // a few columns in the middle tell what to look for, and all of them together what it really is
+  const start = full[full.length >> 1]
+  let usual: (number[] | undefined)[] = Array.from({ length: TALL }, (_, d) => {
+    const list = Array.from({ length: 2 * BLOCK + 1 }, (_, k) => seen[(start + k - BLOCK + W) % W][d]).filter((l) => l !== undefined)
+    return list.length ? middle(list) : undefined
+  })
+  for (let round = 0; round < 2; round++) {
+    const raw = full.map((c) => {
+      let [best, least] = [0, Infinity]
+      for (let s = -ASLANT; s <= ASLANT; s++) {
+        let [sum, n] = [0, 0]
+        for (let d = 0; d < TALL; d++) {
+          const [a, b] = [seen[c][d], usual[d + s]]
+          if (!a || !b) continue
+          sum += Math.min(SAME, apart(a, b))
+          n++
+        }
+        const cost = n > TALL / 3 ? sum / n + 0.05 * Math.abs(s) : Infinity
+        if (cost < least) [best, least] = [s, cost]
+      }
+      return best
+    })
+    full.forEach((c, k) => (shift[c] = median(raw.slice(Math.max(0, k - ALIKE), k + ALIKE + 1))))
+    usual = Array.from({ length: TALL }, (_, d) => {
+      const list = full.map((c) => seen[c][d - shift[c]]).filter((l) => l !== undefined)
+      return list.length ? middle(list) : undefined
+    })
+  }
+  // behind the limb they run back to a line level with the hem
+  const done = new Set(full)
+  for (let c = 0; c < W; c++) {
+    if (done.has(c)) continue
+    for (let d = 1; d < W / 4; d++) {
+      const near = [(c + d) % W, (c - d + W) % W].find((o) => done.has(o))
+      if (near === undefined) continue
+      shift[c] = Math.round(shift[near] * (1 - d / (W / 4)))
+      break
+    }
+  }
+  return shift
+}
+
+function bandsOf(looked: Look, label: Int8Array, garment: number, neck: boolean): Bands {
+  const { roll } = looked
+  const cells = cellsAt(roll, label, garment, neck)
+  const straight = bandsAt(looked, cells, new Int8Array(roll.columns), neck)
+  // a cuff ends with its sleeve: only stripes further up run aslant
+  if (neck || straight.colour[MIXED]) return straight
+  const aslant = bandsAt(looked, cells, slantOf(cells, looked), neck)
+  return aslant.colour.filter(Boolean).length > straight.colour.filter(Boolean).length ? aslant : straight
+}
+
+/** The same for columns that are shifted against each other. */
+function bandsAt({ roll: { columns: W }, known, own, mixed }: Look, cells: [cell: number, distance: number][], shift: Int8Array, neck: boolean): Bands {
   const tall = neck ? COLLAR : TALL
   const rows: number[][][] = Array.from({ length: tall }, () => [])
   const there = Array.from({ length: tall }, () => new Set<number>())
-  for (const [i, d] of cellsAt(roll, label, garment, neck)) {
+  for (const [i, off] of cells) {
+    const d = off + shift[i % W]
     // right at the edge the picture mixes with skin
-    if (d < 0 || !known[i] || (mixed[i] && d < 2)) continue
+    if (off < 0 || d < 0 || d >= tall || !known[i] || (mixed[i] && off < 2)) continue
     rows[d].push([own[i * 3], own[i * 3 + 1], own[i * 3 + 2]])
     there[d].add(i % W)
   }
   const columns = Math.max(...there.map((r) => r.size))
-  if (columns < COLUMNS) return { colour: rows.map(() => null), columns: 0 }
+  if (columns < COLUMNS) return { colour: rows.map(() => null), columns: 0, shift }
   const plain = labOf(middle(rows.slice(neck ? tall - 6 : tall / 2).flat()))
   const colour = rows.map((list, d) => {
     if (there[d].size < Math.max(COLUMNS, 0.5 * columns)) return null
@@ -106,7 +176,7 @@ function bandsOf({ roll, known, own, mixed }: Look, label: Int8Array, garment: n
   // the last rows before the edge belong to the band beside them
   for (let d = MIXED - 1; d >= 0; d--) colour[d] ??= colour[d + 1] && (neck || !rows[d].length) ? colour[d + 1] : null
   // garments with stripes all over have no plain cloth to tell a band from
-  return colour.filter(Boolean).length > 0.75 * tall ? { colour: colour.map(() => null), columns } : { colour, columns }
+  return colour.filter(Boolean).length > 0.75 * tall ? { colour: colour.map(() => null), columns, shift } : { colour, columns, shift }
 }
 
 /** Share of the usual brightness beside a collar below which it lies in the shade of the chin. */
@@ -141,11 +211,12 @@ export function runBands(looks: Look[], backs: Back[], garment: number, neck = f
   looks.forEach(({ roll, known }, n) => {
     const { label, tone } = backs[n]
     if (known.length < 2) return
-    const { colour } = found[n]?.colour.some(Boolean) ? (found[n] ?? best) : best
+    const mine = found[n]?.colour.some(Boolean) ? found[n] : null
+    const { colour } = mine ?? best
     const painted = (backs[n].painted ??= new Uint8Array(known.length))
     if (neck) withoutChin(looks[n], backs[n], garment, colour)
     for (const [i, d] of cellsAt(roll, label, garment, neck)) {
-      const band = colour[Math.max(0, d)]
+      const band = colour[Math.max(0, d + (mine?.shift[i % roll.columns] ?? 0))]
       if (!band || known[i] || roll.triangle[i] < 0) continue
       tone.set(band, i * 3)
       painted[i] = 1

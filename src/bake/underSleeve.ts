@@ -1,4 +1,6 @@
 /**
+ * What hair and wide sleeves leave on the trunk around its openings.
+ *
  * A wide sleeve hangs further out than the arm in it, and lies in front of the trunk in the photo. Its stripes, the shade in
  * it and the gap below the arm are then taken for the cloth of the trunk, which gets smears and black holes at the armpit.
  */
@@ -7,7 +9,7 @@ import type { Look } from './look'
 /** Difference (Lab) from the plain cloth of the trunk from which on a cell is of something else. Shade counts half. */
 const OTHER = 15
 /** Largest share of such cells far from the sleeve: beyond it the cloth has a pattern of its own. */
-const PLAIN = 0.04
+const PLAIN = 0.09
 /** Fewest cells of a stain, and cells around it that are mixed with it. */
 const STAIN = 25
 const RIM = 5
@@ -48,4 +50,33 @@ export function withoutSleeveStains({ roll: { columns: W, rows: H }, known, firm
           }
     }
   }
+}
+
+/** Rows of the trunk that lie on the shoulders, and half the width in cells below which a tongue of cloth between hair is not trusted. */
+const SHOULDERS = 60
+const TONGUE = 4
+
+/**
+ * Between strands of hair and beside them the photo shows narrow tongues of cloth on the shoulders, dark from the hair around
+ * them. They tell nothing, and would stand there as smudges. Not for tops with straps, which are as narrow. Changes `known` and `firm`.
+ */
+export function withoutTongues({ roll: { columns: W, rows: H }, known, firm, label }: Pick<Look, 'roll' | 'known' | 'firm' | 'label'>): void {
+  const rows = Math.min(H, SHOULDERS + 3 * TONGUE)
+  const wide = new Uint8Array(W * rows)
+  for (let i = 0; i < wide.length; i++) {
+    if (!known[i]) continue
+    let whole = true
+    for (let dr = -TONGUE; dr <= TONGUE && whole; dr++)
+      for (let dc = -TONGUE; dc <= TONGUE && whole; dc++) {
+        const r = Math.floor(i / W) + dr
+        if (dr * dr + dc * dc <= TONGUE * TONGUE && r >= 0 && !known[r * W + (((i % W) + dc + W) % W)]) whole = false
+      }
+    if (!whole) continue
+    for (let dr = -TONGUE - 1; dr <= TONGUE + 1; dr++)
+      for (let dc = -TONGUE - 1; dc <= TONGUE + 1; dc++) {
+        const r = Math.floor(i / W) + dr
+        if (r >= 0 && r < rows) wide[r * W + (((i % W) + dc + W) % W)] = 1
+      }
+  }
+  for (let i = 0; i < W * Math.min(H, SHOULDERS); i++) if (known[i] && label[i] >= 0 && !wide[i]) known[i] = firm[i] = 0
 }

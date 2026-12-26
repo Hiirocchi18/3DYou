@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { armholes } from '@/bake/armhole'
 import { bareArms, withoutCuffs } from '@/bake/back'
 import { bareSkin } from '@/bake/look'
-import { withoutSleeveStains } from '@/bake/underSleeve'
+import { withoutSleeveStains, withoutTongues } from '@/bake/underSleeve'
 import type { Roll } from '@/bake/unroll'
 import { ARM_R, TRUNK, type Shell } from '@/fit/shell'
 
@@ -110,5 +110,20 @@ describe('a wide sleeve in front of a plain trunk', () => {
 
   it('leaves printed cloth alone', () => {
     expect(read(true)[48 * W + 42]).toBe(1)
+  })
+})
+
+describe('cloth between strands of hair', () => {
+  it('is not trusted on the shoulders where it is only a narrow tongue', () => {
+    const known = Uint8Array.from({ length: W * H }, (_, i) => {
+      const [c, r] = [i % W, Math.floor(i / W)]
+      return (c >= 10 && c < 35) || (c >= 35 && c < 55 && ((r >= 20 && r < 25) || (r >= 80 && r < 85))) ? 1 : 0
+    })
+    withoutTongues({ roll: { columns: W, rows: H } as Roll, known, firm: known.slice(), label: new Int8Array(W * H) })
+    expect(known[22 * W + 48]).toBe(0)
+    expect(known[22 * W + 20]).toBe(1)
+    expect(known[10 * W + 10]).toBe(1)
+    // further down it is not hair that leaves a strip
+    expect(known[82 * W + 48]).toBe(1)
   })
 })
