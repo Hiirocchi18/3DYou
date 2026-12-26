@@ -69,3 +69,16 @@ describe.each([['folds of pale satin that mirror skin', 26, true], ['a red print
     else expect(strength).toBeGreaterThan(1.5)
   })
 })
+
+it('leaves a grey shirt grey that goes over slowly into a black jacket', () => {
+  const [W, H] = [200, 200]
+  const grey = (c: number) => 0.3 * (0.01 / 0.3) ** Math.min(1, Math.max(0, (c - 35) / 60))
+  const own = Float32Array.from({ length: W * H * 3 }, (_, o) => grey(((o / 3) | 0) % W))
+  const lab = new Float32Array(W * H * 3)
+  for (let i = 0; i < W * H; i++) lab.set(linearToLab(own[i * 3], own[i * 3 + 1], own[i * 3 + 2]), i * 3)
+  const roll: Roll = { part: TRUNK, columns: W, rows: H, triangle: new Int32Array(W * H), b1: new Float32Array(1), b2: new Float32Array(1), near: new Int32Array(1), arc: new Float32Array(1), girth: new Float32Array(1), high: 1, low: 0 }
+  const look = { roll, known: new Uint8Array(W * H).fill(1), own, lab, label: new Int8Array(W * H), mixed: new Uint8Array(W * H), lit: new Float32Array(W * H * 3).fill(1) } as unknown as Look
+  settleCloth([look], 0)
+  expect(look.own[(100 * W + 20) * 3]).toBeGreaterThan(0.2)
+  expect(look.own[(100 * W + 150) * 3]).toBeLessThan(0.02)
+})

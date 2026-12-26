@@ -28,6 +28,8 @@ const SLOW = 12
 const FOLD = 0.16
 /** Share of the slow changes of brightness that is light, the rest stays as shape. Colour leaves altogether. */
 const BRIGHTNESS = 0.85
+/** No lamp makes a cloth more than so much brighter (in logs) than it usually is: that is the grey shirt in a black jacket. */
+const LAMP = [1.3, 1.9]
 /** Keeps the noise of black cloth from counting. */
 const FLOOR = 0.006
 /** No cloth is whiter than this. */
@@ -60,7 +62,8 @@ export function settleCloth(looks: Look[], garment: number): (Uint16Array | null
       mask?.forEach((m, i) => {
         if (!m) return
         const off = lightOf(usual, tones[p]![i * 3] - usual[0], tones[p]![i * 3 + 1] - usual[1], tones[p]![i * 3 + 2] - usual[2])
-        for (let k = 0; k < 3; k++) slow[p][i * 3 + k] = off[k]
+        const same = 1 - smoothstep(LAMP[0], LAMP[1], (off[0] + off[1] + off[2]) / 3)
+        for (let k = 0; k < 3; k++) slow[p][i * 3 + k] = same * off[k]
         sure[p][i] = 1
       }),
     )

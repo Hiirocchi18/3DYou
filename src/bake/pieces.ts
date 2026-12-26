@@ -7,8 +7,8 @@ import type { Look } from './look'
 
 /** Cells beyond what the photo shows in which such a stain can lie. */
 const REACH = 44
-/** Share of the foreign colour above which a hidden cell belongs to that piece, and below which nobody sees it. */
-const HALF = 0.6
+/** Share of the foreign colour above which a hidden cell belongs to that piece, and the difference that nobody sees. */
+const HALF = 0.4
 const NONE = 0.01
 
 /** Gives every hidden cell between two cloths of one garment to one of them. `usual` are the middle colours of the garments. Changes the tones and returns how many. */
@@ -34,8 +34,8 @@ export function crispPieces({ roll: { columns: W, rows: H, triangle }, known }: 
         if (!odd) continue
         const way = odd.map((v, k) => v - own[k])
         const share = way.reduce((s, v, k) => s + v * (tone[j * 3 + k] - own[k]), 0) / Math.max(1e-9, way.reduce((s, v) => s + v * v, 0))
-        if (share < NONE || share >= HALF) continue
-        tone.set(own, j * 3)
+        if (share < NONE || share > 1 - NONE) continue
+        tone.set(share < HALF ? own : odd, j * 3)
         count++
       }
     }
