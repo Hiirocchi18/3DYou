@@ -23,6 +23,8 @@ const FEW = 500
 /** Rows of a sleeve that are looked at together, and those over which its width begins at the shoulder. */
 const RING = 10
 const BEGIN = 14
+/** Share of an arm that cloth of the trunk beside it can cover by mistake. */
+const TRACE = 0.02
 /** How far a sleeve stands off at the hand and at most, in metres. */
 const CUFF = 0.012
 const SLEEVE = 0.045
@@ -55,6 +57,23 @@ export function lostSleeve(looks: (Pick<Seen, 'roll' | 'known' | 'label'> & { ow
     const other = arms[1 - n]
     const strange = !!own.colour && !!other.colour && own.cloth < STRANGE * own.all && own.cloth < 0.7 * other.cloth && apart(own.colour, other.colour) > OTHER
     return own.all > 0 && (own.dressed < 0.3 * own.all || (own.cloth < GLIMPSE * own.all && own.lower < HALF * own.all) || strange) && own.skin < SKIN * own.all && other.cloth > FEW && other.dressed > DRESSED * other.all
+  })
+}
+
+/**
+ * The arm (0 left, 1 right) that goes bare like the other one, or -1: the photo shows no cloth of `tops` on it at all, because it is out
+ * of sight or in the sleeve of an open shirt. Without this it would be dressed from the trunk down to the hand.
+ */
+export function bareTwin(looks: Pick<Seen, 'roll' | 'known' | 'label'>[], bare: boolean[], tops: ReadonlySet<number>): number {
+  return bare.findIndex((yes, n) => {
+    if (yes || !bare[1 - n]) return false
+    const { roll: { triangle }, known, label } = looks[[ARM_L, ARM_R][n]]
+    let [all, cloth] = [0, 0]
+    for (let i = 0; i < known.length; i++) {
+      if (triangle[i] >= 0) all++
+      if (known[i] && tops.has(label[i])) cloth++
+    }
+    return cloth < TRACE * all
   })
 }
 

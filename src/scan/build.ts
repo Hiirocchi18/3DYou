@@ -343,6 +343,9 @@ export class ScanBuilder {
       made.push(...bake({ shoes: null, looks: beneath, wanted: (g) => g === inner }))
     }
     if (coat && tails) made.push(...layer(tails, { from: tails.from, garment: coat.garment, coat: true }).bake({ shoes: null, wanted: (g) => g === coat.garment }))
+    // each was made by itself, and an open jacket also lies over a shirt that hangs out below it
+    const top = made.find((g) => g.slot === 'top')
+    for (const g of made) if (top && g.slot === 'outer') g.layer = Math.max(g.layer, top.layer + 1)
     this.garments = made.map((g) => underLight(g, light.exposure))
     // skirts and coats have got shapes of their own meanwhile
     this.armsForward(this.garments.filter((g) => g.slot !== 'shoes').map((g) => ({ points: skinPositions(atRest(g, b.own.rest), g.bones, g.weights, b.state.matrices), triangles: g.indices, bones: g.bones, weights: g.weights })))

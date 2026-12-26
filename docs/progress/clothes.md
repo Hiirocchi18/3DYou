@@ -147,3 +147,6 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - 03:52 UTC — Stripes on a sleeve are followed although they run aslant to its hem, so all of them go on behind the arm and on the hidden sleeve (`slantOf` in `bands.ts`, 058). 141: the black patch at the collar is gone, its black band goes on all around (looked at).
 - 03:56 UTC — Tried and taken out again: not trusting narrow tongues of cloth between strands of hair (`withoutTongues`): the neckband of 058 went with them and the neckline fell to the armholes.
   A top with sleeves goes over the shoulders wherever hair hides them (`overShoulders` in `neck.ts`, 403: a slit between the front and the back of her coat).
+- Dec 26, 03:58 UTC — **The top in an open shirt has no made-up sleeve** (606): the tank top went on below the shirt from the trunk down to the hand and came through as black cloth at the raised arm,
+  while its other arm was bare. `bareTwin` in `bake/sleeves.ts`: an arm on which the photo shows no cloth of the tops goes bare when the other one does. And an open jacket always lies over the
+  top in it, although both are made by themselves (`build.ts`). Test in `tests/bake/sleeves.test.ts`; lab: `coatwhy.ts` prints layers and arms, `onarms.ts` counts cloth on arms.

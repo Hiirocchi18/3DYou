@@ -15,7 +15,7 @@ import { hangsOver, hemAtHip, layersOf, longLegs, plainLegs } from './cutOff'
 import { borrow, cutsOf, seatOf } from './cuts'
 import { hang, spanOf } from './hang'
 import { calmHem, levelCuff } from './hem'
-import { openCoat } from './coat'
+import { onlySleeve, openCoat } from './coat'
 import { continuePrint, openFront } from './openShirt'
 import type { Look } from './look'
 import { evenCollar } from './neck'
@@ -27,7 +27,7 @@ import { bakeShoes, type ShoesInput } from './shoe'
 import { besideShoes, shaftsSeen } from './shoeShaft'
 import { withoutLedges } from './ledge'
 import { closed, slim } from './shape'
-import { lostSleeve, mirrorSleeve, widenSleeve } from './sleeves'
+import { bareTwin, lostSleeve, mirrorSleeve, widenSleeve } from './sleeves'
 import { pairShoes } from './shoes'
 import type { Shot } from './shot'
 import { strapEdges } from './strapEdge'
@@ -93,9 +93,13 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   const cutOff = hemAtHip(rolled(TRUNK), [LEG_L, LEG_R].map(rolled), new Set([...tops].filter((g) => garments[g].slot !== 'dress')))
   garments.forEach((g, index) => g.slot === 'bottom' && !unrolled.skirt && longLegs(rolled(TRUNK), [LEG_L, LEG_R].map(rolled), index, usual[index]))
   garments.forEach((g, index) => g.slot === 'bottom' && !unrolled.skirt && [LEG_L, LEG_R].forEach((part) => looks[part].known.length > 1 && levelCuff(looks[part], backs[part], index)))
+  const sleeve = sleevesOf(looks)
+  if (tops.has(sleeve)) for (const part of [ARM_L, ARM_R]) if (looks[part].known.length > 1) onlySleeve(looks[part], backs[part], sleeve, tops, usual[sleeve])
   const lost = lostSleeve(looks, backs, tops)
   if (lost >= 0) mirrorSleeve(looks, backs, lost, tops)
   const bare = bareArms([backs[ARM_L], backs[ARM_R]], [ARM_L, ARM_R].map((part) => looks[part].roll.columns))
+  const twin = bareTwin(looks, bare, tops)
+  if (twin >= 0) bare[twin] = true
   bare.forEach((yes, n) => yes && withoutCuffs(looks[ARM_L + n], backs[ARM_L + n], tops))
   openArms(looks[TRUNK], backs[TRUNK], bare)
   if (!bare[0] && !bare[1]) evenCollar(looks[TRUNK], backs[TRUNK], tops)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { innerAreas } from '@/bake/inner'
-import { lostSleeve, mirrorSleeve } from '@/bake/sleeves'
+import { bareTwin, lostSleeve, mirrorSleeve } from '@/bake/sleeves'
 import { ARM_L, ARM_R } from '@/fit/shell'
 
 const [W, H] = [40, 60]
@@ -31,6 +31,19 @@ describe('sleeves', () => {
     expect(label[55 * W + 5]).toBe(-1)
     // left and right change places
     expect(tone[(10 * W + 5) * 3]).toBeCloseTo((W - 1 - 5) / W, 1)
+  })
+
+  it('are not made up below an open shirt when the other arm of the top is bare', () => {
+    const { looks } = arms(false)
+    const tops = new Set([1])
+    // the photo shows nothing of the right arm, and the left one is bare
+    expect(bareTwin(looks, [true, false], tops)).toBe(1)
+    expect(bareTwin(looks, [false, false], tops)).toBe(-1)
+    // the left arm wears the cloth itself
+    expect(bareTwin(looks, [false, true], tops)).toBe(-1)
+    // a little of the trunk beside the arm counts for nothing
+    for (let i = 0; i < 0.01 * W * H; i++) [looks[ARM_R].known[i], looks[ARM_R].label[i]] = [1, 1]
+    expect(bareTwin(looks, [true, false], tops)).toBe(1)
   })
 
   it('are not told by a strip of the scarf beside them', () => {
