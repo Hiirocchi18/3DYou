@@ -28,10 +28,11 @@ import { PhotoHead } from './photoHead'
 import { withHairBehind } from './photoReach'
 import { PhotoHair } from './photoView'
 import { coil, lockOf, ropeOf, spike, SPIKE } from './regrow'
-import { faded, hash, random, Scalp, taper, type Random, type Roots } from './scalp'
+import { faded, hash, MARK, random, Scalp, taper, type Random, type Roots } from './scalp'
 import { clearance, hairLevels, poseStrands, restStrands, type HairLevels } from './skin'
 import { despike, multiply, orderStrands, POINTS, refine, resample, shorten, shuffled, smoothStrands, strandLength } from './strands'
 import { addKnot, tiedAt } from './tied'
+import { slant, tuck } from './rise'
 import { fillGaps, lowerPeaks, MAX_STEPS, strays, Tracer, trim } from './tracer'
 import { dropWisps } from './wisps'
 
@@ -123,6 +124,10 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
     if (growth.height) evenHeight(growth.positions, head, field, growth.height === 'long')
     if (growth.spikes) spike(growth.positions, growth.lock, field)
     lowerPeaks(scene, growth.positions, 0.0025 + (growth.spikes ?? 0))
+    if (growth.height === 'long') {
+      slant(growth.positions, head, field)
+      tuck(growth.positions, head, field)
+    }
     addKnot(scene, roots, growth, rand)
   }
   const { positions } = growth
@@ -144,8 +149,10 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
     const kept = new Set(keepOutline(scene, hair, levels))
     closeBack(scene, poseStrands(levels, hair.positions, POINTS, input.matrices), hair.positions)
     settle(hair, settled, levels, margin)
-    const strands = [...cutStrays(scene, hair, levels, kept)]
-    hair = closeGaps(scene, hair, growth, dropWisps(hair.positions, strands, levels.head, levels.ridge), levels, wanted, rand)
+    const strands = dropWisps(hair.positions, [...cutStrays(scene, hair, levels, kept)], levels.head, levels.ridge)
+    // nor do single hairs hang over temple and ear
+    const beside = growth.height === 'long' ? dropWisps(hair.positions, strands, input.rest[MARK.brow * 3 + 1] + TEMPLE, input.rest[MARK.ear * 3 + 2] - TEMPLE / 2) : strands
+    hair = closeGaps(scene, hair, growth, beside, levels, wanted, rand)
   }
   if (!head.cropped) overEars(hair.positions, earsOf(scalp, input.rest))
   // colours come from where the strands lie in the end, and count on the shade that they will have there
@@ -363,6 +370,9 @@ function roped(scene: Scene, roots: Roots, guides: Float32Array, rootOf: number[
   const of = Int32Array.from({ length: shown.count }, (_, s) => shown.roots[s * 3])
   return { positions: shown.positions, rest: rest.positions, radii: shown.radii, root: of.map((g) => rootOf[kept[g]]), lock: of, edge: new Float32Array(shown.count), weave: Float32Array.from(weave) }
 }
+
+/** Metres above the brows up to which the temple reaches. */
+const TEMPLE = 0.02
 
 /** Metres that a fade needs from its line to full hair, on top of what every hairline needs. */
 const SOFT_FADE = 0.01

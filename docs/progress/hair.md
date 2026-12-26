@@ -10,6 +10,9 @@
 - Clipped hair (102, 145, 141) is faded at sideburn, ear and nape (`faded` in `scalp.ts`, used by `fromPhoto.ts` and `bake/roots.ts`), the forehead keeps its
   line. The dark block at the left temple of 145 is in the photographed skin, not in the hair.
 - The old caches `lab/hin_<key>.bin` are deleted; `build/hair/inputs.ts` makes them again.
+- Long hair on top of the head (`rise.ts`): strands went straight up from the scalp and made humps up to 6 cm high (605, 404). They leave the scalp at a slant
+  now, stay below the height that the photo shows, and ends that lie on top go below the hair around them.
+- Single hairs over temple and ear (603, 404) go the way of those over the throat: `dropWisps` a second time, for long hair only. Has no test of its own.
 - `build/hair/quick2.ts` now draws what the view really shows (clothes, guides of the simulation, hair drawn nearer); `EXACT=1` leaves the guides out,
   `PACK=g2` takes the hair of a finished scan. `build/hair/in.sh keys` keeps the input of the hair step, hats included (`lab/g1_input_<key>.bin`).
 
