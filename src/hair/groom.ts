@@ -69,6 +69,20 @@ export interface Groomed {
   reach: number
 }
 
+/** How tightly strands wind, 0 for straight and wavy hair to 1 for coils: compares the way along them with the straight one. */
+export function windingOf(points: Float32Array, count: number): number {
+  const REST = 6
+  let [far, along] = [0, 0]
+  for (let s = 0; s < count; s += Math.max(1, Math.floor(count / 400))) {
+    for (let i = REST; i < POINTS; i += REST) {
+      const [a, b] = [(s * POINTS + i - REST) * 4, (s * POINTS + i) * 4]
+      far += Math.hypot(points[b] - points[a], points[b + 1] - points[a + 1], points[b + 2] - points[a + 2])
+      along += points[b + 3] - points[a + 3]
+    }
+  }
+  return along > 0 ? 1 - smoothstep(0.45, 0.8, far / along) : 0
+}
+
 /** Moves strands from the body they were made on to another one. */
 export function fitStrands(strands: Strands, from: ArrayLike<number>, to: ArrayLike<number>): Float32Array<ArrayBuffer> {
   const { count, points, roots } = strands
@@ -383,6 +397,13 @@ function withoutSun(hue: Vec3, doubt: number): Vec3 {
 export function natural(hue: Vec3, dark = 0): Vec3 {
   const [red, blue] = [hue[0] / hue[1], hue[2] / hue[1]]
   const least = Math.min(1.7, Math.max(0.05, blue) ** -lerp(0.5, 1.2, dark))
+  // black hair mirrors the sky. Its own colour is never blue, and blue that was dyed is far more so
+  const mirror = dark * smoothstep(0.75, 0.88, red) * smoothstep(0.86, 1, blue) * (1 - smoothstep(1.35, 1.6, blue))
+  if (mirror > 0) {
+    const out: Vec3 = [lerp(red, Math.max(red, 1.08), mirror), 1, lerp(blue, 0.88, mirror)]
+    const bright = 0.2126 * out[0] + 0.7152 + 0.0722 * out[2]
+    return out.map((v) => v / bright) as Vec3
+  }
   const pull = smoothstep(0.82, 0.97, red)
   if (red >= least || !pull) return hue
   const out: Vec3 = [lerp(red, least, pull), 1, blue]

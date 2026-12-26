@@ -7,7 +7,7 @@ import { BufferAttribute, Color, DataTexture, FloatType, InstancedBufferGeometry
 import { attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, cross, dot, exp, float, floor, Fn, fract, If, instanceIndex, int, exp2, ivec2, length, log, max, min, mix, modelWorldMatrix, normalize, positionViewDirection, pow, screenCoordinate, screenSize, select, sin, smoothstep, textureLoad, uniform, varyingProperty, vec2, vec3, vec4 } from 'three/tsl'
 import { grain } from '@/render/grain'
 import type { LightUniforms } from '@/render/lightUniforms'
-import { GUIDES, PER_ROW, type Groomed } from './groom'
+import { GUIDES, PER_ROW, windingOf, type Groomed } from './groom'
 import { HairMaterial } from './HairMaterial'
 import { HAIR_BONES, LOOSE, ON_TOP } from './skin'
 import { POINTS } from './strands'
@@ -35,6 +35,9 @@ const dataTexture = (data: Float32Array<ArrayBuffer> | Uint8Array<ArrayBuffer>, 
   return map
 }
 
+/** Sheen that tight coils lose, on the scale of `shine`. */
+const DULL = 1.4
+
 export class StrandMesh {
   readonly mesh: Mesh<InstancedBufferGeometry, HairMaterial>
   /** Offsets of the guides. Written by the simulation. */
@@ -58,6 +61,8 @@ export class StrandMesh {
     /** Wider strands stand in for the ones that are left out. */
     widen: uniform(1),
     shine: uniform(0),
+    /** 1 for tight coils. They turn every way and have no sheen. */
+    wound: uniform(0),
     moves: uniform(0),
     mean: uniform(0.1),
     hue: uniform(new Vector3(1, 1, 1)),
@@ -276,7 +281,7 @@ export class StrandMesh {
         return exp(mix(float(-0.7), float(-1), u.short).div(max(ways, 0.0001)))
       },
       sky: smoothstep(0.02, 0.55, vBefore.w),
-      shine: u.shine,
+      shine: u.shine.sub(u.wound.mul(DULL)),
       own: vBehind.w,
       lock: vLock,
       short: u.short,
@@ -307,6 +312,7 @@ export class StrandMesh {
     u.hue.value.set(...hair.hue)
     u.cast.value.set(...hair.cast)
     u.even.value = hair.even
+    u.wound.value = windingOf(hair.points, hair.count)
     this.count = hair.count
     let sum = 0
     for (let i = 0; i < hair.count; i++) sum += hair.info[i * 4]

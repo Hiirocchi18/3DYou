@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { groom, natural, PLAIN } from '@/hair/groom'
+import { groom, natural, PLAIN, windingOf } from '@/hair/groom'
+import { POINTS } from '@/hair/strands'
 import { bed, model, scalp, styleStrands } from './setup'
 
 const skin = Float32Array.from({ length: 56 * 16 }, (_, i) => (i % 16 % 5 ? 0 : 1))
@@ -39,5 +40,24 @@ describe('own hue of photographed hair', () => {
     expect(ratio(natural(khaki, 0))).toBeCloseTo(ratio(khaki), 5)
     // black hair stays black
     expect(ratio(natural([1.02, 1, 0.95], 1))).toBeLessThan(1.1)
+    // and is not blue because it mirrors the sky, unless it was dyed blue
+    const blue = (hue: number[]) => hue[2] / hue[1]
+    expect(blue(natural([0.9, 1, 1.15], 1))).toBeLessThan(0.95)
+    expect(blue(natural([0.6, 1, 2.2], 1))).toBeCloseTo(2.2, 5)
+  })
+  it('has no sheen where it winds tightly', () => {
+    const points = (r: number) => {
+      const out = new Float32Array(POINTS * 4)
+      let along = 0
+      for (let i = 0; i < POINTS; i++) {
+        const o = i * 4
+        out.set([r * Math.cos(i * 1.25), -0.002 * i, r * Math.sin(i * 1.25)], o)
+        if (i) along += Math.hypot(out[o] - out[o - 4], out[o + 1] - out[o - 3], out[o + 2] - out[o - 2])
+        out[o + 3] = along
+      }
+      return out
+    }
+    expect(windingOf(points(0), 1)).toBe(0)
+    expect(windingOf(points(0.004), 1)).toBe(1)
   })
 })
