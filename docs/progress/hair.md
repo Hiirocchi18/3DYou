@@ -18,6 +18,9 @@
   band on the far side of 601.
 - Tufts of short coily hair have heights of their own (`spike` in `regrow.ts`), and hairs at a thin hairline do not wind to dark rings (141).
 - Coils and clipped hair have no sheen (`dullness` in `groom.ts`, `DULL` in `StrandMesh.ts`), and black hair that mirrors the sky is not blue in the studio (`natural`).
+  Brown hair is strengthened only up to `REDDEST`, or it turns copper (401).
+- One strand gets at most `COMPANY` neighbours in `thicken`: 350 of them stood around one short strand beside the temple of 403 like a floating curl.
+- Short curls (014) have tufts like coils, and the first hairs of their hairline are short and hardly wind.
 - Quick tools: `build/hair/go.sh NAME keys` (grows on the `g1` scans, `PICS=0` without a browser), `build/hair/see.sh out.jpg NAME keys` draws finished
   packs without a browser in seconds, `build/hair/cover.ts` measures layers, `build/hair/tone.ts` own colour by height, `build/scan/hairpic.sh NAME key` browser sheet.
 

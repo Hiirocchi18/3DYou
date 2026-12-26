@@ -174,6 +174,7 @@ export function thicken(scene: Scene, growth: Growth, most: number, rand: Random
   const px = [0, 0]
   const limit = Math.max(count, Math.round(most * (1 + EXTRA)))
   const wider = new Float32Array(limit).fill(1)
+  const company = new Uint8Array(count)
   for (const [k, view] of views.entries()) {
     const { size, mask, edge, camera } = view
     const cover = new Float32Array(size * size)
@@ -207,10 +208,12 @@ export function thicken(scene: Scene, growth: Growth, most: number, rand: Random
         if (field.at(p[0], p[1], p[2]) < 0.005) continue
         if (k && views[0].project(p[0], p[1], p[2], px) && views[0].covers(px[0], px[1])) continue
         const s = nearby(view, who, x, y)
-        if (s < 0) continue
+        // a single short strand must not become a thick tuft of its own
+        if (s < 0 || company[s] >= COMPANY) continue
         const way = neighbour(view, positions.subarray(s * row, (s + 1) * row), x + 0.5, y + 0.5, rand)
         if (!way) continue
         added.push({ of: s, way })
+        company[s]++
         draw(way, s)
       }
     // what is still thin after that gets broader hairs
@@ -235,6 +238,9 @@ export function thicken(scene: Scene, growth: Growth, most: number, rand: Random
   for (let k = 0; k < added.length; k++) growth.radii[stay.length + k] *= wider[count + k] / wider[added[k].of]
   return stay
 }
+
+/** Neighbours that one strand may get at most. */
+const COMPANY = 16
 
 /** Metres of a cell in which strands are counted. */
 const CELL = 0.008

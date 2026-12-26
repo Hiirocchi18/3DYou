@@ -11,6 +11,8 @@ const USUAL = 0.034
 /** Rows over which a back without sleeves narrows towards its straps, and over which it is cut out at the neck. */
 const NARROW = 45
 const CUT = 28
+/** Rows over which the end of the seen part goes on to the ridge of the shoulder. */
+const JOIN = 8
 /** Rows from the end of a strap on in which its direction is read. */
 const LEAD = 28
 
@@ -21,6 +23,8 @@ interface Strap {
   half: number
   /** Distance from the middle of the body, in metres. */
   middle: (row: number) => number
+  /** The same where the photo shows its end. */
+  end?: number
 }
 
 /** Steepness from which on a shoulder is a neck. */
@@ -28,6 +32,7 @@ const STEEP = 0.75
 
 /** `aside` is the distance of every cell from the middle of the body and `height` that from the ground, in metres. */
 export function straps({ roll: { columns: W, rows: H, triangle }, known, firm, own }: Pick<Look, 'roll' | 'known' | 'firm' | 'own'>, { label, tone }: Pick<Back, 'label' | 'tone'>, usual: number[][], aside: Float32Array, height: Float32Array, bare: boolean[]): void {
+  const front = (c: number) => Math.abs(c + 0.5 - W / 2) < W / 4
   const found = [0, 1].map((side) => {
     // the left arm of the person is on the right half
     if (!bare[1 - side]) return null
@@ -51,6 +56,9 @@ export function straps({ roll: { columns: W, rows: H, triangle }, known, firm, o
     const other = place.strap ? null : (one ?? two)
     place.strap ??= other ?? guess(place.from, place.to, place.armhole)
   }
+  // one alone may be hair that hangs down there
+  const closer = one && two ? Math.max(0, Math.min(...found.map((f) => (f?.strap ? Math.min(1.6 * f.strap.half, f.neck + 0.7 * f.strap.half - f.strap.middle(f.strap.row + 4)) : 0)))) : 0
+  const lying: { strap: Strap; from: number; to: number; below: number }[] = []
   for (const place of found) {
     if (!place) continue
     // where only one shoulder can be judged the other one is like it, unless the photo shows it bare
@@ -58,10 +66,15 @@ export function straps({ roll: { columns: W, rows: H, triangle }, known, firm, o
     if (!place.strap && other && !bareAt(other, place.from, place.to)) place.strap = other
     if (!place.strap) continue
     const { strap, neck } = place
-    // a strap lies on the shoulder and does not climb the neck
-    const least = neck + 0.7 * strap.half
-    run({ ...strap, middle: (r) => Math.max(least, strap.middle(r)) }, place.from, place.to, place.below)
+    // a strap lies on the shoulder and does not climb the neck. But where both are seen closer to the neck, their front and back have to meet
+    const least = neck + 0.7 * strap.half - 0.45 * closer
+    lying.push({ strap: { ...strap, middle: (r) => Math.max(least, strap.middle(r)), end: closer > 0 ? strap.middle(strap.row + 4) : undefined }, from: place.from, to: place.to, below: place.below })
   }
+  // the back is one piece: both halves of it are cut out alike
+  const napes = lying.map(({ strap, from, to }) => napeOf(strap, from, to)).filter((r) => r < H)
+  const nape = napes.length ? Math.max(...napes) : H
+  const inner = lying.reduce((sum, { strap }) => sum + Math.max(0.02, strap.middle(0) - strap.half), 0) / Math.max(1, lying.length)
+  for (const { strap, from, to, below } of lying) run(strap, from, to, below, nape, inner)
 
   /** How far from the middle the shoulder turns up into the neck. */
   function neckOf(from: number, to: number): number {
@@ -134,12 +147,13 @@ export function straps({ roll: { columns: W, rows: H, triangle }, known, firm, o
     return skin > 0.9 * shown && shown > enough * all
   }
 
-  function run({ garment, row, half, middle }: Strap, from: number, to: number, below: number): void {
-    const front = (c: number) => Math.abs(c + 0.5 - W / 2) < W / 4
-    // where the back begins
-    let nape = H
-    for (let r = 0; r < H >> 1 && nape === H; r++) for (let c = from; c < to; c++) if (!front(c) && !known[r * W + c] && label[r * W + c] === garment && Math.abs(aside[r * W + c] - middle(r)) < half) nape = r
-    const inner = Math.max(0.02, middle(0) - half)
+  /** The row in which the back begins below a strap. */
+  function napeOf({ garment, half, middle }: Strap, from: number, to: number): number {
+    for (let r = 0; r < H >> 1; r++) for (let c = from; c < to; c++) if (!front(c) && !known[r * W + c] && label[r * W + c] === garment && Math.abs(aside[r * W + c] - middle(r)) < half) return r
+    return H
+  }
+
+  function run({ garment, row, half, middle, end = Infinity }: Strap, from: number, to: number, below: number, nape: number, inner: number): void {
     const top = Math.min(row, nape)
     const white = usual[garment][0] + usual[garment][1] + usual[garment][2]
     for (let r = 0; r < H >> 1; r++)
@@ -155,7 +169,9 @@ export function straps({ roll: { columns: W, rows: H, triangle }, known, firm, o
             tone.set(usual[garment], i * 3)
           }
           // where the shoulder of the photo is lower than the measured one, skin shows above the end of the strap
-          if (label[i] >= 0 || !within || r > row + 8) continue
+          // and from there it goes on to where it lies on the shoulder
+          const between = off < 0 && aside[i] > end - half && r > row - 2
+          if (label[i] >= 0 || !(within || between) || r > row + JOIN) continue
         } else {
           if (known[i] && label[i] >= 0) continue
           const low = nape + CUT * (1 - Math.min(1, aside[i] / inner) ** 3)
