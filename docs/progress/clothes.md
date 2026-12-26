@@ -202,3 +202,7 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
   trunk and arm, but its outer edge was drawn along that seam, and evening it out made it thinner still. Now `strapEdges` lets the edge leave the trunk where the photo shows it on the arm, `armholes` measures how far
   each point lies from the edge in space (over the seam, not cell by cell on two maps) and evens the edge out along itself only, which cannot make a strap thinner, and `openArms` keeps cloth that the photo shows at a
   grazing angle. Checked with 607, 606, 183 and 062 from five sides; three new tests, which fail with the old code.
+- Dec 26, 12:12 UTC (coats) — **A coat in the colour of skin is whole** (303: black band around the hip). The network took a piece of the salmon coat for a bare hip, so nothing was worn there on all sides.
+  `skinlikeCloth` (`src/fit/skinlike.ts`, used in `readWorn`) gives such a patch back when its colour goes on from sure cloth without an edge and it does not touch skin beyond the trunk. A doubt about the pattern
+  of a scarf that is smaller than 1.5 cm² is no carried thing any more (`SCRAP` in `worn.ts`: it cut holes into her scarf). Checked by numbers on 18 people: nobody else changes. Next: brown jacket of a portrait
+  (704), coat over red trousers (402).

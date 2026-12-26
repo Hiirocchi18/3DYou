@@ -8,6 +8,7 @@ import { linearToLab, srgbToLinear, type Plane } from '@/core/image'
 import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
 import type { ClassMap, View } from '@/photo/types'
 import type { OutlinePoint } from './evidence'
+import { skinlikeCloth } from './skinlike'
 import { backpackStraps, strapAbove } from './strap'
 
 /** Which limb each pixel of a view belongs to. Around the body it is the nearest one. */
@@ -69,7 +70,9 @@ export function readWorn(input: WornInput): Worn {
   /** Pixels per metre at the distance of the person. */
   const scale = (camera.focal * count) / Math.max(1e-6, depth)
   widen(limb, high, size, Math.round(0.3 * scale))
-  const classes = legwear({ ...input, view: { ...view, classes: withoutBackground(view.classes, input.mask, inside) } }, inside, high, limb, scale)
+  const place = Uint8Array.from(limb, (l, i) => (l === TORSO && high[i] > 0.3 * input.crotch && high[i] < input.crotch + 0.7 * (input.shoulder - input.crotch) ? 1 : 0))
+  const named = skinlikeCloth({ view: { ...view, classes: withoutBackground(view.classes, input.mask, inside) }, mask: input.mask, place, scale })
+  const classes = legwear({ ...input, view: { ...view, classes: named } }, inside, high, limb, scale)
   const carried = carriedThings({ ...view, classes }, input, inside, high, scale)
   if (!carried) return { view: { ...view, classes }, mask: input.mask, carried: new Uint8Array(size * size), limbs: limb }
   const without = (p: Plane): Plane => ({ ...p, data: p.data.map((v, i) => (carried[i] ? 0 : v)) })
@@ -188,6 +191,8 @@ const HANGS = 0.5
 /** Half the width of something solid in metres, and the least area of the middle of a bag in square metres. Outlines are neither. */
 const SOLID = 0.014
 const BAG = 0.0025
+/** Less than this is no thing but a doubt about the pattern of a scarf, in square metres. */
+const SCRAP = 0.00015
 
 /** The pixels of an island that lie well inside of it. */
 function thickOf(island: number[], size: number, half: number): number[] {
@@ -293,7 +298,7 @@ export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { 
       }
     }
     // shoes, and headphones or scarves that lie around the neck as a whole
-    if (low > 0.4 * island.length || up > 0.75 * island.length || island.length < 1e-5 * scale * scale) continue
+    if (low > 0.4 * island.length || up > 0.75 * island.length || island.length < SCRAP * scale * scale) continue
     // a dark corner of a jacket is no bag: it looks like the cloth beside it
     const own = middleLab(island.filter((_, k) => k % 7 === 0).map((i) => labAt(view, i)))
     const beside: number[][] = []
