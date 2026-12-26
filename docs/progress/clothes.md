@@ -174,3 +174,7 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
   turning into the jacket (`withoutPeeps`). 702: the pocket and the strip with buttons of an open shirt are no sleeve of a crossed arm (`crossed.ts`), and the shoulder beside a sleeve is taken from the photo (`bake/shoulder.ts`). Tests in
   `tests/bake/{jacket,shoulder}.test.ts`. Being looked at: 702, 602, 405, 601, then 401 again.
 - 04:24 UTC — The pale rows of a knitted band join its strong ones (`joinBands` in `bands.ts`, sleeves of 058).
+- Dec 26, 04:27 UTC — **The wall behind somebody no longer colours their edges**: a photo mixes the outermost pixels of a person with what is behind them, and those few pixels cover a wide strip of the avatar (017 had a
+  yellow line down both sleeves in front of a yellow shutter, 145 a blue one on the shoulders). `bake/fringe.ts` compares every pixel within six of the outline with the pure colour further inside and with the wall
+  outside; what lies between the two loses its worth and is made from the cloth or the skin beside it. Folds and shade do not count, only a hue that moves towards the wall, or light of a paler wall on dark cloth.
+  An **open jacket below crossed arms** (703) is known although it is lit from one side only and its rim shines (`SHADED` in `fit/layers.ts`). Tests in `tests/bake/fringe.test.ts` and `tests/fit/garments.test.ts`.

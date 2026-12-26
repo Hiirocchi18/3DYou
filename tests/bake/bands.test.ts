@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Back } from '@/bake/back'
-import { edgeRows, movedBands, runBands } from '@/bake/bands'
+import { edgeRows, joinBands, movedBands, runBands } from '@/bake/bands'
 import type { Look } from '@/bake/look'
 import { ARM_L, ARM_R, TRUNK } from '@/fit/shell'
 
@@ -74,5 +74,15 @@ describe('movedBands', () => {
 
   it('knows nothing where no trace of them is seen', () => {
     expect(movedBands(Array.from({ length: 48 }, (_, d) => (d < 30 ? null : white)), best)).toBe(null)
+  })
+})
+
+describe('joinBands', () => {
+  it('takes the pale rows of a knitted band with its strong ones', () => {
+    const [plain, pale, strong] = [[0.7, 0.7, 0.7], [0.55, 0.62, 0.75], [0.1, 0.2, 0.6]]
+    const usual = Array.from({ length: 48 }, (_, d) => (d === 10 || d === 15 ? strong : d === 7 ? pale : plain))
+    const colour = usual.map((c) => (c === strong ? c : null))
+    joinBands(colour, usual, [87, 0, 0])
+    expect(colour.map((c, d) => (c ? d : -1)).filter((d) => d >= 0)).toEqual([7, 10, 11, 12, 13, 14, 15])
   })
 })

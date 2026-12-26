@@ -154,6 +154,20 @@ function bandsOf(looked: Look, label: Int8Array, garment: number, neck: boolean)
   return aslant.colour.filter(Boolean).length > straight.colour.filter(Boolean).length ? aslant : straight
 }
 
+/** Rows beside a band over which its paler parts still belong to it, and how different they are at least, as a share of the usual. */
+const BESIDE = 7
+const PALE = 0.5
+
+/** Knitted and woven bands have a pattern of their own, whose pale rows alone would pass for plain cloth: what lies between or beside strong rows joins them. */
+export function joinBands(colour: (number[] | null)[], usual: (number[] | null)[], plain: number[]): void {
+  const strong = colour.flatMap((c, d) => (c ? [d] : []))
+  usual.forEach((c, d) => {
+    if (!c || colour[d]) return
+    const [above, below] = [strong.some((s) => s < d && d - s <= BESIDE), strong.some((s) => s > d && s - d <= BESIDE)]
+    if ((above && below) || ((above || below) && apart(labOf(c), plain) > PALE * OTHER)) colour[d] = c
+  })
+}
+
 /** The same for columns that are shifted against each other. */
 function bandsAt({ roll: { columns: W }, known, own, mixed }: Look, cells: [cell: number, distance: number][], shift: Int8Array, neck: boolean): Bands {
   const tall = neck ? COLLAR : TALL
@@ -175,6 +189,7 @@ function bandsAt({ roll: { columns: W }, known, own, mixed }: Look, cells: [cell
     const lab = labOf(usual)
     return apart(lab, plain) > OTHER && list.filter((c) => apart(labOf(c), lab) < SAME).length > AGREE * list.length ? usual : null
   })
+  if (!neck) joinBands(colour, rows.map((list, d) => (there[d].size < Math.max(COLUMNS, 0.5 * columns) ? null : middle(list))), plain)
   // the last rows before the edge belong to the band beside them
   for (let d = MIXED - 1; d >= 0; d--) colour[d] ??= colour[d + 1] && (neck || !rows[d].length) ? colour[d + 1] : null
   // garments with stripes all over have no plain cloth to tell a band from
