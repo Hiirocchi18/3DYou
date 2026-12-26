@@ -206,3 +206,7 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
   `skinlikeCloth` (`src/fit/skinlike.ts`, used in `readWorn`) gives such a patch back when its colour goes on from sure cloth without an edge and it does not touch skin beyond the trunk. A doubt about the pattern
   of a scarf that is smaller than 1.5 cm² is no carried thing any more (`SCRAP` in `worn.ts`: it cut holes into her scarf). Checked by numbers on 18 people: nobody else changes. Next: brown jacket of a portrait
   (704), coat over red trousers (402).
+- Dec 26, 12:20 UTC (coats) — **Red trousers in an open black coat stay trousers** (402: a red miniskirt instead of the left half of the coat). What shows between the sides counted as a skirt because one leg stands in
+  front of the other. `trousersBetween` (`src/fit/layers.ts`): the same clear hue far below that is no skirt. Now both halves hang down to one hem (seen from five sides).
+  **An open jacket in a portrait** (704): where the photo shows only its collar, `openShirt` now takes the middle from the neckline (`neckOf`), not from the shoulders, one of which is cut off, and
+  believes a pale shirt in a jacket of quite another hue (`OTHER_HUE`). The jacket is then a garment of its own, open down to the hem, with a whole T-shirt in it. Being looked at with the new pose of the lead.

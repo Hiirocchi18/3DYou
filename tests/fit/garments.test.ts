@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { corner, hemOf, oneLegBare, sleeves, tidy } from '@/fit/garments'
 import { plainlyTwo } from '@/fit/divide'
-import { coatSides, jacketGoesOn, overTrousers, wornOpen } from '@/fit/layers'
+import { coatSides, jacketGoesOn, neckOf, openShirt, overTrousers, trousersBetween, wornOpen } from '@/fit/layers'
+import { TRUNK } from '@/fit/shell'
 
 const SIZE = 60
 const CROTCH = 0.8
@@ -192,5 +193,58 @@ describe('a skirt below an open coat', () => {
     const below = (cloth: (x: number) => boolean) => pixels.map((i) => (i >= 800 && cloth(i % 40) ? 1 : 0))
     expect(oneLegBare(below(() => true), pixels, part, high, mask, 40, 0.6)).toBe(false)
     expect(oneLegBare(below((x) => x > 32), pixels, part, high, mask, 40, 0.6)).toBe(true)
+  })
+})
+
+describe('what shows between the sides of an open coat', () => {
+  /** Legs from the crotch down to the ankle. `cloth` gives the colour (Lab) for a height. */
+  const between = (cloth: (high: number) => number[]) => {
+    const size = 40
+    const pixels = Array.from({ length: size * size }, (_, i) => i)
+    const high = Float32Array.from(pixels, (i) => 0.8 - Math.floor(i / size) * 0.018)
+    const lab = Float32Array.from({ length: pixels.length * 3 }, (_, i) => cloth(high[Math.floor(i / 3)])[i % 3])
+    return trousersBetween({ best: pixels.map(() => 1), pixels, lab, part: new Int8Array(pixels.length).fill(3), high }, 0.55, 0.8)
+  }
+  it('are trousers when they go on to the shins in one hue, also in the shade', () => {
+    expect(between((h) => (h > 0.5 ? [37, 43, 11] : [13, 22, 6]))).toBe(true)
+  })
+  it('may be a skirt above tights or bare legs, and above black ones nobody can tell', () => {
+    expect(between((h) => (h > 0.5 ? [37, 43, 11] : [15, 1, 1]))).toBe(false)
+    expect(between((h) => (h > 0.5 ? [37, 43, 11] : [60, 16, 22]))).toBe(false)
+    expect(between(() => [15, 1, 1])).toBe(false)
+  })
+})
+
+describe('an open jacket in a portrait', () => {
+  const size = 80
+  /** Shoulders that the right edge cuts off: the neck is at column 30, the shirt between the columns 20 and 40, and the photo ends at row 70. */
+  const picture = (jacket: number[], shirt: number[]) => {
+    const cloth = new Uint8Array(size * size)
+    const part = new Int8Array(size * size).fill(-1)
+    const high = new Float32Array(size * size)
+    const lab = new Float32Array(size * size * 3)
+    const skin = (i: number) => i % size > 23 && i % size < 37 && Math.floor(i / size) < 45
+    for (let i = 0; i < size * 70; i++) {
+      const [x, y] = [i % size, Math.floor(i / size)]
+      high[i] = 1.6 - y * 0.004
+      if (y < 30) continue
+      part[i] = x < 6 ? 1 : x > 70 ? 2 : TRUNK
+      if (skin(i)) continue
+      cloth[i] = 1
+      lab.set(x >= 20 && x < 40 ? shirt : jacket, i * 3)
+    }
+    const pixels = [...cloth.keys()].filter((i) => cloth[i])
+    const groups = Uint8Array.from(pixels, (i) => (i % size >= 20 && i % size < 40 ? 1 : 0))
+    const neck = neckOf(cloth, size, skin, (i) => skin(i) && i < size * 20)
+    return { neck, side: openShirt({ best: pixels.map(() => 0), pixels, size, lab, groups, part, high }, true, neck), pixels }
+  }
+  it('has its middle below the neck and shows the shirt', () => {
+    const { neck, side, pixels } = picture([39, 12, 21], [91, 2, 1])
+    expect(Math.abs((neck ?? 0) - 30)).toBeLessThan(2)
+    expect(side?.[pixels.indexOf(60 * size + 30)]).toBe(1)
+    expect(side?.[pixels.indexOf(60 * size + 60)]).toBe(0)
+  })
+  it('is left to the light when only that differs', () => {
+    expect(picture([39, 4, 3], [91, 2, 1]).side).toBeNull()
   })
 })

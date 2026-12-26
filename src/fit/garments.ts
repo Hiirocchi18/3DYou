@@ -10,7 +10,7 @@ import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
 import type { View } from '@/photo/types'
 import { cluster } from '@/bake/light'
 import { COLOURS, divide, histograms, plainlyTwo, walk } from './divide'
-import { BORDER, BOTTOM, TOP, coatSides, jacketGoesOn, openShirt, overTrousers, wornOpen } from './layers'
+import { BORDER, BOTTOM, TOP, coatSides, jacketGoesOn, neckOf, openShirt, overTrousers, trousersBetween, wornOpen } from './layers'
 import { TRUNK } from './shell'
 import { MATERIALS } from './surface'
 
@@ -66,6 +66,8 @@ const UNSEEN = 0.12
 const NOTHING = 9
 /** Length over which what shows between the sides of a coat has to be a skirt, in metres. */
 const STEADY = 0.08
+/** Pixels on the legs from which on an open jacket is a coat, which gets a shape of its own instead of being a layer over the top. */
+const LONG = 150
 
 type Piece = 'top' | 'bottom' | 'shoes' | 'dress' | 'legs' | 'outer'
 
@@ -188,7 +190,8 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
   let skirt = crotch - hem > (lowestHere > hem - 0.05 ? HANGS - 0.02 : HANGS)
   // the sides of an open coat hang in front of a skirt, and what their folds do says nothing about it
   const sides = coatSides({ best, pixels, size, lab, part, high }, crotch)
-  const beneath = sides && hemOf(view, label.map((l) => (l === TOP ? -1 : l)), part, high, size, crotch, true)
+  const between = sides && hemOf(view, label.map((l) => (l === TOP ? -1 : l)), part, high, size, crotch, true)
+  const beneath = between && !trousersBetween({ best, pixels, lab, part, high }, between.spans, crotch) ? between : null
   const coated = !!beneath && beneath.from - beneath.spans > STEADY && (skirt || beneath.from - beneath.hem > STEADY)
   if (coated) [skirt, hem] = [true, beneath.spans]
   // a coat is cut level, so what lies further down than nearly all of it is something else
@@ -236,7 +239,12 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
   }
 
   // an open shirt that is no darker than the top in it is a garment of its own
-  const outer = dress || legwear ? null : openShirt({ best, pixels, size, lab, groups, part, high })
+  const long = pixels.reduce((n, i, k) => n + (best[k] === TOP && (part[i] === 3 || part[i] === 4) && high[i] < crotch - HANGS ? 1 : 0), 0) > LONG
+  // a portrait that cuts off one shoulder has its middle below the neck
+  const share = ({ data }: Plane) => (i: number) => data[2 * (Math.floor(i / size) * view.size + (i % size))]
+  const [skin, face] = [share(view.classes.bodySkin), share(view.classes.faceSkin)]
+  const neck = dress || legwear || best.includes(BOTTOM) ? null : neckOf(cloth, size, (i) => skin(i) + face(i) > 0.5, (i) => face(i) > 0.5)
+  const outer = dress || legwear ? null : openShirt(opened, !coated && !long, neck)
   outer?.forEach((g, k) => {
     if (g === 0) best[k] = OUTER
   })

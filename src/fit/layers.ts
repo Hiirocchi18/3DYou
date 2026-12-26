@@ -17,8 +17,9 @@ const MIDDLE = 0.17
 const FOREIGN = 0.4
 const HUE = 10
 const PALER = 24
-/** How much lighter (Lab x 0.6) the inner one may be. */
+/** How much lighter (Lab x 0.6) the inner one may be, unless it has quite another hue than the sleeves. */
 const LIGHTER = 4
+const OTHER_HUE = 12
 /** Fewest pixels that tell the colours of each, and the least share of the trunk that the open shirt has to cover beside the arms. */
 const TELLING = 200
 const FLAPS = 0.04
@@ -149,6 +150,24 @@ export function coatSides({ best, pixels, size, lab, part, high }: Omit<Opened, 
   return sides.map((i) => high[i]).sort((x, y) => x - y)
 }
 
+/** How far below the end of what spans both legs (metres) no fold of a skirt hangs, the least colourfulness (Lab) that tells cloths apart, and how far two shades of one cloth differ in hue (cosine). */
+const CLEAR = 0.1
+const COLOURED = 14
+const ONE_HUE = 0.95
+
+/**
+ * Whether the cloth between the sides of an open coat goes on far below `hem`, where it spans both legs no more, in the same hue:
+ * those are trousers. One leg may lie in the shade of the other. Black over black tells nothing.
+ */
+export function trousersBetween({ best, pixels, lab, part, high }: Omit<Opened, 'groups' | 'size'>, hem: number, crotch: number): boolean {
+  const shown = pixels.filter((i, k) => best[k] === BOTTOM && (part[i] === 3 || part[i] === 4) && high[i] < crotch - 0.04)
+  const [above, below] = [shown.filter((i) => high[i] > hem), shown.filter((i) => high[i] < hem - CLEAR)]
+  if (above.length < SIDES || below.length < SIDES) return false
+  const [[, a, b], [, c, d]] = [middle(above, lab), middle(below, lab)]
+  const [one, two] = [Math.hypot(a, b), Math.hypot(c, d)]
+  return one > COLOURED && two > COLOURED && a * c + b * d > ONE_HUE * one * two
+}
+
 interface Opened {
   best: ArrayLike<number>
   pixels: number[]
@@ -159,12 +178,38 @@ interface Opened {
   high: Float32Array
 }
 
+/** Fewest columns in which clothes begin right below the neck, and the pixels that may lie between the two. */
+const NECKLINE = 12
+const SEAM = 3
+
+/** The column in the middle of the neckline: where clothes begin below bare skin that hangs together with the face. Null when hair or a scarf hides it. */
+export function neckOf(cloth: Uint8Array, size: number, bare: (i: number) => boolean, face: (i: number) => boolean): number | null {
+  const mine = new Uint8Array(size * size)
+  const front: number[] = []
+  for (let i = 0; i < mine.length; i++)
+    if (face(i)) {
+      mine[i] = 1
+      front.push(i)
+    }
+  for (let q = 0; q < front.length; q++)
+    for (const j of [front[q] - 1, front[q] + 1, front[q] - size, front[q] + size]) {
+      if (j < 0 || j >= mine.length || mine[j] || cloth[j] || !bare(j)) continue
+      mine[j] = 1
+      front.push(j)
+    }
+  const low = new Int32Array(size).fill(-1)
+  for (const i of front) low[i % size] = Math.max(low[i % size], i)
+  const columns = [...low.keys()].filter((c) => low[c] >= 0 && Array.from({ length: SEAM }, (_, d) => low[c] + (d + 1) * size).some((i) => cloth[i]))
+  return columns.length < NECKLINE ? null : columns[columns.length >> 1]
+}
+
 /**
  * A printed shirt worn open over a plain top: sleeves and sides are of one cloth, the middle of the chest is of another from the
  * neck to the hem. Returns 0 for the open shirt, 1 for the top in it and -1 for all else, or null. The pale shirt in a dark
- * jacket is told apart later, by its light (`bake/inner.ts`).
+ * jacket is told apart later, by its light (`bake/inner.ts`), unless its `hue` tells: a brown jacket over a white shirt. `middleOf` is the
+ * column in which the neck ends, for photos that cut off one shoulder.
  */
-export function openShirt({ best, pixels, size, lab, groups, part, high }: Opened): Int8Array | null {
+export function openShirt({ best, pixels, size, lab, groups, part, high }: Opened, hue = false, middleOf: number | null = null): Int8Array | null {
   const ends = Array.from({ length: size }, () => [size, -1])
   part.forEach((p, i) => {
     if (p !== TRUNK) return
@@ -176,7 +221,8 @@ export function openShirt({ best, pixels, size, lab, groups, part, high }: Opene
     if (best[k] !== TOP) return -1
     if (part[i] === 1 || part[i] === 2) return 0
     const [left, right] = ends[Math.floor(i / size)]
-    return part[i] === TRUNK && Math.abs((i % size) - (left + right) / 2) < MIDDLE * (right - left) ? 1 : 2
+    // in a portrait a hand that nobody sees may lie in front of the fitted chest
+    return (part[i] === TRUNK || (middleOf !== null && part[i] < 0)) && Math.abs((i % size) - (middleOf ?? (left + right) / 2)) < MIDDLE * (right - left) ? 1 : 2
   })
   const count = (g: number) => must.reduce((n, m) => n + (m === g ? 1 : 0), 0)
   if (count(0) < TELLING || count(1) < TELLING) return null
@@ -193,7 +239,7 @@ export function openShirt({ best, pixels, size, lab, groups, part, high }: Opene
     return sum.map((v) => v / Math.max(1, sum[3]))
   }
   const [whole, middle, odd] = [mean(0, () => true), mean(1, () => true), mean(0, (k) => strange[groups[k]] > 0)]
-  if (middle[0] * 0.6 > whole[0] * 0.6 + LIGHTER) return null
+  if (middle[0] * 0.6 > whole[0] * 0.6 + LIGHTER && !(hue && Math.hypot(whole[1] - middle[1], whole[2] - middle[2]) > OTHER_HUE)) return null
   // other light makes cloth lighter, but gives it hardly another hue
   if (spreadOf(must, 0, pixels, lab, strange, groups) < HUE && Math.hypot(odd[1] - middle[1], odd[2] - middle[2]) < HUE && (odd[0] - middle[0]) * 0.6 < PALER) return null
   // a print on the chest ends above the hem, where the cloth of the sleeves shows again
