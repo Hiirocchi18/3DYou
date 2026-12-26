@@ -41,7 +41,10 @@ export function hiddenSleeves(looks: Pick<Look, 'roll' | 'known' | 'label'>[], o
   return [ARM_L, ARM_R].map((part) => {
     const { roll: { columns: W }, known, label } = looks[part]
     let [over, other] = [0, 0]
-    for (let i = 0; i < Math.min(known.length, W * Math.round(SHORT / CELL)); i++) if (known[i]) label[i] === outer ? over++ : other++
+    for (let i = 0; i < Math.min(known.length, W * Math.round(SHORT / CELL)); i++) if (known[i]) {
+      if (label[i] === outer) over++
+      else other++
+    }
     return over >= other
   })
 }
