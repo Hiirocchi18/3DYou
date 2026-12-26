@@ -50,17 +50,26 @@ const EDGE = 3
 /** Least difference of that other cloth, a dark red jumper in a black coat. */
 const PIECE = 17
 
-/** Colour of the other cloth, a scarf on a coat, that a known cell of a garment belongs to or borders on, or null where all around it is the usual cloth. */
-export function pieceNear(i: number, usual: number[], { known, label, tone }: { known: Uint8Array; label: Int8Array; tone: Float32Array }, W: number): number[] | null {
-  const colour = (j: number) => [tone[j * 3], tone[j * 3 + 1], tone[j * 3 + 2]]
-  if (apart(colour(i), usual) < EDGE) return null
-  let [best, most]: [number[] | null, number] = [null, PIECE]
+/** For every known cell how much its tone differs from the usual one of its garment if it is another cloth, a scarf on a coat, else 0. */
+export function foreignOf({ known, label, tone }: { known: Uint8Array; label: Int8Array; tone: Float32Array }, usual: number[][]): Float32Array {
+  const out = new Float32Array(known.length)
+  for (let i = 0; i < known.length; i++) {
+    const own = known[i] && label[i] >= 0 ? usual[label[i]] : null
+    if (!own) continue
+    const colour = [tone[i * 3], tone[i * 3 + 1], tone[i * 3 + 2]]
+    const off = apart(colour, own)
+    if (off > PIECE && !sameCloth(colour, own)) out[i] = off
+  }
+  return out
+}
+
+/** The cell of such another cloth that a known cell belongs to or borders on, or -1 where all around it is the usual one. */
+export function pieceNear(i: number, label: Int8Array, foreign: Float32Array, W: number): number {
+  let [best, most] = [-1, 0]
   for (let y = -PURE; y <= PURE; y += STEP)
     for (let x = -PURE; x <= PURE; x += STEP) {
       const j = i + y * W + x
-      if (j < 0 || j >= known.length || !known[j] || label[j] !== label[i]) continue
-      const off = apart(colour(j), usual)
-      if (off > most && !sameCloth(colour(j), usual)) [best, most] = [colour(j), off]
+      if (j >= 0 && j < foreign.length && foreign[j] > most && label[j] === label[i]) [best, most] = [j, foreign[j]]
     }
   return best
 }
@@ -100,12 +109,14 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
 
   // the widest hidden stretch of every row and what lies at its two ends
   const gaps = Array.from({ length: H }, (_, r) => widest(known, r * W, W))
+  const foreign = foreignOf({ known, label: seen, tone }, usual)
   const endOf = (i: number): End => {
     const [near, far] = [tone, wide].map((t) => Array.from(t.subarray(i * 3, i * 3 + 3)))
     const own = usual[seen[i]]
     // the mixed edge of a scarf would run around the back as a grey band
-    const edge = own && apart(near, own) < OTHER && pieceNear(i, own, { known, label: seen, tone }, W)
-    return own && (edge || (look.mixed[i] && apart(near, own) > 14)) ? { label: seen[i], near: own, wide: own } : { label: seen[i], near, wide: far }
+    const off = own ? apart(near, own) : 0
+    const edge = off > EDGE && off < OTHER && pieceNear(i, seen, foreign, W) >= 0
+    return own && (edge || (look.mixed[i] && off > 14)) ? { label: seen[i], near: own, wide: own } : { label: seen[i], near, wide: far }
   }
   const ends = [0, 1].map((e) =>
     gaps.map((g, r) => {

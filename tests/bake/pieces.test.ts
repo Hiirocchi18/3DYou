@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pieceNear } from '@/bake/back'
+import { foreignOf, pieceNear } from '@/bake/back'
 import { crispPieces } from '@/bake/pieces'
 import type { Look } from '@/bake/look'
 
@@ -17,7 +17,7 @@ function coat(piece: number[]) {
     for (let k = 0; k < 3; k++) tone[i * 3 + k] = usual[k] + (piece[k] - usual[k]) * share
   }
   const roll = { columns: W, rows: H, triangle: new Int32Array(n) } as unknown as Look['roll']
-  return { look: { roll, known }, back: { label: new Int8Array(n), tone }, usual }
+  return { look: { roll, known, mixed: new Uint8Array(n) }, back: { label: new Int8Array(n), tone }, usual }
 }
 
 describe('a scarf on a coat', () => {
@@ -40,7 +40,15 @@ it('finds the scarf next to its mixed edge, and nothing beside the plain coat', 
   const known = new Uint8Array(W * H).fill(1)
   const all = { known, label: back.label, tone: back.tone }
   expect(look.known.length).toBe(W * H)
+  const foreign = foreignOf(all, [usual])
   // half way down the fading edge
-  expect(pieceNear(10 * W + 66, usual, all, W)?.[0]).toBeCloseTo(0.7)
-  expect(pieceNear(10 * W + 12, usual, all, W)).toBe(null)
+  expect(back.tone[pieceNear(10 * W + 66, back.label, foreign, W) * 3]).toBeCloseTo(0.7)
+  expect(pieceNear(10 * W + 12, back.label, foreign.map((v, i) => (i % W > 60 ? v : 0)), W)).toBe(-1)
+})
+
+it('takes no sample of either cloth from the blurred edge between them', () => {
+  const { look, back, usual } = coat([0.7, 0.68, 0.66])
+  look.known.fill(1)
+  crispPieces(look, back, [usual])
+  expect([15, 40, 55, 110].map((c) => look.mixed[10 * W + c])).toEqual([0, 0, 1, 0])
 })

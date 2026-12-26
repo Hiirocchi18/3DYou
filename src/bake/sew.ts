@@ -128,7 +128,7 @@ export function sew(input: ClothesBake, garment: FoundGarment, cuts: Cut[], back
         const { soft } = looks[from]
         const as = cut.as[i]
         const painted = as >= 0 && !!backs[part].painted?.[as]
-        const itself = !painted && near(as, j / 3, looks[from].roll.columns)
+        const itself = !painted && near(as, j / 3, looks[from].roll.columns) && !(as >= 0 && jumps(there, j, backs[part].tone, as * 3))
         for (let k = 0; k < 3; k++) {
           const calmest = Math.max(1e-3, there[j + k])
           if (!itself) {
@@ -229,10 +229,19 @@ export function sew(input: ClothesBake, garment: FoundGarment, cuts: Cut[], back
   return out
 }
 
+/** Difference in brightness (in logs) between neighbours from which on they are not one cloth. */
+const JUMP = 0.8
 /** Share of the coarser differences of copied cloth that is kept. */
 const STAIN = 0.2
 
 const near = (i: number, j: number, W: number) => i === j || (i >= 0 && Math.abs(((i / W) | 0) - ((j / W) | 0)) <= 1 && Math.abs((i % W) - (j % W)) <= 1)
+
+/** Whether two calm tones are those of different cloths: at the edge of a scarf the picture of one says nothing about the other. */
+export function jumps(a: ArrayLike<number>, i: number, b: ArrayLike<number>, j: number): boolean {
+  let off = 0
+  for (let k = 0; k < 3; k++) off += Math.log((a[i + k] + 0.004) / (b[j + k] + 0.004))
+  return Math.abs(off) > 3 * JUMP
+}
 
 /** How strongly the weave of a garment stands out from its calm tone, as a logarithm. */
 function strength(looks: Look[], backs: Back[], index: number): number {
