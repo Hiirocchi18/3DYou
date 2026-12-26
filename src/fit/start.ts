@@ -9,6 +9,9 @@ export const toCamera = (p: PosePoint): Vec3 => [p.world[0], -p.world[1], -p.wor
 
 const MIRRORED = { l: 0, r: 1 } as const
 
+/** Marks of limbs that hang or stand somewhere because nobody sees them have this visibility. The network's own numbers are never exactly that. */
+export const MADE_UP = 0.1
+
 /** Metres from the middle of an arm to that of a hand which lies on it. */
 export const ON_ARM = 0.08
 
@@ -147,25 +150,29 @@ const HAND_MARKS = [15, 17, 19, 21]
 const [ELBOW_SEEN, WRIST_SEEN] = [0.3, 0.6]
 /** Hands with less than this are not where the network has them. */
 const NOT_THERE = 0.1
+/** Lengths of a whole upper arm and forearm against the trunk. An arm that nobody sees is short in the network's pose, and the body would have to bend it. */
+const [UPPER, FORE] = [0.6, 0.5]
 
 /**
  * The network gives marks for every arm, also for one behind the body or below the edge of the photo, and then it may put
- * a hand on the chest that is not in the picture. An arm of which neither elbow nor hand is seen hangs down, slightly bent,
+ * a hand on the chest that is not in the picture. An arm of which neither elbow nor hand is seen, or whose elbow is below that edge, hangs down, slightly bent,
  * unless the outline of the body is its sleeve: then only the hand is hidden. Below an elbow near the edge of the photo a forearm
  * whose hand is not in the picture hangs across that edge.
  */
 export function hangUnseen(pose: PosePoint[], hands: { l: Float32Array | null; r: Float32Array | null }, view: Pick<View, 'crop' | 'size' | 'matte' | 'classes'>, photo: { width: number; height: number }, pixelsPerMetre: number): PosePoint[] {
   const inside = ({ x, y }: { x: number; y: number }) => x > 0 && y > 0 && x < photo.width && y < photo.height
   const open = (['l', 'r'] as const).filter((side) => !hands[side])
-  const unseen = open.filter((side) => pose[13 + MIRRORED[side]].visibility < ELBOW_SEEN && pose[15 + MIRRORED[side]].visibility < WRIST_SEEN && !armAtRim(pose, side, view, photo, pixelsPerMetre))
+  const elbowSeen = ({ y, visibility }: PosePoint) => visibility >= ELBOW_SEEN && y < photo.height
+  const unseen = open.filter((side) => !elbowSeen(pose[13 + MIRRORED[side]]) && pose[15 + MIRRORED[side]].visibility < WRIST_SEEN && !armAtRim(pose, side, view, photo, pixelsPerMetre))
   const cut = open.filter((side) => !unseen.includes(side) && pose[15 + MIRRORED[side]].visibility < NOT_THERE && inside(pose[15 + MIRRORED[side]]) && inside(pose[13 + MIRRORED[side]]))
   if (!unseen.length && !cut.length) return pose
   let changed = false
   const out = pose.map((p) => ({ ...p }))
-  const long = (a: number, b: number) => Math.max(...[0, 1].map((k) => len(sub(pose[a + k].world, pose[b + k].world))))
-  const [upper, fore] = [long(11, 13), long(13, 15)]
   // the network's axes: x right, y down, z away from the viewer
   const middle = (a: number): Vec3 => mul(add(pose[a].world, pose[a + 1].world), 0.5)
+  const trunk = len(sub(middle(23), middle(11)))
+  const long = (a: number, b: number, share: number) => Math.max(share * trunk, ...[0, 1].map((k) => len(sub(pose[a + k].world, pose[b + k].world))))
+  const [upper, fore] = [long(11, 13, UPPER), long(13, 15, FORE)]
   const down = unit(add([0, 1, 0], mul(unit(sub(middle(23), middle(11))), 0.5)))
   for (const side of [...unseen, ...cut]) {
     const k = MIRRORED[side]
@@ -176,7 +183,7 @@ export function hangUnseen(pose: PosePoint[], hands: { l: Float32Array | null; r
     const place = (i: number, from: Vec3, forwards: number, sideways: number, length: number) => {
       const world = add(from, mul(unit(add(down, add(mul(ahead, forwards), mul(aside, sideways)))), length))
       const [right, below] = sub(world, start.world)
-      out[i + k] = { world, x: start.x + right * pixelsPerMetre, y: start.y + below * pixelsPerMetre, visibility: 0.1 }
+      out[i + k] = { world, x: start.x + right * pixelsPerMetre, y: start.y + below * pixelsPerMetre, visibility: MADE_UP }
       return world
     }
     const elbow = whole ? place(13, start.world, 0, 0.14, upper) : start.world
@@ -222,7 +229,7 @@ export function standUnseen(pose: PosePoint[], { width, height }: { width: numbe
     const place = (i: number, from: Vec3, way: Vec3, length: number, start: PosePoint = hip) => {
       const world = add(from, mul(unit(way), length))
       const [right, below] = sub(world, start.world)
-      out[i + k] = { world, x: start.x + right * pixelsPerMetre, y: start.y + below * pixelsPerMetre, visibility: 0.1 }
+      out[i + k] = { world, x: start.x + right * pixelsPerMetre, y: start.y + below * pixelsPerMetre, visibility: MADE_UP }
       return world
     }
     const bent = knee ? pose[25 + k].world : place(25, hip.world, add(down, mul(left, 0.04 * outwards)), thigh)

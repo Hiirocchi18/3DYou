@@ -13,7 +13,7 @@ import { pixelsPerMetre } from '@/photo/scale'
 import { signedDistance } from './evidence'
 import { Human, placeOf, project, skinPoints, type HumanState } from './human'
 import { usualLens } from './lens'
-import { elbowsOfHands, handsInFront, hangUnseen, ON_ARM, standUnseen, startPose, toCamera, withoutImagined } from './start'
+import { elbowsOfHands, handsInFront, hangUnseen, MADE_UP, ON_ARM, standUnseen, startPose, toCamera, withoutImagined } from './start'
 import { isTucked, settleHand, tuckHand } from './tuck'
 
 export interface BodyFit {
@@ -81,6 +81,9 @@ const LIMBS: [from: number, to: number, places: [string, string], sigma: number]
   [23, 25, ['thigh_l', 'calf_l'], 0.2], [24, 26, ['thigh_r', 'calf_r'], 0.2],
   [25, 27, ['calf_l', 'foot_l'], 0.2], [26, 28, ['calf_r', 'foot_r'], 0.2],
 ]
+
+/** How far an arm whose marks are made up may stray from there, in radians. More would let the shoulder of a thick coat lift it. */
+const UNSEEN: [mark: number, bone: string, spread: number][] = [[13, 'upperarm', 0.1], [15, 'lowerarm', 0.08], [15, 'hand', 0.1]]
 
 /** Share of the body's mass at joints or half way between two of them. */
 const MASS: [place: string, other: string, share: number][] = [
@@ -261,19 +264,28 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
   const depth = focal / ppm0
   const hip: Vec3 = [((hipX - camera.cx) / focal) * depth, (-(hipY - camera.cy) / focal) * depth, -depth]
   const first = human.evaluate(Float64Array.from(human.knobs, (k) => k.prior))
-  let x = from ? throughLens(human, from.x, focal / from.focal) : human.encode(startPose(first.rig, pose, hip), hip)
+  const begin = human.encode(startPose(first.rig, pose, hip), hip)
+  let x = from ? throughLens(human, from.x, focal / from.focal) : begin
+  // nothing in the photo tells about an arm that is not in it: it keeps the way it hangs
+  for (const [k, s] of ['l', 'r'].entries())
+    for (const [mark, bone, spread] of UNSEEN)
+      if (pose[mark + k].visibility === MADE_UP)
+        human.knobs.forEach((knob, i) => {
+          if (knob.name.startsWith(`${bone}_${s}.`)) Object.assign(knob, { prior: begin[i], sigma: spread })
+        })
 
+  const seenAt = (i: number) => (i > 12 && i < 23 && pose[i].visibility === MADE_UP ? 0 : pose[i].visibility)
   const handPoints = (['l', 'r'] as const).flatMap((s) => {
     const found = hands[s]
     return found
       ? KNUCKLES.map(([id, place]) => ({ place: `${place}_${s}`, x: found[id * 3], y: found[id * 3 + 1], weight: 0.8, sigma: 0.012 }))
-      : HAND_POINTS[s].map(([id, place]) => ({ place, x: pose[id].x, y: pose[id].y, weight: pose[id].visibility, sigma: 0.025 }))
+      : HAND_POINTS[s].map(([id, place]) => ({ place, x: pose[id].x, y: pose[id].y, weight: seenAt(id), sigma: 0.025 }))
   })
   const steps = Float64Array.from(human.knobs, (k) => k.step)
   const lower = Float64Array.from(human.knobs, (k) => k.low)
   const upper = Float64Array.from(human.knobs, (k) => k.high)
   const landmarkZ = LIMBS.map(([a, b]) => unit(sub(toCamera(pose[b]), toCamera(pose[a])))[2])
-  const visibility = (...ids: number[]) => Math.min(...ids.map((i) => pose[i].visibility))
+  const visibility = (...ids: number[]) => Math.min(...ids.map(seenAt))
   const ppm = () => focal / Math.exp(x[human.at('logDepth')])
 
   // Rounds: landmarks only, then with outline and surface directions at growing weight. The network's guess of

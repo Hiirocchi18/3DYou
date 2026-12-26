@@ -13,6 +13,7 @@ import { withRoom } from './hat'
 import { leatherIn } from './leather'
 import { mendCutout, withLimbs } from './mend'
 import { loadModel } from './models'
+import { belowFace } from './portrait'
 import { pixelsPerMetre } from './scale'
 import type { ClassMap, Crop, Detail, FaceResult, NormalMap, PersonBox, Portrait, PosePoint, Reading } from './types'
 
@@ -548,7 +549,7 @@ export async function readPhoto(photo: Source, { person, focal = null, onStep = 
   return {
     width,
     height,
-    pose,
+    pose: belowFace(pose, face, photo),
     face,
     hands,
     focal,

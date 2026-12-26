@@ -42,9 +42,11 @@ describe('an arm that the photo does not show', () => {
     expect(out[15].visibility).toBeLessThan(0.3)
     // the marks in the photo go with it
     expect(out[15].y).toBeCloseTo(pose[11].y + (wrist[1] - shoulder[1]) * PPM, 3)
-    // lengths stay those of the arm
+    // the forearm keeps its length, the upper arm gets that of an arm: the network has it shorter
     const long = (a: number[], b: number[]) => Math.hypot(...a.map((v, c) => v - b[c]))
-    expect(long(shoulder, elbow)).toBeCloseTo(long(pose[11].world, pose[13].world), 4)
+    expect(long(shoulder, elbow)).toBeCloseTo(0.3, 2)
+    expect(long(pose[11].world, pose[13].world)).toBeLessThan(0.29)
+    expect(long(elbow, wrist)).toBeCloseTo(long(pose[13].world, pose[15].world), 4)
     // the other arm is seen
     expect(out[16]).toEqual(pose[16])
   })
@@ -54,6 +56,18 @@ describe('an arm that the photo does not show', () => {
       const pose = person(seen)
       expect(hangUnseen(pose, hands, all('background'), photo, PPM)).toBe(pose)
     }
+  })
+
+  it('hangs down when its elbow is below the edge of the photo, however sure the network is of it', () => {
+    // a portrait that ends above the elbows, with a hand at the throat that is not there
+    const cut = { width: 800, height: 470 }
+    const pose = person({ elbow: 0.5, wrist: 0.16 })
+    const out = hangUnseen(pose, none, all('clothes'), cut, PPM)
+    expect(out[15].world[1]).toBeGreaterThan(-0.1)
+    expect(out[15].y).toBeGreaterThan(cut.height)
+    // one that goes out of the picture at the side is stretched out there
+    const aside = pose.map((p, i) => (i === 13 ? { ...p, x: 900, y: 380 } : p))
+    expect(hangUnseen(aside, none, all('clothes'), cut, PPM)[13]).toEqual(aside[13])
   })
 })
 

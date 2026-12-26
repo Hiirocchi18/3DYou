@@ -36,7 +36,8 @@ for (const s of ['l', 'r'])
     [`calf_${s}`, { x: 0.5, y: 0.1 }],
     [`foot_${s}`, { x: 0.35, y: 0.15, z: 0.25 }],
   )
-const HINGES = new Set(['lowerarm_l', 'lowerarm_r', 'calf_l', 'calf_r'])
+/** How far a hinge turns from where the body at rest has it, in radians. At rest the elbows are bent by 43 degrees and the knees by 7: straight arms and legs lie below zero. */
+const HINGES: Record<string, { low: number; usual: number }> = Object.fromEntries(['l', 'r'].flatMap((s) => [[`lowerarm_${s}`, { low: -0.73, usual: -0.4 }], [`calf_${s}`, { low: -0.1, usual: 0 }]]))
 const AXES = ['x', 'y', 'z'] as const
 
 const MACRO_KNOBS = { frame: 0.12, age: 0.12, muscle: 0.14, weight: 0.22, height: 0.15, proportions: 0.15, bust: 0.2 } as const
@@ -93,8 +94,8 @@ export class Human {
       for (const a of AXES) {
         const sigma = axes[a]
         if (sigma === undefined) continue
-        const hinge = a === 'x' && HINGES.has(bone)
-        knob(`${bone}.${a}`, hinge ? 0.1 : 0, sigma, hinge ? 0 : -2.9, hinge ? 2.6 : 2.9)
+        const hinge = a === 'x' ? HINGES[bone] : undefined
+        knob(`${bone}.${a}`, hinge?.usual ?? 0, sigma, hinge?.low ?? -2.9, hinge ? 2.6 : 2.9)
       }
     for (const [name, sigma] of Object.entries(MACRO_KNOBS)) {
       const at = start.macros[name as keyof typeof MACRO_KNOBS]
