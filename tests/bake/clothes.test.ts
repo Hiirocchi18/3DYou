@@ -131,7 +131,7 @@ describe('the hidden side', () => {
     expect(back.label[30 * W + 83]).toBe(-1)
     expect(back.label[30 * W + 20]).toBe(0)
     // the edge of a strap that the photo shows only at a grazing angle stays
-    look.hint = Int8Array.from(look.known, (_, i) => (i === 30 * W + 83 ? 1 : 0))
+    look.hint = Uint8Array.from(look.known, (_, i) => (i === 30 * W + 83 ? 1 : 0))
     const told = backOfLook(look)
     openArms(look, told, bareArms([arm(-1), arm(0)]))
     expect(told.label[30 * W + 83]).toBe(0)
