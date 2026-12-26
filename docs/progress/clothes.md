@@ -218,3 +218,5 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
   **403's grey shirt is not blackened at its edge**: `settleCloth` and `evenRim` took the shirt for a jacket in lamp light (`LAMP` in `dye.ts` and `rim.ts`), and `withoutSleeves` its flecks for a sleeve (`SOLID`). Next: 403 again, 601, 405, 058.
 - Dec 26, 12:45 UTC (coats) — 403 seen again: plain grey shirt in a black jacket, no smears. 601, 404, 405, 058 seen: whole, small blurs left. **No blocks of grey beside a scarf** (402, 601): the blurred edge of a scarf is
   no sample for the hidden side (`mixed` in `crispPieces`), and `sew` does not carry the weave over the edge from one cloth to the other (`jumps`). Next: look at 062, 183, 401, 017, 174 for harm, then full builds.
+- Dec 26, 12:55 UTC (coats) — Looked for harm on 062, 183, 058, 401: none; 401 has her long open coat over the skirt, without the pale bands on the back. Known and left: 401's skirt hangs lower where the bag was, one stripe of
+  058's sleeve is broken, a thin grey line beside the scarf of 402 and 601 on her left. Full builds of 303, 402 and 602 with the final code are running (`coats_<key>.pack`).
