@@ -87,8 +87,8 @@ export function overShoulders(armhole: ArrayLike<number>): Float32Array {
 }
 
 /** Share of the usual brightness of a cloth below which it lies in the dark between strands of hair, and the most cells of such a place. */
-const DARK = 0.12
-const PEEP = 900
+const DARK = 0.07
+const GAP = 900
 /** Largest share of dark cells in cloth that has none of its own, and cells around a dark place that are dimmed by it. */
 const DARKEST = 0.08
 const DIMMED = 6
@@ -97,7 +97,7 @@ const DIMMED = 6
  * Between strands of hair the photo shows the shoulder of light cloth almost black. That there is cloth is right, its colour is
  * not: it gets the usual one. Changes `known`, `firm` and `tone`.
  */
-export function withoutPeeps({ roll: { columns: W, rows: H }, known, firm, own }: Pick<Look, 'roll' | 'known' | 'firm' | 'own'>, { label, tone }: Pick<Back, 'label' | 'tone'>, tops: ReadonlySet<number>): void {
+export function withoutDarkGaps({ roll: { columns: W, rows: H }, known, firm, own }: Pick<Look, 'roll' | 'known' | 'firm' | 'own'>, { label, tone }: Pick<Back, 'label' | 'tone'>, tops: ReadonlySet<number>): void {
   const bright = (of: Float32Array, i: number) => 0.21 * of[i * 3] + 0.72 * of[i * 3 + 1] + 0.07 * of[i * 3 + 2]
   for (const g of tops) {
     const cloth: number[] = []
@@ -111,27 +111,27 @@ export function withoutPeeps({ roll: { columns: W, rows: H }, known, firm, own }
     const dark = (i: number) => i >= 0 && i < seen.length && !seen[i] && known[i] > 0 && label[i] === g && bright(own, i) < least
     for (let start = 0; start < seen.length; start++) {
       if (!dark(start)) continue
-      const peep = [start]
+      const gap = [start]
       seen[start] = 1
       let open = false
-      for (let q = 0; q < peep.length; q++) {
-        const c = peep[q] % W
-        const row = peep[q] - c
-        for (const j of [row + ((c + 1) % W), row + ((c + W - 1) % W), peep[q] - W, peep[q] + W]) {
+      for (let q = 0; q < gap.length; q++) {
+        const c = gap[q] % W
+        const row = gap[q] - c
+        for (const j of [row + ((c + 1) % W), row + ((c + W - 1) % W), gap[q] - W, gap[q] + W]) {
           if (j >= 0 && j < known.length && !known[j]) open = true
           if (!dark(j)) continue
           seen[j] = 1
-          peep.push(j)
+          gap.push(j)
         }
       }
       // a print lies amid the cloth
-      if (!open || peep.length > PEEP) continue
-      for (const i of peep)
+      if (!open || gap.length > GAP) continue
+      for (const i of gap)
         for (let dr = -DIMMED; dr <= DIMMED; dr++)
           for (let dc = -DIMMED; dc <= DIMMED; dc++) {
             const r = Math.floor(i / W) + dr
             const j = r * W + (((i % W) + dc + W) % W)
-            if (r < 0 || r >= H || label[j] !== g || (known[j] && bright(own, j) > 5 * least)) continue
+            if (r < 0 || r >= H || label[j] !== g || (known[j] && bright(own, j) > 2 * least)) continue
             known[j] = firm[j] = 0
             tone.set(usual, j * 3)
           }
@@ -144,7 +144,7 @@ export function evenCollar(look: Pick<Look, 'roll' | 'known' | 'firm' | 'own'>, 
   const { roll: { part, columns: W, rows: H, triangle }, known, firm } = look
   const { label, tone } = back
   if (part !== TRUNK || H <= NECK) return
-  withoutPeeps(look, back, tops)
+  withoutDarkGaps(look, back, tops)
   const edgeOf = () =>
     Int16Array.from({ length: W }, (_, c) => {
       for (let r = 0; r < NECK; r++) if (tops.has(label[r * W + c])) return r
@@ -185,5 +185,5 @@ export function evenCollar(look: Pick<Look, 'roll' | 'known' | 'firm' | 'own'>, 
     while (r < H && triangle[r * W + c] >= 0) r++
     return r < NECK ? r : -1
   })
-  fill(overShoulders(armhole), edgeOf())
+  fill(overShoulders(armhole), edgeOf().map((e, c) => (armhole[c] >= 0 && (e < 0 || e > armhole[c]) ? armhole[c] : e)))
 }

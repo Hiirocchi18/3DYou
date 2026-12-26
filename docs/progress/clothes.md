@@ -150,3 +150,4 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - Dec 26, 03:58 UTC — **The top in an open shirt has no made-up sleeve** (606): the tank top went on below the shirt from the trunk down to the hand and came through as black cloth at the raised arm,
   while its other arm was bare. `bareTwin` in `bake/sleeves.ts`: an arm on which the photo shows no cloth of the tops goes bare when the other one does. And an open jacket always lies over the
   top in it, although both are made by themselves (`build.ts`). Test in `tests/bake/sleeves.test.ts`; lab: `coatwhy.ts` prints layers and arms, `onarms.ts` counts cloth on arms.
+- 04:00 UTC — Light cloth that hair leaves almost black between its strands keeps its place, but gets the usual colour (`withoutDarkGaps` in `neck.ts`): the dark blue smudge beside the neck of 058 is gone.

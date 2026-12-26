@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Roll } from '@/bake/unroll'
-import { collarLine, overShoulders, withoutDips, withoutPeeps } from '@/bake/neck'
+import { collarLine, overShoulders, withoutDips, withoutDarkGaps } from '@/bake/neck'
 
 describe('collarLine', () => {
   const W = 200
@@ -45,7 +45,7 @@ describe('overShoulders', () => {
   })
 })
 
-describe('withoutPeeps', () => {
+describe('withoutDarkGaps', () => {
   it('forgets the colour of light cloth between dark hair, not the cloth, and leaves a print', () => {
     const [W, H] = [80, 100]
     const known = Uint8Array.from({ length: W * H }, (_, i) => (i % W < 60 ? 1 : 0))
@@ -53,7 +53,7 @@ describe('withoutPeeps', () => {
     const own = Float32Array.from({ length: W * H * 3 }, (_, k) => (dark(Math.floor(k / 3)) ? 0.01 : 0.8))
     const label = new Int8Array(W * H)
     const tone = own.slice()
-    withoutPeeps({ roll: { columns: W, rows: H } as Roll, known, firm: known.slice(), own }, { label, tone }, new Set([0]))
+    withoutDarkGaps({ roll: { columns: W, rows: H } as Roll, known, firm: known.slice(), own }, { label, tone }, new Set([0]))
     const at = (c: number, r: number) => r * W + c
     expect(known[at(55, 25)]).toBe(0)
     expect(label[at(55, 25)]).toBe(0)
