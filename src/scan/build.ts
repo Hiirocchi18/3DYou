@@ -9,6 +9,7 @@ import { hiddenSleeves } from '@/bake/sleeves'
 import { least, lightOn, shade, turnLight, type PersonLight } from '@/bake/light'
 import { underLight } from '@/bake/whites'
 import { readLook } from '@/bake/look'
+import { collarInside } from '@/bake/openShirt'
 import { Shot } from '@/bake/shot'
 import type { SkinPhoto } from '@/bake/seen'
 import { heldIn } from '@/bake/held'
@@ -43,7 +44,7 @@ import { distinctHands, fitHands } from '@/fit/hands'
 import type { HumanState } from '@/fit/human'
 import { armOnClothes, type Layer } from '@/fit/onCloth'
 import { unpose } from '@/fit/patch'
-import { normalsOf, shellOf, type SuitLayout } from '@/fit/shell'
+import { normalsOf, shellOf, TRUNK, type SuitLayout } from '@/fit/shell'
 import { joinHead } from '@/fit/neck'
 import { settleLips } from '@/fit/lips'
 import type { HatShape } from '@/fit/hat'
@@ -338,7 +339,9 @@ export class ScanBuilder {
     report(0.6)
     // the top in an open shirt is made as if there were no shirt
     const shirt = garments.findIndex((g) => g.slot === 'outer')
-    const [inner, beneath] = shirt < 0 ? [-1, null] : [garments.findIndex((g) => g.slot === 'top'), structuredClone(looks)]
+    const inner = shirt < 0 ? -1 : garments.findIndex((g) => g.slot === 'top')
+    if (inner >= 0) collarInside(looks[TRUNK], shirt, inner)
+    const beneath = shirt < 0 ? null : structuredClone(looks)
     const made = bake({ shoes, wanted: (g) => g !== inner && !(coat && tails && g === coat.garment) })
     if (beneath) {
       const hidden = hiddenSleeves(beneath, shirt)

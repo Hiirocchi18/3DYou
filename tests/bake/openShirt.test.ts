@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { largest, mirrored, openFront } from '@/bake/openShirt'
+import { belowCollar, collarInside, largest, mirrored, openFront } from '@/bake/openShirt'
 import { openShirt } from '@/fit/layers'
 import { TRUNK } from '@/fit/shell'
 
@@ -65,6 +65,56 @@ describe('the edge of an open shirt', () => {
     for (const r of [60, 76, 150, 165]) for (const c of [45, 55, 105]) expect([r, c, back.label[r * W + c]]).toEqual([r, c, 1])
     expect(back.label[112 * W + 45]).toBe(0)
     expect(back.label[150 * W + 80]).toBe(0)
+  })
+})
+
+describe('the collar of an open shirt', () => {
+  const [W, H] = [200, 220]
+  const cells = W * H
+  const at = (r: number, c: number) => r * W + c
+  /** Armholes from row 60 on, the front opening around column 100 and in it a neckline that rises from row 90 to row 40. */
+  const triangle = Int32Array.from({ length: cells }, (_, i) => {
+    const [r, c] = [Math.floor(i / W), i % W]
+    return r >= 60 && r < 140 && (Math.abs(c - 45) < 8 || Math.abs(c - 155) < 8) ? -1 : 0
+  })
+  const roll = { part: TRUNK, columns: W, rows: H, triangle } as never
+  const neckline = (c: number) => 90 - 50 * ((c - 100) / 30) ** 2
+  /** 0 top, 1 shirt, -1 skin; what lies beside the neck above row 70 is the shaded inside of the collar. */
+  const seen = (r: number, c: number, collar: number) => {
+    if (c < 60 || c >= 140 || r < 20) return -2
+    if (c < 70 || c >= 130) return r < 70 ? collar : 1
+    return r < neckline(c) ? -1 : 0
+  }
+  const look = (collar: number) => {
+    const all = Array.from({ length: cells }, (_, i) => seen(Math.floor(i / W), i % W, collar))
+    return { roll, known: Uint8Array.from(all, (l) => (l > -2 ? 1 : 0)), label: Int8Array.from(all, (l) => Math.max(-1, l)) }
+  }
+
+  it('is not the top, although it looks like it from inside', () => {
+    const photo = look(0)
+    expect(collarInside(photo, 1, 0)).toBe(20 * 50)
+    for (const [r, c] of [[25, 65], [68, 62], [30, 135]]) expect(photo.label[at(r, c)]).toBe(1)
+    // the top itself, up to where its neckline ends at the sides
+    for (const [r, c] of [[92, 100], [60, 74], [80, 125]]) expect(photo.label[at(r, c)]).toBe(0)
+  })
+
+  it('hides the neckline of the top behind it', () => {
+    const photo = look(1)
+    const label = new Int8Array(cells)
+    belowCollar(photo, { label }, 0)
+    expect([10, 190].map((c) => [label[at(20, c)], label[at(40, c)], label[at(60, c)]])).toEqual([[-1, -1, 0], [-1, -1, 0]])
+  })
+
+  it('leaves a top with a high collar as it is', () => {
+    const photo = look(0)
+    // skin above it all around the front
+    for (let c = 60; c < 140; c++) for (let r = 20; r < 26; r++) photo.label[at(r, c)] = -1
+    const before = photo.label.slice()
+    expect(collarInside(photo, 1, 0)).toBe(0)
+    expect(photo.label).toEqual(before)
+    const label = new Int8Array(cells)
+    belowCollar(photo, { label }, 0)
+    expect(label.every((l) => l === 0)).toBe(true)
   })
 })
 

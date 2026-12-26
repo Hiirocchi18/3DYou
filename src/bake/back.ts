@@ -753,13 +753,19 @@ function sectionAt(plan: Border[], r: number, t: number): number {
 }
 
 /** Rows that a collar at the back rises above the shoulder joint. */
-const COLLAR = 22
+export const COLLAR = 22
 /** Largest distance in rows between skin and cloth that meet. */
 const NEAR = 8
 /** Cells beside the middle of the armhole that a top with sleeves always covers: hair hid the neckline there. */
 const COVERED = 20
 /** Rows from the top in which the neckline is looked for. */
 const NECK = 90
+
+/** The row in which the armholes begin, 0 without any. They tell where the shoulders are. */
+export function shoulderRow({ columns: W, rows: H, triangle }: Look['roll']): number {
+  for (let r = NECK >> 2; r < H; r++) for (let c = 0; c < W; c++) if (triangle[r * W + c] < 0 && triangle[(r >> 1) * W + c] >= 0) return r
+  return 0
+}
 
 /**
  * The neckline goes on around the back from where the photo shows it on both sides, instead of up to the ears. What has
@@ -806,9 +812,7 @@ export function neckline({ roll, known }: Pick<Look, 'roll' | 'known'>, label: I
   })
   if (sleeves && borders.some((b) => b >= 0)) borders.forEach((b, n) => b < 0 && (borders[n] = borders[1 - n]))
   if (borders.some((b) => b < 0)) return
-  // the armholes tell where the shoulders are
-  let shoulder = 0
-  for (let r = NECK >> 2; r < H && !shoulder; r++) for (let c = 0; c < W; c++) if (triangle[r * W + c] < 0 && triangle[(r >> 1) * W + c] >= 0) shoulder = r
+  const shoulder = shoulderRow(roll)
   if (!shoulder) return
   const back = Math.max(0, shoulder - COLLAR)
   // the seam of the shoulder lies above the armhole, and there the neckline has come to its height at the back

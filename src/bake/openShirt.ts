@@ -10,7 +10,7 @@ import type { FoundGarment } from '@/fit/garments'
 import { isArm, TRUNK } from '@/fit/shell'
 import type { Crop } from '@/photo/types'
 import { piecesOf } from './borders'
-import type { Back } from './back'
+import { COLLAR as RISES, shoulderRow, type Back } from './back'
 import { openingOf } from './coat'
 import { usualGlow } from './glow'
 import type { Look } from './look'
@@ -28,6 +28,72 @@ const HIDDEN = 32
 const EVEN = 14
 /** Cells of a gap over which the shirt that the photo shows still hangs together. */
 const GAP = 12
+
+/** Rows by which the neckline of a top lies below the collar of the shirt over it, behind and beside the neck. */
+const LOWER = 8
+/** Columns in which the top has to be seen above that, below bare skin, to have a high collar itself. */
+const HIGH = 12
+
+/** The row at which a top without a collar begins at the back, 0 when nothing tells. */
+const necklineOf = (roll: Look['roll']) => {
+  const shoulder = roll.part === TRUNK ? shoulderRow(roll) : 0
+  return shoulder ? Math.max(0, shoulder - RISES + LOWER) : 0
+}
+
+/** Whether the photo shows the top itself above its usual neckline: in a column there is skin and then the top. */
+function highCollar({ roll: { columns: W }, known, label }: Pick<Look, 'roll' | 'known' | 'label'>, line: number, inner: number): boolean {
+  let count = 0
+  for (let c = 0; c < W; c++) {
+    let skin = false
+    for (let r = 0; r < line; r++) {
+      const i = r * W + c
+      if (!known[i]) continue
+      if (label[i] < 0) skin = true
+      else {
+        if (skin && label[i] === inner) count++
+        break
+      }
+    }
+  }
+  return count >= HIGH
+}
+
+/**
+ * Beside the neck the photo shows the collar of an open shirt from inside, in the shade, where it looks like the top below. What
+ * begins higher there than the neckline of a top belongs to the shirt, down to where that shows from outside. Changes `label`
+ * and gives the number of cells.
+ */
+export function collarInside({ roll, known, label }: Pick<Look, 'roll' | 'known' | 'label'>, shirt: number, inner: number): number {
+  const { columns: W } = roll
+  const line = necklineOf(roll)
+  if (!line || highCollar({ roll, known, label }, line, inner)) return 0
+  let count = 0
+  for (let c = 0; c < W; c++) {
+    let first = 0
+    while (first < line && !known[first * W + c]) first++
+    if (first >= line || label[first * W + c] !== inner) continue
+    let end = line
+    for (let r = first; r < NECK; r++)
+      if (known[r * W + c] && label[r * W + c] === shirt) {
+        end = r
+        break
+      }
+    for (let r = first; r < end; r++) {
+      const i = r * W + c
+      if (!known[i] || label[i] !== inner) continue
+      label[i] = shirt
+      count++
+    }
+  }
+  return count
+}
+
+/** Lets a top without a high collar begin below the collar of the shirt over it where nobody sees it. Changes `label`. */
+export function belowCollar(look: Pick<Look, 'roll' | 'known' | 'label'>, { label }: Pick<Back, 'label'>, inner: number): void {
+  const line = necklineOf(look.roll)
+  if (!line || highCollar(look, line, inner)) return
+  for (let i = 0; i < line * look.roll.columns; i++) if (label[i] === inner && !look.known[i]) label[i] = -1
+}
 
 /** Gives the trunk to the open shirt wherever the photo does not show the top in it. Changes both. */
 export function openFront({ roll, known, firm, label: seen, hint }: Pick<Look, 'roll' | 'known' | 'firm' | 'label' | 'hint'>, back: Back, shirt: number, inner: number, tone: number[]): boolean {

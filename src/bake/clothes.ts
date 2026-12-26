@@ -16,7 +16,7 @@ import { borrow, cutsOf, seatOf } from './cuts'
 import { hang, spanOf } from './hang'
 import { calmHem, levelCuff } from './hem'
 import { onlySleeve, openCoat } from './coat'
-import { continuePrint, openFront } from './openShirt'
+import { belowCollar, continuePrint, openFront } from './openShirt'
 import type { Look } from './look'
 import { evenCollar } from './neck'
 import { compose, emptyFill, type Fill } from './quilt'
@@ -109,6 +109,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   bare.forEach((yes, n) => yes && withoutCuffs(looks[ARM_L + n], backs[ARM_L + n], tops))
   openArms(looks[TRUNK], backs[TRUNK], bare)
   if (!bare[0] && !bare[1]) evenCollar(looks[TRUNK], backs[TRUNK], tops)
+  if (input.hidden && inShirt >= 0) belowCollar(looks[TRUNK], backs[TRUNK], inShirt)
   if (bare[0] || bare[1]) {
     const aside = placesOf(looks[TRUNK].roll, input, input.body, 0).map(Math.abs)
     straps(looks[TRUNK], backs[TRUNK], usual, aside, placesOf(looks[TRUNK].roll, input, input.body, 1), bare)
