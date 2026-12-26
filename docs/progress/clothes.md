@@ -106,3 +106,19 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - Dec 26, 03:10 UTC — 605's green skirt existed only in front: its dark folds have the colour of her black tights, so skirt and tights were taken for trousers in an open coat (12.7 % of
   the cloth above the shins, 12 % are allowed). Now only what goes on from the shins without a gap counts (`joined` in `overTrousers`, `src/fit/layers.ts`). She wears top, skirt, tights and
   shoes again, 601 keeps coat and trousers. Test with scattered folds in `tests/fit/garments.test.ts`.
+
+**Pieces that do not belong there (new, night of Dec 26, engineer "pieces")**
+
+- A black bag beside black trousers is a bag: `carriedThings` in `fit/worn.ts` asks whether it hangs away from the body and whether the cloth above all of its width looks like it (only then it is the tail of a jacket).
+  `fit/strap.ts` follows its strap from there up to the shoulder, also below a hand or hair, and takes it out of the clothes (603). Tests: `tests/fit/strap.test.ts`.
+- A belt in the colour of the top is found by the dark waistband between the two (`readBelt` in `belt.ts`), and what is wider than a loop and looks like the trousers hangs in front of it (603's woven belt was a lace hem).
+
+**Openings (neck, shoulders, armholes, cuffs), Dec 26**
+
+- 03:30 UTC — 607's dress has both of its shoulder straps, smooth and without loose dots. The coarse map of the limbs takes a strap on the shoulder for arm, and everything close to an arm
+  was left out of the trunk because it could be a sleeve. Now that only holds for arms that wear one (`bareSkin` in `look.ts`), and a strap that reaches onto the arm stays there (`withoutCuffs`
+  in `back.ts`). Where an edge runs over the seam between trunk and arm it is evened out on the mesh itself (`armhole.ts`), because the two rolls disagree there.
+- Cloth lies on the shoulders and at the neck where the photo does not show it (`lieOnNeck` in `shape.ts`): the wings beside the necks of 058 and 603 were hair that had been measured as cloth.
+  The neckline at the back is 1 cm lower (`COLLAR` in `back.ts`).
+- Quick rounds: scratch folder `build/clothes/openings`: `snap.sh`, then `run.sh <keys>` draws `c_<key>on.png` (neck from five sides, no browser) and `nk_<key>_<part>.png`
+  (photo, tone, labels, how far the cloth stands off before and after, edge).

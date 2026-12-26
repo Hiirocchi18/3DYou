@@ -5,7 +5,7 @@
 import { distanceTo, linearToLab } from '@/core/image'
 import { smoothstep } from '@/core/linalg'
 import type { FoundGarment } from '@/fit/garments'
-import { isArm, isLeg, TRUNK, type Shell } from '@/fit/shell'
+import { ARM_L as LEFT, ARM_R as RIGHT, isArm, isLeg, TRUNK, type Shell } from '@/fit/shell'
 import { ARM_L, ARM_R } from '@/fit/worn'
 import type { Crop } from '@/photo/types'
 import { hideBelt, readBelt, type Belt } from './belt'
@@ -91,6 +91,7 @@ const FIRM = 0.5
 const HINT = 0.16
 /** Belts are told from what is seen at least this directly. */
 const GLIMPSE = 0.3
+const NAMED = 0.12
 
 export interface LookInput {
   shell: Shell
@@ -110,8 +111,11 @@ export interface LookInput {
 
 /** Reads the photo into the rolls. */
 export function readLook(input: LookInput): Look[] {
-  const arms = aroundArms(input)
-  const looks = input.unrolled.rolls.map((roll) => lookOf(roll, input, arms))
+  // the arms first: only a sleeve can lie in front of the trunk, not the skin of a bare arm
+  const { rolls } = input.unrolled
+  const sleeved = [ARM_L, ARM_R].map((limb) => ({ limb, look: lookOf(rolls[limb === ARM_L ? LEFT : RIGHT], input, new Uint8Array(0)) }))
+  const arms = aroundArms(input, sleeved.filter(({ look }) => !bareSkin(look)).map(({ limb }) => limb))
+  const looks = rolls.map((roll, part) => (part === LEFT || part === RIGHT ? sleeved[part - LEFT].look : lookOf(roll, input, arms)))
   looks.forEach(withoutWatches)
   sortBorder(looks, input.garments.length, input.garments.findIndex((g) => g.slot === 'shoes'))
   looks.forEach(rename)
@@ -175,10 +179,25 @@ function findBelt(looks: Look[], { garments, unrolled }: LookInput): void {
   hideBelt(trunk, belt)
 }
 
+/** Fewest cells of an upper arm that tell whether it is bare, and the share of skin from which on it is. */
+const UPPER = 100
+const BARE = 0.75
+
+/** Whether the photo shows the skin of an upper arm. The strap of a top reaches a little onto it. */
+export function bareSkin({ known, label }: Pick<Look, 'known' | 'label'>): boolean {
+  let [skin, all] = [0, 0]
+  for (let i = 0; i < known.length * 0.4; i++) {
+    if (!known[i]) continue
+    all++
+    if (label[i] < 0) skin++
+  }
+  return all > UPPER && skin > BARE * all
+}
+
 /** A sleeve is wider than the arm in it. This close to one, what lies in front of the trunk may be the sleeve. */
-function aroundArms({ limbs, garments, crop, shot, points }: LookInput): Uint8Array {
+function aroundArms({ limbs, garments, crop, shot, points }: LookInput, sleeved: number[]): Uint8Array {
   const size = garments[0]?.share.width ?? 1
-  const arm = Float32Array.from(limbs, (l) => (l === ARM_L || l === ARM_R ? 1 : 0))
+  const arm = Float32Array.from(limbs, (l) => (sleeved.includes(l) ? 1 : 0))
   if (size * size !== arm.length) return new Uint8Array(size * size)
   const depth = points.reduce((sum, v, i) => (i % 3 === 2 ? sum - v : sum), 0) / (points.length / 3)
   const scale = shot.toPhoto(1, 0)[0] - shot.toPhoto(0, 0)[0]
@@ -352,6 +371,8 @@ function brighten(looks: Look[], garment: number): void {
 
 /** What can be on the legs below a skirt or a dress. The corner of a coat that hangs lower lies in front of them. */
 const below = (slot: FoundGarment['slot']) => slot === 'socks' || slot === 'shoes'
+/** What nobody wears on the arms. */
+const lower = (slot: FoundGarment['slot']) => slot === 'bottom' || below(slot)
 
 function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, garments, crop, hands }: LookInput, arms: Uint8Array): Look {
   const { columns, rows, triangle, b1, b2 } = roll
@@ -417,7 +438,8 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
     // which garment
     const [u, v] = shot.toPhoto(at[0], at[1])
     const j = Math.min(size - 1, Math.max(0, Math.floor((v - crop.cy + crop.half) * toView))) * size + Math.min(size - 1, Math.max(0, Math.floor((u - crop.cx + crop.half) * toView)))
-    if (glimpse && facing > GLIMPSE && !arms[j] && !hands[(at[1] | 0) * shot.image.width + (at[0] | 0)]) {
+    // a bag in front of the waist has no name left at all
+    if (glimpse && facing > GLIMPSE && share[CLOTH] + share[OTHER] + share[SKIN] > NAMED && !arms[j] && !hands[(at[1] | 0) * shot.image.width + (at[0] | 0)]) {
       shot.color(at[0], at[1], rgb)
       shade(light, nx, ny, nz, lit)
       glimpse.open[i] = share[SKIN] > 0.5 ? 2 : 1
@@ -447,6 +469,8 @@ function lookOf(roll: Roll, { shell, unrolled, points, normals, shot, light, gar
     garments.forEach((g, k) => {
       if (g.share.data[j] > best) [best, mine] = [g.share.data[j], k]
     })
+    // trousers that show beside a wrist hang behind it
+    if (isArm(roll.part) && mine >= 0 && lower(garments[mine].slot)) continue
     if (facing < SEEN) {
       if (mine < 0) continue
       shot.color(at[0], at[1], rgb)

@@ -91,3 +91,26 @@ describe('levelRing', () => {
     expect(Math.abs(ring[0] - 200)).toBeLessThan(8)
   })
 })
+
+describe('a belt in the colour of the top', () => {
+  it('is told from it by the waistband between the two, and goes on behind a bag', () => {
+    const { look } = scene(18)
+    const { own, open } = look.glimpse
+    for (let r = 0; r < H; r++)
+      for (let c = 100; c < 300; c++) {
+        const i = r * W + c
+        const colour = r < 214 || (r >= 220 && r < 238) ? WHITE : SHIRT
+        // a dotted top, and a black bag in front of the belt
+        own.set((c > 250 && r > 200) || (r < 210 && c % 24 < 5 && r % 20 < 6) ? SHIRT : colour, i * 3)
+        look.lab.set(linearToLab(own[i * 3], own[i * 3 + 1], own[i * 3 + 2]), i * 3)
+        look.label[i] = r < 238 ? 0 : 1
+        open[i] = 1
+      }
+    const belt = readBelt(look as never, [], look.glimpse, [0], 1)!
+    expect(belt).not.toBeNull()
+    expect(Math.abs(belt.tall - 18)).toBeLessThanOrEqual(2)
+    expect(belt.colour[0]).toBeCloseTo(WHITE[0], 1)
+    expect(belt.seen[228 * W + 180]).toBe(1)
+    expect(belt.seen[228 * W + 270]).toBe(0)
+  })
+})

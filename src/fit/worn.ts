@@ -8,6 +8,7 @@ import { linearToLab, srgbToLinear, type Plane } from '@/core/image'
 import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
 import type { ClassMap, View } from '@/photo/types'
 import type { OutlinePoint } from './evidence'
+import { strapAbove } from './strap'
 
 /** Which limb each pixel of a view belongs to. Around the body it is the nearest one. */
 export const TORSO = 1
@@ -181,6 +182,10 @@ function legwear({ view, crotch }: WornInput, inside: Uint8Array, high: Float32A
 /** Largest difference in colour between the tail of a jacket and the cloth above it. */
 const TAIL = 12
 
+/** Share of the width of such a tail above which the jacket shows, and the share of a bag that hangs beside the body. */
+const ALL = 0.5
+const HANGS = 0.5
+
 /** Bags, ropes and other things that are neither worn on the feet nor around the neck. */
 export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { mask, crotch, shoulder }: Pick<WornInput, 'mask' | 'crotch' | 'shoulder'>, inside: Uint8Array, high: Float32Array, scale: number): Uint8Array | null {
   const { size, classes } = view
@@ -190,6 +195,7 @@ export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { 
   const out = new Uint8Array(n)
   const foot = 0.3 * crotch
   const neck = crotch + 0.78 * (shoulder - crotch)
+  const straps: number[] = []
   let any = false
   for (let start = 0; start < n; start++) {
     if (done[start] || !(other.data[start] > 0.4) || !(mask.data[start] > 0.3)) continue
@@ -197,8 +203,10 @@ export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { 
     done[start] = 1
     let low = 0
     let up = 0
+    let free = 0
     for (let q = 0; q < island.length; q++) {
       const i = island[q]
+      if (!inside[i]) free++
       if (high[i] >= 0 && high[i] < foot) low++
       if (high[i] > neck) up++
       for (const j of [i - 1, i + 1, i - size, i + size]) {
@@ -212,20 +220,21 @@ export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { 
     // a dark corner of a jacket is no bag: it looks like the cloth beside it
     const own = middleLab(island.filter((_, k) => k % 7 === 0).map((i) => labAt(view, i)))
     const beside: number[][] = []
-    const above: number[][] = []
     const reach = Math.round(0.03 * scale)
+    const tops = new Map<number, number>()
+    for (const i of island) tops.set(i % size, Math.min(tops.get(i % size) ?? i, i))
     for (let k = 0; k < island.length; k += 5)
       for (const d of [-reach, reach, -reach * size, reach * size]) {
         const j = island[k] + d
-        if (j < 0 || j >= n || !(clothes.data[j] > 0.7)) continue
-        const colour = labAt(view, j)
-        if (inside[j]) beside.push(colour)
-        if (d === -reach * size) above.push(colour)
+        if (j >= 0 && j < n && inside[j] && clothes.data[j] > 0.7) beside.push(labAt(view, j))
       }
-    if (beside.length > 20 && apart(own, middleLab(beside)) < 15) continue
-    // the tail of a jacket hangs beside trousers of another colour, and goes on what is above it
-    if (above.length > 12 && apart(own, middleLab(above)) < TAIL) continue
+    // the tail of a jacket hangs beside trousers of another colour, and goes on what is above all of it: above a bag there is only its strap
+    const alike = [...tops.values()].filter((i) => i >= reach * size && clothes.data[i - reach * size] > 0.7 && apart(own, labAt(view, i - reach * size)) < TAIL).length
+    if (alike > ALL * tops.size) continue
+    // a black bag also hangs beside black trousers, but away from the body
+    if (beside.length > 20 && apart(own, middleLab(beside)) < 15 && !(free > HANGS * island.length)) continue
     any = true
+    const bag = island.slice()
     for (const i of island) out[i] = 1
     // the rest of the thing: what hangs beside the body and is not clearly something else
     for (let q = 0; q < island.length; q++)
@@ -236,8 +245,11 @@ export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { 
         done[j] = 1
         island.push(j)
       }
+    const top = Math.max(0, Math.floor(high.findIndex((h, i) => inside[i] === TORSO && h > 0 && h < shoulder + OVER) / size))
+    straps.push(...strapAbove(view, bag, own, top, scale))
   }
   if (!any) return null
+  for (const i of straps) out[i] = 1
   creep(view, out, inside, scale)
   // a margin of about a centimetre, because the border between the classes is soft
   for (let round = 0; round < Math.max(2, Math.round(0.008 * scale)); round++) {

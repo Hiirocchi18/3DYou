@@ -32,6 +32,12 @@ const MOST = 0.4
 /** Largest deviation of its lower edge from a level line, in rows, and the share of columns that may break it. */
 const LEVEL = 3.5
 
+/** Rows of the waistband that have to show above a belt in the colour of the top, and how much of its surroundings they fill: more than a dot does. */
+const BAND = 3
+const SOLID = 0.45
+/** Widest loop in columns. */
+const LOOP = 14
+
 const median = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]
 /** Folds change the lightness of cloth, not its colour. */
 const apart = (a: ArrayLike<number>, o: number, b: ArrayLike<number>) => Math.hypot(0.45 * (a[o] - b[0]), a[o + 1] - b[1], a[o + 2] - b[2])
@@ -102,6 +108,18 @@ export function readBelt(trunk: Part, legs: Part[], { open, own }: Glimpse, tops
   for (let i = from * W; i < to * W; i++) if (open[i]) lab.set(linearToLab(calm[0][i] / amount[i], calm[1][i] / amount[i], calm[2][i] / amount[i]), i * 3)
   const kind = new Uint8Array(W * H)
   for (let i = from * W; i < to * W; i++) if (open[i]) kind[i] = apart(lab, i * 3, cloth) < OTHER ? 1 : uppers.some((u) => apart(lab, i * 3, u) < OTHER) ? 2 : 3
+  // a belt may have the colour of the top. Then the waistband that shows between the two tells them apart
+  const line = blur(Float32Array.from(kind, (k) => (k === 1 ? 1 : 0)), W, H, 8, 1)
+  let alike = 0
+  for (let c = 0; c < W; c++)
+    for (let r = from, dark = 0, below = false; r < to; r++) {
+      const i = r * W + c
+      dark = kind[i] === 1 && line[i] > SOLID ? dark + 1 : 0
+      if (dark >= BAND) below = true
+      if (!below || kind[i] !== 2) continue
+      kind[i] = 3
+      alike++
+    }
   // the longest run of another colour in every column, with trousers right below it
   const bottoms = new Float32Array(W).fill(NaN)
   const heights: number[] = []
@@ -141,6 +159,7 @@ export function readBelt(trunk: Part, legs: Part[], { open, own }: Glimpse, tops
   const tall = heights.sort((a, b) => a - b)[Math.floor(heights.length * 0.7)]
   const top = Int16Array.from(edge, (r) => Math.max(1, Math.round(r - tall)))
   // the leather is the most common of its colours, what else crosses it is the buckle
+  if (alike > COLUMNS * TALL[0]) for (let c = 0; c < W; c++) for (let r = top[c]; r < top[c] + tall; r++) if (kind[r * W + c] === 2) kind[r * W + c] = 3
   const inside: number[] = []
   for (let c = 0; c < W; c++) for (let r = top[c] + 2; r < top[c] + tall - 2; r++) if (kind[r * W + c] === 3) inside.push(r * W + c)
   if (inside.length < COLUMNS * 4) return null
@@ -151,15 +170,25 @@ export function readBelt(trunk: Part, legs: Part[], { open, own }: Glimpse, tops
   const colour = [0, 1, 2].map((k) => median(like.map((i) => own[i * 3 + k])))
   const seen = new Uint8Array(W * H)
   const strange = new Uint8Array(W)
+  const dark = new Uint8Array(W)
   for (let c = 0; c < W; c++) {
-    let [other, all] = [0, 0]
+    let [other, all, cloths] = [0, 0, 0]
     for (let r = top[c] + 2; r < top[c] + tall - 2; r++) {
       const i = r * W + c
       if (!kind[i]) continue
       all++
+      if (kind[i] === 1) cloths++
       if (kind[i] === 1 || (kind[i] === 3 && apart(lab, i * 3, leather) >= SAME)) other++
     }
     strange[c] = all > (tall - 4) * 0.6 && other > 0.6 * all ? 1 : 0
+    dark[c] = strange[c] && cloths > 0.8 * all ? 1 : 0
+  }
+  // what is as wide as a hand and looks like the trousers is no loop: something hangs in front of the belt there
+  for (let c = 0; c < W; c++) {
+    if (!dark[c] || dark[(c + W - 1) % W]) continue
+    let n = 1
+    while (n < W && dark[(c + n) % W]) n++
+    if (n > LOOP) for (let d = 0; d < n; d++) strange[(c + d) % W] = 0
   }
   for (let c = 0; c < W; c++)
     for (let r = top[c]; r < top[c] + tall; r++) {
