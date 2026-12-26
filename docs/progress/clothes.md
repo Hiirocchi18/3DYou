@@ -168,3 +168,5 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
   hems and skirts from those rows (703). **A skirt below an open coat** (401) is looked for between the sides of the coat (`coatSides`, `hemOf(…, leaves)`), and the coat hangs around it in a layer of its own as it does
   around trousers. What is left of a bag beside a bare leg is no legwear (`oneLegBare`). **Trousers stay off the arms** (062: a strip of the jeans beside the hand became a ring around the wrist, `offTheArms` in
   `bake/sleeves.ts`). Tests in `tests/fit/garments.test.ts` and `tests/bake/sleeves.test.ts`.
+- 04:21 UTC — 058 looked at: stripes go on behind both sleeves, the blue neckband is back (the search for stains under a sleeve took it: it now begins at the middle of the armhole), no wings beside the
+  neck. Cloth lies closer where the neck becomes the shoulder (`SLOPE` in `shape.ts`).

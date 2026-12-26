@@ -96,7 +96,7 @@ describe('a wide sleeve in front of a plain trunk', () => {
       const odd = (c > 38 && r > 40 && r < 55) || (c > 32 && c < 40 && r > 70 && r < 78) || (dots && c % 5 < 2 && r % 5 < 2)
       lab.set(odd ? [50, 40, 30] : [92, 0, 2], i * 3)
     }
-    const look = { roll: { columns: W, rows: H } as Roll, known, firm: known.slice(), label: new Int8Array(cells), lab }
+    const look = { roll: { columns: W, rows: H, triangle: new Int32Array(cells) } as Roll, known, firm: known.slice(), label: new Int8Array(cells), lab }
     withoutSleeveStains(look, Uint8Array.from({ length: cells }, (_, i) => (i % W > 30 ? 1 : 0)), new Set([0]))
     return known
   }

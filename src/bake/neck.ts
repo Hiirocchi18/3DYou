@@ -110,7 +110,7 @@ export function quietEdge(edge: ArrayLike<number>, seen: (column: number) => boo
 }
 
 /** Share of the usual brightness of a cloth below which it lies in the dark between strands of hair, and the most cells of such a place. */
-const DARK = 0.07
+const DARK = 0.15
 const GAP = 900
 /** Largest share of dark cells in cloth that has none of its own, and cells around a dark place that are dimmed by it. */
 const DARKEST = 0.08
@@ -136,21 +136,21 @@ export function withoutDarkGaps({ roll: { columns: W, rows: H }, known, firm, ow
       if (!dark(start)) continue
       const gap = [start]
       seen[start] = 1
-      let open = false
-      let skin = 0
+      let [open, beside] = [0, 0]
       for (let q = 0; q < gap.length; q++) {
         const c = gap[q] % W
         const row = gap[q] - c
         for (const j of [row + ((c + 1) % W), row + ((c + W - 1) % W), gap[q] - W, gap[q] + W]) {
-          if (j >= 0 && j < known.length && !known[j]) open = true
-          if (j >= 0 && j < known.length && known[j] && label[j] < 0) skin++
+          if (j < 0 || j >= known.length || seen[j]) continue
+          if (!known[j]) open++
+          else if (!dark(j)) beside++
           if (!dark(j)) continue
           seen[j] = 1
           gap.push(j)
         }
       }
-      // a print lies amid the cloth, and beside the skin of the neck it is a band around the opening
-      if (!open || gap.length > GAP || skin > Math.sqrt(gap.length) / 2) continue
+      // a print lies amid the cloth, and a band around the opening between cloth and skin
+      if (open < 0.7 * beside || gap.length > GAP) continue
       for (const i of gap)
         for (let dr = -DIMMED; dr <= DIMMED; dr++)
           for (let dc = -DIMMED; dc <= DIMMED; dc++) {

@@ -48,7 +48,7 @@ describe('overShoulders', () => {
 describe('withoutDarkGaps', () => {
   it('forgets the colour of light cloth between dark hair, not the cloth, and leaves a print', () => {
     const [W, H] = [80, 100]
-    const known = Uint8Array.from({ length: W * H }, (_, i) => (i % W < 60 ? 1 : 0))
+    const known = Uint8Array.from({ length: W * H }, (_, i) => (i % W < 52 || (i % W < 60 && Math.floor(i / W) >= 20 && Math.floor(i / W) < 30) ? 1 : 0))
     const dark = (i: number) => (i % W >= 52 && i % W < 60 && Math.floor(i / W) >= 20 && Math.floor(i / W) < 30) || (i % W >= 20 && i % W < 28 && Math.floor(i / W) >= 50 && Math.floor(i / W) < 58)
     const own = Float32Array.from({ length: W * H * 3 }, (_, k) => (dark(Math.floor(k / 3)) ? 0.01 : 0.8))
     const label = new Int8Array(W * H)

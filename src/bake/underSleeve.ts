@@ -13,7 +13,14 @@ const STAIN = 25
 const RIM = 5
 
 /** Takes what a sleeve leaves on plain cloth out of the trunk. `near` tells which cells lie close to a sleeve in the photo. Changes `known` and `firm`. */
-export function withoutSleeveStains({ roll: { columns: W, rows: H }, known, firm, label, lab }: Pick<Look, 'roll' | 'known' | 'firm' | 'label' | 'lab'>, near: Uint8Array, tops: ReadonlySet<number>): void {
+export function withoutSleeveStains({ roll: { columns: W, rows: H, triangle }, known, firm, label, lab }: Pick<Look, 'roll' | 'known' | 'firm' | 'label' | 'lab'>, near: Uint8Array, tops: ReadonlySet<number>): void {
+  // a sleeve hangs from the lower half of the armhole down. What is odd further up is the band of a neckline
+  let [first, last] = [0, 0]
+  for (let i = W; i < known.length * 0.6; i++) {
+    if (!first && triangle[i] < 0 && triangle[i - W] >= 0) first = i
+    if (first && triangle[i] >= 0 && triangle[i - W] < 0) last = i
+  }
+  const from = W * Math.floor((first + last) / 2 / W)
   for (const g of tops) {
     const far: number[] = []
     for (let i = 0; i < known.length; i++) if (known[i] && label[i] === g && !near[i]) far.push(i)
@@ -22,7 +29,7 @@ export function withoutSleeveStains({ roll: { columns: W, rows: H }, known, firm
     const odd = (i: number) => Math.hypot((lab[i * 3] - usual[0]) / 2, lab[i * 3 + 1] - usual[1], lab[i * 3 + 2] - usual[2]) > OTHER
     if (far.filter(odd).length > PLAIN * far.length) continue
     const seen = new Uint8Array(known.length)
-    for (let start = 0; start < known.length; start++) {
+    for (let start = from; start < known.length; start++) {
       if (!near[start] || seen[start] || !known[start] || label[start] !== g || !odd(start)) continue
       const stain = [start]
       seen[start] = 1
@@ -32,7 +39,7 @@ export function withoutSleeveStains({ roll: { columns: W, rows: H }, known, firm
         const row = stain[q] - c
         for (const j of [row + ((c + 1) % W), row + ((c + W - 1) % W), stain[q] - W, stain[q] + W]) {
           if (j < 0 || j >= known.length || !known[j]) open++
-          if (j < 0 || j >= known.length || seen[j] || !near[j] || !known[j] || label[j] !== g || !odd(j)) continue
+          if (j < from || j >= known.length || seen[j] || !near[j] || !known[j] || label[j] !== g || !odd(j)) continue
           seen[j] = 1
           stain.push(j)
         }

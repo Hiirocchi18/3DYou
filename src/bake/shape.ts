@@ -151,6 +151,8 @@ function hugEdges({ shell, looks, unrolled }: Pick<ClothesBake, 'shell' | 'looks
 /** How far cloth stands off at the neck and on the shoulders where nobody sees it, and at most where the photo shows it, in metres. */
 const COLLAR = 0.004
 const SHOULDER = 0.008
+/** The same between the two, where the neck becomes the shoulder. */
+const SLOPE = 0.012
 const SHOWN = 0.02
 /** Share of the trunk in which a neckline lies. */
 const NECK = 0.35
@@ -163,6 +165,8 @@ export function lieOnNeck({ shell, looks, unrolled, body }: Pick<ClothesBake, 's
   const { roll, known } = looks[TRUNK]
   const { columns: W, rows: H, triangle } = roll
   const skin = blur(Float32Array.from(label, (l, i) => (triangle[i] < 0 || !tops.has(l) ? 1 : 0)), W, H, HUG >> 1)
+  // not beside the armholes: what stands off there goes on in the sleeve
+  const around = blur(Float32Array.from(label, (l, i) => (triangle[i] >= 0 && !tops.has(l) ? 1 : 0)), W, H, 2 * HUG)
   const shown = blur(Float32Array.from(known, (k, i) => (k && tops.has(label[i]) ? 1 : 0)), W, H, 3)
   const normals = normalsOf(shell, body)
   for (let t = 0; t < shell.partOf.length; t++) {
@@ -175,7 +179,8 @@ export function lieOnNeck({ shell, looks, unrolled, body }: Pick<ClothesBake, 's
       const i = cellAt(roll, c, r)
       const near = low * smoothstep(0.02, 0.45, skin[i])
       const above = low * smoothstep(0.35, 0.75, normals[v * 3 + 1])
-      const hidden = Math.min(near ? COLLAR / near ** 2 : Infinity, above ? SHOULDER / above ** 2 : Infinity)
+      const beside = low * smoothstep(0.03, 0.25, around[i])
+      const hidden = Math.min(near ? COLLAR / near ** 2 : Infinity, above ? SHOULDER / above ** 2 : Infinity, beside ? SLOPE / beside ** 2 : Infinity)
       if (hidden === Infinity) continue
       const seen = smoothstep(0.3, 0.8, shown[i])
       most[v] = Math.min(most[v], hidden + (Math.max(hidden, SHOWN) - hidden) * seen)
