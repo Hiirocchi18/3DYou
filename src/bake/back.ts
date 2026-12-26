@@ -37,6 +37,9 @@ interface End {
   soft?: boolean
 }
 
+/** Metres beyond the last row that shows a garment, over which its colour there gives way to the usual one. */
+const ENDS = [0.02, 0.14]
+
 export const emptyBack = (): Back => ({ label: new Int8Array(1).fill(-2), tone: new Float32Array(3) })
 
 /** From the row of a skirt on there is nothing else. */
@@ -124,6 +127,18 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
     for (const side of ends) withoutShirt(side, middle)
     withoutScarf(ends, usual, apart)
   }
+  // rows to the nearest one that shows a garment
+  const away = new Map<number, Float32Array>()
+  const offOf = (g: number): Float32Array => {
+    let off = away.get(g)
+    if (!off) {
+      off = Float32Array.from({ length: H }, (_, r) => (ends.some((side) => side[r]?.label === g) ? 0 : Infinity))
+      for (let r = 1; r < H; r++) off[r] = Math.min(off[r], off[r - 1] + 1)
+      for (let r = H - 2; r >= 0; r--) off[r] = Math.min(off[r], off[r + 1] + 1)
+      away.set(g, off)
+    }
+    return off
+  }
   const cache = new Map<number, [End | null, End | null]>()
   const pair = (r: number, g: number) => {
     const key = r * 64 + g + 2
@@ -133,6 +148,10 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
       if (g >= 0) p = agreed(p[0], p[1], usual[g], roll.part === TRUNK ? smoothstep(0.15, 0.06, r * CELL) : 0, (c) => Math.max(share(r, g, c), share(r, g, c, 1)))
       // cloth that a lamp bleached at the edge of the visible part stays there
       p = p.map((e) => (e && (e.soft || !gaps[r]) && e.near[1] > e.wide[1] && apart(e.near, e.wide) > GLARE ? { ...e, near: e.wide } : e)) as typeof p
+      // far from everything that the photo shows of a garment it has its usual colour, and not that of the last lit spot
+      const usually = usual[g] ? smoothstep(ENDS[0], ENDS[1], offOf(g)[r] * CELL) : 0
+      const calmer = (c: number[]) => c.map((v, k) => v + (usual[g][k] - v) * usually)
+      if (usually > 0) p = p.map((e) => e && { ...e, near: calmer(e.near), wide: calmer(e.wide) }) as typeof p
       cache.set(key, p)
     }
     return p

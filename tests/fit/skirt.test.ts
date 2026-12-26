@@ -9,7 +9,7 @@ import type { ClothFit } from '@/fit/cloth'
 import type { MeasuredSurface } from '@/fit/surface'
 import { Patch, unpose } from '@/fit/patch'
 import { FOOT_L, LEG_L, shellOf } from '@/fit/shell'
-import { closeHem, fitSkirt, hull, levelled, over, withoutTips, type SkirtFit } from '@/fit/skirt'
+import { closeHem, fitSkirt, hull, levelled, over, type SkirtFit } from '@/fit/skirt'
 import type { Worn } from '@/fit/worn'
 
 const SIZE = 256
@@ -24,16 +24,6 @@ describe('the line of a hem', () => {
     expect(Math.min(...hem)).toBeGreaterThan(18)
     expect(Math.max(...hem)).toBeLessThan(22)
   })
-})
-
-describe('the hem of a skirt', () => {
-  const hem = (row: (k: number) => number) => withoutTips(Float32Array.from({ length: 100 }, (_, k) => (k > 25 && k < 75 ? row(k) : -1)))
-  it('has no tip where a bag of its colour touches it', () => {
-    const found = hem((k) => (k > 66 ? 32 : 20))
-    expect(found[70]).toBe(-1)
-    expect(Math.max(...closeHem(found))).toBeLessThan(21)
-  })
-  it('may be longer on one side', () => expect(Math.max(...hem((k) => 15 + (k - 25) * 0.5))).toBeGreaterThan(38))
 })
 
 describe('a skirt', () => {

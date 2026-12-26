@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bareArms, closeBoots, neckline, openArms, type Back } from '@/bake/back'
+import { backOf, bareArms, closeBoots, neckline, openArms, type Back } from '@/bake/back'
 import { cutsOf } from '@/bake/cuts'
 import { shoesOn } from '@/bake/last'
 import type { Look } from '@/bake/look'
@@ -102,6 +102,22 @@ describe('the hidden side', () => {
     })
     top.forEach((r, c) => expect(Math.abs(r - top[(c + 1) % W])).toBeLessThanOrEqual(3))
     expect(top[0]).toBeGreaterThan(10)
+  })
+
+  it('has the usual colour far below a lit spot', () => {
+    const [W, H] = [60, 160]
+    const roll = rollOf(LEG_L, W, H)
+    roll.arc.forEach((_, i) => (roll.arc[i] = ((i % W) / W) * 0.4))
+    roll.girth.fill(0.4)
+    const look = lookOf(roll, () => 0, (c, r) => c > 20 && c < 40 && r < 20)
+    const lit = [0.4, 0.52, 0.64]
+    look.own.forEach((_, i) => (look.own[i] = lit[i % 3]))
+    const jeans = [0.2, 0.26, 0.33]
+    const { tone } = backOf(look, [jeans])
+    const green = (row: number) => tone[(row * W + 30) * 3 + 1]
+    expect(green(10)).toBeCloseTo(lit[1], 2)
+    expect(green(24)).toBeGreaterThan(0.45)
+    expect(green(150)).toBeCloseTo(jeans[1], 2)
   })
 
   it('leaves room for bare arms', () => {

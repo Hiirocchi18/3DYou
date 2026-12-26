@@ -190,4 +190,6 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - Dec 26, 11:01 UTC — **Black leather gloves at night** (401): the network called them "other things", and the street behind was as dark as they were. `findGloves` now lets
   such a thing count when no network sees a hand or skin there and its shape is that of a hand, and tries a second time within the outline of the person. Checked on 30 people:
   only the five who wear gloves have some (401, 402, 403, 601, 602).
-- Dec 26, 11:01 UTC — **No tip at the hem of a skirt** where a bag of its colour touches it (401): `withoutTips` in `src/fit/skirt.ts`. A hem that is longer on one side keeps its slope.
+- Dec 26, 11:07 UTC — **Both legs of one pair of trousers have one colour** (062): the photo showed a hand's breadth of each leg, and a small lit spot coloured one of them down
+  to the ankle. Beyond the last row that the photo shows, `backOf` now goes over to the usual colour of the garment (`ENDS` in `src/bake/back.ts`).
+- Dec 26, 11:07 UTC — Taken back: `withoutTips` for hems (saved at 11:01). The measured hem of 401's skirt has no tip, and the rule cut off one half of an open coat.
