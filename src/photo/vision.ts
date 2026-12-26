@@ -10,6 +10,7 @@ import { guidedFilter, resizePlane, type Plane, type Rgba } from '@/core/image'
 import { assetUrl } from '@/core/load'
 import { DOUBT, eachOnce, giveHands, ownHands, reachFor, withArmsOf, type FoundHand, type Hands } from './arms'
 import { withRoom } from './hat'
+import { leatherIn } from './leather'
 import { mendCutout, withLimbs } from './mend'
 import { loadModel } from './models'
 import { pixelsPerMetre } from './scale'
@@ -530,6 +531,8 @@ export async function readPhoto(photo: Source, { person, focal = null, onStep = 
     { crop: headCrop, size: HEAD_SIZE, image: headImage, matte: headMatte, classes: headClasses },
   ]
   const mended = mendCutout(bodyParts, headParts, pose, photo, ppm)
+  const whole = { ...bodyParts, ...mended?.body }
+  const classes = leatherIn(whole, pose, ppm) ?? whole.classes
   check()
 
   // 5. the shape of every fold: the large network, on the whole body, two halves and the head
@@ -550,7 +553,7 @@ export async function readPhoto(photo: Source, { person, focal = null, onStep = 
     hands,
     focal,
     detail: closeUp(photo, left, top, right, bottom),
-    body: { ...bodyParts, ...mended?.body, normals: bodyNormals },
+    body: { ...whole, classes, normals: bodyNormals },
     head: { ...headParts, ...mended?.head, normals: headNormals },
   }
 }

@@ -48,7 +48,7 @@ export const LIGHTS: LightSet[] = [
     id: 'studio',
     label: 'Studio',
     key: { around: 38, above: 36, color: WHITE, strength: 2.35, shadow: 0.95, softness: 1 },
-    rim: { around: -145, above: 38, color: [0.94, 0.97, 1], strength: 1.5 },
+    rim: { around: -145, above: 38, color: [0.94, 0.97, 1], strength: 1.05 },
     fill: { around: -48, above: 8, color: [0.95, 0.97, 1], strength: 0.2 },
     sky: [0.3, 0.31, 0.33],
     horizon: [0.17, 0.17, 0.175],

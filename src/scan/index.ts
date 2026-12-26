@@ -221,7 +221,7 @@ export function specFromScan(scan: Scan): AvatarSpec {
     ...start,
     scan: scan.id,
     body: structuredClone(scan.shape),
-    skin: { ...start.skin, source: 'photo', shine: 0.3 },
+    skin: { ...start.skin, source: 'photo', shine: 0.2 },
     hair: { ...start.hair, style: scan.hair ? 'photo' : 'none', color: null, highlights: 0, frizz: 0, beard: scan.beard ? 'photo' : 'none' },
     outfit: firstOutfit(scan),
     motion: { ...start.motion, clip: 'photo' },

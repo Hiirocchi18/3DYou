@@ -1,3 +1,4 @@
+import { pixelsPerMetre } from '@/photo/scale'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
 import { BodyModel, averageShape } from '@/body/BodyModel'
@@ -7,6 +8,15 @@ import type { Reading, View } from '@/photo/types'
 export const S = '/tmp/claude-0/s/339152170138/scratchpad'
 export const loadBody = async () => new BodyModel(await readPack<any>(new Uint8Array(readFileSync('/home/user/3DYou/public/assets/body.pack')) as any))
 export async function loadReading(key: string): Promise<Reading> {
+  const r = await storedReading(key)
+  // readings that were stored before the app mended cut-outs
+  const mended = process.env.NOMEND ? null : await import('@/photo/mend').then(({ mendCutout }) => mendCutout(r.body, r.head, r.pose, r, pixelsPerMetre(r.pose)), () => null)
+  const whole = mended ? { ...r, body: { ...r.body, ...mended.body }, head: { ...r.head, ...mended.head } } : r
+  // tan leather that the network took for skin, where the code knows it already
+  const classes = process.env.NOMEND ? null : await import('@/photo/leather').then(({ leatherIn }) => leatherIn(whole.body, whole.pose, pixelsPerMetre(whole.pose)), () => null)
+  return classes ? { ...whole, body: { ...whole.body, classes } } : whole
+}
+export async function storedReading(key: string): Promise<Reading> {
   const { data, arrays } = await readPack<any>(new Uint8Array(readFileSync(`${S}/readings/${key}.pack`)) as any)
   const plane = (n: string, size: number) => ({ width: size, height: size, data: Float32Array.from(arrays[n] as any, (v: number) => v / 255) })
   const view = (n: string): View => {

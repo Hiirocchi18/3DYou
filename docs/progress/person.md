@@ -249,3 +249,7 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   off twice, by `mouthLight.ts` and by the shadow map (teeth and tongue receive no shadow any more, `HeadParts.ts`), and white teeth kept too little of their brightness and hue (`KEPT` in
   `src/scan/colours.ts`). The walls of the mouth beside the teeth glowed orange: they turn away from the lamps and are dark now (`WALLS` in `SkinMaterial.ts`). Seen on 404 in both lights.
   Skin maps of 12 people looked at side by side (`skinmap.ts`, `skinmap.py`): even and plausible, nothing left there that gives the avatar away.
+- Dec 26, 03:43 UTC — **Shadows below the brow are no eye shadow** (174, high sun): the lids came out dark red in the studio, because the skin beside *that* eye happened to be sunlit, so nothing explained how dark
+  the lid was. One sun shines on both eyes: in hard light the deepest shadow beside either eye counts for both (`lidsOf` in `src/bake/lids.ts`). **Studio**: a weaker rim lamp (1.05 instead of 1.5) and less oily
+  skin (`shine` 0.2 instead of 0.3) take the white patches off foreheads and short hair (174, 701). Skin in the studio measured for 16 people (`skinshift.py`): hue 48 to 59 degrees, chroma 18 to 27, as real skin.
+

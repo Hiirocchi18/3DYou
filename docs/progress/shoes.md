@@ -4,6 +4,10 @@
   blue where the light is warm. `whiteOf` in `src/bake/shoeLight.ts`: what the photo itself shows as white (`Panel.seen`) is white, and the light map gets less by as much, so in the photo's light
   nothing changes. Cream stays cream. `underLight` in `src/bake/whites.ts` no longer darkens white leather either. Tests in `tests/bake/shoes.test.ts`.
 
+- Dec 26, 03:43 UTC — **Tan leather is no skin** (701): the network that names things took brown lace-up shoes for bare feet, so they became sandals with toes. `src/photo/leather.ts` looks at the feet once, right
+  after the photo was read: what is far more orange than the ankle above it is leather (hue apart by 0.52; bare feet and sandals: at most 0.2). In a closed shoe its white shine is leather, too. The skin of the feet no
+  longer gets the colour of the shoes either. Fires for none of the other 38 stored photos. Tests in `tests/photo/leather.test.ts`, lab: `leathers.ts`.
+
 ## Wrists (new on Dec 25, 01:20 UTC)
 
 Watches and bracelets are garments of their own: `photo:wrist-l` and `photo:wrist-r`, slot `accessory`, made by `bakeWrists` (`src/bake/wrist.ts`)

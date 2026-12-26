@@ -5,7 +5,7 @@
 import { averageShape, SKIN_VERTS, type BodyModel } from '@/body/BodyModel'
 import { eyeOf, SIDES } from '@/body/eyes'
 import type { RenderSurface } from '@/body/surface'
-import { smoothstep } from '@/core/linalg'
+import { lerp, smoothstep } from '@/core/linalg'
 import { applyStencil } from '@/core/mesh'
 import { rasterTriangles } from '@/core/raster'
 import { reachOfLight } from '@/render/reach'
@@ -103,7 +103,10 @@ export function lidsOf(model: BodyModel, map: SkinMap, seen: SeenSkin, light: Fl
   const perPoint = (of: Float32Array) => applyStencil(surface.stencil, of, 1)
   // darkness that is no deeper than the shadows beside an eye can be one of them: the sun makes hard ones that `openTo` does not know
   const [left, right] = shadowsBeside(map, seen, perPoint(around.beside))
-  const deep = perPoint(around.half.map((side) => (side > 0 ? left : right) ** VARIED))
+  const least = Math.min(left, right)
+  const soft = smoothstep(SOFT[0], SOFT[1], least)
+  // one sun shines on both eyes: the brow can throw a shadow on the one that is as deep as that of the nose beside the other
+  const deep = perPoint(around.half.map((side) => lerp(least, side > 0 ? left : right, soft) ** VARIED))
   const open = openTo(light, surface, points, head)
-  return { near: perPoint(around.near), open: open.map((v, i) => Math.min(v, deep[i])), soft: smoothstep(SOFT[0], SOFT[1], Math.min(left, right)), twin }
+  return { near: perPoint(around.near), open: open.map((v, i) => Math.min(v, deep[i])), soft, twin }
 }
