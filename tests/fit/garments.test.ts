@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { corner, hemOf, sleeves, tidy } from '@/fit/garments'
+import { plainlyTwo } from '@/fit/divide'
 import { overTrousers, wornOpen } from '@/fit/layers'
 
 const SIZE = 60
@@ -136,5 +137,19 @@ describe('what hangs across both legs where the photo ends', () => {
     expect(open((x) => x > 18 && x < 22)).toBe(false)
     expect(open((x, y) => y < 14 && x > 8 && x < 32)).toBe(false)
     expect(open((x) => x > 19)).toBe(false)
+  })
+})
+
+describe('the colours of a top and what is below it', () => {
+  // white, dark green and a scarf that shares its colour with the skirt
+  const [white, green] = [[88, 0, 4], [18, -8, 3]]
+  const run = (top: (k: number) => number[], below: (k: number) => number[]) => {
+    const pixels = Array.from({ length: 400 }, (_, k) => k)
+    return plainlyTwo(pixels.map((k) => (k < 200 ? 0 : 1)), pixels, Float32Array.from(pixels.flatMap((k) => (k < 200 ? top(k) : below(k)))))
+  }
+  it('are two in spite of a scarf', () => expect(run((k) => (k % 4 ? white : green), () => green)).toBe(true))
+  it('are one on a dress, also with a print', () => {
+    expect(run(() => white, () => [80, 1, 5])).toBe(false)
+    expect(run((k) => (k % 2 ? white : green), (k) => (k % 2 ? green : white))).toBe(false)
   })
 })

@@ -18,6 +18,24 @@ export function histograms(groups: Uint8Array, member: Int8Array, pieces: number
 /** How much two shares of colours have in common, 0 to 1. */
 export const alike = (a: Float64Array, b: Float64Array) => a.reduce((s, v, g) => s + Math.sqrt(v * b[g]), 0)
 
+/** Difference (Lab, lightness counts less) of the middle colours of two cloths that nobody takes for one, how far most of each keep to theirs, and that share. */
+const UNLIKE = 32
+const CLOSE = 18
+const MOST = 0.62
+
+/** Whether most of what must be 0 has one plain colour and most of what must be 1 a very different one, whatever a scarf or a belt adds to either. */
+export function plainlyTwo(must: number[], pixels: number[], lab: Float32Array): boolean {
+  const apart = (i: number, c: number[]) => Math.hypot(0.6 * (lab[i * 3] - c[0]), lab[i * 3 + 1] - c[1], lab[i * 3 + 2] - c[2])
+  const middles = [0, 1].map((g) => {
+    const mine = pixels.filter((_, k) => must[k] === g)
+    if (mine.length < 60) return null
+    const middle = [0, 1, 2].map((c) => mine.map((i) => lab[i * 3 + c]).sort((a, b) => a - b)[mine.length >> 1])
+    return mine.filter((i) => apart(i, middle) < CLOSE).length > MOST * mine.length ? middle : null
+  })
+  const [a, b] = middles
+  return !!a && !!b && Math.hypot(0.6 * (a[0] - b[0]), a[1] - b[1], a[2] - b[2]) > UNLIKE
+}
+
 /**
  * Divides pixels that must be 0 or 1 and those that may be either (2); -1 stays out. Returns null when the colours of
  * both kinds are more alike than `most`, or when one kind is missing.

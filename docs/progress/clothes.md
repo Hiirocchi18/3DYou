@@ -141,7 +141,7 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - At the border to another garment a cell that differs much from the cloth tells nothing about its light (`UNLIKE` in `asShown.ts`): the hem of the coat left dark smudges on 602's tights in the photo's light.
 - The tails of a coat have no side stripes (`drawStripes` in `stripe.ts`): the red trousers beside 601's and 402's coat were taken for one, which was drawn up to the chest as a black rectangle below the scarf.
 - A vest under an open jacket does not come out of its sleeve (`onlySleeve` in `coat.ts`, 606's black patch on the raised arm).
-- In the middle of: 605 is a dress again since bags no longer eat the outline (`divide` finds arms and skirt too alike).
+- A plain top above a plain skirt of a very different colour are two garments even if a scarf shares the colour of the skirt (`plainlyTwo` in `divide.ts`): 605 had become a dress whose back was white down to the hem.
 - Left: 402's black patch at the hip, then the rest of the gallery.
 - Dec 26, 03:52 UTC — **Tops hang over trousers** (403–405, 606, 607): clothes of the photo lay in the layers 0 to 4 and trousers of the wardrobe in 18, so a jumper was stuffed into every pair of
   trousers that is not from the photo, with a wide waistband around it. `hangsOver` in `bake/cutOff.ts`: a top, coat or jacket that ends lower than 15 cm above the crotch lies in layer 20 and above
@@ -158,3 +158,4 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
   own traces of them are (`movedBands` in `bands.ts`, right sleeve of 058, not yet looked at).
 - Dec 26, 04:05 UTC — **A coat beside shopping bags stays whole** (401): the network was only half sure about its lower panels and half sure tied them to the bags, so both went. `sameCloth` in `fit/worn.ts`:
   cloth goes on from where the network is sure as long as its colour does, and only what is left can be a bag. Tests in `tests/fit/worn.test.ts`; lab: `classes.ts` draws what the network says.
+- 04:09 UTC — 403 looked at: no slit at her shoulder any more. The edge of a collar that nobody sees is evened out (`quietEdge` in `neck.ts`, ragged under the hair of 601).

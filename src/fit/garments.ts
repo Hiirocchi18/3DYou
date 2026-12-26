@@ -9,8 +9,8 @@ import { smoothstep } from '@/core/linalg'
 import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
 import type { View } from '@/photo/types'
 import { cluster } from '@/bake/light'
-import { COLOURS, divide, histograms, walk } from './divide'
-import { BORDER, BOTTOM, TOP, openShirt, overTrousers, wornOpen } from './layers'
+import { COLOURS, divide, histograms, plainlyTwo, walk } from './divide'
+import { BORDER, BOTTOM, TOP, jacketGoesOn, openShirt, overTrousers, wornOpen } from './layers'
 import { TRUNK } from './shell'
 import { MATERIALS } from './surface'
 
@@ -200,7 +200,7 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
     // a top of another colour above it makes it a skirt
     const above = pixels.map((i, k) => (best[k] > BOTTOM || divided?.[k] === 1 ? -1 : part[i] === 1 || part[i] === 2 || high[i] > chest ? 0 : high[i] >= 0 && high[i] < crotch + 0.03 ? 1 : 2))
     const waist = bareWaist(label, part, high, crotch, chest)
-    const upper = waist === null ? divide(above, 0.55, groups, pixels, size, lab) : Int8Array.from(above, (g, k) => (g < 0 ? -1 : part[pixels[k]] !== 1 && part[pixels[k]] !== 2 && high[pixels[k]] < waist ? 1 : 0))
+    const upper = waist === null ? divide(above, plainlyTwo(above, pixels, lab) ? 0.8 : 0.55, groups, pixels, size, lab) : Int8Array.from(above, (g, k) => (g < 0 ? -1 : part[pixels[k]] !== 1 && part[pixels[k]] !== 2 && high[pixels[k]] < waist ? 1 : 0))
     dress = !upper
     best.forEach((g, k) => {
       if (g > BOTTOM) return
@@ -210,7 +210,9 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
     if (dress && enough[BOTTOM] && !legwear && crotch - hem < DRESS) dress = false
     // where a photo ends above the knees an open coat looks like a dress, but there are trousers below it
     const goesOn = part.some((p, i) => (p === 3 || p === 4) && high[i] < hem - 0.05 && mask.data[(Math.floor(i / size) * view.size + (i % size)) * 2] > 0.5)
-    if (dress && !legwear && !goesOn && hem > KNEES * crotch && wornOpen(opened, crotch, chest)) dress = false
+    const cut = !legwear && !goesOn && hem > KNEES * crotch
+    if (dress && cut && wornOpen(opened, crotch, chest)) dress = false
+    if (!dress && cut && jacketGoesOn(opened, hem)) best.forEach((g, k) => g === BOTTOM && (best[k] = TOP))
     tidy(best, pixels, at, size, high)
   }
 
