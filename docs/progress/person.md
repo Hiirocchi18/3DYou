@@ -258,3 +258,6 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   came out with the forearms pointing forwards (`HINGES` in `src/fit/human.ts` now goes down to a straight arm). Portraits (704, 506, 405, 502, 504): an elbow below the edge of the photo counts as unseen however sure the
   network is; arms that nobody sees get the lengths of whole arms, keep the angles they hang with (`UNSEEN` in `src/fit/body.ts`) and their made-up marks have no weight. `src/photo/portrait.ts`: a shoulder beside the face instead of
   below the chin is no shoulder (34 of 36 test people have them 0.1 to 1.2 faces below it); then a plain body stands upright below the face, turned half as far as the head. A trunk whose hips are not in the photo leans 20 degrees at most.
+- Dec 26, 12:45 UTC — **303's eyes are brown, not blue.** In the shade of her hair the wet rim of the lid was taken for the white of the eye. It is as red as skin, and beside it a black iris looks blue. `whiteOf` in
+  `src/scan/unmix.ts`: a "white" with the hue of skin that is darker than a white would be in that light is not used, a usual white takes its place. A white that is as red but bright stays: 302's photo
+  has a pink filter and her grey-blue eyes are right. Measured on 27 people: only 303 changes (066's left eye by a tenth, it stays green-grey).

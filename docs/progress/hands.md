@@ -30,3 +30,6 @@ close by, as bare meshes.
   in a sleeve stays within the outline of the person (`sleeve`), the hand may tilt more instead, and both ways of pointing in depth are
   tried (`OTHER_WAY`). The middle of the arms follows twist bones, which counted as trunk before (`boneAt`). Measured: 174 26 to 5 mm at the
   left forearm, the marks of the hands as close as before. `tools/lab/{bodyonly,settleonly,armfit,handshow}.ts` repeat it.
+- Dec 26, 12:45 UTC, by the lead: **302 wears her dark red gloves.** `findGloves` lost both: the one on the hip ran on into a jumper of the same hue, and the marks of the hand behind the ear lay on
+  a strand of hair. Now (1) when nothing else shows where a glove ends, lightness counts in full (`ALL_OF_IT`), (2) threads of shade are cut before the glove is asked for its end, (3) what lies on hair is no
+  glove, (4) once one glove is known, its colour is looked for around the marks of the other hand (`beside`). Checked on all 36 test people: 402, 403, 601, 602 as before (602 without its hole), nobody else gets any.

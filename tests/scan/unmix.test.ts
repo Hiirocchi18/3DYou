@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { luminance } from '@/core/image'
 import type { Vec3 } from '@/core/vec'
 import { brownBelow } from '@/scan/colours'
-import { irisHue, lightEyes, unmixEye, type EyePlace } from '@/scan/unmix'
+import { irisHue, lightEyes, unmixEye, WHITE, whiteOf, type EyePlace } from '@/scan/unmix'
 
 const PARTS: Record<'white' | 'iris' | 'pupil' | 'skin' | 'lashes', Vec3> = { white: [0.3, 0.27, 0.25], iris: [0.03, 0.06, 0.08], pupil: [0.004, 0.004, 0.004], skin: [0.45, 0.25, 0.17], lashes: [0.03, 0.02, 0.014] }
 
@@ -142,6 +142,32 @@ describe('small eyes', () => {
       // brown, brown below a white sky, and black below a blue one
       for (const brown of [[0.1, 0.045, 0.02], [0.13, 0.09, 0.07], [0.05, 0.05, 0.08]] as Vec3[]) expect(judge(brown, lamp)).toBeLessThan(0.2)
     }
+  })
+})
+
+describe('the white of an eye', () => {
+  // in the light of an evening in a street, with brown skin
+  const lamp: Vec3 = [0.9, 0.62, 0.45]
+  const skin: Vec3 = [0.4, 0.22, 0.15]
+  const usual = WHITE.map((v, c) => v * lamp[c] * 0.2) as Vec3
+  const lid = skin.map((v, c) => v * lamp[c] * 0.25) as Vec3
+  const black = lamp.map((v, c) => v * [0.02, 0.0145, 0.018][c]) as Vec3
+
+  it('is not the rim of a lid in the shade, beside which black irises look blue', () => {
+    expect(lightEyes(black, lid)).toBeGreaterThan(0.9)
+    const white = whiteOf(lid, usual, skin)
+    white.forEach((v, c) => expect(v).toBeCloseTo(usual[c], 2))
+    expect(lightEyes(black, white)).toBe(0)
+  })
+
+  it('stays as it is when it is light, in a photo that was tinted red', () => {
+    const tinted = usual.map((v, c) => v * [2.4, 1.3, 1.6][c]) as Vec3
+    expect(whiteOf(tinted, usual, skin)).toEqual(tinted)
+  })
+
+  it('stays as it is when it is dark, but not red', () => {
+    const shaded = usual.map((v) => v * 0.4) as Vec3
+    whiteOf(shaded, usual, skin).forEach((v, c) => expect(v).toBeCloseTo(shaded[c], 6))
   })
 })
 

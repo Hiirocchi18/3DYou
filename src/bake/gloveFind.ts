@@ -9,7 +9,7 @@ import { boxBlur, linearToLab, morph, percentile, plane, type Plane } from '@/co
 import type { Vec3 } from '@/core/vec'
 import type { Cover } from '@/photo/covers'
 import type { Reading, View } from '@/photo/types'
-import { CLOTH, OTHER, SKIN, type Shot } from './shot'
+import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
 import { average } from './texels'
 
 /** Width of a cell in metres. */
@@ -39,6 +39,8 @@ const LIKE = 9
 const FINER = [7, 5, 3.5, 3, 2.5]
 const UNLIKE = 18
 const LIGHTNESS = 0.45
+/** A jumper or a skirt behind a glove can have its hue: then lightness counts in full, once nothing else tells where the glove ends. */
+const ALL_OF_IT = 1
 /**
  * On dark skin black and brown leather are near its colour. Then it takes both networks to tell: the one for materials sees cloth
  * and no skin all over the middle of the hand, and the one for hands, which finds dark hands as well as light ones, finds none.
@@ -84,7 +86,7 @@ export interface Gloves {
   at: Cover
 }
 
-export const labDistance = (a: ArrayLike<number>, b: ArrayLike<number>) => Math.hypot((a[0] - b[0]) * LIGHTNESS, a[1] - b[1], a[2] - b[2])
+export const labDistance = (a: ArrayLike<number>, b: ArrayLike<number>, lightness = LIGHTNESS) => Math.hypot((a[0] - b[0]) * lightness, a[1] - b[1], a[2] - b[2])
 
 interface Judged {
   glove: Glove | null
@@ -184,16 +186,22 @@ function judge({ reading: { pose, hands, detail }, shot, metre }: GloveInput, si
 
   const middle = size / 2
   const far = (at: number) => Math.hypot((at % size) + 0.5 - middle, Math.floor(at / size) + 0.5 - middle) * cell
-  const heart: number[] = []
+  let heart: number[] = []
   for (let at = 0; at < inside.length; at++) if (inside[at] && far(at) < HEART) heart.push(at)
   if (heart.length < 20) return nothing
   const mean = (kind: number, of: readonly number[]) => of.reduce((sum, at) => sum + share[at * 4 + kind], 0) / of.length
   const lab = (at: number) => [calm[0][at], calm[1][at], calm[2][at]] as Vec3
+  // the marks of a hand that no network knows are off by some centimetres, but once one glove is known the other is next to them
+  const beside = pair && !hands[side] && labDistance(middleOf(heart.map(lab)), pair) > LIKE
+  if (beside) {
+    const alike = Array.from(inside.keys()).filter((at) => inside[at] && far(at) < BESIDE && share[at * 4 + SKIN] < SOME_SKIN && labDistance(lab(at), pair) < 0.5 * LIKE)
+    if (alike.length > heart.length) heart = alike
+  }
   const own = middleOf(heart.map(lab))
   const unlike = labDistance(own, skin)
   const limit = !hands[side] && mean(CLOTH, heart) > CLOTH_FOR_SURE && mean(SKIN, heart) < NO_SKIN ? UNLIKE_THEN : UNLIKE
   if (mean(SKIN, heart) > 0.5 && (hands[side] || unlike < limit)) return { glove: null, bare: true }
-  if (unlike < limit || mean(SKIN, heart) > 0.5 || (mean(OTHER, heart) > 0.4 && (hands[side] || mean(SKIN, heart) > SOME_SKIN)) || (pair && labDistance(own, pair) > 1.5 * LIKE)) return nothing
+  if (unlike < limit || mean(SKIN, heart) > 0.5 || mean(HAIR, heart) > 0.5 || (mean(OTHER, heart) > 0.4 && (hands[side] || mean(SKIN, heart) > SOME_SKIN)) || (pair && labDistance(own, pair) > 1.5 * LIKE)) return nothing
 
   // the arm comes from the wrist: what looks like the glove on that side is a sleeve
   const reach = Math.hypot(knuckles[0] - root[0], knuckles[1] - root[1])
@@ -208,38 +216,39 @@ function judge({ reading: { pose, hands, detail }, shot, metre }: GloveInput, si
   // black gloves in a black sleeve are only told by their place
   const cloth = sleeve.length > 20 ? middleOf(sleeve) : null
   const other = cloth && labDistance(cloth, own) > 0.4 * LIKE ? cloth : null
-  const isLike = (at: number, like: number, person: boolean) => {
+  const isLike = (at: number, like: number, person: boolean, lightness: number) => {
     if (person && share[at * 4] + share[at * 4 + 1] + share[at * 4 + 2] + share[at * 4 + 3] < PERSON) return false
     const here = lab(at)
-    const off = labDistance(here, own)
-    return off < like && share[at * 4 + SKIN] < SURELY && !(other && labDistance(here, other) < off - LEAD)
+    const off = labDistance(here, own, lightness)
+    return off < like && share[at * 4 + SKIN] < SURELY && !(other && labDistance(here, other, lightness) < off - LEAD)
   }
-  for (const [like, person] of (pair ? [LIKE, ...FINER] : [LIKE]).flatMap((like) => [[like, false], [like, true]] as const)) {
+  const usual = (pair ? [LIKE, ...FINER] : [LIKE]).flatMap((like) => [[like, false, LIGHTNESS], [like, true, LIGHTNESS]] as const)
+  for (const [like, person, lightness] of [...usual, [LIKE, true, ALL_OF_IT] as const]) {
     const mask = plane(size, size)
-    grow(mask, heart.filter((at) => isLike(at, like, person)), (at) => inside[at] > 0 && far(at) < 0.98 * AROUND && isLike(at, like, person))
+    grow(mask, heart.filter((at) => isLike(at, like, person, lightness)), (at) => inside[at] > 0 && far(at) < 0.98 * AROUND && isLike(at, like, person, lightness))
+    // without threads of shade that run on from it, and what they lead to
+    const solid = morph(morph(morph(mask, 1), -SLIM - 1), SLIM)
+    const whole = plane(size, size)
+    grow(whole, heart.filter((at) => solid.data[at] > 0), (at) => solid.data[at] > 0)
     const open = new Uint8Array(WAYS)
-    for (let at = 0; at < mask.data.length; at++) {
-      if (!mask.data[at]) continue
+    let [area, beyond] = [0, 0]
+    for (let at = 0; at < whole.data.length; at++) {
+      if (!whole.data[at]) continue
       const [dx, dy] = [(at % size) + 0.5 - middle, Math.floor(at / size) + 0.5 - middle]
       const d = Math.hypot(dx, dy) * cell
       if (d > LONGEST) open[Math.min(WAYS - 1, Math.floor((Math.atan2(dy, dx) / (2 * Math.PI) + 0.5) * WAYS))] = 1
       // cut off behind the wrist, across the arm
       const along = (dx * back[0] + dy * back[1]) * cell
-      if (d > LONGEST || along > wristAt || Math.abs(dx * back[1] - dy * back[0]) * cell > BESIDE) mask.data[at] = 0
-    }
-    // without threads of shade that run on from it, and what they led to
-    let [area, beyond] = [0, 0]
-    const whole = plane(size, size)
-    const solid = morph(morph(morph(mask, 1), -SLIM - 1), SLIM)
-    grow(whole, heart.filter((at) => solid.data[at] > 0), (at) => solid.data[at] > 0)
-    for (let at = 0; at < whole.data.length; at++) {
-      if (!whole.data[at]) continue
+      if (d > LONGEST || along > wristAt || Math.abs(dx * back[1] - dy * back[0]) * cell > BESIDE) {
+        whole.data[at] = 0
+        continue
+      }
       area += cell * cell
-      beyond = Math.max(beyond, -((at % size) + 0.5 - middle) * back[0] * cell - (Math.floor(at / size) + 0.5 - middle) * back[1] * cell)
+      beyond = Math.max(beyond, -along)
     }
     const ways = Array.from(open, (is, n) => ({ is, turn: ((n + 0.5) / WAYS - 0.5) * 2 * Math.PI })).filter(({ turn }) => Math.cos(turn) * back[0] + Math.sin(turn) * back[1] < 0.45)
     const ends = ways.filter(({ is }) => is).length / ways.length
-    if (ends < OPEN && area > AREA[0] && area < AREA[1] && beyond > BEYOND) return { glove: { side, x, y, step, mask: morph(whole, MARGIN), lab: own }, bare: false }
+    if (ends < OPEN && area > AREA[0] && area < AREA[1] && beyond > BEYOND - (beside ? reach / scale / metre : 0)) return { glove: { side, x, y, step, mask: morph(whole, MARGIN), lab: own }, bare: false }
   }
   return nothing
 }

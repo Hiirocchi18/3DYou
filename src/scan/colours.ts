@@ -11,7 +11,7 @@ import { OPENINGS } from '@/fit/skin'
 import type { Covers } from '@/photo/covers'
 import type { MouthLook } from '@/photo/teeth'
 import type { Detail, FaceResult } from '@/photo/types'
-import { irisHue, lightEyes, unmixEye, WHITE, type EyeParts, type Settled } from './unmix'
+import { irisHue, lightEyes, unmixEye, WHITE, whiteOf, type EyeParts, type Settled } from './unmix'
 
 /** Eyes that are too small in the photo get a middle brown, or a dark one if the brows are black or the skin is dark. */
 const IRIS: Vec3 = [0.095, 0.042, 0.018]
@@ -201,8 +201,9 @@ export function faceColours(face: FaceResult, detail: Detail, shot: Shot, light:
       if (!inside(near, x, y)) around.push(luminance(...skin) / luminance(...(tone.map((v, c) => v * lamp[c]) as Vec3)))
     })
     const reached = around.length ? clamp(around.sort((a, b) => a - b)[around.length >> 1] * 1.15, 0.05, 1.2) : 1
-    const parts = unmixEye(colour, place, { white: usual.map((v) => v * reached) as Vec3, iris: times(IRIS, reached), pupil: times([1, 1, 1], 0.004) })
-    return { ...parts, weight: areas[k] / (0.1 + parts.error) }
+    const white = usual.map((v) => v * reached) as Vec3
+    const parts = unmixEye(colour, place, { white, iris: times(IRIS, reached), pupil: times([1, 1, 1], 0.004) })
+    return { ...parts, white: whiteOf(parts.white, white, tone), weight: areas[k] / (0.1 + parts.error) }
   })
   const seen = looked.flatMap((e) => e ?? [])
   const total = seen.reduce((sum, e) => sum + e.weight, 0)

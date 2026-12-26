@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { bakeGloves } from '@/bake/glove'
 import { findGloves, withHands } from '@/bake/gloveFind'
 import { gloveSheets } from '@/bake/gloveShape'
-import { CLOTH, OTHER, SKIN, type Shot } from '@/bake/shot'
+import { CLOTH, HAIR, OTHER, SKIN, type Shot } from '@/bake/shot'
 import { averageShape, BodyModel, SKIN_VERTS } from '@/body/BodyModel'
 import type { BodyPackData } from '@/body/pack'
 import { SIDES } from '@/body/skeleton'
@@ -105,6 +105,34 @@ describe('gloves in the photo', () => {
     const holding = scene(night)
     holding.reading.hands = { l: {}, r: {} } as never
     expect(findGloves(holding)).toBeNull()
+  })
+
+  it('tells a glove from a jumper of its own hue, which is only lighter', () => {
+    const glove = [0.02, 0.0065, 0.007]
+    const worn: Paint = (x, y) => {
+      if (isHand(x, y, 500)) return { color: glove, kind: CLOTH }
+      if (isSleeve(x, y, 500)) return { color: COAT, kind: CLOTH }
+      return x > 250 && x < 620 ? { color: [0.062, 0.028, 0.03], kind: CLOTH } : { color: WALL, kind: -1 }
+    }
+    const jumper = scene(worn)
+    for (const id of [15, 17, 19]) jumper.reading.pose[id].visibility = 0.1
+    const found = findGloves(jumper)
+    expect(found?.seen.map(({ side }) => side)).toEqual(['r'])
+    expect(found!.at(500, 380)).toBe(1)
+    expect(found!.at(420, 380)).toBe(0)
+  })
+
+  it('finds the second glove beside its marks, which lie on hair', () => {
+    const [glove, hair] = [[0.02, 0.0065, 0.007], [0.14, 0.01, 0.015]]
+    const found = findGloves(scene((x, y) => {
+      if (Math.abs(x - 200) < 22 && y < 400) return { color: hair, kind: HAIR }
+      if (isHand(x, y, 500) || isHand(x, y, 262)) return { color: glove, kind: CLOTH }
+      if (isSleeve(x, y, 500) || isSleeve(x, y, 262)) return { color: [0.05, 0.05, 0.04], kind: CLOTH }
+      return { color: WALL, kind: -1 }
+    }))
+    expect(found?.seen.map(({ side }) => side)).toEqual(['l', 'r'])
+    expect(found!.at(250, 350)).toBe(1)
+    expect(found!.at(200, 350)).toBe(0)
   })
 
   it('takes no pocket and no bag for a glove', () => {

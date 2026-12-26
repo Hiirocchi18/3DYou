@@ -412,6 +412,23 @@ export function irisHue(calm: Vec3, white: Vec3): { red: number; blue: number; c
   return { red, blue, cool }
 }
 
+/** From which share of the skin's hue on something taken for the white of an eye can be skin, and up to which level beside a white in the same light. */
+const REDDISH = [0.6, 0.95]
+const DULL = [0.65, 0.9]
+
+/**
+ * The white that the iris of an eye is judged by. Where strong shadows lie on an eye, the wet rims of the lids can take the place of
+ * its white: they are as red as skin and darker than a white would be, and a black iris beside them looks blue. Then a usual white
+ * in this light counts. A white that is as red but bright lies in a photo that was tinted, like everything else in it.
+ * `usual` is the white of an eye in the light that reaches the skin around it, and `skin` the colour of that in white light.
+ */
+export function whiteOf(white: Vec3, usual: Vec3, skin: Vec3): Vec3 {
+  const hue = Math.log(white[0] / usual[0] / (white[1] / usual[1])) / Math.log(Math.max(1.1, skin[0] / skin[1]))
+  const level = luminance(...white) / luminance(...usual)
+  const wrong = smoothstep(REDDISH[0], REDDISH[1], hue) * (1 - smoothstep(DULL[0], DULL[1], level))
+  return white.map((v, c) => lerp(v, usual[c], wrong)) as Vec3
+}
+
 /**
  * How certain it is that irises are blue, grey or green, from 0 to 1. Whatever the light: a brown one has far more red than
  * green in it. Dark ones mirror the sky, which can turn them blue. But the sky adds only a few hundredths of the light, and
