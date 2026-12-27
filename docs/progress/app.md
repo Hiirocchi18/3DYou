@@ -15,6 +15,8 @@ Round ten (Dec 27, last one before the site is shipped). Walking the built app w
   tails of the old coat hung out below it. A T-shirt, and jeans when needed, go below. Shirts and dresses of the photo stay below a jacket.
 - A pose made by hand comes back as it was saved. The reader of projects dropped the place of the hips (`src/project/check.ts`), so every
   own pose was a crouch after opening the project again. Projects saved before hold the value and open correctly now.
+- `ONLY=plain node tests/e2e/studio.mjs` pastes a photo now, and passes (10:38 UTC). It does not yet compare a pose made by hand
+  before and after opening a project; `tests/project/project.test.ts` does.
 - Trousers or tights that were cut out of the photo with the hem of the coat in them give way to jeans when the coat comes off
   (`tornByCoat` in `src/studio/coat.ts`, `mend` in `src/ui/studio/garments.ts`). Without the coat they stood around the knees as a torn ring.
 - The Body tab says that a coat or jacket hides the figure and the measurements are an estimate. The fit reads coats as body: 602 comes out
