@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { plane } from '@/core/image'
-import { carriedThings, looseCloth, withoutBackground } from '@/fit/worn'
+import { besideThings, carriedThings, looseCloth, withoutBackground } from '@/fit/worn'
 import type { ClassMap } from '@/photo/types'
 
 describe('what the classes say about a person', () => {
@@ -96,4 +96,24 @@ describe('a part of a bag that the network takes for cloth', () => {
     expect(loose.every((i) => lower(i % n, Math.floor(i / n)))).toBe(true)
   })
   it('stays when it is on the body', () => expect(run(() => true)).toHaveLength(0))
+})
+
+describe('the street between a skirt and a bag', () => {
+  const size = 60
+  const plane = (value: (x: number, y: number) => number) => ({ width: size, height: size, data: Float32Array.from({ length: size * size }, (_, i) => value(i % size, Math.floor(i / size))) })
+  const none = plane(() => 0)
+  // a skirt up to column 20, the street up to 30 and a bag beyond it; the avatar is two columns too wide
+  const classes = (street: number) => ({ hair: none, bodySkin: none, faceSkin: none, other: none, clothes: plane((x) => (x < 20 ? 1 : street)) })
+  const run = (street: number, wide = 22) => besideThings(classes(street), plane(() => 1), Uint8Array.from({ length: size * size }, (_, i) => (i % size < wide ? 1 : 0)), Uint8Array.from({ length: size * size }, (_, i) => (i % size >= 30 ? 1 : 0)), 200)
+  it('belongs to nobody', () => {
+    const out = run(0.1)
+    expect(out[30 * size + 25]).toBe(1)
+    expect(out[30 * size + 20]).toBe(1)
+    expect(out[30 * size + 19]).toBe(0)
+    expect(out[30 * size + 35]).toBe(0)
+  })
+  it('is no street where the network sees cloth, or well within the body', () => {
+    expect(run(0.8).some((v) => v)).toBe(false)
+    expect(run(0.1, 45)[30 * size + 20]).toBe(0)
+  })
 })

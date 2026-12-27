@@ -7,7 +7,7 @@ import { BONES, TWISTS } from '@/body/skeleton'
 import { linearToLab, srgbToLinear, type Plane } from '@/core/image'
 import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
 import type { ClassMap, View } from '@/photo/types'
-import type { OutlinePoint } from './evidence'
+import { signedDistance, type OutlinePoint } from './evidence'
 import { skinlikeCloth } from './skinlike'
 import { backpackStraps, strapAbove } from './strap'
 
@@ -75,8 +75,40 @@ export function readWorn(input: WornInput): Worn {
   const classes = legwear({ ...input, view: { ...view, classes: named } }, inside, high, limb, scale)
   const carried = carriedThings({ ...view, classes }, input, inside, high, scale)
   if (!carried) return { view: { ...view, classes }, mask: input.mask, carried: new Uint8Array(size * size), limbs: limb }
-  const without = (p: Plane): Plane => ({ ...p, data: p.data.map((v, i) => (carried[i] ? 0 : v)) })
-  return { view: { ...view, classes: { ...classes, clothes: without(classes.clothes), other: without(classes.other) } }, mask: { ...input.mask, data: input.mask.data.map((v, i) => (carried[i] && !inside[i] ? 0 : v)) }, carried, limbs: limb }
+  const street = besideThings(view.classes, input.mask, inside, carried, scale)
+  const without = (p: Plane, bags: boolean): Plane => ({ ...p, data: p.data.map((v, i) => ((bags && carried[i]) || street[i] ? 0 : v)) })
+  const { clothes, other, bodySkin } = classes
+  return { view: { ...view, classes: { ...classes, clothes: without(clothes, true), other: without(other, true), bodySkin: without(bodySkin, false) } }, mask: { ...input.mask, data: input.mask.data.map((v, i) => ((carried[i] && !inside[i]) || street[i] ? 0 : v)) }, carried, limbs: limb }
+}
+
+/** Below this share of all classes together a pixel shows none of the person. */
+const NOBODY = 0.5
+/** How far the avatar may be wider than the person, and how far the street beside a bag goes on, in metres. */
+const WIDER = 0.05
+const BESIDE = 0.12
+
+/**
+ * 1 where the street shows between somebody and the bag they carry: whoever cuts people out takes it along with the bag, and a
+ * skirt would be as wide as the two together. `classes` are those of the network itself, before anybody doubted them.
+ */
+export function besideThings({ hair, bodySkin, faceSkin, clothes, other }: Pick<ClassMap, 'hair' | 'bodySkin' | 'faceSkin' | 'clothes' | 'other'>, mask: Plane, inside: Uint8Array, carried: Uint8Array, scale: number): Uint8Array {
+  const size = mask.width
+  const out = new Uint8Array(carried.length)
+  const deep = signedDistance({ ...mask, data: Float32Array.from(inside, (v) => (v ? 1 : 0)) }).data
+  let front: number[] = []
+  for (let i = 0; i < out.length; i++) if (carried[i]) front.push(i)
+  for (let ring = 0; ring < BESIDE * scale && front.length; ring++) {
+    const next: number[] = []
+    for (const i of front)
+      for (const j of [i - 1, i + 1, i - size, i + size]) {
+        if (j < 0 || j >= out.length || out[j] || carried[j] || !(mask.data[j] > 0) || deep[j] < -WIDER * scale) continue
+        if (hair.data[j] + bodySkin.data[j] + faceSkin.data[j] + clothes.data[j] + other.data[j] > NOBODY) continue
+        out[j] = 1
+        next.push(j)
+      }
+    front = next
+  }
+  return out
 }
 
 /** Continues limbs and heights outwards, ring by ring. */

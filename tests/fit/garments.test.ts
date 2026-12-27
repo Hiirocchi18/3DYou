@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { corner, hemOf, oneLegBare, sleeves, tidy } from '@/fit/garments'
+import { corner, upward, hemOf, oneLegBare, sleeves, tidy } from '@/fit/garments'
 import { plainlyTwo } from '@/fit/divide'
 import { coatSides, jacketGoesOn, neckOf, openShirt, overTrousers, trousersBetween, wornOpen } from '@/fit/layers'
 import { TRUNK } from '@/fit/shell'
@@ -75,6 +75,20 @@ describe('the corner of an open coat', () => {
     expect(legs[20 * size + 30]).toBe(1)
     expect(legs[36 * size + 5]).toBe(1)
     expect(low).toBeCloseTo(0.56, 1)
+  })
+
+  it('leaves the tights to the legs where the dress in it ends further up', () => {
+    // the coat hangs down to row 25 on the left, the dress beside it ends at row 15
+    const size = 40
+    const pixels = Array.from({ length: size * size }, (_, i) => i)
+    const at = Int32Array.from(pixels)
+    const row = (i: number) => Math.floor(i / size)
+    const groups = Uint8Array.from(pixels, (i) => (row(i) < (i % size < 25 ? 25 : 15) ? 0 : 1))
+    const legs = pixels.map((i) => (row(i) < 24 ? 0 : row(i) < 27 ? 2 : 1))
+    upward(legs, pixels, at, size, groups, (k) => row(k) > 10)
+    expect(legs[20 * size + 30]).toBe(1)
+    expect(legs[20 * size + 10]).toBe(0)
+    expect(legs[12 * size + 30]).toBe(0)
   })
 })
 

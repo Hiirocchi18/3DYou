@@ -215,6 +215,7 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
     const legs = pixels.map((i, k): number => (best[k] > BOTTOM || (coated && best[k] === TOP) ? -1 : part[i] === 3 || part[i] === 4 ? (high[i] > hem + BORDER ? 0 : high[i] < hem - BORDER ? 1 : 2) : part[i] < 0 ? 2 : 0))
     legwear = legs.filter((g) => g === 1).length > 150 && !(coated && oneLegBare(legs, pixels, part, high, mask, size, hem))
     if (legwear) hem = Math.min(hem, corner(legs, pixels, at, size, groups, (k) => (part[pixels[k]] === 3 || part[pixels[k]] === 4) && high[pixels[k]] > hem - CORNER, high))
+    if (legwear) upward(legs, pixels, at, size, groups, (k) => (part[pixels[k]] === 3 || part[pixels[k]] === 4) && high[pixels[k]] < hem + CORNER)
     const divided = legwear ? divide(legs, 2, groups, pixels, size, lab) : null
     // a top of another colour above it makes it a skirt
     const above = pixels.map((i, k) => (best[k] > BOTTOM || divided?.[k] === 1 ? -1 : part[i] === 1 || part[i] === 2 || high[i] > chest ? 0 : high[i] >= 0 && high[i] < crotch + 0.03 ? 1 : 2))
@@ -320,6 +321,26 @@ export function corner(legs: number[], pixels: number[], at: Int32Array, size: n
       front.push(j)
     }
   return heights.length < 60 ? Infinity : heights.sort((a, b) => a - b)[Math.floor(heights.length * 0.03)]
+}
+
+/**
+ * The other way around: the hem that spans both legs can be measured at the longer side of a coat, while a shorter dress in it shows the
+ * tights further up. What joins them there in colours that they have and the dress has not belongs to them.
+ */
+export function upward(legs: number[], pixels: number[], at: Int32Array, size: number, groups: Uint8Array, near: (k: number) => boolean): void {
+  const [skirt, below] = histograms(groups, Int8Array.from(legs, (g) => (g === 2 ? -1 : g)), 2)
+  const like = (k: number) => below[groups[k]] > 2 * skirt[groups[k]]
+  const front: number[] = []
+  legs.forEach((g, k) => {
+    if (g === 1 || (g === 2 && like(k))) front.push(k)
+  })
+  for (let q = 0; q < front.length; q++)
+    for (const d of [1, -1, size, -size]) {
+      const j = at[pixels[front[q]] + d]
+      if (j === undefined || j < 0 || legs[j] !== 0 || !near(j) || !like(j)) continue
+      legs[j] = 1
+      front.push(j)
+    }
 }
 
 /** A waistband runs level around the body. Where the skirt seems to climb far above it, the top lies in shadow. */

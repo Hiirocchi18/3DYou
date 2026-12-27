@@ -9,7 +9,7 @@ import type { ClothFit } from '@/fit/cloth'
 import type { MeasuredSurface } from '@/fit/surface'
 import { Patch, unpose } from '@/fit/patch'
 import { FOOT_L, LEG_L, shellOf } from '@/fit/shell'
-import { closeHem, fitSkirt, hull, levelled, over, type SkirtFit } from '@/fit/skirt'
+import { behindThings, closeHem, fitSkirt, hull, levelled, over, unfolded, type SkirtFit } from '@/fit/skirt'
 import type { Worn } from '@/fit/worn'
 
 const SIZE = 256
@@ -155,5 +155,29 @@ describe('the hem of a coat', () => {
     expect(hem[5]).toBe(-1)
     expect(hem[40]).toBe(22)
     expect(Math.min(...closeHem(hem))).toBeGreaterThan(20)
+  })
+})
+
+describe('the hem of a skirt beside a bag', () => {
+  it('is not where the cloth folds in between the legs, while a wide part may well be shorter', () => {
+    const hem = (short: number) => unfolded(Float32Array.from({ length: 80 }, (_, k) => (k >= 20 && k < 20 + short ? 25 : 40)))
+    expect(hem(7)[23]).toBe(-1)
+    expect(hem(7)[19]).toBe(40)
+    expect(hem(30)[35]).toBe(25)
+  })
+  it('is not where the cloth ends at its side, but may be cut at a slant elsewhere', () => {
+    const found = Float32Array.from({ length: 40 }, (_, k) => (k < 10 ? 20 : k < 20 ? 38 : 40))
+    expect(levelled(found, Uint8Array.from(found, (_, k) => (k < 10 ? 1 : 0)))[4]).toBe(-1)
+    expect([...levelled(found, new Uint8Array(40))]).toEqual([...found])
+  })
+})
+
+describe('the outline behind a bag', () => {
+  it('goes on as what lies closest beside the bag', () => {
+    const size = 30
+    // somebody up to column 10, a bag from there to 20, the street beyond it
+    const mask = { width: size, height: size, data: Float32Array.from({ length: size * size }, (_, i) => (i % size < 10 ? 1 : 0)) }
+    const { data } = behindThings(mask, Uint8Array.from(mask.data, (_, i) => (i % size >= 10 && i % size < 20 ? 1 : 0)))
+    expect([5, 11, 13, 17, 25].map((x) => data[15 * size + x])).toEqual([1, 1, 1, 0, 0])
   })
 })

@@ -134,7 +134,9 @@ export function fitSkirt(input: SkirtInput): SkirtFit | null {
   const minimum = (at: Float32Array) => clear(at, points, skin, matrices, loop.length, legs, turnOf, cx, cz)
   const trust: Plane = { ...share, data: share.data.map((s, i) => (worn.carried[i] ? 0 : s * worn.mask.data[i])) }
   const free = net.area.map((a, i) => (i < loop.length ? a * 60 : a * 0.02))
-  const settled = settleOn({ camera, outline, signed: signedDistance(worn.mask), within: cloth.within, triangles, net, bones: skin.bones, weights: skin.weights, hold: free, inside: points.filter((_, i) => i % 3 === 1).map((y) => (y > input.hem ? 1 : 0)) }, minimum(eased), targetOf(cloth.surface, trust, 0.008), [[0.03, 0.12, 0.1], [0.012, 0.09, 0.05], [0.006, 0.06, 0.03]])
+  // the edge of a bag in front of it is not the edge of the skirt: pulled back to it, the cloth would have a notch there
+  const within = signedDistance(behindThings(worn.mask, worn.carried))
+  const settled = settleOn({ camera, outline, signed: within, within: cloth.within, triangles, net, bones: skin.bones, weights: skin.weights, hold: free, inside: points.filter((_, i) => i % 3 === 1).map((y) => (y > input.hem ? 1 : 0)) }, minimum(eased), targetOf(cloth.surface, trust, 0.008), [[0.03, 0.12, 0.1], [0.012, 0.09, 0.05], [0.006, 0.06, 0.03]])
   const clean = over(minimum(settled), shell, cloth.body, loop.length, columns)
   const shaped = under ? over(clean, under.shell, under.points, loop.length, columns) : clean
   shaped.set(start.subarray(0, loop.length * 3))
@@ -194,6 +196,27 @@ export function fitSkirt(input: SkirtInput): SkirtFit | null {
     }
   })
   return { shell: joined.shell, ...out, from: level }
+}
+
+/** The person as they would be without the bags in front of them: behind each thing goes on what lies closest beside it, body or street. */
+export function behindThings(mask: Plane, carried: Uint8Array): Plane {
+  const { width: size } = mask
+  const data = mask.data.slice()
+  const open = carried.slice()
+  let front: number[] = []
+  for (let i = 0; i < data.length; i++) if (!open[i]) front.push(i)
+  while (front.length) {
+    const next: number[] = []
+    for (const i of front)
+      for (const j of [i - 1, i + 1, i - size, i + size]) {
+        if (!open[j]) continue
+        open[j] = 0
+        data[j] = data[i]
+        next.push(j)
+      }
+    front = next
+  }
+  return { ...mask, data }
 }
 
 /** The closed line of edges below the kept part of the trunk, in the direction of its faces. */
@@ -485,6 +508,7 @@ function hemOf(points: Float32Array, triangles: Uint32Array, columns: number, ro
   const { inverse } = renderDepth(view, triangles, camera.width, camera.height)
   const normals = vertexNormals(points, triangles)
   const found = new Float32Array(columns).fill(-1)
+  const doubt = new Uint8Array(columns)
   for (let k = 0; k < columns; k++) {
     let last = -1
     // the first row in which something else lies in front
@@ -508,19 +532,38 @@ function hemOf(points: Float32Array, triangles: Uint32Array, columns: number, ro
     }
     // below a bag the hem is somewhere further down
     found[k] = covered > last && covered - last < 3 ? -1 : last
+    if (last < 0) continue
+    const v = at(Math.min(rows, Math.round(last)), k) * 3
+    const [row, x, reach] = [Math.floor(view[v + 1]) * camera.width, Math.floor(view[v]), camera.focal * view[v + 2] * ASIDE]
+    for (let d = -reach; d <= reach && !doubt[k]; d += 2) if (x + d >= 0 && x + d < camera.width && worn.carried[row + Math.floor(x + d)]) doubt[k] = 1
   }
-  return closeHem(level ? levelled(found) : found)
+  return closeHem(unfolded(levelled(found, level ? null : doubt)))
 }
 
 /** Rows that the hem of a coat may lie higher at one place than at most others. */
 const UNEVEN = 5
+/** How far beside a bag, in metres, cloth may end at its side instead of at its hem. */
+const ASIDE = 0.1
 
-/** Takes the places that end too high out of the hem of a coat, or hides them as unknown (-1). */
-export function levelled(found: Float32Array): Float32Array {
-  const deep = [...found].filter((h) => h > 0).sort((a, b) => a - b)
+/**
+ * Takes the places that end too high out of the hem of a coat, or hides them as unknown (-1). A skirt may be cut at a slant, so with it
+ * only the places of `doubt` go.
+ */
+export function levelled(found: Float32Array, doubt: Uint8Array | null = null): Float32Array {
+  const deep = [...found].filter((h, k) => h > 0 && !doubt?.[k]).sort((a, b) => a - b)
   if (!deep.length) return found
-  const usual = deep[Math.floor(deep.length * 0.8)]
-  return found.map((h) => (h < usual - UNEVEN ? -1 : h))
+  const usual = deep[Math.floor(deep.length * (doubt ? 0.5 : 0.8))]
+  return found.map((h, k) => (h < usual - (doubt ? UNEVEN / 2 : UNEVEN) && (!doubt || doubt[k]) ? -1 : h))
+}
+
+/** Columns on either side within which cloth has to hang lower than a fold. */
+const FOLD = 10
+
+/** Hides narrow places that end far above the cloth on both sides of them: between two legs a skirt folds inwards and shows no hem. */
+export function unfolded(found: Float32Array): Float32Array {
+  const n = found.length
+  const beside = (k: number, way: number) => Math.max(...Array.from({ length: FOLD }, (_, d) => found[(k + way * (d + 1) + n * FOLD) % n]))
+  return found.map((h, k) => (h >= 0 && Math.min(beside(k, 1), beside(k, -1)) > h + UNEVEN ? -1 : h))
 }
 
 const middleOfFew = (values: number[]) => values.sort((a, b) => a - b)[values.length >> 1]
