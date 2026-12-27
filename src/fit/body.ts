@@ -14,7 +14,7 @@ import { signedDistance } from './evidence'
 import { Human, placeOf, project, skinPoints, type HumanState } from './human'
 import { usualLens } from './lens'
 import { EAR, elbowsOfHands, handsAtHead, handsInFront, hangUnseen, MADE_UP, NOSE, ON_ARM, standUnseen, startPose, toCamera, touchesOf, withoutImagined, type Touch } from './start'
-import { isTucked, settleHand, tuckHand } from './tuck'
+import { isBehind, isTucked, settleHand, tuckHand } from './tuck'
 
 export interface BodyFit {
   human: Human
@@ -92,6 +92,8 @@ const UNSEEN: [mark: number, bone: string, spread: number][] = [[13, 'upperarm',
 
 /** Metres between the ankles of somebody whose feet the photo does not show, and how far that may be wrong. Balance alone lets such legs swing apart or cross. */
 const STANCE = [0.17, 0.05]
+/** Lean towards or away from the camera, in radians, that is left to somebody whose feet nobody sees: nothing else keeps them from falling over. */
+const BALANCE = 0.05
 
 /** Weight of what the marks say about the upper arm of a hand on the head: seen from the front it looks the same with its elbow before the shoulder and behind it. */
 const RAISED = 0.5
@@ -273,6 +275,7 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
   const triangles = spreadTriangles(model, model.shape(start), 0.045)
   // a gloved hand at the ear is not found as a hand either, but nothing hides it
   const tucked = { l: !touches.l && isTucked(reading, 'l', ppm0), r: !touches.r && isTucked(reading, 'r', ppm0) }
+  const behind = { l: !touches.l && !tucked.l && isBehind(reading, 'l'), r: !touches.r && !tucked.r && isBehind(reading, 'r') }
   const hipX = (pose[23].x + pose[24].x) / 2
   const hipY = (pose[23].y + pose[24].y) / 2
   const depth = focal / ppm0
@@ -437,7 +440,7 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
       })
       out[n++] = (state.joints.head_top[1] - tallness) / (height === null ? 0.03 : 0.004)
       const lean = uprightOf(state)
-      out[n++] = Math.atan2(lean[2], lean[1]) / 0.12
+      out[n++] = Math.atan2(lean[2], lean[1]) / (footless ? BALANCE : 0.12)
       out[n++] = Math.atan2(lean[0], lean[1]) / 0.12
       if (footless) {
         const wide = sub(placeOf(state, 'thigh_l'), placeOf(state, 'thigh_r'))
@@ -549,12 +552,12 @@ export function fitBody(model: BodyModel, reading: Reading, { start, frameSpread
     x = levenbergMarquardt(residuals, x, total, { steps, lower, upper, maxIterations: round.iterations, damping: 1e-2, tolerance: 1e-4 }).x
   })
   const state = human.evaluate(x)
-  if (tucked.l || tucked.r || hands.l || hands.r) {
+  if (tucked.l || tucked.r || behind.l || behind.r || hands.l || hands.r) {
     const { rig, shape, world } = state
     const posed = new Float32Array(SKIN_VERTS * 3)
     skinPoints(model.shape(shape), model.skinBones, model.skinWeights, state.matrices, posed)
     const input = { model, reading, camera, mask, rig, posed, triangles: quadTriangles(model.quads), ppm: ppm() }
-    for (const side of ['l', 'r'] as const) (tucked[side] ? tuckHand : settleHand)(input, world, side)
+    for (const side of ['l', 'r'] as const) (tucked[side] || behind[side] ? tuckHand : settleHand)({ ...input, behind: behind[side] }, world, side)
     state.matrices.set(skinMatrices(rig, world))
   }
   return { human, x, state, camera, ppm: ppm(), mask, touches }

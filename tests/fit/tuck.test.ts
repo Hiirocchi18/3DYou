@@ -6,7 +6,7 @@ import { mix3 } from '@/core/vec'
 import { quadTriangles } from '@/fit/body'
 import { fingersOf, looseBends } from '@/fit/hands'
 import { project, skinPoints } from '@/fit/human'
-import { settleHand } from '@/fit/tuck'
+import { isBehind, isTucked, settleHand, tuckHand } from '@/fit/tuck'
 import type { Reading } from '@/photo/types'
 import { camera, person, PPM, SIZE, standing } from './standing'
 
@@ -55,5 +55,40 @@ it('a forearm whose hand is seen on the belly lies in front of the body, not in 
   for (const [bone, most] of [[elbow, 0.03], [wrist, 0.02]] as const) {
     const [[u, v], [x, y]] = [project(camera, world.p[bone]), project(camera, real.p[bone])]
     expect(Math.hypot(u - x, v - y) / PPM).toBeLessThan(most)
+  }
+})
+
+it('a hand that is hidden behind the hips does not lie in front of them', async () => {
+  const { model, rest, rig, stand } = await standing()
+  // elbow out to the side, hand on the back of the hips
+  const real = person([0.36, -0.22, 0.08], [0.15, -0.05, 0.17])
+  const world = stand(person([0.36, -0.22, 0.02], [0.15, -0.05, -0.14]))
+  for (const i of [15, 17, 19, 21]) real[i].visibility = 0.1
+  const posed = new Float32Array(SKIN_VERTS * 3)
+  skinPoints(rest, model.skinBones, model.skinWeights, skinMatrices(rig, world), posed)
+  const [none, all] = [plane(SIZE, SIZE, 0), plane(SIZE, SIZE, 1)]
+  const classes = { background: none, hair: none, faceSkin: none, other: none, bodySkin: none, clothes: all }
+  const reading = { pose: real, hands: { l: null, r: null }, body: { crop: { cx: camera.cx, cy: camera.cy, half: 750 }, size: SIZE, classes } } as unknown as Reading
+  expect(isTucked(reading, 'l', PPM)).toBe(false)
+  expect(isBehind(reading, 'l')).toBe(true)
+  expect(isBehind(reading, 'r')).toBe(false)
+
+  const [elbow, wrist, palm] = ['lowerarm_l', 'hand_l', 'middle_01_l'].map((n) => BONE[n as keyof typeof BONE])
+  const [elbowWas, wristWas] = [elbow, wrist].map((b) => project(camera, world.p[b]))
+  /** How far a joint lies behind the back of the body, in metres. */
+  const beyond = (bone: number) => {
+    const at = world.p[bone]
+    let back = Infinity
+    for (let v = 0; v < SKIN_VERTS; v++) if (/^(pelvis|spine|thigh)/.test(BONES[model.skinBones[v * 4]] ?? '') && Math.hypot(posed[v * 3] - at[0], posed[v * 3 + 1] - at[1]) < 0.03) back = Math.min(back, posed[v * 3 + 2])
+    return back - at[2]
+  }
+  expect(beyond(palm)).toBeLessThan(-0.1)
+  tuckHand({ model, reading, camera, mask: all, rig, posed, triangles: quadTriangles(model.quads), ppm: PPM, behind: true }, world, 'l')
+  expect(beyond(palm)).toBeGreaterThan(-0.01)
+  expect(beyond(palm)).toBeLessThan(0.08)
+  // the picture of the arm stays the same
+  for (const [bone, was] of [[elbow, elbowWas], [wrist, wristWas]] as const) {
+    const [u, v] = project(camera, world.p[bone])
+    expect(Math.hypot(u - was[0], v - was[1]) / PPM).toBeLessThan(0.04)
   }
 })

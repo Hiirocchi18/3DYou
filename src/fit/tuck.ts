@@ -50,18 +50,20 @@ const inView = ({ body }: Reading, x: number, y: number): [number, number] => {
 
 const skinAt = ({ body }: Reading, u: number, v: number) => samplePlane(body.classes.bodySkin, u, v)
 
+/** Whether the photo shows cloth at a pixel. */
+const clothIn = (reading: Reading) => (x: number, y: number) => {
+  const [u, v] = inView(reading, x, y)
+  const cloth = samplePlane(reading.body.classes.clothes, u, v)
+  return cloth > 0.5 && cloth > skinAt(reading, u, v)
+}
+
 /**
  * Whether cloth hides this hand, wholly or but for the thumb. A hand that was found is hidden when its long fingers all
  * lie where the photo shows cloth. One that was not found is, when the photo shows cloth beyond its wrist but skin beside it,
  * or when nothing of it is to be seen although its arm is.
  */
 export function isTucked(reading: Reading, side: Side, ppm: number): boolean {
-  const { classes } = reading.body
-  const clothAt = (x: number, y: number) => {
-    const [u, v] = inView(reading, x, y)
-    const cloth = samplePlane(classes.clothes, u, v)
-    return cloth > 0.5 && cloth > skinAt(reading, u, v)
-  }
+  const clothAt = clothIn(reading)
   const marks = reading.hands[side]
   if (marks) return FINGER_MARKS.filter((i) => clothAt(marks[i * 3], marks[i * 3 + 1])).length > 10
   const [wrist, pinky, index, thumb] = [0, 2, 4, 6].map((i) => reading.pose[WRIST + i + (side === 'l' ? 0 : 1)])
@@ -79,6 +81,18 @@ export function isTucked(reading: Reading, side: Side, ppm: number): boolean {
       if (skinAt(reading, ...inView(reading, wrist.x + (i * r) / 8, wrist.y + (j * r) / 8)) > 0.5) skin++
     }
   return skin > 0.03 * all
+}
+
+/** How well the network thinks to see the wrist of a hand behind the body at most, and how much further away than the hips it puts it, in metres. */
+const UNSEEN = 0.35
+const BEHIND = 0.025
+
+/** Whether a hand rests on the back or on the back of the hips: it was not found, and the photo shows clothes where it should be. */
+export function isBehind(reading: Reading, side: Side): boolean {
+  if (reading.hands[side]) return false
+  const [wrist, ...fingers] = [0, 2, 4, 6].map((i) => reading.pose[WRIST + i + (side === 'l' ? 0 : 1)])
+  const clothAt = clothIn(reading)
+  return wrist.world[2] > BEHIND && wrist.visibility < UNSEEN && fingers.filter((p) => clothAt(p.x, p.y)).length > 1
 }
 
 function windowAt(reading: Reading, mask: Plane, camera: PhotoCamera, at: Vec3): Window {
@@ -165,6 +179,8 @@ export interface TuckInput {
   posed: Float32Array
   triangles: ArrayLike<number>
   ppm: number
+  /** The hand lies behind the body and not in a pocket. */
+  behind?: boolean
 }
 
 const ARM = /^(upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)/
@@ -173,12 +189,12 @@ const ARM = /^(upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)/
 const SPREAD = [0.2, 0.25, 0.2, 0.5, 0.45, 0.35, 0.12, 0.25, 0.35, 0.25, 0.25]
 const KNOBS = SPREAD.length
 
-/** Changes arm, hand and fingers of `world` in place for a hand that is hidden. */
-export function tuckHand({ model, reading, camera, mask, rig, posed, triangles, ppm }: TuckInput, world: WorldPose, side: Side): void {
+/** Changes arm, hand and fingers of `world` in place for a hand that is hidden, by cloth, by the other arm or by the body. */
+export function tuckHand({ model, reading, camera, mask, rig, posed, triangles, ppm, behind = false }: TuckInput, world: WorldPose, side: Side): void {
   const [shoulder, elbow, wrist] = ['upperarm', 'lowerarm', 'hand'].map((n) => BONE[`${n}_${side}`])
   const { camera: cam, scale, shown } = windowAt(reading, mask, camera, world.p[wrist])
   const other = side === 'l' ? 'r' : 'l'
-  const trunk = goOn(surfaceOf(cam, posed, trianglesOf(model, triangles, (b) => !ARM.test(b))), scale)
+  const trunk = goOn(surfaceOf(cam, posed, trianglesOf(model, triangles, (b) => !ARM.test(b)), behind), scale)
   const limb = trianglesOf(model, triangles, (b) => ARM.test(b) && b.endsWith(`_${other}`))
   const over = surfaceOf(cam, posed, limb, true)
   const arm: Plane = { ...over, data: over.data.map((z) => (Number.isNaN(z) ? 0 : 1)) }
@@ -189,7 +205,7 @@ export function tuckHand({ model, reading, camera, mask, rig, posed, triangles, 
   const marks = reading.hands[side]
   const p0 = WRIST + (side === 'l' ? 0 : 1)
   const seen = [0, 2, 4, 6].map((i) => reading.pose[p0 + i])
-  const bases = armsThrough(world, side, depthAt(trunk, PIXELS / 2, PIXELS / 2))
+  const bases = armsThrough(world, side, depthAt(trunk, PIXELS / 2, PIXELS / 2) - (behind ? 0.08 : 0))
   let base = bases[0]
   const found = marks && readHand(rig, world, camera, marks, side)
   // the network makes up the fingers that it cannot see, but the thumb and its bends are right
@@ -212,7 +228,7 @@ export function tuckHand({ model, reading, camera, mask, rig, posed, triangles, 
     return fingersOf(rig, scratch.q[wrist], scratch.p[wrist], bent, side, scratch, 1)
   }
   // under the other arm only if that lies over the hand already
-  const under = [0, 5, 9, 17].some((i) => {
+  const under = !behind && [0, 5, 9, 17].some((i) => {
     const [u, v] = project(cam, place(new Float64Array(KNOBS))[i])
     return samplePlane(toArm, u, v) < 0.03 * scale
   })
@@ -227,6 +243,8 @@ export function tuckHand({ model, reading, camera, mask, rig, posed, triangles, 
       out[n++] = (u - to[0]) / ppm / sigma
       out[n++] = (v - to[1]) / ppm / sigma
     }
+    // whoever puts a hand on their back moves the elbow back as well
+    out[n++] = behind ? Math.max(0, scratch.p[elbow][2] - scratch.p[shoulder][2] + 0.02) / 0.02 : 0
     near(scratch.p[elbow], elbowAt, 0.02)
     near(scratch.p[wrist], wristAt, 0.02)
     near(points[0], [seen[0].x, seen[0].y], 0.02 / Math.max(0.3, seen[0].visibility))
@@ -258,7 +276,7 @@ export function tuckHand({ model, reading, camera, mask, rig, posed, triangles, 
       const body = depthAt(trunk, u, v)
       const cover = under ? depthAt(over, u, v) : NaN
       // in front of the body where it is seen
-      const ahead = Number.isNaN(body) ? 0 : at[2] - body - r - 0.012
+      const ahead = Number.isNaN(body) || behind ? 0 : at[2] - body - r - 0.012
       let hidden = 0
       let loose = 0
       if (under) {
@@ -266,19 +284,19 @@ export function tuckHand({ model, reading, camera, mask, rig, posed, triangles, 
         loose = Math.min(0, ahead)
       } else if (!Number.isNaN(body)) {
         hidden = Math.max(0, at[2] - (body - r - 0.006))
-        // flat along the body, not deep inside it
-        loose = Math.min(0, at[2] - (body - r - 0.018))
+        // flat along the body, not deep inside it, or on its back
+        loose = Math.min(0, at[2] - (body - r - (behind ? 0.03 : 0.018)))
       }
       out[n++] = (skin * Math.min(0, ahead)) / 0.008
       out[n++] = (cloth * hidden) / 0.008
-      out[n++] = (cloth * loose) / (under ? 0.03 : 0.05)
+      out[n++] = (cloth * loose) / (under ? 0.03 : behind ? 0.1 : 0.05)
     }
     for (let i = 0; i < 21; i++) surface(points[i], THICK[i])
     // the middle of the palm and its edge
     surface(mix3(points[0], points[9], 0.6), 0.014)
     surface(mix3(points[0], points[17], 0.6), 0.013)
   }
-  const count = KNOBS + 6 + (marks ? 40 : 6) + patch.length + 23 * 4
+  const count = KNOBS + 7 + (marks ? 40 : 6) + patch.length + 23 * 4
   const lower = Float64Array.from(SPREAD, (s) => -3 * s)
   const upper = Float64Array.from(SPREAD, (s) => 3 * s)
   const solve = (from: number[]) => levenbergMarquardt(residuals, from, count, { steps: new Float64Array(KNOBS).fill(4e-3), lower, upper, maxIterations: 40, damping: 1e-2, tolerance: 1e-4 })
