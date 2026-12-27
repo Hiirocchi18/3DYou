@@ -81,6 +81,8 @@ export class Performer {
   private fade = 1
   private fadeSeconds = DEFAULT_FADE
   private stepping = false
+  /** Which feet step in this change. The old walk goes on below it, and a foot that lifts off halfway must not change its way. */
+  private readonly steps: Record<Side, boolean | null> = { l: null, r: null }
   /** The layer the visitor asked for. Differs from `current` after a clip that plays once has gone back to the idle. */
   private asked: Layer
   private request = 0
@@ -285,6 +287,7 @@ export class Performer {
       this.fadeSeconds = fade
       if (next.pose) this.alive = Math.min(this.alive, 0.2)
       this.stepping = !next.clip || next.still >= 0.4
+      this.steps.l = this.steps.r = null
     }
     this.current = next
   }
@@ -384,7 +387,7 @@ export class Performer {
       const foot = this.feet[side]
       const apart = Math.hypot(a.p[0] - b.p[0], a.p[2] - b.p[2])
       // standing people do not glide into a new stance: one foot steps, then the other
-      const steps = this.stepping && a.planted > 0.5 && b.planted > 0.5 && apart > 0.02
+      const steps = (this.steps[side] ??= this.stepping && a.planted > 0.5 && b.planted > 0.5 && apart > 0.02)
       const x = steps ? ease((this.fade - (side === 'l' ? 0.05 : 0.45)) / 0.5) : t
       for (let c = 0; c < 3; c++) foot.p[c] = a.p[c] + (b.p[c] - a.p[c]) * x
       blendInto(a.q, b.q, x, foot.q)

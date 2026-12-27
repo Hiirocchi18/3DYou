@@ -1,4 +1,4 @@
-/* global process, Buffer, URL, window, document, performance, setTimeout, console, HTMLCanvasElement, localStorage, DataTransfer, DragEvent, ClipboardEvent, File */
+/* global process, Buffer, URL, window, document, performance, setTimeout, console, HTMLCanvasElement, localStorage, DataTransfer, DragEvent, ClipboardEvent, File, DOMMatrix, getComputedStyle */
 /**
  * Walks through the built site the way a visitor would. Run after `npm run build`:
  *   node tests/e2e/studio.mjs [folder] [photo]
@@ -179,6 +179,13 @@ async function dropped({ page, begin }) {
   await page.getByRole('button', { name: 'Back to the start' }).click()
 }
 
+/** Where a foot and a hand are, counted from the hips in lengths of the upper body. A crouching avatar has its foot close to 0. */
+function stance() {
+  const y = (label) => new DOMMatrix(getComputedStyle(document.querySelector(`button[aria-label="${label}"][data-kind]`)).transform).m42
+  const hips = y('Hips')
+  return ['Left foot', 'Left hand'].map((label) => (hips - y(label)) / (hips - y('Head')))
+}
+
 /** Every tab once with a plain avatar, then saving and opening. */
 async function withoutPhoto({ page, begin, stage }) {
   const tab = async (name) => {
@@ -228,6 +235,17 @@ async function withoutPhoto({ page, begin, stage }) {
   await page.getByRole('group', { name: 'Poses' }).getByRole('button').nth(1).click()
   await page.getByText('Hands', { exact: true }).first().click()
   await page.getByRole('group', { name: 'Signals' }).getByRole('button').first().click()
+  await page.getByText('Poses', { exact: true }).click()
+  await page.getByRole('button', { name: 'Pose by hand' }).click()
+  await page.waitForTimeout(6000)
+  const stood = await page.evaluate(stance)
+  assert.ok(stood[0] < -1, `The avatar does not stand while it is posed: ${stood}`)
+  const hand = page.getByRole('button', { name: 'Left hand', exact: true })
+  for (let i = 0; i < 6; i++) await hand.press('Shift+ArrowUp')
+  await page.waitForTimeout(3000)
+  const posed = await page.evaluate(stance)
+  assert.ok(posed[1] > stood[1] + 0.15, `The arrow keys did not raise the hand: ${stood} became ${posed}`)
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
   await tab('Scene')
   await page.getByRole('button', { name: 'Golden evening' }).click()
   await page.waitForFunction(() => /golden evening/i.test(document.querySelector('[aria-roledescription="3D view"]')?.getAttribute('aria-label') ?? ''))
@@ -264,6 +282,14 @@ async function withoutPhoto({ page, begin, stage }) {
   await page.getByRole('list', { name: /worn now/i }).getByText('Hoodie').waitFor({ state: 'detached' })
   await undo.click()
   await page.getByRole('list', { name: /worn now/i }).getByText('Hoodie').waitFor()
+  // and stands the way it was posed
+  await tab('Move')
+  await page.getByText('Poses', { exact: true }).click()
+  await page.getByRole('button', { name: 'Go on posing' }).click()
+  await page.waitForTimeout(6000)
+  const stands = await page.evaluate(stance)
+  assert.ok(stands.every((at, i) => Math.abs(at - posed[i]) < 0.05), `The pose changed by saving it: ${posed} became ${stands}`)
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
 
   begin('open the file')
   await page.getByRole('button', { name: 'More', exact: true }).click()

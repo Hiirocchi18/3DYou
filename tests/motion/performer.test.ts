@@ -78,6 +78,31 @@ describe('Performer', () => {
     run(1, 'hold')
   })
 
+  it('leads the feet of a walk into a new stance without a jump, whenever it is asked to', async () => {
+    const { rig } = BODIES.average
+    for (const to of ['sit', 'wave'])
+      for (let begun = 60; begun < 160; begun += 9) {
+        const performer = start()
+        await performer.play('walk', { fade: 0 })
+        performer.finish()
+        for (let i = 0; i < begun; i++) performer.update(STEP)
+        await performer.play(to)
+        const speeds: Record<'l' | 'r', number | null> = { l: null, r: null }
+        let before = solvePose(rig, performer.update(STEP).pose)
+        for (let i = 0; i < 60; i++) {
+          const world = solvePose(rig, performer.update(STEP).pose)
+          for (const s of SIDES) {
+            const speed = dist(world.p[BONE[`foot_${s}`]], before.p[BONE[`foot_${s}`]]) / STEP
+            const last = speeds[s]
+            // metres a second gained or lost within one frame. A foot that landed used to be back in the air a moment later
+            if (last !== null) expect(Math.abs(speed - last), `${to}, ${begun} frames into the walk, ${s} at ${i}`).toBeLessThan(3)
+            speeds[s] = speed
+          }
+          before = world
+        }
+      }
+  })
+
   it('reports time, seeks, pauses and changes speed', async () => {
     const performer = start()
     await performer.play('walk', { fade: 0, speed: 2 })

@@ -14,6 +14,9 @@ Round eleven (Dec 27, from 15:00 UTC). Walking the built app with 802 from the p
 - Dec 27, 15:35 UTC — **Skirts and coats move in exported files** A GLB carried the skirt in the shape it had on the stage at the moment of saving, and only bones: whoever saved while sitting got a balloon in every other movement, and in the walk the front of the skirt opened over the raised thigh.
   Now each movement is played once more with the cloth of the stage, and what the cloth does beyond its bones is written as at most 24 shapes that the movement mixes (`src/export/drape.ts`), as faces are moved: every program that reads GLB knows them.
   In 801's dress 14 shapes stay within 4 mm of the stage and add 1.4 MB to 21 MB. Hands rest on a coat there too now, not inside it. Opened again with three.js and looked at: sitting, walking, jogging, waving, at rest. USDZ, OBJ and STL hold the pose of now, as before.
+- Dec 27, 15:46 UTC — **No foot jumps when a walk ends** Whoever clicked "Sitting on a chair" or "Waving hello" while the avatar was walking could see a foot that had just landed fly back by nine centimetres in one frame: the change asked anew in every frame whether that foot steps, and the walk below it had lifted it in the meantime.
+  It is decided once per change now. Largest gain of speed within a frame over 13 moments of the walk: 11 m/s before, 1.5 (sitting) and 2.8 (waving) now. Measured, with a test; changes into standing and out of jogging were even before.
+  The end-to-end walk now raises a hand by hand, saves, opens and compares (its new step was tried by itself, the whole walk has not run since).
 
 Round ten (Dec 27, last one before the site is shipped). Walking the built app with projects made from r1_602 and r1_703, and from a photo (whole.jpg with face.jpg).
 
