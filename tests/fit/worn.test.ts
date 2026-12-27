@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { plane } from '@/core/image'
-import { besideThings, carriedThings, looseCloth, withoutBackground } from '@/fit/worn'
+import { besideThings, carriedThings, dressedBands, looseCloth, withoutBackground } from '@/fit/worn'
 import type { ClassMap } from '@/photo/types'
 
 describe('what the classes say about a person', () => {
@@ -115,5 +115,20 @@ describe('the street between a skirt and a bag', () => {
   it('is no street where the network sees cloth, or well within the body', () => {
     expect(run(0.8).some((v) => v)).toBe(false)
     expect(run(0.1, 45)[30 * size + 20]).toBe(0)
+  })
+})
+
+describe('legs in another colour than the face', () => {
+  const N = null
+  it('wear sheer tights from top to bottom, whatever shines through at the knees', () => {
+    expect(dressedBands([N, 25, 37, 27, 22, 23, 28, N, 26, 25, 21, 24, 22, 26, 31, 23, 36, 37])?.slice(1)).toEqual(Array(17).fill(true))
+    expect(dressedBands([N, N, N, 24, 22, 23, 23, N, 26, 22, 26, 29, 26, 23, 23, 33, 37])?.slice(3)).toEqual(Array(14).fill(true))
+  })
+  it('wear socks up to where they end', () => {
+    expect(dressedBands([40, 41, 40, 42, 40, 41, 39, 40, 5, 6, 4, 5])).toEqual([...Array(8).fill(true), ...Array(4).fill(false)])
+  })
+  it('are bare in a shadow, with a graze, and when they are tanned', () => {
+    expect(dressedBands([12, 14, 30, 28, 13, 12, 11, 10])).toBeNull()
+    expect(dressedBands([18, 19, 18, 17.5, 18, 19, 25, 18])).toBeNull()
   })
 })

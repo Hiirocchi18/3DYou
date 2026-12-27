@@ -73,7 +73,7 @@ export function readWorn(input: WornInput): Worn {
   const place = Uint8Array.from(limb, (l, i) => (l === TORSO && high[i] > 0.3 * input.crotch && high[i] < input.crotch + 0.7 * (input.shoulder - input.crotch) ? 1 : 0))
   const named = skinlikeCloth({ view: { ...view, classes: withoutBackground(view.classes, input.mask, inside) }, mask: input.mask, place, scale })
   const classes = legwear({ ...input, view: { ...view, classes: named } }, inside, high, limb, scale)
-  const carried = carriedThings({ ...view, classes }, input, inside, high, scale)
+  const carried = carriedThings({ ...view, classes }, input, inside, high, scale, named)
   if (!carried) return { view: { ...view, classes }, mask: input.mask, carried: new Uint8Array(size * size), limbs: limb }
   const street = besideThings(view.classes, input.mask, inside, carried, scale)
   const without = (p: Plane, bags: boolean): Plane => ({ ...p, data: p.data.map((v, i) => ((bags && carried[i]) || street[i] ? 0 : v)) })
@@ -181,6 +181,32 @@ const apart = (a: number[], b: number[]) => Math.hypot((a[0] - b[0]) * 0.5, a[1]
 /** Height of the bands in which legs are judged, in metres. */
 const BAND = 0.03
 
+/** How far the colour of a leg lies from that of the face where it wears something, and where it may do so (Lab). */
+const DRESSED = 24
+const DOUBTFUL = 17
+/** Longest stretch in bands that legwear does not end in: a knee shines through sheer tights. */
+const SHINES = 4
+
+/**
+ * Which bands of the legs wear something, from how `far` each lies from the face in colour (null where nothing of it is seen), or null
+ * when the legs are bare. A shadow or a graze is no reason to dress a leg. Sheer tights are doubtful everywhere, and clear in many places.
+ */
+export function dressedBands(far: (number | null)[]): boolean[] | null {
+  const all = far.filter((d) => d !== null).length
+  const more = (limit: number) => far.filter((d) => d !== null && d > limit).length
+  const sure = more(DRESSED)
+  if (sure < Math.max(3, 0.6 * all) && (sure < Math.max(3, 0.4 * all) || more(DOUBTFUL) < 0.9 * all)) return null
+  const worn = far.map((d) => d !== null && d > DOUBTFUL)
+  // nobody wears them in patches
+  let last = -1
+  worn.forEach((is, k) => {
+    if (!is) return
+    if (last >= 0 && k - last <= SHINES + 1) worn.fill(true, last, k)
+    last = k
+  })
+  return worn
+}
+
 /** Legs in a colour far from that of the face wear something, however much they look like legs. */
 function legwear({ view, crotch }: WornInput, inside: Uint8Array, high: Float32Array, limb: Uint8Array, scale: number): ClassMap {
   const { classes, size } = view
@@ -198,10 +224,8 @@ function legwear({ view, crotch }: WornInput, inside: Uint8Array, high: Float32A
     }
   if (skin.length < 30) return classes
   const face = middleLab(skin)
-  const judged = legs.filter((labs) => labs.length > 6)
-  const worn = legs.map((labs) => labs.length > 6 && apart(middleLab(labs), face) > 24)
-  // a shadow or a graze is no reason to dress a leg
-  if (worn.filter(Boolean).length < Math.max(3, 0.6 * judged.length)) return classes
+  const worn = dressedBands(legs.map((labs) => (labs.length > 6 ? apart(middleLab(labs), face) : null)))
+  if (!worn) return classes
   const clothes = classes.clothes.data.slice()
   const bare = bodySkin.data.slice()
   for (let i = 0; i < bare.length; i++) {
@@ -299,8 +323,8 @@ export function looseCloth(view: Pick<View, 'size' | 'classes'>, mask: Plane, in
   }).flat()
 }
 
-/** Bags, ropes and other things that are neither worn on the feet nor around the neck. */
-export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { mask, crotch, shoulder }: Pick<WornInput, 'mask' | 'crotch' | 'shoulder'>, inside: Uint8Array, high: Float32Array, scale: number): Uint8Array | null {
+/** Bags, ropes and other things that are neither worn on the feet nor around the neck. `before` are the classes without tights, which would tie a bag beside them to the clothes. */
+export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { mask, crotch, shoulder }: Pick<WornInput, 'mask' | 'crotch' | 'shoulder'>, inside: Uint8Array, high: Float32Array, scale: number, before: ClassMap = view.classes): Uint8Array | null {
   const { size, classes } = view
   const { other, clothes, bodySkin, hair } = classes
   const n = size * size
@@ -373,7 +397,7 @@ export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { 
   straps.push(...backpackStraps(view, inside, (i) => shoulder - high[i], scale))
   if (!any && !straps.length) return null
   for (const i of straps) out[i] = 1
-  for (const i of looseCloth(view, mask, inside, out, Math.round(0.02 * scale))) out[i] = 1
+  for (const i of looseCloth({ size, classes: before }, mask, inside, out, Math.round(0.02 * scale))) out[i] = 1
   creep(view, out, inside, scale)
   clothBehind(view, out, inside, worn, BAG * scale * scale)
   // a margin of about a centimetre, because the border between the classes is soft

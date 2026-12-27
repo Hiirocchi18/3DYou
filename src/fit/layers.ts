@@ -192,6 +192,48 @@ export function narrowAsALeg({ best, pixels, size, part, high }: Pick<Opened, 'b
   return wide[Math.floor(wide.length * 0.75)] < ONE_LEG
 }
 
+/** Share of the pixels whose colour tells on which side of a hem they lie, how much wider a skirt is than the legs below it, the fewest pixels on either side, and how far from the hem both are looked at (metres). */
+const TOLD = 0.86
+const WIDER = 1.18
+const BESIDE_HEM = 120
+const AROUND_HEM = 0.16
+
+/**
+ * The height at which cloth between the sides of an open coat ends above something else on the legs, or null. The colours change there for
+ * good and the outline jumps inwards. A shadow does only one of the two. `from` is where the cloth comes into sight.
+ */
+export function endsOnLegs({ best, pixels, size, groups, part, high }: Omit<Opened, 'lab'>, from: number, knees: number): number | null {
+  const on = pixels.flatMap((i, k) => (best[k] === BOTTOM && (part[i] === 3 || part[i] === 4) && high[i] < from ? [k] : []))
+  const rows = new Map<number, [count: number, height: number]>()
+  for (const k of on) {
+    const y = Math.floor(pixels[k] / size)
+    const row = rows.get(y) ?? [0, 0]
+    rows.set(y, [row[0] + 1, row[1] + high[pixels[k]]])
+  }
+  const list = [...rows.values()].map(([count, sum]) => [count, sum / count])
+  const width = (low: number, top: number) => {
+    const wide = list.filter(([, h]) => h > low && h < top).map(([count]) => count).sort((a, b) => a - b)
+    return wide.length > 1 ? wide[wide.length >> 1] : NaN
+  }
+  let [found, most]: [number | null, number] = [null, TOLD]
+  for (let hem = from - AROUND_HEM / 2; hem > knees / 2; hem -= 0.01) {
+    const sides = [new Map<number, number>(), new Map<number, number>()]
+    const all = [0, 0]
+    for (const k of on) {
+      const away = high[pixels[k]] - hem
+      if (Math.abs(away) > AROUND_HEM) continue
+      const side = away > 0 ? 0 : 1
+      sides[side].set(groups[k], (sides[side].get(groups[k]) ?? 0) + 1)
+      all[side]++
+    }
+    if (Math.min(...all) < BESIDE_HEM) continue
+    let told = 0
+    for (const g of new Set([...sides[0].keys(), ...sides[1].keys()])) told += Math.max((sides[0].get(g) ?? 0) / all[0], (sides[1].get(g) ?? 0) / all[1]) / 2
+    if (told > most && width(hem + 0.01, hem + 0.07) > WIDER * width(hem - 0.08, hem - 0.02)) [found, most] = [hem, told]
+  }
+  return found
+}
+
 interface Opened {
   best: ArrayLike<number>
   pixels: number[]
