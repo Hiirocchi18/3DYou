@@ -33,3 +33,16 @@ close by, as bare meshes.
 - Dec 26, 12:45 UTC, by the lead: **302 wears her dark red gloves.** `findGloves` lost both: the one on the hip ran on into a jumper of the same hue, and the marks of the hand behind the ear lay on
   a strand of hair. Now (1) when nothing else shows where a glove ends, lightness counts in full (`ALL_OF_IT`), (2) threads of shade are cut before the glove is asked for its end, (3) what lies on hair is no
   glove, (4) once one glove is known, its colour is looked for around the marks of the other hand (`beside`). Checked on all 36 test people: 402, 403, 601, 602 as before (602 without its hole), nobody else gets any.
+
+## Photo people in motion (Dec 27)
+
+Quickest look: `lab/motionsheet.ts` draws a finished scan in poses in Node in about 10 seconds per person, dressed as the app dresses it (`fitOutfit` and `ClothSim`).
+`build/motion/bg.sh 602 066` whole people, `build/motion/legs.sh name 602 066` what hangs across the legs from close by, sheets in `build/motion/sheets`.
+The viewer page `src/dev/scan.ts` does NOT move cloth (no `ClothSim`), the app does.
+
+**Works now**
+- Skirts, dresses, coats and long tops of a photo move. Before, `ClothSim` knew only the ids of the wardrobe, and thighs came through every skirt of a photo.
+  A garment counts as hanging when it is bound to the surface that spans the legs (`hangsFree`).
+- A held pose is reached in twelve steps from the resting body (`between`), so that cloth ends up on top of a raised thigh and not below it.
+- The way of each particle is averaged with its neighbours (`even`, `lift`) and carried by twelve instead of four particles, or the fine mesh of a photo shows creases.
+- Trousers and tights below hanging cloth stay whole and go on bending with the leg (`withoutHanging` in `layers.ts`). Before, holes with bare skin opened when the coat rose.

@@ -229,6 +229,16 @@ const spans = (id: number) => id >= SKIRT_VERTS[0] && id < SKIRT_VERTS[1]
 /** Whether cloth is bound to the surface that spans the legs, and not to the body. */
 const hangs = ({ bindIds }: ClothMesh, v: number) => spans(bindIds[v]) || spans(bindIds[v + 1]) || spans(bindIds[v + 2])
 
+/** The faces of a garment without those that span the legs. A raised thigh lifts these, and shows what is worn below them. */
+function withoutHanging(mesh: RigMesh): Uint32Array {
+  if (!isCloth(mesh) || !mesh.bindIds.some(spans)) return mesh.indices
+  const { indices } = mesh
+  return indices.filter((_, i) => {
+    const face = i - (i % 3)
+    return !hangs(mesh, indices[face] * 3) && !hangs(mesh, indices[face + 1] * 3) && !hangs(mesh, indices[face + 2] * 3)
+  })
+}
+
 /** Depth of the middle of all hanging cloth. */
 function middleOf(meshes: ClothMesh[]): number {
   let [low, high] = [Infinity, -Infinity]
@@ -302,19 +312,23 @@ export function press(inner: FittedGarment, outer: readonly FittedGarment[], bas
   /** The outer cloth right above each welded point: its mesh and triangle. */
   const above: ({ mesh: RigMesh; face: number; at: number } | undefined)[] = new Array(weld.count)
   const roof = new Uint8Array(gap.length)
+  const own = meshes.some((m) => m.bindIds.some(spans))
   let any = false
   for (const g of outer) for (const { mesh } of g.parts) {
     const faces = new Int32Array(gap.length)
     const over = shelter(skin, away, mesh.positions, mesh.indices, 0.14, 0, false, true, faces)
+    // trousers under a coat go on bending with the leg, and stay whole there
+    const parts = isCloth(mesh) && !own ? mesh : null
     for (let v = 0; v < over.length; v++) {
       if (over[v] < 0 || gap[v] < 0.002) continue
       const id = weld.id[v]
-      roof[v] = 1
+      const swings = parts !== null && [0, 1, 2].some((k) => hangs(parts, mesh.indices[faces[v] + k] * 3))
+      if (!swings) roof[v] = 1
       // cloth of another limb can cross the line of sight, for example the trunk beside a sleeve
       const [a, b, c] = [0, 1, 2].map((k) => mesh.indices[faces[v] + k] * 3)
       const facing = [0, 1, 2].reduce((s, k) => s + (mesh.normals[a + k] + mesh.normals[b + k] + mesh.normals[c + k]) * away[v * 3 + k], 0)
       if (Math.abs(facing) < 1.2 || over[v] > gap[v] + 0.03) continue
-      if (!above[id] || above[id].at > over[v]) above[id] = { mesh, face: faces[v], at: over[v] }
+      if (!swings && (!above[id] || above[id].at > over[v])) above[id] = { mesh, face: faces[v], at: over[v] }
       any = true
       // some space always remains above the skin
       move[id] = Math.max(move[id], gap[v] - Math.max(0.0018, over[v] - APART))
@@ -471,14 +485,17 @@ function withoutScraps(kept: number[], cut: Uint8Array, positions: Float32Array,
  */
 export function trimCovered(inner: FittedGarment, outer: readonly FittedGarment[], reach = 0.05): FittedGarment {
   if (!outer.length) return inner
-  const border = inner.parts.some(({ mesh }) => isCloth(mesh) && mesh.bindIds.some(spans)) ? SWAYS : BORDER
+  const swings = inner.parts.some(({ mesh }) => isCloth(mesh) && mesh.bindIds.some(spans))
+  const border = swings ? SWAYS : BORDER
+  const roofs = outer.map((g) => g.parts.map(({ mesh }) => (swings ? mesh.indices : withoutHanging(mesh))))
   const hem = inner.slot === 'shoes' || inner.slot === 'socks' ? hemOf(outer) : Infinity
   const parts = inner.parts.map((part) => {
     const { positions, normals, indices } = part.mesh
     const n = positions.length / 3
     const under = roofed.get(part.mesh)?.slice() ?? new Uint8Array(n)
-    for (const g of outer) for (const o of g.parts) {
-      const far = shelter(positions, normals, o.mesh.positions, o.mesh.indices, reach, inner.slot === 'shoes' ? 0.05 : 0.016, true)
+    for (const [i, g] of outer.entries()) for (const [k, o] of g.parts.entries()) {
+      if (!roofs[i][k].length) continue
+      const far = shelter(positions, normals, o.mesh.positions, roofs[i][k], reach, inner.slot === 'shoes' ? 0.05 : 0.016, true)
       for (let v = 0; v < n; v++) if (far[v] >= 0) under[v] = 1
       if (g.slot === 'shoes') shelter(positions, normals.map((x) => -x), o.mesh.positions, o.mesh.indices, 0.03, 0.006, true).forEach((d, v) => (under[v] |= d >= 0 ? 1 : 0))
     }

@@ -7,7 +7,7 @@ import type { FittedGarment, GarmentPart } from '@/avatar/types'
 import { BONE } from './form'
 import { isCloth, type ClothMesh } from './cloth-mesh'
 import { RECIPE } from './recipes'
-import { SKIN_VERTS, type BodyModel } from '@/body/BodyModel'
+import { SKIN_VERTS, SKIRT_VERTS, type BodyModel } from '@/body/BodyModel'
 import { makeRig } from '@/body/skeleton'
 import type { Vec3 } from '@/core/vec'
 
@@ -40,6 +40,8 @@ const SUBSTEPS = 3
 /** More particles than this cost time without looking better. */
 const MOST = 460
 const LINKS = 4
+/** The same for cloth of a photo, where leaving out the farther ones shows as creases in the finer mesh. */
+const MANY = 12
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x))
 const fade = (a: number, b: number, x: number) => {
   const t = clamp((x - a) / (b - a))
@@ -111,6 +113,11 @@ export class ClothSim {
   private readonly pairs: Uint16Array = new Uint16Array(0)
   private readonly lengths: Float32Array = new Float32Array(0)
   private readonly soft: Float32Array = new Float32Array(0)
+  /** The first so many pairs are threads between neighbours. */
+  private readonly threads: number = 0
+  /** How far each particle is from where plain skinning puts it, and sums of that with a count. */
+  private readonly moved: Float32Array = new Float32Array(0)
+  private readonly mean: Float32Array = new Float32Array(0)
   private readonly limbs: Limb[] = []
   private readonly keep: Float32Array = new Float32Array(0)
   /** Side of each limb a particle rests on, as a direction across the limb. */
@@ -118,14 +125,20 @@ export class ClothSim {
   private readonly links: { moving: Uint32Array; ids: Uint16Array; weights: Float32Array }[] = []
   private readonly pull: number = 4
   private readonly weight: number = 1
+  /** How often the way of each particle is averaged with its neighbours: the folds of a photo are in its mesh already. */
+  private readonly even: number = 0
+  /** Particles that carry each vertex. */
+  private readonly per: number = LINKS
+  private readonly halfway = new Float32Array(56 * 16)
   private clock = 0
   private fresh = true
 
   constructor(garment: FittedGarment, body: { model: BodyModel; positions: Float32Array }) {
     const recipe = RECIPE.get(garment.id)
-    const hangs = recipe?.source.hang === 'skirt'
-    const open = garment.slot === 'outer'
     const clothes = garment.parts.filter((p): p is GarmentPart & { mesh: ClothMesh } => isCloth(p.mesh))
+    // skirts, dresses, coats and long tops of a photo tell by what they are bound to that they hang across both legs
+    const hangs = recipe ? recipe.source.hang === 'skirt' : garment.slot !== 'shoes' && clothes.some(({ mesh }) => hangsFree(mesh))
+    const open = garment.slot === 'outer'
     this.active = (hangs || open) && clothes.length > 0
     if (!this.active) return
     const { model, positions: base } = body
@@ -133,6 +146,8 @@ export class ClothSim {
     const from = hangs ? joints.pelvis[1] + 0.03 : joints.spine_03[1] - 0.02
     const reach = hangs ? 0.22 : 0.3
 
+    const least = recipe ? 0.35 : 0.8
+    this.per = recipe ? LINKS : MANY
     // how freely each vertex swings: more with distance from the skin and below the waist or chest
     const looseness = clothes.map(({ mesh }) => {
       const p = mesh.positions
@@ -145,7 +160,7 @@ export class ClothSim {
         }
         let arm = 0
         for (let k = 0; k < 4; k++) if (ARM_BONES.has(mesh.bones[v * 4 + k])) arm += mesh.weights[v * 4 + k]
-        const gap = hangs ? 0.35 + 0.65 * fade(0.01, 0.07, Math.hypot(d[0], d[1], d[2])) : 0.75 * fade(0.012, 0.06, Math.hypot(d[0], d[1], d[2]))
+        const gap = hangs ? least + (1 - least) * fade(0.01, 0.07, Math.hypot(d[0], d[1], d[2])) : 0.75 * fade(0.012, 0.06, Math.hypot(d[0], d[1], d[2]))
         out[v] = fade(0, reach, from - p[v * 3 + 1]) * gap * (1 - fade(0.05, 0.4, arm))
       }
       return out
@@ -225,10 +240,10 @@ export class ClothSim {
         }, 2)
         if (looseness[part][v] <= 0 || !found.length) continue
         found.sort((p, q) => q[1] - p[1])
-        const used = found.slice(0, LINKS)
+        const used = found.slice(0, this.per)
         const total = used.reduce((s, [, w]) => s + w, 0) || 1
         moving.push(v)
-        for (let k = 0; k < LINKS; k++) {
+        for (let k = 0; k < this.per; k++) {
           ids.push(used[k]?.[0] ?? used[0][0])
           weights.push(used[k] ? used[k][1] / total : 0)
         }
@@ -241,6 +256,12 @@ export class ClothSim {
       this.parts.push({ part: clothes[part], positions: mesh.positions.slice() })
       this.links.push({ moving: Uint32Array.from(moving), ids: Uint16Array.from(ids), weights: Float32Array.from(weights) })
     })
+    // the tube of a coat begins in front of its upper part, with no common corner: at the hips one holds on to the other
+    if (!recipe)
+      for (let i = 0; i < n; i++) {
+        if (this.rest[i * 3 + 1] < joints.thigh_l[1] - 0.1) continue
+        for (let j = i + 1; j < n; j++) if (this.rest[j * 3 + 1] >= joints.thigh_l[1] - 0.1 && this.distance(i, j) < spacing * 1.3) threads.add(i * n + j)
+      }
     const around: number[][] = Array.from({ length: n }, () => [])
     for (const key of threads) {
       around[Math.floor(key / n)].push(key % n)
@@ -256,6 +277,7 @@ export class ClothSim {
     this.soft = Float32Array.from(all, (_, i) => (i < threads.size ? 0.9 : 0.04 + 0.3 * stiff))
     this.pull = 1.6 + 7 * stiff + (open ? 5 : 0)
     this.weight = clothes[0].fabric.weight
+    this.even = recipe ? 0 : 4
 
     this.x = this.rest.slice()
     this.old = this.rest.slice()
@@ -263,6 +285,9 @@ export class ClothSim {
     this.last = this.rest.slice()
     this.blend = new Float32Array(n * 9)
     this.shift = new Float32Array(n * 3)
+    this.moved = new Float32Array(n * 3)
+    this.mean = new Float32Array(n * 4)
+    this.threads = threads.size
     this.limbs = limbs(model, base)
     this.placed = this.limbs.map(({ a, b, side, front }) => ({ a: [...a], b: [...b], side: [...side], front: [...front] }))
     // cloth that lies closer to the skin at rest may stay there
@@ -284,6 +309,8 @@ export class ClothSim {
   }
 
   private readonly placed: Placed[] = []
+  /** 0 for a limb that stands as at rest, 1 for one that is bent. */
+  private readonly bent = new Float32Array(8)
   private readonly hit = { nx: 0, ny: 0, nz: 0, across: 0, ahead: 0 }
 
   /** Distance of a particle from the skin of a limb. Leaves the direction in `hit`. */
@@ -337,18 +364,26 @@ export class ClothSim {
   /** Advances by `dt` seconds. `matrices` are the 56 skin matrices of the new pose. */
   step(dt: number, matrices: Float32Array): void {
     if (!this.active || !this.count) return
-    this.last.set(this.target)
-    this.aim(matrices)
     if (this.fresh || dt > 0.25 || !(dt >= 0)) {
       this.fresh = false
       this.clock = 0
-      this.x.set(this.target)
-      this.old.set(this.target)
+      // the way from the resting body to the pose decides on which side of a raised thigh the cloth ends up
+      for (let stage = 0; stage <= STAGES; stage++) {
+        this.aim(between(matrices, stage / STAGES, this.halfway))
+        if (!stage) {
+          this.x.set(this.target)
+          this.old.set(this.target)
+        }
+        this.last.set(this.target)
+        for (let i = 0; i < 4; i++) this.advance(1, 0.8)
+      }
       // a held pose shows cloth that has come to rest
       for (let i = 0; i < 20; i++) this.advance(1, 0.8)
       this.write()
       return
     }
+    this.last.set(this.target)
+    this.aim(matrices)
     this.clock = Math.min(this.clock + dt, STEP * 3)
     const steps = Math.floor(this.clock / STEP)
     this.clock -= steps * STEP
@@ -394,6 +429,10 @@ export class ClothSim {
         to.side[r] = mx * limb.side[0] + my * limb.side[1] + mz * limb.side[2]
         to.front[r] = mx * limb.front[0] + my * limb.front[1] + mz * limb.front[2]
       }
+      // how far the limb has turned against the hips: the skin bulges there, and what is worn below the cloth with it
+      let same = 0
+      for (let c = 0; c < 12; c++) if (c % 4 < 3) same += m[o + c] * m[BONE.pelvis * 16 + c]
+      this.bent[j] = this.even ? fade(0.05, 0.4, Math.acos(clamp((same - 1) / 2, -1, 1))) : 0
     }
   }
 
@@ -447,7 +486,8 @@ export class ClothSim {
       for (let j = 0; j < limbs.length; j++)
         for (let i = 0; i < n; i++) {
           if (free[i] <= 0) continue
-          const gap = this.clearance(x, i, limbs[j], placed[j]) - keep[i * limbs.length + j]
+          const own = keep[i * limbs.length + j]
+          const gap = this.clearance(x, i, limbs[j], placed[j]) - (own + Math.max(0, OVER - own) * this.bent[j])
           if (gap >= 0) continue
           // cloth that a sudden move threw to the wrong side of a leg may return through it
           const at = (i * limbs.length + j) * 2
@@ -461,23 +501,56 @@ export class ClothSim {
     }
   }
 
+  /** Brings evened out cloth back out of the legs and the trunk. */
+  private lift(): void {
+    const { target, moved, mean, free, limbs, keep, home, placed } = this
+    for (let i = 0; i < target.length; i++) mean[i] = target[i] + moved[i]
+    for (let j = 0; j < limbs.length; j++)
+      for (let i = 0; i < this.count; i++) {
+        if (free[i] <= 0) continue
+        const at = i * limbs.length + j
+        const gap = this.clearance(mean, i, limbs[j], placed[j]) - (keep[at] + Math.max(0, OVER - keep[at]) * this.bent[j])
+        if (gap >= 0 || home[at * 2] * this.hit.across + home[at * 2 + 1] * this.hit.ahead < -0.35) continue
+        moved[i * 3] -= this.hit.nx * gap
+        moved[i * 3 + 1] -= this.hit.ny * gap
+        moved[i * 3 + 2] -= this.hit.nz * gap
+        for (let c = 0; c < 3; c++) mean[i * 3 + c] = target[i * 3 + c] + moved[i * 3 + c]
+      }
+  }
+
   /** Turns movements back to rest space and hands them to the vertices. */
   private write(): void {
-    const { x, target, blend, shift, free } = this
+    const { x, target, blend, shift, free, moved, mean, pairs } = this
+    for (let i = 0; i < moved.length; i++) moved[i] = x[i] - target[i]
+    for (let i = 0; i < moved.length; i += 3)
+      if (!(Math.hypot(moved[i], moved[i + 1], moved[i + 2]) < 5)) {
+        this.fresh = true
+        moved[i] = moved[i + 1] = moved[i + 2] = 0
+      }
+    for (let round = 0; round < this.even; round++) {
+      for (let i = 0; i < this.count; i++) for (let c = 0; c < 4; c++) mean[i * 4 + c] = c < 3 ? moved[i * 3 + c] : 1
+      for (let k = 0; k < this.threads; k++) {
+        const i = pairs[k * 2]
+        const j = pairs[k * 2 + 1]
+        for (let c = 0; c < 3; c++) {
+          mean[i * 4 + c] += moved[j * 3 + c]
+          mean[j * 4 + c] += moved[i * 3 + c]
+        }
+        mean[i * 4 + 3]++
+        mean[j * 4 + 3]++
+      }
+      for (let i = 0; i < this.count; i++) if (free[i] > 0) for (let c = 0; c < 3; c++) moved[i * 3 + c] = mean[i * 4 + c] / mean[i * 4 + 3]
+      if (round % 2) this.lift()
+    }
     for (let i = 0; i < this.count; i++) {
       const o = i * 3
       if (free[i] <= 0) {
         shift[o] = shift[o + 1] = shift[o + 2] = 0
         continue
       }
-      let dx = x[o] - target[o]
-      let dy = x[o + 1] - target[o + 1]
-      let dz = x[o + 2] - target[o + 2]
-      const l = Math.hypot(dx, dy, dz)
-      if (!(l < 5)) {
-        this.fresh = true
-        dx = dy = dz = 0
-      }
+      const dx = moved[o]
+      const dy = moved[o + 1]
+      const dz = moved[o + 2]
       const b = i * 9
       const a00 = blend[b]
       const a01 = blend[b + 1]
@@ -504,12 +577,13 @@ export class ClothSim {
       const { part, positions } = this.parts[p]
       const from = part.mesh.positions
       const { moving, ids, weights } = this.links[p]
+      const per = this.per
       for (let i = 0; i < moving.length; i++) {
         const v = moving[i] * 3
         let dx = 0
         let dy = 0
         let dz = 0
-        for (let k = i * LINKS; k < i * LINKS + LINKS; k++) {
+        for (let k = i * per; k < i * per + per; k++) {
           const w = weights[k]
           const s = ids[k] * 3
           dx += w * shift[s]
@@ -522,6 +596,27 @@ export class ClothSim {
       }
     }
   }
+}
+
+/** Distance in metres that cloth of a photo keeps from the skin of a bent limb, so that tights stay below it. */
+const OVER = 0.014
+
+/** Steps in which cloth is led from the resting body to a pose. */
+const STAGES = 12
+
+/** The skin matrices a share of the way from the resting body, standing where the hips of the pose are, to a pose. */
+function between(m: Float32Array, share: number, out: Float32Array): Float32Array {
+  if (share >= 1) return m
+  // the resting body is the one of which every part moves as the pelvis does
+  for (let i = 0; i < out.length; i++) out[i] = m[i] * share + m[BONE.pelvis * 16 + (i % 16)] * (1 - share)
+  return out
+}
+
+/** Whether a good part of a garment is bound to the surface that spans the legs. */
+function hangsFree({ bindIds }: ClothMesh): boolean {
+  let n = 0
+  for (let i = 0; i < bindIds.length; i += 3) if (bindIds[i] >= SKIRT_VERTS[0] && bindIds[i] < SKIRT_VERTS[1]) n++
+  return n * 3 > bindIds.length * 0.03
 }
 
 const ARM_BONES = new Set(Object.entries(BONE).filter(([name]) => /^(upperarm|lowerarm|hand)_/.test(name)).map(([, b]) => b))
