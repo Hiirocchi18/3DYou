@@ -8,6 +8,8 @@ import { readSpec } from '@/project/check'
 import { pictureSize } from '@/project/pictures'
 import { gunzipSync } from 'node:zlib'
 import { changedSpec, madeUpScan, strands } from './setup'
+import { BONES } from '@/body/skeleton'
+import { adjustToPose, poseToAdjust } from '@/studio/changes'
 
 const close = (a: ArrayLike<number>, b: ArrayLike<number>, within: number) => {
   expect(a.length).toBe(b.length)
@@ -146,4 +148,13 @@ it('packs hair small', async () => {
   const hair = strands(500, 24)
   const bytes = await packStrands(hair)
   close((await unpackStrands(bytes)).positions, hair.positions, 2e-5)
+})
+
+it('gives back a pose made by hand with the hips where they were', () => {
+  // every bone turned, so that the hips are one entry more than there are bones
+  const pose = { hip: [0.02, 0.958, -0.03] as [number, number, number], q: BONES.map((_, i) => [Math.sin(0.1 + i * 0.01), 0, 0, Math.cos(0.1 + i * 0.01)] as [number, number, number, number]) }
+  const { motion } = readSpec({ motion: { clip: 'pose', adjust: poseToAdjust(pose) } })
+  const back = adjustToPose(motion.adjust)
+  expect(back.hip).toEqual(pose.hip)
+  back.q.forEach((q, i) => q.forEach((x, k) => expect(x).toBeCloseTo(pose.q[i][k], 4)))
 })

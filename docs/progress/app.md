@@ -13,6 +13,8 @@ Round ten (Dec 27, last one before the site is shipped). Walking the built app w
   read the photo: before that the progress moves in leaps and the estimate went from 3 to 5 minutes.
 - A jacket of the wardrobe takes the place of a coat of the photo (`src/studio/coat.ts` tells it from the distance of the cloth); before, the
   tails of the old coat hung out below it. A T-shirt, and jeans when needed, go below. Shirts and dresses of the photo stay below a jacket.
+- A pose made by hand comes back as it was saved. The reader of projects dropped the place of the hips (`src/project/check.ts`), so every
+  own pose was a crouch after opening the project again. Projects saved before hold the value and open correctly now.
 - Trousers or tights that were cut out of the photo with the hem of the coat in them give way to jeans when the coat comes off
   (`tornByCoat` in `src/studio/coat.ts`, `mend` in `src/ui/studio/garments.ts`). Without the coat they stood around the knees as a torn ring.
 - The Body tab says that a coat or jacket hides the figure and the measurements are an estimate. The fit reads coats as body: 602 comes out

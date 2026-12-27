@@ -57,6 +57,8 @@ export function vector(v: unknown, size: number, limit: number): number[] | null
 
 export const vec3 = (v: unknown, limit: number, fallback: Vec3): Vec3 => (vector(v, 3, limit) as Vec3 | null) ?? [...fallback]
 
+/** Where the hips are in a pose made by hand, beside its bones (`HIP` in src/studio/changes.ts). Without it the avatar crouches. */
+const HIP = 'hip'
 const CONTROLS = new Set(SLIDERS.map((s) => s.id))
 const UNITS = new Set<string>(FACE_UNITS)
 
@@ -171,7 +173,7 @@ export function readSpec(v: unknown): AvatarSpec {
       playing: flag(motion.playing, start.motion.playing),
       speed: number(motion.speed, 0, 4, start.motion.speed),
       hands: { l: isName(hands.l) ? hands.l : null, r: isName(hands.r) ? hands.r : null },
-      adjust: entries(motion.adjust, BONE_COUNT, (value, key) => (key in BONE ? ((vector(value, 3, 10) as Vec3 | null) ?? undefined) : undefined)),
+      adjust: entries(motion.adjust, BONE_COUNT + 1, (value, key) => (key in BONE || key === HIP ? ((vector(value, 3, 10) as Vec3 | null) ?? undefined) : undefined)),
       breathing: number(motion.breathing, 0, 1, start.motion.breathing),
       physics: flag(motion.physics, start.motion.physics),
     },
