@@ -55,7 +55,7 @@ export function Start({ onPhoto, onBlank, onExample, onProject, onCredits }: { o
                   <input type="file" accept="image/*" aria-label="Choose a full-body photo" onChange={(e) => take(e.target.files)} />
                 </label>
                 <p className={css.advice}>
-                  <b className={css.drops}>Drop a full-body photo here</b>
+                  <b className={css.drops}>Drop or paste a full-body photo</b>
                   <b className={css.taps}>Start with a full-body photo</b>
                   <span>Head to shoes, arms a little away from your sides</span>
                 </p>

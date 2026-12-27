@@ -8,6 +8,9 @@ Round ten (Dec 27, last one before the site is shipped). Walking the built app w
 
 - Skin that comes out from under a sleeve is no longer black for a moment (`src/studio/uncover.ts`): the shade below clothes stays until
   the worker has answered, so it starts nearly light.
+- A photo can be pasted, on the start page and as the close-up (`src/ui/drop.ts`).
+- The waiting page says how long it still takes, from the time it has taken so far (`src/ui/measure/left.ts`).
+- Seen and not mine: with other hair or none, a green and pink line stays at the hairline of the photo (`src/render/SkinMaterial.ts`, `cast`).
 
 Round nine (Dec 25, evening). In the middle of: checking hats over full hair, then the last walk of tests/e2e/studio.mjs.
 

@@ -11,6 +11,7 @@ import { useDrops } from '@/ui/drop'
 import { bytesText, heightText, readHeight } from '@/ui/format'
 import { Button, IconButton, Notice, Segmented, Swatches, SwingTag, TapeProgress, TextField } from '@/ui/kit'
 import { useLeaveWarning } from '@/ui/leave'
+import { timeLeft } from './left'
 import { Marks } from './Marks'
 import { everybodyOnce, type Somebody } from './people'
 import css from './Measure.module.css'
@@ -33,7 +34,7 @@ type FrameChoice = keyof typeof FRAMES
 
 type Stage =
   | { is: 'check' }
-  | { is: 'running'; progress: ScanProgress | null }
+  | { is: 'running'; progress: ScanProgress | null; left?: string | null }
   | { is: 'people'; progress: ScanProgress | null; people: Somebody[]; size: { width: number; height: number }; pick: (index: number) => void }
   | { is: 'failed'; code: ScanFailure; message: string }
 
@@ -109,6 +110,7 @@ export function Measure({ file, height, onHeight, skin, onSkin, onScan, onBack, 
     const answers: ScanAnswers = { height: wrong ? null : metres, frame: FRAMES[frame], skin }
     setStage({ is: 'running', progress: null })
     let last: ScanProgress | null = null
+    let began = 0
     try {
       const { scanPhoto } = await services.scan()
       const scan = await scanPhoto(file, answers, {
@@ -117,9 +119,11 @@ export function Measure({ file, height, onHeight, skin, onSkin, onScan, onBack, 
         onProgress: (progress) => {
           if (abort.signal.aborted) return
           last = progress
+          if (progress.step === 'measure') began ||= performance.now()
+          const left = began ? timeLeft((performance.now() - began) / 1000, progress.done) : null
           const { photo } = progress.marks
           if (photo?.width) setAspect(photo.width / photo.height)
-          setStage((s) => (s.is === 'people' ? { ...s, progress } : { is: 'running', progress }))
+          setStage((s) => (s.is === 'people' ? { ...s, progress } : { is: 'running', progress, left }))
         },
         choose: (photo, people) =>
           new Promise((resolve, reject) => {
@@ -242,7 +246,7 @@ export function Measure({ file, height, onHeight, skin, onSkin, onScan, onBack, 
         </Button>
       </div>
     )
-  else side = <Running title={title} progress={stage.progress} onCancel={cancel} />
+  else side = <Running title={title} progress={stage.progress} left={stage.left ?? null} onCancel={cancel} />
 
   return (
     <main className={css.measure}>
@@ -330,7 +334,7 @@ function FaceSlot({ file, over, onFile }: { file: File | null; over: boolean; on
   )
 }
 
-function Running({ title, progress, onCancel }: { title: React.RefObject<HTMLHeadingElement | null>; progress: ScanProgress | null; onCancel: () => void }) {
+function Running({ title, progress, left, onCancel }: { title: React.RefObject<HTMLHeadingElement | null>; progress: ScanProgress | null; left: string | null; onCancel: () => void }) {
   const at = progress ? STEPS.findIndex((s) => s.id === progress.step) : 0
   const now = STEPS[Math.max(0, at)]
   const { bytes } = progress ?? { bytes: null }
@@ -358,7 +362,7 @@ function Running({ title, progress, onCancel }: { title: React.RefObject<HTMLHea
           {bytesText(bytes.loaded)}{bytes.total > 0 && ` of ${bytesText(bytes.total)}`}. Only the first visit needs this download. After that it is kept in this browser.
         </Notice>
       )}
-      <p className={css.small}>This can take a few minutes. It goes on while you look at something else, as long as this page stays open.</p>
+      <p className={css.small}><strong>{left ?? 'This can take a few minutes.'}</strong> It goes on while you look at something else, as long as this page stays open.</p>
       <Button kind="quiet" icon={X} onClick={onCancel}>
         Stop measuring
       </Button>

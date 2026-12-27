@@ -1,4 +1,4 @@
-/* global process, Buffer, URL, window, document, performance, setTimeout, console, HTMLCanvasElement, localStorage, DataTransfer, DragEvent, File */
+/* global process, Buffer, URL, window, document, performance, setTimeout, console, HTMLCanvasElement, localStorage, DataTransfer, DragEvent, ClipboardEvent, File */
 /**
  * Walks through the built site the way a visitor would. Run after `npm run build`:
  *   node tests/e2e/studio.mjs [folder] [photo]
@@ -141,16 +141,17 @@ try {
 /** Files dragged onto the page land where they belong, and never make the browser leave it. */
 async function dropped({ page, begin }) {
   begin('drop')
-  const drop = (selector, name) =>
-    page.evaluate(async ([selector, name]) => {
+  const drop = (selector, name, pasted = false) =>
+    page.evaluate(async ([selector, name, pasted]) => {
       const canvas = Object.assign(document.createElement('canvas'), { width: 60, height: 80 })
       canvas.getContext('2d').fillRect(0, 0, 30, 40)
       const picture = await new Promise((done) => canvas.toBlob(done))
       const dataTransfer = new DataTransfer()
       dataTransfer.items.add(new File([picture], name, { type: 'image/png' }))
+      if (pasted) return !document.querySelector(selector).dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dataTransfer }))
       const send = (type) => !document.querySelector(selector).dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }))
       return [send('dragover'), send('drop')]
-    }, [selector, name])
+    }, [selector, name, pasted])
   assert.deepEqual(await drop('h1', 'whole.png'), [true, true])
   await page.getByLabel('Your height').waitFor()
   await page.getByLabel('Your height').fill('171')
@@ -171,6 +172,10 @@ async function dropped({ page, begin }) {
   await page.getByText('Add a close-up of your face').waitFor()
   assert.equal(await page.getByLabel('Your height').inputValue(), '171')
   assert.ok(await page.getByRole('radio', { name: 'Medium deep' }).isChecked())
+  await page.getByRole('button', { name: 'Back to the start' }).click()
+  // a picture that was copied somewhere else can be pasted
+  assert.equal(await drop('h1', 'copied.png', true), true)
+  await page.getByLabel('Your height').waitFor()
   await page.getByRole('button', { name: 'Back to the start' }).click()
 }
 
