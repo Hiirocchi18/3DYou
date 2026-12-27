@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { plane, rgba } from '@/core/image'
 import { findHat, hatAsHair, hatCover, withRoom } from '@/photo/hat'
-import type { PosePoint, View } from '@/photo/types'
+import type { FaceResult, PosePoint, View } from '@/photo/types'
 
 const SIZE = 256
 /** Eyes at the middle of the picture, mouth 34 pixels below them. */
@@ -69,6 +69,17 @@ describe('hats in the photo', () => {
     expect(wide.cy - wide.half).toBeLessThan(150)
     expect(wide.half).toBeLessThan(180)
     expect(withRoom(square, matte(0), body).half).toBeCloseTo(190)
+  })
+
+  it('does not take the wall in front of somebody who looks aside for a hat', () => {
+    // the forehead is at the left edge of the head, the ears are near its middle
+    const points = new Float32Array(478 * 3)
+    for (const [id, x, y] of [[10, 95, 92], [152, 104, 182], [168, 88, 124], [234, 136, 128], [454, 146, 130]]) points.set([x, y, 0], id * 3)
+    const face = { points } as FaceResult
+    const aside = (above: Kind) => head(above, 96, (x, y) => (above === 'hair' && x > 134 && Math.hypot((x - 128) / 42, (y - 130) / 60) < 1 && y < 150 ? 'hair' : null))
+    expect(findHat(aside('hair'), face, pose)).toBeNull()
+    expect(findHat(aside('faceSkin'), face, pose)).toBeNull()
+    expect(findHat(aside('other'), face, pose)).not.toBeNull()
   })
 
   it('knows that something is worn on a head whose outline or pose is wrong', () => {

@@ -38,3 +38,4 @@ None of the 19 people without a hat gets one.
 - The head view of a face in profile can miss most of the head (505): the pose is simply wrong there (shoulders above the nose).
 - When the face fills the whole photo (502), the matte takes a dark beanie for background, and no hat is found.
 - Reading a photo needs 4 GB of memory; it crashes the browser when others are at work.
+- Dec 27, 11:05 UTC — **No false hat on somebody who looks aside.** A man on the phone (802), with full hair and his head turned by 50 degrees, was given a beanie: the strip above the forehead in which a hat is guessed lay in front of his head, on the wall. The strip and the dome now lie over the crown, which is found from the middle of the ears. Nobody else among the 41 people changed. Test: the wall in front of a turned head is no hat, a cap on it still is.

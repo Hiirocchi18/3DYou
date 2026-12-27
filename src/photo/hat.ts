@@ -29,6 +29,8 @@ export interface HeadFrame {
 }
 
 const [BRIDGE, CHIN, FOREHEAD] = [168, 152, 10]
+/** The edges of the face beside the ears. */
+const EARS = [234, 454]
 /** From the bridge of the nose to the chin, in millimetres, and the same against the way from the eyes to the mouth. */
 const TALL = 106
 const DEEP = 1.62
@@ -104,11 +106,14 @@ function guessed(view: View, face: FaceResult | null, frame: HeadFrame | null): 
   if (face) {
     const k = size / (2 * crop.half)
     const at = (id: number) => [(face.points[id * 3] - crop.cx + crop.half) * k, (face.points[id * 3 + 1] - crop.cy + crop.half) * k]
-    const [top, chin] = [at(FOREHEAD), at(CHIN)]
+    const [top, chin, ...ears] = [at(FOREHEAD), at(CHIN), at(EARS[0]), at(EARS[1])]
     const up = [top[0] - chin[0], top[1] - chin[1]]
     const tall = Math.hypot(...up)
+    // on a head that looks aside the crown lies behind the forehead, not above it: in front of it there is only the wall
+    const back = (((ears[0][1] + ears[1][1]) / 2 - top[1]) * up[0] - ((ears[0][0] + ears[1][0]) / 2 - top[0]) * up[1]) / (tall * tall)
     for (let d = 0; d <= 0.15; d += 0.02)
-      for (let a = -0.15; a <= 0.151; a += 0.03) {
+      for (let b = -0.15; b <= 0.151; b += 0.03) {
+        const a = b + back * Math.min(1, 0.35 + 4 * d)
         const [x, y] = [Math.round(top[0] + up[0] * d - up[1] * a), Math.round(top[1] + up[1] * d + up[0] * a)]
         if (x < 0 || y < 0 || x >= size || y >= size) continue
         n++
@@ -119,7 +124,7 @@ function guessed(view: View, face: FaceResult | null, frame: HeadFrame | null): 
     for (let y = 0; y < size; y++)
       for (let x = 0; x < size; x++) {
         const d = ((x - top[0]) * up[0] + (y - top[1]) * up[1]) / (tall * tall)
-        const a = ((x - top[0]) * up[1] - (y - top[1]) * up[0]) / (tall * tall)
+        const a = -((x - top[0]) * up[1] - (y - top[1]) * up[0]) / (tall * tall) - back
         const i = y * size + x
         if (Math.hypot(a / 0.5, (d + 0.2) / 0.62) < 1 && d > -0.35 && classes.faceSkin.data[i] < 0.6) mask.data[i] = 1
       }
