@@ -284,3 +284,6 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   the mesh, and that whole difference went into the relief. On the head, which is fitted to hundreds of marks, the relief still follows the photo. Everywhere else it keeps tendons and knuckles, but a difference of 20 degrees becomes
   11 (`turned` in `src/bake/seen.ts`, with a test). Folds of cloth no longer get into the relief of the skin either. And teeth that show through a narrow slit were nearly as bright as the skin in the studio: lamps stand high, so they now lie in the
   shade of the lip, wide smiles hardly change (`src/render/HeadParts.ts`). In the light of the photo everything looks as before. Lab: `turns.ts` measures how far the relief turns head, neck and body.
+- Dec 27, 10:36 UTC — **Dark slits stay dark in the studio, white smiles stay white** The shade that teeth got a few minutes ago was the same for everybody, and 404's bright smile turned grey. It now follows what the photo shows between the lips
+  (`slitOf` in `src/render/mouthLight.ts`): a mouth that the photo leaves almost black (602, 207) swallows most of the light of a narrow opening in the studio as well, teeth that are as bright as expected or brighter get all of it. The wider the mouth
+  opens, the less it matters, so a smile that is chosen later shows white teeth on everybody.

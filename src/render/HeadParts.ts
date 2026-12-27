@@ -17,7 +17,7 @@ import { Lashes } from './Lashes'
 import { LidCurves } from './lids'
 import { LidShade } from './LidShade'
 import type { LightUniforms } from './lightUniforms'
-import { HOLLOW, INNER, inMouthMap, MouthOpening } from './mouthLight'
+import { HOLLOW, INNER, inMouthMap, MouthOpening, slitOf } from './mouthLight'
 import { Teeth } from './Teeth'
 
 export interface HeadAssets {
@@ -95,8 +95,8 @@ export class HeadParts {
       const base = mix(flesh, crown.rgb, crown.a)
       // light comes in between the lips, and some of it is thrown back by the walls of the mouth
       const got = attribute<'float'>('light', 'float').mul(kind === 'teeth' ? attribute<'float'>('open', 'float') : float(HOLLOW))
-      // the lamps of a studio stand high, so teeth right behind a lip that is hardly raised lie in its shade
-      const lit = mix(got.pow(kind === 'teeth' ? 2.1 : 1.3), got, light.photo)
+      // the lamps of a studio stand high, so what lies right behind a lip that is hardly raised is in its shade
+      const lit = mix(got.pow(this.slit), got, light.photo)
       const all = vec3(lit).div(vec3(1).sub(vec3(...INNER).mul(float(1).sub(lit))))
       material.map = null
       const seen = kind === 'teeth' ? mix(this.deep, this.mouthShade, crown.a) : this.deep
@@ -154,6 +154,8 @@ export class HeadParts {
   /** How teeth, and the flesh behind them, look in the photo against usual ones in the light that gets between the lips. */
   private readonly mouthShade = uniform(new Color(...TEETH))
   private readonly enamel = uniform(new Color(1, 1, 1))
+  /** How dark a narrow opening of this mouth is in a studio, see `slitOf`. */
+  private readonly slit = uniform(1)
   readonly deep = uniform(new Color(1, 1, 1))
   /** Share of the light that gets to each corner of the skin inside the mouth. */
   readonly inside: BufferAttribute
@@ -311,6 +313,7 @@ export class HeadParts {
   /** What a photo shows of eyes, lashes and mouth. */
   setScan(scan: Pick<Scan, 'eyes' | 'shade'> | null): void {
     this.mouthShade.value.setRGB(...(scan?.shade?.mouth ?? TEETH))
+    this.slit.value = slitOf(scan?.shade?.mouth ?? TEETH)
     this.deep.value.setRGB(...(scan?.shade?.deep ?? DEEP))
     this.enamel.value.setRGB(...(scan?.shade?.enamel ?? [1, 1, 1]))
     this.lashes.fullness = scan?.eyes.lashes ?? 0.5

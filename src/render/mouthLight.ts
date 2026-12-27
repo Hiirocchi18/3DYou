@@ -4,6 +4,7 @@
  */
 import type { BodyModel } from '@/body/BodyModel'
 import { lipsOf, LOWER_ROW, teethOf, UPPER_ROW, type Rows } from '@/body/mouth'
+import { luminance } from '@/core/image'
 import type { Vec3 } from '@/core/vec'
 import type { MouthLook } from '@/photo/teeth'
 
@@ -31,6 +32,17 @@ const rise = (above: number, ahead: number) => above / Math.hypot(above, Math.ma
 
 /** Share of the light from the front that gets to a place through a slit which ends so far above and below it, and lies so far ahead. */
 export const throughSlit = (above: number, below: number, ahead: number) => Math.max(0, rise(above, ahead) + rise(below, ahead)) / 2
+
+/** How much a mouth that the photo leaves darker than expected swallows of the light in a studio, and the most of it. */
+const SWALLOWS = 0.4
+const MOST = 2.2
+
+/**
+ * Exponent for the share of light that gets between the lips in a studio, whose lamps stand high. `seen` is how bright the photo shows
+ * teeth against what this opening should let in. A slit that is black there stays dark in other light too, and still a
+ * wide smile of the same person shows white teeth, because nearly all light gets there.
+ */
+export const slitOf = (seen: Vec3): number => Math.min(MOST, 1 + SWALLOWS * Math.max(0, -Math.log(Math.max(0.01, luminance(...seen)))))
 
 /** What a place looks like in so much light from outside, with what comes back from the walls of the mouth. */
 export const inMouth = (light: number): Vec3 => INNER.map((back) => light / (1 - back * (1 - light))) as Vec3

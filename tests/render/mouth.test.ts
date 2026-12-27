@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { averageShape, type BodyModel, type Expression } from '@/body/BodyModel'
 import { lipsOf, teethOf, TONGUE } from '@/body/mouth'
 import { BONES } from '@/body/skeleton'
-import { inMouthMap, MouthOpening } from '@/render/mouthLight'
+import { inMouth, inMouthMap, MouthOpening, slitOf } from '@/render/mouthLight'
 import { loadBody } from './setup'
 
 let model: BodyModel
@@ -79,4 +79,16 @@ describe('the light in the mouth', () => {
     expect(teeth[1]).toBeGreaterThan(3 * flesh[1])
     expect(flesh[0] / flesh[1]).toBeGreaterThan(teeth[0] / teeth[1])
   })
+})
+
+it('keeps a slit dark in the studio that the photo leaves black, and white teeth white', () => {
+  const studio = (got: number, seen: [number, number, number]) => inMouth(got ** slitOf(seen))[0]
+  // teeth that the photo shows as bright as expected, or brighter
+  expect(slitOf([1.7, 1.9, 2])).toBe(1)
+  expect(slitOf([0.95, 0.92, 0.88])).toBeLessThan(1.05)
+  // half open lips over black: far less light than expected, but the same mouth in a wide smile gets nearly all of it
+  const black: [number, number, number] = [0.25, 0.03, 0.08]
+  expect(studio(0.5, black)).toBeLessThan(0.65 * inMouth(0.5)[0])
+  expect(studio(0.9, black)).toBeGreaterThan(0.85 * inMouth(0.9)[0])
+  expect(slitOf([0, 0, 0])).toBeLessThan(2.5)
 })
