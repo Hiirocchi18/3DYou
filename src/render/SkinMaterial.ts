@@ -140,10 +140,10 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     const fromPhoto = u.normalStrength.greaterThan(0).select(float(1), float(0))
     const bare = (color: Node<'vec3'>) => mix(color, color.mul(color).div(color.add(MIRRORED)), studio.mul(fromPhoto))
     // the photo leaves the beginning of the hair on the skin, which only fits to the hair of the photo
-    const hairline = smoothstep(0.98, 0.75, map.a).mul(u.ownScalp)
-    const redrawn = mix(u.tone, u.scalp, hairline.mul(clamp(u.scalpAmount, 0, 1)).mul(0.5))
+    const hairline = smoothstep(0.995, 0.88, min(map.a, soft.a)).mul(u.ownScalp)
+    const redrawn = mix(u.tone, u.scalp, mark.r.mul(clamp(u.scalpAmount, 0, 1)).mul(0.5))
     const seen = mix(bare(map.rgb), redrawn, hairline.mul(u.otherHair))
-    const lit = mix(bare(soft.rgb), redrawn, smoothstep(0.98, 0.75, soft.a).mul(u.ownScalp).mul(u.otherHair))
+    const lit = mix(bare(soft.rgb), redrawn, smoothstep(0.995, 0.88, soft.a).mul(u.ownScalp).mul(u.otherHair))
     // evening out removes marks and pores but keeps lips, lids and brows drawn
     const drawnParts = max(max(lips, brow), liner)
     const even = mix(seen, mix(lit, seen, 0.12), u.smooth.mul(0.92).mul(float(1).sub(drawnParts.mul(0.85))))
@@ -161,7 +161,7 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     color = color.mul(exp(vec3(-0.42, -0.85, -1.15).mul(freckle.mul(0.8))))
     // short hair on a bare scalp, and the shade below longer hair
     const grain = texture(base.relief, at.mul(base.head.uvScale.head / 0.013)).b
-    const scalp = mix(mark.r, smoothstep(0.5, 0.08, map.a), u.ownScalp)
+    const scalp = mix(mark.r, smoothstep(0.5, 0.08, map.a), u.ownScalp.mul(float(1).sub(u.otherHair)))
     // where hair begins, pore after pore takes on its colour
     const pore = smoothstep(0.2, 0.85, grain).mul(0.75)
     const stubble = clamp(smoothstep(pore, pore.add(0.35), scalp).mul(u.scalpAmount).mul(mix(float(1.25), float(0.35), smoothstep(0.25, 0.8, grain))), 0, 1)
@@ -221,9 +221,11 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     const sheltering = mix(min(zone.g, reach), attribute<'float'>('inside', 'float'), inMouth)
     const bounced = (open: Node<'float'>) => pow(vec3(open), vec3(0.82, 1.02, 1.08))
     // in its own light, the photo shows where its shadows lie. They stay out of the colours, so that they vanish in other light.
-    const held = extra.g.mul(fromPhoto)
-    const share = extra.b.mul(255 / 128)
-    const [warmer, rosier] = [extra.a, measured.a].map((byte) => byte.mul(255).sub(191).div(100))
+    // What it noted about light at the old hairline was meant for that hair, and would tint the skin drawn there for another style.
+    const kept = float(1).sub(hairline.mul(u.otherHair))
+    const held = extra.g.mul(fromPhoto).mul(kept)
+    const share = mix(float(1), extra.b.mul(255 / 128), kept)
+    const [warmer, rosier] = [extra.a, measured.a].map((byte) => byte.mul(255).sub(191).div(100).mul(kept))
     const cast = share.mul(share).mul(exp(vec3(rosier.add(warmer), rosier.negate(), rosier.sub(warmer))))
     const inPhoto = cast.mul(mix(bounced(sheltering), vec3(1), held)).mul(mix(vec3(1), deep, inMouth))
     this.occlusion = mix(bounced(sheltering), inPhoto, light.photo)

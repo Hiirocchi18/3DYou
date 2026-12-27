@@ -274,3 +274,6 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
   crosses the nose and goes on beside both eyes means glasses; what the network half sees then counts three times. Of 36 test people exactly those seven who wear glasses are found. `fineOf` in `src/fit/glasses.ts`: the edge of such a
   lens is a closed fine line in the unrolled photo, lighter or darker than both its sides; the smoothest path along it is the lens, a bar over the nose and pieces at the hinges hold it. Fine wire takes the same way. Tests:
   `tests/photo/covers.test.ts`, `tests/fit/glasses.test.ts`. Lab: `faint.ts`, `finds.ts`. Now: twelve people are rebuilt (`r1`), three helpers do the last round (motion, app, looks).
+- Dec 27, 09:52 UTC — **No coloured line at the old hairline** With another hair style, or with "No hair", an avatar from a photo kept a green and pink line where the hair of the photo began. What the bake noted there about light belongs to
+  that hair, so `SkinMaterial` leaves it out where the skin is drawn anew, begins with that a little further out, and shades the scalp after the hairline of the chosen style, not that of the photo. All of it only acts with another
+  style. Found and worked out during the walk through the app (602 with "No hair").
