@@ -10,6 +10,10 @@ Round ten (Dec 27, last one before the site is shipped). Walking the built app w
   the worker has answered, so it starts nearly light.
 - A photo can be pasted, on the start page and as the close-up (`src/ui/drop.ts`).
 - The waiting page says how long it still takes, from the time it has taken so far (`src/ui/measure/left.ts`).
+- A jacket of the wardrobe takes the place of a coat of the photo (`src/studio/coat.ts` tells it from the distance of the cloth); before, the
+  tails of the old coat hung out below it. A T-shirt, and jeans when needed, go below. Shirts and dresses of the photo stay below a jacket.
+- Folded arms of the photo left their black shade on the jacket for as long as a clip played, on every device that is not fast
+  (`src/studio/freshShade.ts` asks for the shade again). Better in `src/render/Shade.ts` itself, which is not mine.
 - Seen and not mine: with other hair or none, a green and pink line stays at the hairline of the photo (`src/render/SkinMaterial.ts`, `cast`).
 
 Round nine (Dec 25, evening). In the middle of: checking hats over full hair, then the last walk of tests/e2e/studio.mjs.

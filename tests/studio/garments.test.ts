@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { wear } from '@/avatar/spec'
-import type { Scan } from '@/avatar/types'
+import type { Scan, ScanGarment } from '@/avatar/types'
+import { BONE } from '@/body/skeleton'
 import { WARDROBE } from '@/wardrobe'
 import { EXAMPLES } from '@/studio/documents'
 import { HAIR_STYLES } from '@/hair'
@@ -51,4 +52,29 @@ it('names the pieces that did not come from the photo', () => {
   expect(lent([wear('photo:top'), wear('straight-jeans')], scan)).toEqual([garmentInfo('straight-jeans')!.label])
   expect(lent([wear('photo:top')], scan)).toEqual([])
   expect(lent(start, null)).toEqual([])
+})
+
+/** A piece whose cloth stands so many metres away from the chest and the thighs. */
+const piece = (slot: 'top' | 'dress', chest: number, thighs: number): ScanGarment => {
+  const parts: [number, number][] = [[BONE.lowerarm_l, 0.01], [BONE.spine_03, chest], [BONE.thigh_r, thighs]]
+  const points = parts.flatMap((part) => Array.from({ length: 600 }, () => part))
+  return {
+    id: `photo:${slot}`, slot, label: 'From the photo', offsets: Float32Array.from(points.flatMap(([, away]) => [0, 0, away])),
+    bones: Uint16Array.from(points.flatMap(([bone]) => [0, bone, 0, 0])), weights: Float32Array.from(points.flatMap(() => [0.2, 0.8, 0, 0])),
+  } as unknown as ScanGarment
+}
+const withPiece = (garment: ScanGarment) => ({ garments: [garment] }) as unknown as Scan
+
+it('puts a jacket in the place of the coat of the photo, with something below it', () => {
+  const coat = withPiece(piece('dress', 0.018, 0.08))
+  expect(ids(putOn([wear('photo:dress'), wear('high-tops')], 'blazer', coat))).toEqual(['classic-tee', 'straight-jeans', 'high-tops', 'blazer'])
+  const jacket = withPiece(piece('top', 0.02, 0.029))
+  expect(ids(putOn([wear('photo:top'), wear('chinos')], 'blazer', jacket))).toEqual(['classic-tee', 'chinos', 'blazer'])
+  expect(ids(putOn([wear('photo:top'), wear('chinos')], 'blazer', jacket, true))).toContain('photo:top')
+  expect(ids(putOn(putOn([wear('photo:top'), wear('chinos')], 'blazer', jacket), 'photo:top', jacket))).toEqual(['photo:top', 'chinos'])
+})
+
+it('wears a jacket over the shirt or the dress of the photo', () => {
+  expect(ids(putOn([wear('photo:top'), wear('chinos')], 'blazer', withPiece(piece('top', 0.009, 0.009))))).toEqual(['photo:top', 'chinos', 'blazer'])
+  expect(ids(putOn([wear('photo:dress')], 'blazer', withPiece(piece('dress', 0.009, 0.06))))).toEqual(['photo:dress', 'blazer'])
 })

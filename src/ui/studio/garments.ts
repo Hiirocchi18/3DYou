@@ -1,5 +1,6 @@
 import { wear, type OutfitItem } from '@/avatar/spec'
 import type { GarmentSlot, Scan } from '@/avatar/types'
+import { isCoat } from '@/studio/coat'
 import { WARDROBE, type GarmentInfo } from '@/wardrobe'
 
 const byId = new Map(WARDROBE.map((g) => [g.id, g]))
@@ -9,6 +10,8 @@ export const garmentSlot = (id: string, scan: Scan | null): GarmentSlot => byId.
 
 /** From the skin outwards. */
 const RANK: Record<GarmentSlot, number> = { socks: 0, top: 1, bottom: 2, dress: 2, shoes: 3, outer: 4, glasses: 5, accessory: 5, hat: 6 }
+/** What goes on below a jacket when the shirt and the skirt were part of the coat that came off. */
+const PLAIN = { top: 'classic-tee', bottom: 'straight-jeans' }
 /** What has to come off for a new piece. Tops can be layered on request. */
 const REPLACES: Record<GarmentSlot, GarmentSlot[]> = {
   top: ['top', 'dress'], bottom: ['bottom', 'dress'], dress: ['dress', 'top', 'bottom'], outer: ['outer'], shoes: ['shoes'], socks: ['socks'], hat: ['hat'], glasses: ['glasses'], accessory: [],
@@ -18,10 +21,22 @@ const REPLACES: Record<GarmentSlot, GarmentSlot[]> = {
 export function putOn(outfit: readonly OutfitItem[], garment: string, scan: Scan | null, layer = false): OutfitItem[] {
   const slot = garmentSlot(garment, scan)
   const off = layer && (slot === 'top' || slot === 'outer') ? [] : REPLACES[slot]
-  const kept = outfit.filter((item) => item.garment !== garment && !off.includes(garmentSlot(item.garment, scan)))
+  const coats = scan && !layer ? scan.garments.filter(isCoat).map((g) => g.id) : []
+  // the coat of the photo and a jacket of the wardrobe change places as well
+  const under = (item: OutfitItem) => coats.includes(garment) && garmentInfo(item.garment)?.slot === 'outer'
+  const kept = outfit.filter((item) => item.garment !== garment && !off.includes(garmentSlot(item.garment, scan)) && !under(item))
+  const coat = slot === 'outer' ? kept.find((item) => coats.includes(item.garment)) : undefined
+  if (coat) return changeCoat(takeOff(kept, coat.garment), garment, garmentSlot(coat.garment, scan) === 'dress', scan)
   let at = kept.length
   while (at > 0 && RANK[garmentSlot(kept[at - 1].garment, scan)] > RANK[slot]) at--
   return [...kept.slice(0, at), wear(garment), ...kept.slice(at)]
+}
+
+/** A jacket in place of the coat of the photo, whose shirt goes with it. */
+function changeCoat(outfit: OutfitItem[], garment: string, long: boolean, scan: Scan | null): OutfitItem[] {
+  const worn = (slot: GarmentSlot) => outfit.some((item) => garmentSlot(item.garment, scan) === slot)
+  const missing = (['top', 'bottom'] as const).filter((slot) => !worn('dress') && !worn(slot) && (slot === 'top' || long))
+  return [...missing.map((slot) => PLAIN[slot]), garment].reduce((on, id) => putOn(on, id, scan), outfit)
 }
 
 export const takeOff = (outfit: readonly OutfitItem[], garment: string): OutfitItem[] => outfit.filter((item) => item.garment !== garment)

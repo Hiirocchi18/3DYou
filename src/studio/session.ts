@@ -21,6 +21,7 @@ import type { Performer } from '@/motion'
 import type { AvatarView, Shot, Stage } from '@/render'
 import { adjustToPose, changesBetween, sameCut, type Shown } from './changes'
 import { farEnough, fitPerson, photographerView, portraitView, shownPart, type Fit } from './framing'
+import { FreshShade } from './freshShade'
 import { volumeUnder } from './hats'
 import { photoPart, type PhotoPart, type PhotoSquare } from './photoParts'
 import type { Engine } from './engine'
@@ -80,6 +81,7 @@ export class StudioSession {
   private heights: { key: string; at: number[] } | null = null
   private cloths: Cloth[] = []
   private lift = 0
+  private readonly freshShade = new FreshShade()
   /** Volume that the hair was last asked for. */
   private volume = 0
   /** How high heels are. Clips are made for flat feet. */
@@ -288,6 +290,7 @@ export class StudioSession {
   }
 
   private move({ motion }: AvatarSpec, scan: Scan | null, atOnce: boolean): void {
+    this.freshShade.begin()
     this.track('motion', () => {
       if (motion.clip === 'pose') return this.performer.hold(adjustToPose(motion.adjust), atOnce ? 0 : 0.35)
       if (motion.clip === 'photo') {
@@ -456,6 +459,8 @@ export class StudioSession {
     acting.planted.r = live.planted.r
     standIn(this.stance, view.rig, acting.pose, acting.planted)
     view.apply(acting)
+    // naming the same light again makes the view work out what of it gets where
+    if (!still && performer.playing && performer.duration > 0 && this.stage.quality !== 'high' && this.freshShade.due(dt, view.skin)) view.setEnvironment(this.stage.environment, this.stage.eyeLight, this.stage.softLight)
     if (this.cloths.length) {
       const moves = spec.motion.physics && !still
       if (moves) this.stage.touch()
