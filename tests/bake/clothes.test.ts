@@ -4,7 +4,7 @@ import { cutsOf } from '@/bake/cuts'
 import { shoesOn } from '@/bake/last'
 import type { Look } from '@/bake/look'
 import { emptyFill, type Fill } from '@/bake/quilt'
-import type { Roll } from '@/bake/unroll'
+import { CELL, type Roll } from '@/bake/unroll'
 import { plane } from '@/core/image'
 import type { FoundGarment } from '@/fit/garments'
 import { FOOT_L, LEG_L, TRUNK, type Shell } from '@/fit/shell'
@@ -46,6 +46,13 @@ function itself({ roll }: Look): Fill {
   return fill
 }
 
+/** Places of the cells of a roll around a tube. */
+const tube = ({ columns, rows }: Look['roll']) => {
+  const wide = (columns * CELL) / (2 * Math.PI)
+  const turn = (i: number) => ((i % columns) / columns) * 2 * Math.PI
+  return [(i: number) => wide * Math.sin(turn(i)), (i: number) => -Math.floor(i / columns) * CELL, (i: number) => wide * Math.cos(turn(i))].map((at) => Float32Array.from({ length: columns * rows }, (_, i) => at(i)))
+}
+
 describe('the edge of a garment', () => {
   const [W, H] = [60, 80]
   // a hem at row 40 with teeth of three cells, whose outermost cells mix with the background
@@ -54,7 +61,7 @@ describe('the edge of a garment', () => {
     if (l === 0 && look.label[i + W] !== 0) look.mixed[i] = 1
   })
   const garment: FoundGarment = { id: 'photo:top', label: 'Top', slot: 'top', layer: 1, share: plane(1, 1) } as FoundGarment
-  const [cut] = cutsOf(0, garment, [garment], [backOfLook(look)], [itself(look)], { corners: new Float32Array(0), rolls: [look.roll], skirt: null }, [look], 0.8)
+  const [cut] = cutsOf(0, garment, [garment], [backOfLook(look)], [itself(look)], { corners: new Float32Array(0), rolls: [look.roll], skirt: null }, [look], 0.8, () => () => tube(look.roll))
 
   it('is an even line instead of a staircase', () => {
     const line = Array.from({ length: W }, (_, c) => {

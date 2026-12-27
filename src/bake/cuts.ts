@@ -4,7 +4,7 @@ import { isFoot, LEG_L, LEG_R, TRUNK } from '@/fit/shell'
 import { apart, emptyBack, type Back } from './back'
 import { evenEdge, evenOnBody } from './edge'
 import { frayOf, type Fray } from './fray'
-import { blur, type Look } from './look'
+import type { Look } from './look'
 import { emptyFill, type Fill } from './quilt'
 import { ringsFrom } from './rim'
 import { CELL, rowAt, type Roll, type Unrolled } from './unroll'
@@ -25,7 +25,7 @@ export interface Cut {
   fill: Fill
   /** The cell whose tone each cell takes, -1 where the copied place keeps its own. */
   as: Int32Array
-  /** How far each cell lies inside (up to 1) or outside (down to 0) of the edge. The garment ends at a half. */
+  /** How far each cell lies inside (up to 1) or outside (down to 0) of the edge, which is at `CUT`. */
   mask: Float32Array
   /** Torn places, where each pixel decides what is cloth. */
   fray?: Fray | null
@@ -35,8 +35,11 @@ function copyFill(f: Fill): Fill {
   return { c1: f.c1.slice(), r1: f.r1.slice(), c2: f.c2.slice(), r2: f.r2.slice(), flips: f.flips.slice(), share: f.share.slice(), other: f.other.slice() }
 }
 
-/** Cells of one garment on every roll, with a margin below the garments that lie over it. `places` gives the coordinates of the cells of a roll on the body. */
-export function cutsOf(index: number, garment: FoundGarment, all: FoundGarment[], backs: Back[], fills: Fill[], unrolled: Unrolled, looks: Look[], crotch: number, places?: (part: number) => Float32Array[]): Cut[] {
+/** Gives the coordinates on the body of the cells of a roll, once it is known which cells the garment covers. */
+export type Places = (covers: Uint8Array[]) => (part: number) => Float32Array[]
+
+/** Cells of one garment on every roll, with a margin below the garments that lie over it. */
+export function cutsOf(index: number, garment: FoundGarment, all: FoundGarment[], backs: Back[], fills: Fill[], unrolled: Unrolled, looks: Look[], crotch: number, places: Places): Cut[] {
   const above = all.map((g) => g.layer > garment.layer)
   const tones: [part: number, cell: number, from: number][] = []
   const cuts = looks.map(({ roll }, part): Cut => {
@@ -80,8 +83,9 @@ export function cutsOf(index: number, garment: FoundGarment, all: FoundGarment[]
   // below a dress or a long top it reaches the waist on the seat
   if (garment.slot === 'bottom' && (unrolled.skirt?.garment ?? index) === index) raise(index, above, cuts, backs, fills, looks, crotch)
   for (const [part, i, from] of tones) cuts[part].as[i] = from
+  const placed = places(cuts.map(({ cover }) => cover))
   cuts.forEach((cut, part) => {
-    finish(cut, looks[part], fills[part], index, backs[part].edge, places?.(part))
+    finish(cut, looks[part], fills[part], index, () => placed(part), backs[part].edge)
     if (garment.slot !== 'shoes' && garment.slot !== 'socks') tear(cut, looks[part], backs[part].label, index)
   })
   return cuts
@@ -105,8 +109,8 @@ function tear(cut: Cut, look: Look, label: Int8Array, index: number): void {
   }
 }
 
-/** Cells around which the edge of a garment is evened out. Hems are lines, not staircases. */
-const EVEN = 4
+/** The share of cloth around a place at which the garment ends: a millimetre inside its border, so that the border itself never shows. */
+const INSIDE = 0.55
 /** How far cloth is mirrored outwards over the uncertain cells at an edge, in cells. */
 const REACH = 12
 /** Columns to both sides of a drawn edge in which its cloth has to lie. */
@@ -120,18 +124,19 @@ const ANOTHER = 14
  * The edge of a garment as an even line, and clean cloth up to it and beyond: right at the edge the picture mixes
  * cloth with skin and background, so these cells take what lies as far inside.
  */
-function finish(cut: Cut, { roll, mixed, soft: calm, known, label, lab }: Look, own: Fill, index: number, drawn?: Back['edge'], places?: Float32Array[]): void {
+function finish(cut: Cut, { roll, mixed, soft: calm, known, label, lab }: Look, own: Fill, index: number, places: () => Float32Array[], drawn?: Back['edge']): void {
   const { columns: W, rows: H, triangle } = roll
   if (triangle.length < 2) {
     cut.mask = new Float32Array(1)
     return
   }
-  const onRoll = () => {
-    const there = blur(Float32Array.from(triangle, (t) => (t < 0 ? 0 : 1)), W, H, EVEN)
-    return blur(Float32Array.from(cut.cover, (v) => (v ? 1 : 0)), W, H, EVEN).map((v, i) => v / Math.max(1e-3, there[i]))
+  if (!cut.cover.some((v) => v)) {
+    cut.mask = new Float32Array(W * H)
+    return
   }
-  const soft = places ? evenOnBody(cut.cover, (i) => triangle[i] >= 0, places, W, H) : onRoll()
-  cut.mask = evenEdge(soft, (i) => triangle[i] >= 0, W, H)
+  // hems are lines, not staircases
+  const soft = evenOnBody(cut.cover, (i) => triangle[i] >= 0, places(), W, H)
+  cut.mask = evenEdge(soft, (i) => triangle[i] >= 0, W, H, INSIDE)
   // a drawn edge ends with the cloth: below the hem there is nothing to draw
   const beyond = (i: number) => {
     const row = i - (i % W)

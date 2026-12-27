@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { evenEdge, evenOnBody, RAMP } from '@/bake/edge'
+import { CUT, evenEdge, evenOnBody, RAMP } from '@/bake/edge'
 import { blur } from '@/bake/look'
 
 describe('the edge of a garment', () => {
@@ -10,7 +10,7 @@ describe('the edge of a garment', () => {
   it('rises evenly by distance, also across the seam of the roll', () => {
     const out = evenEdge(mask, () => true, W, H)
     for (const c of [0, 13, W - 1])
-      for (const r of [14, 18, 22, 27]) expect(out[r * W + c]).toBeCloseTo(0.5 + inside(r * W + c) / (2 * RAMP), 1)
+      for (const r of [14, 18, 22, 27]) expect(out[r * W + c]).toBeCloseTo(CUT + inside(r * W + c) / (2 * RAMP), 1)
     expect(out[45 * W]).toBe(1)
     expect(out[2 * W]).toBe(0)
   })

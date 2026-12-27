@@ -24,6 +24,7 @@ import { openBehind } from './opening'
 import { crispPieces } from './pieces'
 import { raiseStripes } from './rise'
 import { sew } from './sew'
+import { coveredBy, sheetOf } from './sheet'
 import { shoesOn } from './last'
 import { bakeShoes, type ShoesInput } from './shoe'
 import { besideShoes, shaftsSeen } from './shoeShaft'
@@ -157,9 +158,11 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   if (shirt >= 0 && wanted(shirt)) continuePrint(looks, backs, fills, garments[shirt], shirt, input.crop, input.shot, pixelsPerCell(looks))
   // polka dots and the like go on all around as well
   garments.forEach((g, index) => index !== shirt && wanted(index) && g.slot === 'top' && looks[TRUNK].dotted?.has(index) && continuePrint(looks, backs, fills, g, index, input.crop, input.shot, pixelsPerCell(looks), true))
-  const places: Float32Array[][] = []
-  const placed = (part: number) => (places[part] ??= ([0, 1, 2] as const).map((axis) => placesOf(looks[part].roll, input, points, axis)))
-  const cuts = garments.map((g, index) => !wanted(index) ? [] : cutsOf(index, g, garments, backs, fills, unrolled, looks, input.shell.crotch, placed))
+  const sheets: Float32Array[] = []
+  const cuts = garments.map((g, index) => !wanted(index) ? [] : cutsOf(index, g, garments, backs, fills, unrolled, looks, input.shell.crotch, (covers) => {
+    const sheet = (sheets[index] = sheetOf(input.shell, input.body, points, coveredBy(input.shell, unrolled, looks, covers)))
+    return (part) => ([0, 1, 2] as const).map((axis) => placesOf(looks[part].roll, input, sheet, axis))
+  }))
   const { shoes, light } = input
   const made = shoe >= 0 && wanted(shoe) && shoes && light ? bakeShoes(garments[shoe], garments, shoes, { shot: input.shot, light, share: garments[shoe].share, crop: input.crop }) : null
   // shoes that nobody saw are not made up
@@ -171,7 +174,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   return garments.flatMap((g, index) => {
     if ((index === shoe && unseen) || !wanted(index)) return []
     if (index !== shoe || !made) {
-      const sewn = sew(input, g, cuts[index], backs, points)
+      const sewn = sew(input, g, cuts[index], backs, sheets[index])
       return sewn ? [{ ...sewn, layer: layers[index] }] : []
     }
     if (made.socks) return tights >= 0 ? [made.shoes] : [made.socks, made.shoes]

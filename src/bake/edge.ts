@@ -7,9 +7,18 @@
 /** Cells to both sides of an edge over which the distance is known. At least as long as an edge of the mesh. */
 export const RAMP = 9
 const ROUNDS = 2
+/**
+ * Where between 0 and 1 a photo garment is cut out of its picture. Above a half, because its material leaves out what is below a
+ * half, and that must never nibble at the rim.
+ */
+export const CUT = 0.58
 
-/** Turns a soft mask that ends at a half into one that rises evenly by distance: 0.5 on the edge, 0 and 1 `RAMP` cells away. */
-export function evenEdge(mask: Float32Array, open: (i: number) => boolean, W: number, H: number): Float32Array {
+/**
+ * Turns a soft mask that ends at `level` into one that rises evenly by distance: `CUT` on the edge, and one more or less within
+ * twice `RAMP` cells. The cut lies on the edge itself and not a little beside it, because cells have other sizes in every
+ * triangle: beside an even edge a line at a distance of so many cells is wavy on the body.
+ */
+export function evenEdge(mask: Float32Array, open: (i: number) => boolean, W: number, H: number, level = 0.5): Float32Array {
   // the nearest point of the edge for every cell, as an offset
   const dx = new Float32Array(W * H).fill(1e3)
   const dy = new Float32Array(W * H).fill(1e3)
@@ -25,7 +34,7 @@ export function evenEdge(mask: Float32Array, open: (i: number) => boolean, W: nu
     const row = i - (i % W)
     for (const [j, x, y] of [[row + ((i + 1) % W), 1, 0], [i + W, 0, 1]]) {
       if (j >= W * H || !open(j)) continue
-      const [a, b] = [mask[i] - 0.5, mask[j] - 0.5]
+      const [a, b] = [mask[i] - level, mask[j] - level]
       if (a >= 0 === b >= 0) continue
       const t = a / (a - b)
       offer(i, x * t, y * t)
@@ -49,7 +58,7 @@ export function evenEdge(mask: Float32Array, open: (i: number) => boolean, W: nu
       for (let c = 0; c < W; c++) from(r * W + c, c, r, -1)
     }
   }
-  return mask.map((m, i) => Math.min(1, Math.max(0, 0.5 + ((m >= 0.5 ? 1 : -1) * Math.sqrt(near(i))) / (2 * RAMP))))
+  return mask.map((m, i) => Math.min(1, Math.max(0, CUT + ((m >= level ? 1 : -1) * Math.sqrt(near(i))) / (2 * RAMP))))
 }
 
 /** How softly the edge is evened out, in metres on the body, and how many cells away others still count. */

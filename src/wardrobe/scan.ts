@@ -1,6 +1,7 @@
 /** Clothes measured in the photo, worn like any other garment. */
 import type { FittedGarment, ScanGarment } from '@/avatar/types'
 import type { OutfitItem } from '@/avatar/spec'
+import { CUT } from '@/bake/edge'
 import { finer, samePoints } from '@/bake/finer'
 import { TORN } from '@/bake/lit'
 import { SKIN_VERTS } from '@/body/BodyModel'
@@ -29,8 +30,6 @@ export interface ScanShape extends Omit<ScanGarment, 'maps'> {
   stamp: number
 }
 
-/** Where the picture ends the cloth. A little inside its border, so that the border itself never shows. */
-const EDGE = 0.58
 /** Longest side in texels of a triangle at the edge of the cloth. */
 const FINE = 7
 
@@ -53,7 +52,7 @@ export function shapeOfScan(source: ScanGarment): ScanShape {
   // glasses have shapes of their own
   const whole = source.glass || source.slot === 'shoes'
   const points = whole ? [] : samePoints(source.uvs.length / 2, [{ data: source.bindIds, size: 3 }, { data: source.bindWeights, size: 3 }, { data: source.offsets, size: 3 }])
-  const mesh = whole ? { uvs: source.uvs, indices: source.indices, bones: source.bones, weights: source.weights, halves: new Uint32Array(0) } : finer(source, points, coverAt, EDGE, [FINE / width, FINE / height])
+  const mesh = whole ? { uvs: source.uvs, indices: source.indices, bones: source.bones, weights: source.weights, halves: new Uint32Array(0) } : finer(source, points, coverAt, CUT, [FINE / width, FINE / height])
   const n = mesh.uvs.length / 2
   const cover = new Float32Array(n)
   const torn = new Uint8Array(n)
@@ -85,7 +84,7 @@ function hemmed(mesh: ClothMesh, cover: Float32Array, torn: Uint8Array, form: Fo
   const { positions, uvs, indices } = mesh
   const n = cover.length
   const sheet: Sheet = { positions, uvs, indices, regions: new Array<string>(n).fill('main'), occlusion: new Float32Array(n) }
-  const cut = cutAlong(sheet, cover.map((x) => x - EDGE), '', null)
+  const cut = cutAlong(sheet, cover.map((x) => x - CUT), '', null)
   const { blend } = cut
   if (!blend.length) return { mesh, torn }
   const cloth = foldHems(cut, { thick: 0.002, deep: 0.012 })
