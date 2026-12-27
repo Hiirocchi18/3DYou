@@ -171,6 +171,8 @@ export interface Scan {
   photo: Rgba
   /** Fitted controls. AvatarSpec.body starts from them. */
   shape: BodyShape
+  /** The person said how the body is built, so that nothing in the photo may tell otherwise, see fit/figure.ts. */
+  framed?: boolean
   /** Offsets in metres on the 19158 base vertices at rest that the controls cannot express. */
   residual: Float32Array
   /** What the photo shows: pose, face and view. */

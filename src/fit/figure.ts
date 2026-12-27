@@ -11,7 +11,7 @@ import { clamp, levenbergMarquardt, smoothstep } from '@/core/linalg'
 import { buildAdjacency, triangulate, vertexNormals, type Adjacency } from '@/core/mesh'
 import { len, qInv, rotate, sub, type Vec3 } from '@/core/vec'
 
-type Seen = Pick<Scan, 'shape' | 'residual' | 'garments' | 'pose' | 'camera'>
+type Seen = Pick<Scan, 'shape' | 'residual' | 'garments' | 'pose' | 'camera'> & Partial<Pick<Scan, 'beard' | 'framed'>>
 
 export interface Figure {
   /** The garments of the photo that hid the body, by id. */
@@ -22,10 +22,10 @@ export interface Figure {
   offsets(body: BodyShape, worn: ReadonlySet<string>): Float32Array | null
 }
 
-type Macro = 'weight' | 'muscle' | 'bust'
+type Macro = 'weight' | 'muscle' | 'bust' | 'frame'
 /** The controls that say how wide a body is, with their usual spread. */
 const GIRTHS: [group: 'macros' | 'details', id: string, sigma: number][] = [
-  ['macros', 'weight', 0.2], ['macros', 'muscle', 0.12], ['macros', 'bust', 0.18],
+  ['macros', 'weight', 0.2], ['macros', 'muscle', 0.12], ['macros', 'bust', 0.18], ['macros', 'frame', 0.08],
   ['details', 'chest', 0.25], ['details', 'waist', 0.3], ['details', 'hips', 0.3], ['details', 'belly', 0.2], ['details', 'seat', 0.2],
   ['details', 'neckGirth', 0.3], ['details', 'upperArmGirth', 0.3], ['details', 'forearmGirth', 0.3],
   ['details', 'thighGirth', 0.3], ['details', 'calfGirth', 0.3], ['details', 'kneeGirth', 0.25], ['details', 'ankleGirth', 0.25],
@@ -36,10 +36,14 @@ const LOOSE = { from: 0.018, to: 0.034 }
 const WIDE = { from: 0.012, to: 0.028 }
 /** How far inside the fitted body the real one lies under loose cloth, and how much that differs from coat to coat. */
 const DEEPER = { mean: 0.022, sigma: 0.022 }
-/** What is seen is known this well, in metres. */
+/** What is seen is known this well, in metres, and the inside of a coat this well. */
 const KNOWN = 0.005
+const INSIDE = 0.01
 /** So much skin counts as one measurement: neighbours are right or wrong together. Square metres. */
 const PATCH = { known: 0.02, loose: 0.12 }
+/** A jacket that flares over the hips looks like wide hips. Below a beard the shoulders are the wider part, unless the person says otherwise. */
+const BEARDED = 0.85
+const BEARD = 2000
 /** Every so many vertices one is compared. */
 const STEP = 13
 /** Rows of skin over which the body of the photo passes into the figure. */
@@ -201,24 +205,57 @@ function isLeg(model: BodyModel, v: number): boolean {
   return w > 0.5
 }
 
-/** Skin that lies outside the photo: nothing is known about it but what the rest of the body suggests. */
-function outside(model: BodyModel, scan: Seen, rest: Float32Array): Uint8Array {
+interface Sight {
+  /** Skin outside the photo: nothing is known about it but what the rest of the body suggests. */
+  outside: Uint8Array
+  /** How much each place of the skin takes part in the outline, 0 to 1: a photo tells how wide a body is, hardly how deep. */
+  side: Float32Array
+}
+
+function sightOf(model: BodyModel, scan: Seen, rest: Float32Array, normals: Float32Array): Sight {
   const rig = makeRig(model.joints(rest))
   const m = skinMatrices(rig, solvePose(rig, scan.pose))
   const { camera } = scan
   const back = qInv(camera.rotation)
-  return Uint8Array.from({ length: SKIN_VERTS }, (_, v) => {
+  const outside = new Uint8Array(SKIN_VERTS)
+  const side = new Float32Array(SKIN_VERTS)
+  for (let v = 0; v < SKIN_VERTS; v++) {
     const p: Vec3 = [0, 0, 0]
+    const n: Vec3 = [0, 0, 0]
     for (let k = 0; k < 4; k++) {
       const w = model.skinWeights[v * 4 + k]
       if (!w) continue
       const o = model.skinBones[v * 4 + k] * 16
-      for (let c = 0; c < 3; c++) p[c] += w * (m[o + c] * rest[v * 3] + m[o + 4 + c] * rest[v * 3 + 1] + m[o + 8 + c] * rest[v * 3 + 2] + m[o + 12 + c])
+      for (let c = 0; c < 3; c++) {
+        n[c] += w * (m[o + c] * normals[v * 3] + m[o + 4 + c] * normals[v * 3 + 1] + m[o + 8 + c] * normals[v * 3 + 2])
+        p[c] += w * (m[o + c] * rest[v * 3] + m[o + 4 + c] * rest[v * 3 + 1] + m[o + 8 + c] * rest[v * 3 + 2] + m[o + 12 + c])
+      }
     }
-    const [x, y, z] = rotate(back, sub(p, camera.position))
-    if (z >= 0) return 1
+    const ray = sub(p, camera.position)
+    const [x, y, z] = rotate(back, ray)
     const [px, py] = [camera.cx - (camera.focal * x) / z, camera.cy + (camera.focal * y) / z]
-    return px < 0 || py < 0 || px > camera.width || py > camera.height ? 1 : 0
+    if (z >= 0 || px < 0 || py < 0 || px > camera.width || py > camera.height) outside[v] = 1
+    side[v] = 1 - Math.min(1, (n[0] * ray[0] + n[1] * ray[1] + n[2] * ray[2]) ** 2 / ((n[0] ** 2 + n[1] ** 2 + n[2] ** 2) * (ray[0] ** 2 + ray[1] ** 2 + ray[2] ** 2) || 1))
+  }
+  return { outside, side }
+}
+
+/** Height of the slices that a body is judged by, in metres. */
+const SLICE = 0.025
+
+/** Which slice of the trunk, the neck, an arm or a leg each vertex of the skin is in. */
+function slicesOf(model: BodyModel, rest: ArrayLike<number>): Uint16Array {
+  const numbers = new Map<string, number>()
+  return Uint16Array.from({ length: SKIN_VERTS }, (_, v) => {
+    let bone = 0
+    for (let k = 1; k < 4; k++) if (model.skinWeights[v * 4 + k] > model.skinWeights[v * 4 + bone]) bone = k
+    const name = CARRIERS[model.skinBones[v * 4 + bone]]
+    const arm = /^(upperarm|lowerarm|hand)/.test(name)
+    const part = arm ? `arm${name.slice(-1)}` : /^(thigh|calf|foot|ball)/.test(name) ? `leg${name.slice(-1)}` : name === 'neck_01' || name === 'head' ? name : 'trunk'
+    const key = `${part} ${Math.floor((arm ? Math.abs(rest[v * 3]) : rest[v * 3 + 1]) / SLICE)}`
+    const known = numbers.get(key) ?? numbers.size
+    numbers.set(key, known)
+    return known
   })
 }
 
@@ -237,9 +274,9 @@ export function figureOf(model: BodyModel, scan: Seen): Figure | null {
   const hiders = garments.filter((_, i) => hides[i] > 60).map((g) => g.id)
   if (!hiders.length) return null
   const rest = scan.residual.length ? model.shape(shape, scan.residual) : plain
-  const hidden = outside(model, scan, rest)
   const skin = model.quads
   const normals = vertexNormals(plain.slice(0, SKIN_VERTS * 3), triangulate(skin))
+  const { outside, side } = sightOf(model, scan, rest, normals)
   // head, hands and feet have their own measures from the photo
   const held = Float32Array.from({ length: SKIN_VERTS }, (_, v) => {
     let w = 0
@@ -255,6 +292,22 @@ export function figureOf(model: BodyModel, scan: Seen): Figure | null {
     for (let k = 0; k < 4; k++) area[skin[q + k]] += size
   }
 
+  // cloth beside the middle of an open coat is no news about the body: a slice is as well known as its two outer sides
+  const slices = slicesOf(model, plain)
+  const count = slices.reduce((a, b) => Math.max(a, b), 0) + 1
+  const overSlices = (value: (v: number) => number): Float32Array => {
+    const sum = new Float64Array(count)
+    const all = new Float64Array(count).fill(1e-9)
+    for (let v = 0; v < SKIN_VERTS; v++) {
+      const w = area[v] * side[v] ** 2
+      sum[slices[v]] += w * value(v)
+      all[slices[v]] += w
+    }
+    return Float32Array.from(slices, (s) => smoothstep(0.2, 0.6, sum[s] / all[s]))
+  }
+  const unknown = overSlices((v) => loose[v])
+  const hidden = overSlices((v) => outside[v])
+
   const probes: number[] = []
   for (let v = 0; v < SKIN_VERTS; v += STEP) if (held[v] < 0.3 && outer[v] !== -2) probes.push(v)
   const all = [...probes]
@@ -265,7 +318,7 @@ export function figureOf(model: BodyModel, scan: Seen): Figure | null {
   }))
   const subset = model.subset(all)
   const before = subset.evaluate(shape).slice()
-  const frame = new Frame(model, probes, plain)
+  const carried = new Frame(model, probes, plain)
   const now = new Float32Array(all.length * 3)
   const moves = new Float32Array(probes.length * 3)
   const jointMove = (name: string): Vec3 => {
@@ -276,18 +329,19 @@ export function figureOf(model: BodyModel, scan: Seen): Figure | null {
     return p
   }
   const weigh = probes.map((v) => {
-    if (hidden[v]) return { known: 0, deeper: 0, limit: 0 }
-    const l = loose[v]
-    const a = area[v] * STEP
-    return { known: ((1 - l) ** 2 * Math.sqrt(a / PATCH.known)) / KNOWN, deeper: (l * Math.sqrt(a / PATCH.loose)) / DEEPER.sigma, limit: (l * Math.sqrt(a / PATCH.known)) / KNOWN }
+    if (hidden[v] > 0.5) return { known: 0, deeper: 0, limit: 0 }
+    const l = unknown[v]
+    const a = area[v] * STEP * side[v] ** 2
+    return { known: ((1 - l) ** 2 * Math.sqrt(a / PATCH.known)) / KNOWN, deeper: (l * Math.sqrt(a / PATCH.loose)) / DEEPER.sigma, limit: (l * Math.sqrt(a / PATCH.known)) / INSIDE }
   })
   const start = GIRTHS.map(([group, id]) => value(shape, group, id))
-  const prior = GIRTHS.map(([group]) => (group === 'macros' ? 0.5 : 0))
+  const frame = !scan.framed && (scan.beard?.count ?? 0) > BEARD ? Math.max(BEARDED, shape.macros.frame) : shape.macros.frame
+  const prior = GIRTHS.map(([group, id]) => (id === 'frame' ? frame : group === 'macros' ? 0.5 : 0))
   const build = (x: ArrayLike<number>) => changed(shape, (_, __, i) => x[i])
   const residuals = (x: Float64Array, out: Float64Array) => {
     subset.evaluate(build(x), undefined, now)
     for (let i = 0; i < moves.length; i++) moves[i] = now[i] - before[i]
-    frame.hold(moves, jointMove)
+    carried.hold(moves, jointMove)
     probes.forEach((v, i) => {
       const w = weigh[i]
       const d = moves[i * 3] * normals[v * 3] + moves[i * 3 + 1] * normals[v * 3 + 1] + moves[i * 3 + 2] * normals[v * 3 + 2]
@@ -311,13 +365,11 @@ export function figureOf(model: BodyModel, scan: Seen): Figure | null {
   const shareOf = (worn: ReadonlySet<string>): Float32Array => {
     const key = garments.map((g) => (worn.has(g.id) ? 1 : 0)).join('')
     if (known?.key === key) return known.share
-    const raw = Float32Array.from({ length: SKIN_VERTS }, (_, v) => {
-      if (held[v] >= 0.5) return 0
+    const free = overSlices((v) => {
       const g = outer[v]
-      if (hidden[v] && g < 0) return 1
-      return g >= 0 && !worn.has(garments[g].id) ? smoothstep(0, 0.3, loose[v]) : 0
+      return g < 0 ? outside[v] : worn.has(garments[g].id) ? 0 : loose[v]
     })
-    const soft = spread(raw, near, PASSING)
+    const soft = spread(free.map((f, v) => (held[v] >= 0.5 ? 0 : f)), near, PASSING)
     const share = Float32Array.from(everywhere, (v) => {
       if (isJoint[v]) return 0
       const s = v < SKIN_VERTS ? v : beside[v - SKIN_VERTS]
@@ -333,7 +385,10 @@ export function figureOf(model: BodyModel, scan: Seen): Figure | null {
       if (hiders.every((id) => worn.has(id))) return null
       const share = shareOf(worn)
       const from = model.shape(body)
-      const to = model.shape(changed(body, (group, id) => follow(value(body, group, id), value(shape, group, id), value(goal, group, id), ...LIMITS[group])))
+      const to = model.shape(changed(body, (group, id) => {
+        const [low, high] = LIMITS[group]
+        return follow(value(body, group, id), value(shape, group, id), value(goal, group, id), low, high)
+      }))
       const out = to.map((v, i) => v - from[i])
       const [a, b] = [model.joints(from), model.joints(to)]
       whole.hold(out, (name) => sub(b[name], a[name]))

@@ -110,6 +110,7 @@ export async function packScan(scan: Scan, { raw }: PackScanOptions = {}): Promi
     {
       version: SCAN_VERSION,
       id, shape, pose, expression, gaze, camera, eyes, tones, notes, garments,
+      ...(scan.framed && { framed: true }),
       ...(scan.spare?.length && { spare: scan.spare }),
       shade: scan.shade && { ...shade, ...(onEyes && { looks: onEyes }) },
       residual: scan.residual.length / 3,
@@ -202,6 +203,7 @@ export async function unpackScan(bytes: Uint8Array): Promise<Scan> {
     id: from.id,
     photo: await getPicture(from.photo, 'photo', arrays, budget),
     shape: readShape(from.shape, averageShape()),
+    ...(from.framed === true ? { framed: true } : null),
     residual: unpackMetres(arrays.residual, vertices, FINE, 1, 'The surface of the body'),
     pose: readPose(from.pose),
     expression: readExpression(from.expression),

@@ -62,6 +62,16 @@ back to the outline (`fit/evidence.ts`), unless it hangs beyond the edge of the 
 folded over.
 `fit/tuck.ts` moves seen hands onto their marks and puts hidden ones into pockets or below the other arm.
 
+### The figure under loose clothes
+
+The fit of the body expects about a centimetre of cloth, so a coat becomes a stout body. As long as the coat is worn that is
+right: this body looks like the photo, and nothing about it changes. Without the coat it would be wrong. `figureOf` in
+`fit/figure.ts` estimates the build a second time. Slice by slice of trunk, arms and legs it asks what made the outline there: bare
+skin and close clothes tell the shape of the body, loose ones only how large it can be at most, and an average build fills in
+the rest. Head, hands, feet, height and every joint stay where they are. The figure is worked out from the finished `Scan`, so
+nothing is stored for it and saved avatars have it as well. The studio (`studio/session.ts`) shows it wherever a loose garment of
+the photo is not worn, in the same picture in which the clothes change, and takes its measurements from it.
+
 ## What the photo hides
 
 An avatar turns around, a photo does not. Everything out of sight is completed from what is known of the same person.

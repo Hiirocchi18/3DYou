@@ -10,6 +10,9 @@ import { averageShape, type Expression } from '@/body/BodyModel'
 import { Group, PerspectiveCamera, Vector3 } from 'three/webgpu'
 import { madeUpScan } from '../project/setup'
 
+/** What the coat of the photo hides, as one number: the figure is that much slimmer. */
+const hidden = vi.hoisted(() => ({ offsets: vi.fn((body: { macros: { weight: number } }, worn: ReadonlySet<string>) => (worn.has('photo:coat') ? null : new Float32Array(9).fill(-body.macros.weight))) }))
+vi.mock('@/fit/figure', () => ({ figureOf: (_: unknown, scan: { id: string }) => (scan.id === 'coated' ? { hiders: ['photo:coat'], offsets: hidden.offsets } : null) }))
 vi.mock('@/body/measure', () => ({ measureBody: () => ({ height: 1.7, chest: 0.9, waist: 0.7, hips: 0.95, insideLeg: 0.78, shoulders: 0.4 }) }))
 
 interface Fitting {
@@ -145,6 +148,53 @@ describe('a session', () => {
     expect(f.log.filter((l) => l.startsWith('fit'))).toHaveLength(0)
     await vi.advanceTimersByTimeAsync(400)
     expect(f.log.filter((l) => l.startsWith('fit'))).toHaveLength(1)
+  })
+
+  describe('with a coat in the photo', () => {
+    const residual = new Float32Array(9).fill(0.5)
+    const shapes = () => (f.view.setShape.mock.calls as [{ macros: { weight: number } }, Float32Array][]).map(([, offsets]) => offsets)
+    const finish = async () => {
+      await vi.advanceTimersByTimeAsync(400)
+      f.fittings.at(-1)!.finish()
+      await tick()
+    }
+    beforeEach(() => {
+      const scan = { ...madeUpScan('coated'), residual }
+      store.setState({ scan, spec: { ...newAvatar(), body: { ...averageShape(), macros: { ...averageShape().macros, weight: 0.75 } }, outfit: [wear('photo:coat'), wear('straight-jeans')] } })
+    })
+
+    it('shows the body of the photo as long as the coat is on', async () => {
+      await open()
+      expect(shapes().every((offsets) => offsets === residual)).toBe(true)
+      change('shoes', ({ outfit }) => ({ outfit: [...outfit, wear('low-tops')] }))
+      await finish()
+      expect(shapes().every((offsets) => offsets === residual)).toBe(true)
+    })
+
+    it('shows the figure with the first picture without it, and the body of the photo when it is on again', async () => {
+      await open()
+      f.view.setShape.mockClear()
+      change('outfit', () => ({ outfit: [wear('classic-tee'), wear('straight-jeans')] }))
+      // the coat is still on
+      expect(f.view.setShape).not.toHaveBeenCalled()
+      await finish()
+      expect(Array.from(shapes().at(-1)!)).toEqual(Array(9).fill(-0.25))
+      expect(f.log.indexOf('shape')).toBeLessThan(f.log.indexOf('garments'))
+      f.log.length = 0
+      store.getState().undo()
+      f.frame()
+      await finish()
+      expect(shapes().at(-1)).toBe(residual)
+      expect(f.log.filter((l) => l === 'garments')).toHaveLength(1)
+    })
+
+    it('takes the figure along with the sliders of the body', async () => {
+      await open()
+      change('outfit', () => ({ outfit: [wear('classic-tee')] }))
+      await finish()
+      change('body', ({ body }) => ({ body: { ...body, macros: { ...body.macros, weight: 0.25 } } }))
+      expect(Array.from(shapes().at(-1)!)).toEqual(Array(9).fill(0.25))
+    })
   })
 
   it('cancels a fitting that is out of date', async () => {

@@ -1,6 +1,6 @@
 /** Body measurements taken from the mesh the way a tape would take them: around the body, bridging hollows. */
 import { SKIN_VERTS, type BodyModel } from '@/body/BodyModel'
-import { BONES } from '@/body/skeleton'
+import { BONES, TWISTS } from '@/body/skeleton'
 
 /** All in metres. */
 export interface Measurements {
@@ -12,7 +12,8 @@ export interface Measurements {
   shoulders: number
 }
 
-const isArm = BONES.map((name) => /^(upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)/.test(name))
+/** By bone number. The helpers that spread the twist are all in the arms. */
+const isArm = [...BONES.map((name) => /^(upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)/.test(name)), ...TWISTS.map(() => true)]
 const plans = new WeakMap<BodyModel, Uint32Array>()
 
 /** Edges of the trunk and thighs. Arms hang beside the body and must not end up inside the tape. */

@@ -14,6 +14,7 @@ import { averageShape, type BodyModel, type BodyShape, type Expression } from '@
 import { BONE_COUNT, SIDES, type Pose, type Side } from '@/body/skeleton'
 import type { FaceUnit } from '@/body/sliders'
 import { add, type Vec3 } from '@/core/vec'
+import { figureOf, type Figure } from '@/fit/figure'
 import { BAREFOOT, stanceOf, standIn } from '@/fit/shoeStance'
 import type { HairView } from '@/hair'
 import { copyPose, newPose } from '@/motion/fk'
@@ -59,6 +60,9 @@ async function inTime(work: Promise<unknown>, patience = PATIENCE): Promise<void
   }
 }
 
+const NOTHING: ReadonlySet<string> = new Set()
+const namesOf = (items: readonly OutfitItem[]): ReadonlySet<string> => new Set(items.map((i) => i.garment))
+
 const isAbort = (error: unknown) => error instanceof DOMException && error.name === 'AbortError'
 
 export class StudioSession {
@@ -72,7 +76,8 @@ export class StudioSession {
   private readonly stop: (() => void)[] = []
   private disposed = false
 
-  private garments: FittedGarment[] = []
+  /** What is worn, as it was fitted. */
+  garments: FittedGarment[] = []
   /** What the last fitting was for, whether it went well or not. */
   private aimed: { items: OutfitItem[]; body: AvatarSpec['body']; likeness: number; scan: Scan | null } | null = null
   private fitting: { items: OutfitItem[]; abort: AbortController; run: Promise<void> } | null = null
@@ -92,6 +97,9 @@ export class StudioSession {
   private framed: { key: string; fit: Fit } | null = null
 
   private residual: { of: Scan | null; share: number; values: Float32Array | null } = { of: null, share: 1, values: null }
+  /** What the loose clothes of the photo hide, and which clothes the body on screen has been shaped for. */
+  private under: { of: Scan | null; figure: Figure | null } = { of: null, figure: null }
+  private covering: ReadonlySet<string> = new Set()
   private readonly face: Expression = {}
   private readonly acting: Performance = { pose: newPose(), face: this.face, gaze: { yaw: 0, pitch: 0 }, planted: { l: true, r: true } }
   private readonly eye = new Vector3()
@@ -134,8 +142,9 @@ export class StudioSession {
     this.model = model
     try {
       this.view = engine.view(model, stage)
-      const { body, likeness } = store.getState().spec
-      this.view.setShape(body, this.offsets(store.getState().scan, likeness))
+      const { spec, scan } = store.getState()
+      this.covering = namesOf(spec.outfit)
+      this.view.setShape(spec.body, this.offsets(spec, scan, this.covering))
       this.performer = engine.performer(this.view.rig, { model, positions: this.view.basePositions })
       this.hair = engine.hair(stage, model)
       this.hair.onScalp = (...scalp) => this.view.setScalp(...scalp)
@@ -216,6 +225,7 @@ export class StudioSession {
     if (c.scan) {
       this.view.setScan(scan)
       this.borrowed.clear()
+      this.covering = namesOf(spec.outfit)
     }
     if (c.shape) this.track('body', () => this.shape(spec, scan), 'The body could not be changed.')
     if (c.outfit || c.shape) this.dress(c.shape && !!before && !c.scan)
@@ -236,7 +246,7 @@ export class StudioSession {
   }
 
   /** The scan's fine offsets, scaled by the likeness. */
-  private offsets(scan: Scan | null, share: number): Float32Array | null {
+  private likeness(scan: Scan | null, share: number): Float32Array | null {
     const { residual: r } = this
     if (!scan?.residual.length || share <= 0) return null
     if (share >= 1) return scan.residual
@@ -244,9 +254,31 @@ export class StudioSession {
     return this.residual.values
   }
 
+  private figure(scan: Scan | null): Figure | null {
+    if (this.under.of !== scan) {
+      this.under = { of: scan, figure: null }
+      try {
+        this.under.figure = scan && figureOf(this.model, scan)
+      } catch (error) {
+        console.warn('What the clothes of the photo hide stays unknown', error)
+      }
+    }
+    return this.under.figure
+  }
+
+  /**
+   * What the body of the document lacks. In the clothes of the photo it is the body of the photo; without the loose ones,
+   * which hid it, it is the figure that was likely under them.
+   */
+  private offsets(spec: AvatarSpec, scan: Scan | null, worn: ReadonlySet<string>): Float32Array | null {
+    const own = this.likeness(scan, spec.likeness)
+    const more = this.figure(scan)?.offsets(spec.body, worn)
+    return more ? (own ? more.map((v, i) => v + own[i]) : more) : own
+  }
+
   private shape(spec: AvatarSpec, scan: Scan | null): void {
     const { view, model } = this
-    view.setShape(spec.body, this.offsets(scan, spec.likeness))
+    view.setShape(spec.body, this.offsets(spec, scan, this.covering))
     this.performer.setRig(view.rig, { model, positions: view.basePositions })
     this.hair.setBody(view.basePositions, view.rig)
     this.measureTimer ??= setTimeout(() => this.measure(), this.first ? 0 : 90)
@@ -255,7 +287,10 @@ export class StudioSession {
   /** Takes a few milliseconds, so it runs a few times per second while a slider moves. */
   private measure(): void {
     this.measureTimer = undefined
-    this.options.status.setState({ measurements: measureBody(this.model, this.view.basePositions) })
+    const { spec, scan } = this.options.store.getState()
+    // a tape goes around the body, not around the coat
+    const body = this.figure(scan) ? this.model.shape(spec.body, this.offsets(spec, scan, NOTHING)) : this.view.basePositions
+    this.options.status.setState({ measurements: measureBody(this.model, body) })
   }
 
   private groom(spec: AvatarSpec): void {
@@ -364,7 +399,10 @@ export class StudioSession {
     const { spec, scan } = this.shown!
     const scans = Object.fromEntries((scan?.garments ?? []).map((g) => [g.id, g]))
     this.aimed = { items, body: spec.body, likeness: spec.likeness, scan }
-    const wearer = this.wearer
+    // without the coat of the photo there is another body, and both change in the same picture
+    const covering = namesOf(items)
+    const other = !!this.figure(scan)?.hiders.some((id) => covering.has(id) !== this.covering.has(id))
+    const wearer = other ? { model: this.model, positions: this.model.shape(spec.body, this.offsets(spec, scan, covering)) } : this.wearer
     let garments: FittedGarment[]
     try {
       garments = await engine.fitOutfit(items, wearer, { scans, signal })
@@ -390,6 +428,8 @@ export class StudioSession {
     signal.throwIfAborted()
     if (this.disposed) return
     this.calm()
+    this.covering = covering
+    if (other) this.shape(this.shown!.spec, scan)
     uncover(this.view.root, this.garments, garments)
     this.garments = garments
     this.view.setGarments(garments)
@@ -619,8 +659,8 @@ export class StudioSession {
     const { model } = this
     const key = JSON.stringify([{ ...body.macros, height: 0 }, body.details])
     if (this.heights?.key !== key) {
-      const { scan } = this.options.store.getState()
-      const offsets = this.offsets(scan, this.options.store.getState().spec.likeness)
+      const { spec, scan } = this.options.store.getState()
+      const offsets = this.likeness(scan, spec.likeness)
       this.heights = { key, at: [0, 0.5, 1].map((height) => model.height(model.shape({ ...body, macros: { ...body.macros, height } }, offsets))) }
     }
     const [low, middle, high] = this.heights.at

@@ -454,6 +454,7 @@ export class ScanBuilder {
       id,
       photo,
       shape: b.state.shape,
+      ...(this.answers.frame !== null && { framed: true }),
       residual: b.residual,
       pose: toPose(rig, movedWorld(world, placement)),
       expression: b.expression,
