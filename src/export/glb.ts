@@ -185,7 +185,7 @@ export function writeGlb(model: Model, check: () => void = () => undefined): Blo
   })
   const inverse = Float32Array.from(joints.flatMap((joint) => joint.inverse))
   const skin = { name: 'Skeleton', skeleton: 1, joints: joints.map((_, i) => i + 1), inverseBindMatrices: out.accessor(inverse, FLOAT, 'MAT4', joints.length) }
-  const animations = model.animations.map(({ name, times, hip, turns }) => {
+  const animations = model.animations.map(({ name, times, hip, turns, shapes = [] }) => {
     check()
     const input = out.accessor(times, FLOAT, 'SCALAR', times.length, range(times, 1))
     // a joint that never moves needs its rotation only once at each end
@@ -204,6 +204,7 @@ export function writeGlb(model: Model, check: () => void = () => undefined): Blo
       }
       add(joint + 1, 'rotation', { input: still && short !== undefined ? short : input, output: out.accessor(q16, SHORT, 'VEC4', q16.length / 4, { normalized: true }), interpolation: 'LINEAR' })
     }
+    for (const { mesh, weights } of shapes) add(1 + joints.length + mesh, 'weights', { input, output: out.floats(weights, 1), interpolation: 'LINEAR' })
     return { name, samplers, channels }
   })
   const images = model.images.map(({ name, mime, bytes }) => ({ name, mimeType: mime, bufferView: out.view(bytes) }))

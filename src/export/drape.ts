@@ -11,7 +11,7 @@ import type { Morph } from './model'
 
 /** Shapes are added until every picture is this close to the stage, in metres on average, and there are never more than MOST. */
 const CLOSE = 0.004
-const MOST = 20
+const MOST = 24
 /** Vertices that a shape moves by less than this are left out of it. */
 const STILL = 0.0003
 
@@ -70,8 +70,26 @@ function shapesFor(frames: Float32Array[], weights: Float32Array[], count: numbe
   return b
 }
 
-/** Few shapes whose mixtures come close to all frames: the frame that is worst becomes a shape, then all of them give way to each other. */
+/** Few shapes whose mixtures come close to all frames. In long recordings every other frame is enough to find them, and still poses have two. */
 export async function mixture(frames: Float32Array[], close = CLOSE, most = MOST, rest: () => Promise<void> = breathe): Promise<Mixture> {
+  const shapes = await search(frames.length > 200 ? frames.filter((_, f) => f % 2 === 0) : frames, close, most, rest)
+  const products = shapes.map((a) => Float64Array.from(shapes, (b) => dot(a, b)))
+  const weights = frames.map((frame) => {
+    const w = new Float32Array(shapes.length)
+    mix(products, Float64Array.from(shapes, (shape) => dot(shape, frame)), w)
+    return w
+  })
+  // the largest weight of every shape is 1
+  shapes.forEach((shape, k) => {
+    const top = weights.reduce((m, w) => Math.max(m, w[k]), 0) || 1
+    for (let i = 0; i < shape.length; i++) shape[i] *= top
+    for (const w of weights) w[k] /= top
+  })
+  return { shapes, weights }
+}
+
+/** The frame that is furthest off becomes a shape, then all shapes give way to each other, until no frame is far off. */
+async function search(frames: Float32Array[], close: number, most: number, rest: () => Promise<void>): Promise<Float32Array[]> {
   const points = Math.max(1, frames[0]?.reduce((n, _, i) => n + (i % 3 === 0 && frames.some((f) => f[i] || f[i + 1] || f[i + 2]) ? 1 : 0), 0) ?? 0)
   const sizes = frames.map((f) => dot(f, f))
   let shapes: Float32Array[] = []
@@ -104,13 +122,7 @@ export async function mixture(frames: Float32Array[], close = CLOSE, most = MOST
     }
     await rest()
   }
-  // the largest weight of every shape is 1
-  shapes.forEach((shape, k) => {
-    const top = weights.reduce((m, w) => Math.max(m, w[k]), 0) || 1
-    for (let i = 0; i < shape.length; i++) shape[i] *= top
-    for (const w of weights) w[k] /= top
-  })
-  return { shapes, weights }
+  return shapes
 }
 
 interface Hanging {

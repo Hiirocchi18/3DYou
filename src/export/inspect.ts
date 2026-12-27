@@ -175,7 +175,9 @@ export function inspectGlb(bytes: Uint8Array): Report {
       const { input, output } = samplers[sampler]
       const times = read(input)
       if (times.some((t, i) => i > 0 && t <= times[i - 1])) bad(`${name}: times do not rise`)
-      if (json.accessors[output].count !== times.length) bad(`${name}: ${times.length} times but ${json.accessors[output].count} values`)
+      const shapes = json.nodes[target.node]?.mesh === undefined ? 0 : (json.meshes[json.nodes[target.node].mesh!].weights?.length ?? 0)
+      if (target.path === 'weights' && !shapes) bad(`${name} mixes shapes of a mesh that has none`)
+      if (json.accessors[output].count !== times.length * (target.path === 'weights' ? shapes : 1)) bad(`${name}: ${times.length} times but ${json.accessors[output].count} values`)
       if (!json.nodes[target.node]) bad(`${name} moves a node that is not there`)
       if (target.path === 'rotation') {
         const q = read(output)

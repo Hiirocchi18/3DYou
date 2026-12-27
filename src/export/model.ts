@@ -77,6 +77,8 @@ export interface ModelAnimation {
   hip: Float32Array<ArrayBuffer> | null
   /** Rotation per key, by joint. */
   turns: { joint: number; q: Float32Array<ArrayBuffer> }[]
+  /** Strength of all shapes of a mesh per key, for cloth that moves by itself. */
+  shapes?: { mesh: number; weights: Float32Array<ArrayBuffer> }[]
 }
 
 export interface Model {

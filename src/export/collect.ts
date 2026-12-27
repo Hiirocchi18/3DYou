@@ -15,8 +15,9 @@ import { isCloth, metresPerUv, type ClothMesh } from '@/wardrobe/cloth-mesh'
 import { Baker, type Baked, type BakeJob, type Frame, type Raw } from './bake'
 import { FaceRig, type HeadPart } from './face'
 import type { HairJob, HairLayer } from './hairCards'
+import { Drape } from './drape'
 import type { ExportSource, ModelOptions } from './index'
-import { plainMaterial, type Model, type ModelMaterial, type ModelMesh, type Morph } from './model'
+import { plainMaterial, type Model, type ModelAnimation, type ModelMaterial, type ModelMesh, type Morph } from './model'
 import { bakeClip, jointsOf, restClip, worldOf } from './motion'
 import type { PictureJob } from './pictures'
 
@@ -31,6 +32,8 @@ export interface CollectOptions extends Pick<ModelOptions, 'texture' | 'hair' | 
   whole?: boolean
   /** Leaves pictures out. */
   bare?: boolean
+  /** Other programs will move the avatar: loose clothes are written as they were fitted, and what the stage does with them as shapes. */
+  moves?: boolean
 }
 
 /** Tone of brows on skins without measured ones, as on the stage. */
@@ -94,6 +97,8 @@ export class Collector {
   private readonly meshes: ModelMesh[] = []
   private readonly baker: Baker
   private expression: Partial<Record<FaceUnit, number>> = {}
+  /** Where the vertices of each garment went. */
+  private readonly sewn = new Map<GarmentPart, { mesh: number; map: Int32Array }>()
 
   constructor(
     private readonly source: ExportSource,
@@ -123,16 +128,24 @@ export class Collector {
       await this.addHead(face, parts)
       step(0.35)
       await this.addGarments()
-      const animations = []
+      const animations: ModelAnimation[] = []
+      const { garments } = source
+      const body = { model, positions: view.basePositions }
+      const drape = options.moves && garments ? new Drape(garments, body, matrices, spec.motion.physics) : undefined
+      /** The take of the cloth that belongs to each movement. */
+      const takes = new Map<ModelAnimation, number>()
       if (options.clips.length) {
-        const director = { rig: view.rig, model, positions: view.basePositions, spec, stance: source.stance }
+        const director = { rig: view.rig, ...body, spec, stance: source.stance, garments, drape }
         for (const [i, id] of options.clips.entries()) {
+          const before = drape?.takes ?? 0
           const clip = await bakeClip(id, director, toPose(view.rig, worldOf(view.rig, matrices)), signal)
           if (clip) animations.push(clip)
-          step(0.65 + (0.15 * (i + 1)) / options.clips.length)
+          if (clip && drape && drape.takes > before) takes.set(clip, before)
+          step(0.65 + (0.13 * (i + 1)) / options.clips.length)
         }
       }
       if (options.face || options.clips.length) animations.push(restClip(view.rig))
+      if (drape) await this.drapeOn(drape, animations, takes)
       const world = worldOf(view.rig, matrices)
       const joints = view.rig.joints
       const center: Vec3 = [0, (joints.eye_l[1] + joints.head_top[1]) / 2 - 0.01, joints.head[2] + 0.005]
@@ -145,6 +158,22 @@ export class Collector {
     } finally {
       face.dispose()
       this.baker.dispose()
+    }
+  }
+
+  /** Gives loose clothes their shapes, and every movement of the whole body the weights for them. */
+  private async drapeOn(drape: Drape, animations: ModelAnimation[], takes: ReadonlyMap<ModelAnimation, number>): Promise<void> {
+    for (const { part, shapes, now, takes: weights } of await drape.folds()) {
+      const sewn = this.sewn.get(part)
+      if (!sewn) continue
+      const mesh = this.meshes[sewn.mesh]
+      mesh.morphs = shapes.map((shape) => remap(shape, sewn.map))
+      mesh.expression = now
+      // hands alone leave the cloth as it hangs on the stage, and the pose at rest shows it as it was cut
+      for (const animation of animations) {
+        const take = takes.get(animation)
+        if (animation.hip) (animation.shapes ??= []).push({ mesh: sewn.mesh, weights: take === undefined ? new Float32Array(animation.times.length * shapes.length) : weights[take] })
+      }
     }
   }
 
@@ -217,10 +246,12 @@ export class Collector {
     this.addRigged('Base layer', mesh.geometry, material, this.options.whole ? layer.tris : mesh.geometry.index!.array)
   }
 
-  private addRigged(name: string, { attributes }: BufferGeometry, material: number, index: ArrayLike<number>, uvs: Float32Array | null = null, tones: Float32Array | null = null): void {
-    const { from, indices } = compact(index, () => true, attributes.position.count)
+  private addRigged(name: string, { attributes }: BufferGeometry, material: number, index: ArrayLike<number>, uvs: Float32Array | null = null, tones: Float32Array | null = null, part: GarmentPart | null = null): void {
+    const { map, from, indices } = compact(index, () => true, attributes.position.count)
+    if (part && indices.length) this.sewn.set(part, { mesh: this.meshes.length, map })
     this.add({
-      name, material, indices, positions: gather(attributes.position.array, 3, from), normals: gather(attributes.normal.array, 3, from), uvs: uvs && gather(uvs, 2, from),
+      // the stage writes the swinging cloth into its geometry, which would be the wrong shape for every other pose
+      name, material, indices, positions: gather(part && this.options.moves ? part.mesh.positions : attributes.position.array, 3, from), normals: gather(attributes.normal.array, 3, from), uvs: uvs && gather(uvs, 2, from),
       colors: tones && Uint8Array.from({ length: from.length * 4 }, (_, i) => (i % 4 === 3 ? 255 : Math.round(tones[from[i >> 2]] * 255))),
       ...skinOf({ bones: attributes.skinIndex.array, weights: attributes.skinWeight.array as Float32Array }, from), morphs: [],
     })
@@ -296,7 +327,7 @@ export class Collector {
       })
       const holes = !!maps && hasHoles(baked)
       Object.assign(look, { color: [1, 1, 1, see ? fabric.opacity : 1], roughness: 1, ...(holes ? { alpha: 'mask' } : {}) }, this.maps(name, baked, holes))
-      this.addRigged(name, mesh.geometry, this.materials.push(look) - 1, mesh.geometry.index!.array, inFrame(uvs, frame), tones)
+      this.addRigged(name, mesh.geometry, this.materials.push(look) - 1, mesh.geometry.index!.array, inFrame(uvs, frame), tones, part)
     } finally {
       plain.dispose()
     }

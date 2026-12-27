@@ -11,6 +11,9 @@ Round eleven (Dec 27, from 15:00 UTC). Walking the built app with 802 from the p
   Seen in frames of 802 beside the old ones; it holds for exported movements too. Runs and jumps were left as they are.
 - Dec 27, 15:25 UTC — **Three wrong words in the panels** The Body tab told 602, whose tights and boots are plainly in the photo, that her legs are hidden: the reading asks for the knees, and those are below a skirt. The note stays away now
   when tights, socks, or trousers with shoes came from the photo. The coat of the photo was called "Dress from the photo" on the rail; coats and jackets go by their names. The little mark for "as in the photo" lay on the first letter of the words below a slider.
+- Dec 27, 15:35 UTC — **Skirts and coats move in exported files** A GLB carried the skirt in the shape it had on the stage at the moment of saving, and only bones: whoever saved while sitting got a balloon in every other movement, and in the walk the front of the skirt opened over the raised thigh.
+  Now each movement is played once more with the cloth of the stage, and what the cloth does beyond its bones is written as at most 24 shapes that the movement mixes (`src/export/drape.ts`), as faces are moved: every program that reads GLB knows them.
+  In 801's dress 14 shapes stay within 4 mm of the stage and add 1.4 MB to 21 MB. Hands rest on a coat there too now, not inside it. Opened again with three.js and looked at: sitting, walking, jogging, waving, at rest. USDZ, OBJ and STL hold the pose of now, as before.
 
 Round ten (Dec 27, last one before the site is shipped). Walking the built app with projects made from r1_602 and r1_703, and from a photo (whole.jpg with face.jpg).
 

@@ -1,6 +1,6 @@
 /** Turns the avatar on the stage into files for other programs. */
 import type { AvatarSpec } from '@/avatar/spec'
-import type { Scan } from '@/avatar/types'
+import type { FittedGarment, Scan } from '@/avatar/types'
 import { connect, transfer, type Client } from '@/core/rpc'
 import { HAIR_EXPORTS, type HairView } from '@/hair'
 import type { Stance } from '@/fit/shoeStance'
@@ -21,6 +21,8 @@ export interface ExportSource {
   scan: Scan | null
   /** How the shoes make the avatar stand. Movements are made for flat feet. */
   stance?: Stance
+  /** What is worn. Skirts and coats among it move in the file as on the stage. */
+  garments?: readonly FittedGarment[]
 }
 
 export interface ModelOptions {
@@ -74,7 +76,7 @@ function collect(source: ExportSource, options: CollectOptions, onProgress: Prog
 }
 
 const file = (kind: FileKind, still: boolean): ExportFormat['run'] => async (source, options, onProgress = () => undefined, signal) => {
-  const draft = await collect(source, { ...options, ...(still ? { face: false, clips: [] } : {}) }, onProgress, signal)
+  const draft = await collect(source, { ...options, ...(still ? { face: false, clips: [] } : { moves: true }) }, onProgress, signal)
   return inWorker(signal, (call) => call('file', transfer({ kind, draft }, buffersOf(draft.pictures)), { onProgress: (share) => onProgress(DRAWN + (1 - DRAWN) * share), signal }))
 }
 

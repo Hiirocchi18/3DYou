@@ -1,11 +1,13 @@
 /** Movements for a file: every joint of the avatar, 30 times a second, as the stage would play them. */
 import type { AvatarSpec } from '@/avatar/spec'
+import type { FittedGarment } from '@/avatar/types'
 import type { BodyModel } from '@/body/BodyModel'
 import { BONE, BONE_COUNT, BONES, PARENT, restPose, skinMatrices, solvePose, TWISTS, twistRotations, type Pose, type Rig, type Side, type WorldPose } from '@/body/skeleton'
 import { add, qInv, qMul, qUnit, rotate, sub, writeMatrix, type Quat, type Vec3 } from '@/core/vec'
 import { BAREFOOT, standIn, type Stance } from '@/fit/shoeStance'
 import { copyPose } from '@/motion/fk'
 import { clipInfo, HAND_CLIPS, Performer, poseFor } from '@/motion'
+import type { Drape } from './drape'
 import { breathe } from './face'
 import { JOINTS, type ModelAnimation, type ModelJoint } from './model'
 
@@ -72,9 +74,12 @@ export function jointsOf(rig: Rig, world: WorldPose): ModelJoint[] {
 class Take {
   private readonly frames: { hip: Vec3; q: Quat[] }[] = []
 
-  constructor(private readonly rig: Rig) {}
+  constructor(private readonly rig: Rig, private readonly drape?: Drape) {
+    drape?.begin()
+  }
 
   add(pose: Pose): void {
+    this.drape?.keep()
     const { hip, q } = locals(this.rig, solvePose(this.rig, pose))
     const last = this.frames.at(-1)
     this.frames.push({ hip: [...hip], q: q.map((turn, j) => (last && turn.reduce((s, x, c) => s + x * last.q[j][c], 0) < 0 ? (turn.map((x) => -x) as Quat) : ([...turn] as Quat))) })
@@ -86,6 +91,7 @@ class Take {
     const first = frames[0]
     const last = frames[frames.length - 1]
     const span = Math.min(frames.length - 1, Math.round(SEAM * FPS))
+    this.drape?.close(span)
     const slip = sub(first.hip, last.hip)
     const turns = first.q.map((q, j) => {
       const by = qMul(q, qInv(last.q[j]))
@@ -120,21 +126,26 @@ interface Director {
   spec: AvatarSpec
   /** High heels raise the feet in every movement, as on the stage. */
   stance?: Stance
+  /** What is worn: hands rest on a coat, not inside it. */
+  garments?: readonly FittedGarment[]
+  /** Skirts and coats that move along. */
+  drape?: Drape
 }
 
 /** One movement: a body clip or still pose with the hands and adjustments of the document, or a hand animation for both hands. */
-export async function bakeClip(id: string, { rig, model, positions, spec, stance = BAREFOOT }: Director, standing: Pose, signal?: AbortSignal): Promise<ModelAnimation | null> {
+export async function bakeClip(id: string, { rig, model, positions, spec, stance = BAREFOOT, garments, drape }: Director, standing: Pose, signal?: AbortSignal): Promise<ModelAnimation | null> {
   const performer = new Performer(rig, { model, positions })
   // breath and swaying never repeat, so a loop could not close with them
   performer.setLife({ breathing: 0, blink: false })
   performer.setAdjust(spec.motion.adjust)
-  const take = new Take(rig)
+  if (garments) performer.wear(garments)
   const info = clipInfo(id)
   const hand = HAND_CLIPS.find((h) => h.id === id)
   if (hand) {
     performer.hold(standing, 0)
     await Promise.all((['l', 'r'] as Side[]).map((side) => performer.hand(side, id, 0)))
     performer.finish()
+    const take = new Take(rig)
     const frames = Math.max(1, Math.round(hand.duration * FPS))
     for (let f = 0; f <= frames; f++) {
       if (f % 20 === 19) await pause(signal)
@@ -144,11 +155,13 @@ export async function bakeClip(id: string, { rig, model, positions, spec, stance
     if (hand.loop) take.close()
     return take.tracks(`Hands: ${hand.label}`, HAND_JOINTS, false)
   }
+  const found = info ? null : poseFor(id, rig)
+  if (!info && !found) return null
+  const take = new Take(rig, drape)
   if (!info) {
-    const found = poseFor(id, rig)
-    if (!found) return null
-    const still = copyPose(found)
+    const still = copyPose(found!)
     standIn(stance, rig, still, { l: true, r: true })
+    drape?.step(0, matricesOf(rig, still))
     take.add(still)
     take.add(still)
     return take.tracks(id)
@@ -163,9 +176,10 @@ export async function bakeClip(id: string, { rig, model, positions, spec, stance
   for (let f = -lead; f <= frames; f++) {
     if (f % 20 === 0) await pause(signal)
     const { pose, planted } = performer.update(f === -lead ? 0 : 1 / FPS)
-    if (f < 0) continue
+    if (f < 0 && !drape) continue
     standIn(stance, rig, pose, planted)
-    take.add(pose)
+    drape?.step(1 / FPS, matricesOf(rig, pose))
+    if (f >= 0) take.add(pose)
   }
   if (info.loop) take.close()
   return take.tracks(info.label)
