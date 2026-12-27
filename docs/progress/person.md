@@ -287,3 +287,6 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 - Dec 27, 10:36 UTC — **Dark slits stay dark in the studio, white smiles stay white** The shade that teeth got a few minutes ago was the same for everybody, and 404's bright smile turned grey. It now follows what the photo shows between the lips
   (`slitOf` in `src/render/mouthLight.ts`): a mouth that the photo leaves almost black (602, 207) swallows most of the light of a narrow opening in the studio as well, teeth that are as bright as expected or brighter get all of it. The wider the mouth
   opens, the less it matters, so a smile that is chosen later shows white teeth on everybody.
+- Dec 27, 10:40 UTC — **No dotted line along the jaw above a high collar** (066): where the jaw of the avatar reaches a pixel or two over the collar in the photo, the knit's dark dots were painted on the skin. Inside the face the bake used to
+  believe only in strands of hair, because the networks also call beards and shadows cloth. Close to the outline of the face (the last eighth of the way from its middle) cloth now counts as cloth too (`outlineOf` in `src/bake/seen.ts`), and the skin
+  beside it goes on there. Also looked at with today's skin: 404 has a clean jaw and a white smile, the likeness of 066 and 602 is very good in both lights.

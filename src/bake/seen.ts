@@ -15,7 +15,7 @@ import { fan, LIPS, OVAL } from './rings'
 import { coverOf, DEEP, grows, RIM } from './roots'
 import type { Shown } from './settle'
 import { channelsOf, hueByte, hueOf, ofBytes, shareByte, USUAL, usualLight, WHITE, type CastShadows } from './shadows'
-import { HAIR, SKIN, type Shot } from './shot'
+import { CLOTH, HAIR, SKIN, type Shot } from './shot'
 import { encodeNormal, uvGradients } from './tangent'
 import { EPS, linear, toByte } from './texels'
 
@@ -100,6 +100,24 @@ function faceParts(face: FaceResult | null, detail: Detail): Uint8Array {
   fill(LIPS, LIP)
   for (const ring of OPENINGS) fill(ring, OPENING)
   return out
+}
+
+/** Parts of the way from the middle of the face to its outline between which cloth begins to count as cloth. */
+const INSIDE = 0.84
+const OUTLINE = 0.92
+
+/**
+ * How close to the outline of the face a pixel lies, 0 to 1. There a high collar can lie over the jaw. Further inside the
+ * networks also call beards and shadows cloth.
+ */
+export function outlineOf(parts: ArrayLike<number>, face: Pick<FaceResult, 'points'> | null, { image: { width, height }, x: left, y: top, scale }: Pick<Detail, 'x' | 'y' | 'scale'> & { image: { width: number; height: number } }): (x: number, y: number) => number {
+  if (!face) return () => 0
+  const [cx, cy] = [left, top].map((from, c) => (OVAL.reduce((sum, id) => sum + face.points[id * 3 + c], 0) / OVAL.length - from) * scale)
+  const within = (x: number, y: number, share: number) => {
+    const [u, v] = [Math.floor(cx + (x - cx) / share), Math.floor(cy + (y - cy) / share)]
+    return u >= 0 && v >= 0 && u < width && v < height && parts[v * width + u] > 0
+  }
+  return (x, y) => (within(x, y, INSIDE) ? 0 : within(x, y, OUTLINE) ? 0.5 : 1)
 }
 
 /**
@@ -389,6 +407,7 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
   }
   /** Whether that pixel shows skin, or strands on it. The folds of cloth are no relief of the skin below. */
   const bare = (part: number) => (part ? 1 : smoothstep(0.3, 0.7, share[SKIN] + share[HAIR]))
+  const outline = outlineOf(parts, face, detail)
   const partAt = () => parts[(at[1] | 0) * detail.image.width + (at[0] | 0)]
   const shows = (w: number) => openings.within(at[0], at[1]) || w * shot.material(at[0], at[1], share) * bare(partAt()) * (covered ? 1 - covered(at[0], at[1]) : 1) > 0.01
   const { bones, weights } = surface.skin
@@ -411,7 +430,8 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
     const rim = grown * (1 - smoothstep(RIM, DEEP, behind)) * smoothstep(0.5, 0.85, share[SKIN] + share[HAIR])
     /** How much this texel shows hair instead of skin. */
     const hairy = Math.max(rim, onScalp) * smoothstep(0.15, 0.6, share[HAIR])
-    const own = Math.max(part ? 1 - smoothstep(0.05, 0.3, strands) : pure, rim, onScalp * smoothstep(0.5, 0.85, share[SKIN] + share[HAIR]))
+    const collar = part === FACE ? smoothstep(0.1, 0.45, share[CLOTH]) * outline(at[0], at[1]) : 0
+    const own = Math.max(part ? (1 - smoothstep(0.05, 0.3, strands)) * (1 - collar) : pure, rim, onScalp * smoothstep(0.5, 0.85, share[SKIN] + share[HAIR]))
     cover[pixel] = Math.round(255 * coverOf(rim * smoothstep(0.15, 0.6, share[HAIR]), grown * smoothstep(RIM, DEEP, behind)))
     // relief first, because the light is taken away with the normal that will be shown
     shot.normal(at[0], at[1], m)
