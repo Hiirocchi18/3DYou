@@ -4,7 +4,7 @@ import { timeLeft, timeShare } from '@/ui/measure/left'
 describe('how long measuring still takes', () => {
   it('says nothing before it can know', () => {
     expect(timeLeft(2, 0.3)).toBeNull()
-    expect(timeLeft(60, 0.12)).toBeNull()
+    expect(timeLeft(60, 0.3)).toBeNull()
   })
   it('counts down and never past the end', () => {
     let before = -1

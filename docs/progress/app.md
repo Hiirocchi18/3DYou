@@ -4,19 +4,20 @@ Start page, measuring, studio, dialogs, saving, export, and the build.
 
 ## Works now
 
-Round ten (Dec 27, last one before the site is shipped). Walking the built app with projects made from r1_602, r1_703 and r1_303.
+Round ten (Dec 27, last one before the site is shipped). Walking the built app with projects made from r1_602 and r1_703, and from a photo (whole.jpg with face.jpg).
 
 - Skin that comes out from under a sleeve is no longer black for a moment (`src/studio/uncover.ts`): the shade below clothes stays until
   the worker has answered, so it starts nearly light.
 - A photo can be pasted, on the start page and as the close-up (`src/ui/drop.ts`).
-- The waiting page says how long it still takes, from the time it has taken so far (`src/ui/measure/left.ts`).
+- The waiting page says how long it still takes, from the time it has taken so far (`src/ui/measure/left.ts`). Only after the networks have
+  read the photo: before that the progress moves in leaps and the estimate went from 3 to 5 minutes.
 - A jacket of the wardrobe takes the place of a coat of the photo (`src/studio/coat.ts` tells it from the distance of the cloth); before, the
   tails of the old coat hung out below it. A T-shirt, and jeans when needed, go below. Shirts and dresses of the photo stay below a jacket.
 - Folded arms of the photo left their black shade on the jacket for as long as a clip played, on every device that is not fast
   (`src/studio/freshShade.ts` asks for the shade again). Better in `src/render/Shade.ts` itself, which is not mine.
 - The credits show the full licence texts (THIRD_PARTY.md, loaded on request). The licences ask for them to travel with the site, and they
   did not. A build needs THIRD_PARTY.md beside package.json; without it the button is left out.
-- Seen and not mine: with other hair or none, a green and pink line stays at the hairline of the photo (`src/render/SkinMaterial.ts`, `cast`).
+- With other hair or none, no line is left at the hairline of the photo (`src/render/SkinMaterial.ts`, seen with 602 and 703).
 
 Round nine (Dec 25, evening). In the middle of: checking hats over full hair, then the last walk of tests/e2e/studio.mjs.
 

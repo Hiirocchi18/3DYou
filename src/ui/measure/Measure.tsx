@@ -116,8 +116,10 @@ export function Measure({ file, height, onHeight, skin, onSkin, onScan, onBack, 
       const scan = await scanPhoto(file, answers, {
         face,
         signal: abort.signal,
-        onProgress: (progress) => {
+        onProgress: (now) => {
           if (abort.signal.aborted) return
+          // several readers work at a time, and the slower one must not pull the tape back
+          const progress = { ...now, done: Math.max(last?.done ?? 0, now.done) }
           last = progress
           if (progress.step === 'measure') began ||= performance.now()
           const left = began ? timeLeft((performance.now() - began) / 1000, progress.done) : null
