@@ -10,6 +10,7 @@ import { smoothstep } from '@/core/linalg'
 import type { Back } from './back'
 import { blur, type Look } from './look'
 import { softenRim } from './rim'
+import { jumps } from './sew'
 
 /** For every cell of a roll: up to two cells to copy from, and the share of the first. */
 export interface Fill {
@@ -66,10 +67,34 @@ export function compose(look: Look, back: Back): Fill {
     detail[i * CHANNELS + 4] = look.along[i] * 14
   }
   const [down, up] = hems(back.label, W, H)
-  for (const garment of new Set(back.label)) if (garment >= 0) quilt({ look, label: back.label, garment, fill, detail, tone, down, up })
-  spread(look, back.label, fill)
+  for (const garment of new Set(back.label)) {
+    if (garment < 0) continue
+    for (const label of clothsOf(back, look.known, garment)) {
+      quilt({ look, label, garment, fill, detail, tone, down, up })
+      spread(look, label, fill)
+    }
+  }
   softenRim(look, back.label, fill, back.tone)
   return fill
+}
+
+/** Fewer cells of a second cloth than this are noise. */
+const SOME = 30
+/** Stands in the labels for the other cloth of the same garment. */
+const OTHER = -2
+
+/**
+ * A scarf on a coat, or the shirt in an open jacket, belongs to one garment with it, but each is filled from itself: a patch of
+ * the coat would lie on the scarf like a dark tile. Returns the labels for each of the two, or once those of the garment itself.
+ */
+export function clothsOf({ label, tone }: Pick<Back, 'label' | 'tone'>, known: ArrayLike<number>, garment: number): Int8Array[] {
+  const shown: number[] = []
+  for (let i = 0; i < label.length; i++) if (known[i] && label[i] === garment) shown.push(i)
+  if (!shown.length) return [label]
+  const usual = [0, 1, 2].map((k) => shown.map((i) => tone[i * 3 + k]).sort((a, b) => a - b)[shown.length >> 1])
+  const odd = Uint8Array.from(label, (l, i) => (l === garment && jumps(tone, i * 3, usual, 0) ? 1 : 0))
+  if (shown.filter((i) => odd[i]).length < SOME) return [label]
+  return [0, 1].map((side) => label.map((l, i) => (l === garment && odd[i] !== side ? OTHER : l)))
 }
 
 interface Work {
