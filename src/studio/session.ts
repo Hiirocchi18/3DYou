@@ -393,6 +393,8 @@ export class StudioSession {
     uncover(this.view.root, this.garments, garments)
     this.garments = garments
     this.view.setGarments(garments)
+    // hands rest on a coat, not inside it
+    this.performer.wear(garments)
     this.stance = stanceOf(garments.filter((g) => g.slot === 'shoes').flatMap((g) => g.parts.map((p) => p.mesh)), this.view.rig)
     this.lift = this.stance.raise.l || this.stance.raise.r ? this.stance.depth : engine.soleDepth(garments)
     for (const { parts } of garments)

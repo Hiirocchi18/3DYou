@@ -57,3 +57,5 @@ Clips frame by frame with moving cloth, and its time per frame: `build/motion/cl
 **Left as it is**
 - In the walk clip of the library the knee snaps straight within three frames before the heel lands (the clip itself has it, the solver softens it). A hem swings hard there.
 - Moving cloth is only in the app. Exported files carry plain skinning, so raised thighs come through skirts there.
+- Dec 27, 10:48 UTC — **Hands rest on the coat in the app too** `session.ts` tells the performer what the avatar wears every time an outfit is put on (`performer.wear`), as the picture sheets already did. Until now the app posed the bare body, and
+  hands on hips sank into thick coats. With a test in `tests/studio/session.test.ts`.

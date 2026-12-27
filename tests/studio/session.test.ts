@@ -37,7 +37,7 @@ function fakes() {
     setShape: note('shape'), setScan: note('scan'), setLook: note('look'), setHair: note('hair object'), setScalp: note('scalp'), setGarments: note('garments'), garmentMesh: () => null, apply: note('apply'), shaded: async () => undefined,
   }
   const performer = {
-    playing: true, time: 0, duration: 2, setRig: note('rig'), setLife: note('life'), setAdjust: note('adjust'), setSpeed: note('speed'), seek: note('seek'), finish: vi.fn(), lookAt: vi.fn(),
+    playing: true, time: 0, duration: 2, setRig: note('rig'), setLife: note('life'), setAdjust: note('adjust'), setSpeed: note('speed'), seek: note('seek'), finish: vi.fn(), lookAt: vi.fn(), wear: vi.fn(),
     play: vi.fn(async (id: string) => void log.push(`play ${id}`)), hold: vi.fn(async () => void log.push('hold')), hand: vi.fn(async (side: string, id: string | null) => void log.push(`hand ${side} ${id}`)),
     update: () => ({ pose: newPose(), face: {}, gaze: { yaw: 0, pitch: 0 }, planted: { l: true, r: true } }),
   }
@@ -172,6 +172,8 @@ describe('a session', () => {
       else now.finish()
     }
     expect(f.view.setGarments).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'hoodie' })])
+    // and hands rest on it
+    expect(f.performer.wear).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'hoodie' })])
     expect(status.getState().message?.tone).toBe('warn')
     const { length } = f.fittings
     await vi.advanceTimersByTimeAsync(3000)
