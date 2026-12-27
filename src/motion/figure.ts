@@ -3,6 +3,7 @@
  * skin is from the bones, and which places hands rest on. Measured from the resting mesh when there is
  * one, otherwise scaled from an average body.
  */
+import type { FittedGarment } from '@/avatar/types'
 import { SKIN_VERTS, type BodyModel } from '@/body/BodyModel'
 import { BONE, BONE_COUNT, BONES, makeRig, PARENT, SIDES, TWISTS, type Rig, type Side } from '@/body/skeleton'
 import { add, dist, dot, len, mul, qInv, qMul, rotate, sub, unit, type Vec3 } from '@/core/vec'
@@ -252,12 +253,66 @@ function hangAngle(rig: Rig, trunk: Blob[], arm: Figure['arm']): number {
 
 const mains = new WeakMap<BodyModel, Uint8Array>()
 
+/** Clothes as the figure needs them: which bones carry which places of the cloth. */
+export type Worn = Pick<FittedGarment, 'slot' | 'parts'>
+
+/** Most points of cloth that are measured. Photo clothes have far more, and the shape shows in few. */
+const CLOTH_POINTS = 9000
+/** Cloth farther than this outside a thigh hangs, and gives way to a hand. */
+const LOOSE = 0.04
+const UNDER_CLOTH = [...TRUNK, 'thigh_l', 'thigh_r', 'upperarm_l', 'upperarm_r', 'lowerarm_l', 'lowerarm_r'].map((n) => BONE[n])
+
+/**
+ * The body with the cloth on trunk, arms and thighs, so that hands rest on a coat and not inside it. Hands, feet and head
+ * stay as they are: soles meet the ground by their own rule, and hats and glasses are nothing to lean on.
+ */
+function dressed(rig: Rig, skin: Skin, main: Uint8Array, worn: readonly Worn[]): { skin: Skin; main: Uint8Array } {
+  const meshes = worn.filter(({ slot }) => slot === 'top' || slot === 'dress' || slot === 'outer' || slot === 'bottom').flatMap(({ parts }) => parts.map(({ mesh }) => mesh))
+  const total = meshes.reduce((n, { positions }) => n + positions.length / 3, 0)
+  if (!total) return { skin, main }
+  const J = rig.joints
+  const axes = SIDES.map((s) => ({ bone: BONE[`thigh_${s}`], from: J[`thigh_${s}`], along: unit(sub(J[`calf_${s}`], J[`thigh_${s}`])) }))
+  const out = (axis: (typeof axes)[number], p: Vec3) => {
+    const d = sub(p, axis.from)
+    return len(sub(d, mul(axis.along, dot(d, axis.along))))
+  }
+  const thick = axes.map((axis) => {
+    const list: number[] = []
+    for (let v = 0; v < skin.count; v++) if (main[v] === axis.bone) list.push(out(axis, [skin.positions[v * 3], skin.positions[v * 3 + 1], skin.positions[v * 3 + 2]]))
+    return share(list.sort(ascending), 0.95) + LOOSE
+  })
+  const hem = J.thigh_l[1] - 0.09 * rig.leg
+  const step = Math.ceil(total / CLOTH_POINTS)
+  const points: number[] = []
+  const carriers: number[] = []
+  for (const { positions, bones, weights } of meshes) {
+    const own = mainBones({ count: positions.length / 3, positions, bones, weights })
+    for (let v = 0; v < own.length; v += step) {
+      if (!UNDER_CLOTH.includes(own[v])) continue
+      const p: Vec3 = [positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]]
+      const side = axes.findIndex(({ bone }) => bone === own[v])
+      if (side >= 0 ? out(axes[side], p) > thick[side] : own[v] === BONE.pelvis && p[1] < hem) continue
+      points.push(...p)
+      carriers.push(own[v])
+    }
+  }
+  const count = skin.count + carriers.length
+  const joined = new Float32Array(count * 3)
+  for (let i = 0; i < skin.count * 3; i++) joined[i] = skin.positions[i]
+  joined.set(points, skin.count * 3)
+  const all = new Uint8Array(count)
+  all.set(main)
+  all.set(carriers, skin.count)
+  return { skin: { ...skin, count, positions: joined }, main: all }
+}
+
 /** Measures the parametric body. `positions` are its vertices at rest, as BodyModel.shape returns them. */
-export function bodyFigure(rig: Rig, model: BodyModel, positions: ArrayLike<number>): Figure {
+export function bodyFigure(rig: Rig, model: BodyModel, positions: ArrayLike<number>, worn: readonly Worn[] = []): Figure {
   const skin: Skin = { count: SKIN_VERTS, positions, bones: model.skinBones, weights: model.skinWeights }
   let main = mains.get(model)
   if (!main) mains.set(model, (main = mainBones(skin)))
-  return measureFigure(rig, skin, main)
+  const whole = dressed(rig, skin, main, worn)
+  return measureFigure(rig, whole.skin, whole.main)
 }
 
 /** The average body stretched onto other joints, for callers that have no mesh. */

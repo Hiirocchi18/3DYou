@@ -1,8 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { BONE, restPose, SIDES, solvePose, type Pose } from '@/body/skeleton'
-import { dist } from '@/core/vec'
-import { bodyFigure, lowest } from '@/motion/figure'
+import { SKIN_VERTS } from '@/body/BodyModel'
+import { triangulate, vertexNormals } from '@/core/mesh'
+import { add, dist, rotate } from '@/core/vec'
+import { bodyFigure, lowest, type Worn } from '@/motion/figure'
 import { Performer, POSES } from '@/motion'
+import { FABRICS } from '@/wardrobe/fabrics'
 import { ball, BODIES, keep, model, serveAssets, widest } from './setup'
 
 beforeAll(serveAssets)
@@ -12,6 +15,14 @@ const start = (name = 'average') => {
   return new Performer(rig, { model, positions })
 }
 const STEP = 1 / 60
+
+/** Cloth all over the body, `thick` outside the skin. */
+function coatOf(positions: Float32Array, thick: number): Worn {
+  const normals = vertexNormals(positions, triangulate(model.quads))
+  const cloth = positions.slice(0, SKIN_VERTS * 3).map((x, i) => x + normals[i] * thick)
+  const mesh = { positions: cloth, normals, uvs: new Float32Array(SKIN_VERTS * 2), indices: new Uint32Array(0), bones: Uint16Array.from(model.skinBones), weights: Float32Array.from(model.skinWeights) }
+  return { slot: 'outer', parts: [{ id: 'main', label: 'Coat', mesh, fabric: FABRICS[0], color: '#000000', twoSided: false }] }
+}
 
 describe('Performer', () => {
   it('keeps standing feet in place and on the floor on every body', async () => {
@@ -154,6 +165,34 @@ describe('Performer', () => {
     const figure = bodyFigure(rig, model, positions)
     const world = solvePose(rig, after)
     expect(Math.min(lowest(figure, world, 'footL'), lowest(figure, world, 'footR'))).toBeCloseTo(0, 2)
+  })
+
+  it('rests hands on thick clothes, not inside them, and leaves a held pose alone', async () => {
+    const { rig, positions } = BODIES.average
+    const coat = coatOf(positions, 0.04)
+    const palms = async (worn: boolean) => {
+      const performer = start()
+      if (worn) performer.wear([coat])
+      await performer.play('pose-hands-on-hips', { fade: 0 })
+      performer.finish()
+      const { palm } = bodyFigure(rig, model, positions)
+      const world = solvePose(rig, performer.update(0).pose)
+      return SIDES.map((s) => Math.abs(add(world.p[BONE[`hand_${s}`]], rotate(world.q[BONE[`hand_${s}`]], palm[s]))[0]))
+    }
+    const [bare, dressed] = [await palms(false), await palms(true)]
+    for (const s of [0, 1]) {
+      expect(dressed[s] - bare[s]).toBeGreaterThan(0.02)
+      expect(dressed[s] - bare[s]).toBeLessThan(0.06)
+    }
+
+    const performer = start()
+    performer.setLife({ breathing: 0, blink: false })
+    const pose = restPose(rig)
+    performer.hold(pose, 0)
+    performer.finish()
+    const before = keep(performer.update(0).pose)
+    performer.wear([coat])
+    expect(widest(before, performer.update(0).pose)).toBeLessThan(1e-3)
   })
 
   it('takes up every still pose on every body', async () => {

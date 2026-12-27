@@ -170,7 +170,19 @@ export function hiddenSkin(form: Form, meshes: readonly { positions: Float32Arra
     const under = back && shelter(points, back, positions, indices, poke, 0.006, true)
     for (let v = 0; v < SKIN_VERTS; v++) if (above[v] >= 0 || (under && under[v] >= 0)) covered[v] = 1
   }
-  return erode(covered, skinGraph(form.plan), rings)
+  return withoutPits(erode(covered, skinGraph(form.plan), rings), points, meshes, poke > 0 ? form.rig.joints.pelvis[1] : Infinity)
+}
+
+/**
+ * Hides the skin deep inside a garment, as in the armpit of a loose coat, from which no cloth is near. A raised arm pushes
+ * it through the cloth. Below the height `from` nothing changes: torn trousers are meant to show knees.
+ */
+function withoutPits(hidden: Uint8Array, points: Float32Array, meshes: readonly { positions: Float32Array; indices: Uint32Array }[], from: number): Uint8Array {
+  const open: number[] = []
+  if (from < Infinity) hidden.forEach((yes, v) => !yes && points[v * 3 + 1] > from && open.push(v))
+  const around = shutIn(Float32Array.from(open.flatMap((v) => [points[v * 3], points[v * 3 + 1], points[v * 3 + 2]])), meshes)
+  open.forEach((v, i) => around[i] > INSIDE && (hidden[v] = 1))
+  return hidden
 }
 
 /** Thickness of a garment above each form vertex, for the clothes worn over it. Cloth that hangs free does not count. */
@@ -432,8 +444,37 @@ const WAYS = Array.from({ length: 26 }, (_, i) => {
 const ROOM = 0.35
 /** Share of these directions in which the outer cloth lies around a scrap. Of cuffs and collars that show it is at most 0.78, in an armpit at least 0.84. */
 const ENCLOSED = 0.81
+/** The same for a single place on the skin. At the edge of a cuff or a collar about two thirds have cloth. */
+const INSIDE = 0.74
 /** Places of a scrap that are looked at, all islands of a mesh together and each one at least and at most. */
 const LOOKS = [1500, 4, 24]
+
+/** Share of the directions around each point in which cloth is near. */
+function shutIn(points: Float32Array, cloth: readonly { positions: Float32Array; indices: Uint32Array }[]): Float32Array {
+  const share = new Float32Array(points.length / 3)
+  for (const way of WAYS) {
+    const all = Float32Array.from(points, (_, i) => way[i % 3])
+    const found = new Uint8Array(share.length)
+    for (const { positions, indices } of cloth) shelter(points, all, positions, indices, ROOM, 0, true).forEach((d, i) => d >= 0 && (found[i] = 1))
+    found.forEach((yes, i) => (share[i] += yes / WAYS.length))
+  }
+  return share
+}
+
+/** Which of several groups of places lie deep inside the given cloth, with it on nearly all sides. */
+function enclosed(groups: readonly number[][], positions: ArrayLike<number>, cloth: readonly { positions: Float32Array; indices: Uint32Array }[]): number[] {
+  if (!groups.length) return []
+  const looks = Math.min(LOOKS[2], Math.max(LOOKS[1], Math.floor(LOOKS[0] / groups.length)))
+  const points = new Float32Array(groups.length * looks * 3)
+  groups.forEach((places, n) => {
+    for (let k = 0; k < looks; k++) {
+      const v = places[Math.floor((k * places.length) / looks)] * 3
+      for (let c = 0; c < 3; c++) points[(n * looks + k) * 3 + c] = positions[v + c]
+    }
+  })
+  const around = shutIn(points, cloth)
+  return groups.flatMap((_, n) => (around.subarray(n * looks, (n + 1) * looks).reduce((a, x) => a + x, 0) > ENCLOSED * looks ? [n] : []))
+}
 
 /**
  * Leaves out the islands that trimming has left deep inside the outer cloth, as in an armpit, where no cloth lies right above them.
@@ -457,22 +498,7 @@ function withoutScraps(kept: number[], cut: Uint8Array, positions: Float32Array,
   }
   // a button that lies in sight was an island from the start
   const list = [...islands].filter(([, island]) => island.cut)
-  const looks = Math.min(LOOKS[2], Math.max(LOOKS[1], Math.floor(LOOKS[0] / Math.max(1, list.length))))
-  const points = new Float32Array(list.length * looks * 3)
-  list.forEach(([, { places }], n) => {
-    for (let k = 0; k < looks; k++) {
-      const v = places[Math.floor((k * places.length) / looks)] * 3
-      points.set(positions.subarray(v, v + 3), (n * looks + k) * 3)
-    }
-  })
-  const hits = new Uint16Array(list.length)
-  for (const way of WAYS) {
-    const all = Float32Array.from(points, (_, i) => way[i % 3])
-    const found = new Uint8Array(points.length / 3)
-    for (const { positions: p, indices } of outer) shelter(points, all, p, indices, ROOM, 0, true).forEach((d, i) => d >= 0 && (found[i] = 1))
-    found.forEach((yes, i) => (hits[Math.floor(i / looks)] += yes))
-  }
-  const gone = new Set(list.flatMap(([at], n) => (hits[n] > ENCLOSED * looks * WAYS.length ? [at] : [])))
+  const gone = new Set(enclosed(list.map(([, { places }]) => places), positions, outer).map((n) => list[n][0]))
   if (!gone.size) return kept
   const left: number[] = []
   for (let i = 0; i < kept.length; i += 3) if (!gone.has(find(weld.id[kept[i]]))) left.push(kept[i], kept[i + 1], kept[i + 2])

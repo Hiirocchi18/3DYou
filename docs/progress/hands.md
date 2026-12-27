@@ -46,3 +46,7 @@ The viewer page `src/dev/scan.ts` does NOT move cloth (no `ClothSim`), the app d
 - A held pose is reached in twelve steps from the resting body (`between`), so that cloth ends up on top of a raised thigh and not below it.
 - The way of each particle is averaged with its neighbours (`even`, `lift`) and carried by twelve instead of four particles, or the fine mesh of a photo shows creases.
 - Trousers and tights below hanging cloth stay whole and go on bending with the leg (`withoutHanging` in `layers.ts`). Before, holes with bare skin opened when the coat rose.
+- Skin deep inside a loose garment is hidden by looking around every point (`withoutPits` in `layers.ts`). Before, the armpit came through a wide coat when the arm rose.
+- `Performer.wear(garments)` measures the body with its clothes (`dressed` in `figure.ts`): hands on hips rest on the coat, crossed arms lie on the sleeves, hanging arms keep out of it.
+  Cloth that hangs outside the thighs gives way and does not count. A pose held as given, such as that of the photo, keeps its angles.
+  `src/studio/session.ts` has to call it after `this.view.setGarments(garments)`: `this.performer.wear(garments)`. Until then the app poses the bare body.

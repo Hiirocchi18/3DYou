@@ -8,7 +8,7 @@ import type { BodyModel, Expression } from '@/body/BodyModel'
 import { BONE, BONES, type Pose, type Rig, type Side, type WorldPose } from '@/body/skeleton'
 import { add, dist, ease, len, qAxis, qFromVector, qInv, qMul, rotate, sub, type Quat, type Vec3 } from '@/core/vec'
 import { clipTime, sampleClip, type Clip } from './clip'
-import { bodyFigure, lowest, scaleFigure, type Figure } from './figure'
+import { bodyFigure, lowest, scaleFigure, type Figure, type Worn } from './figure'
 import { blendInto, blendPoseInto, carry, copy3, copy4, copyPose, fk, localize, mulInto, newPose, newWorld } from './fk'
 import { HandLayers } from './handLayers'
 import { breath, drift, Follower, randomFrom, Saccades, share, Blinker } from './life'
@@ -71,6 +71,10 @@ export class Performer {
   private measured: Figure = AVERAGE
   private pending: { rig: Rig; model: BodyModel; positions: Float32Array; wait: number } | null = null
 
+  /** The body last given, and what it wears. */
+  private body: { rig: Rig; model: BodyModel; positions: Float32Array } | null
+  private worn: readonly Worn[] = []
+
   private readonly solver = new Solver()
   private current: Layer
   private previous: Layer | null = null
@@ -110,6 +114,7 @@ export class Performer {
   constructor(rig: Rig, body?: { model: BodyModel; positions: Float32Array }) {
     this.figure = body ? bodyFigure(rig, body.model, body.positions) : scaleFigure(AVERAGE, rig)
     if (body) this.measured = this.figure
+    this.body = body ? { rig, ...body } : null
     this.hands.refit(this.figure)
     this.current = this.asked = this.stand()
   }
@@ -121,14 +126,27 @@ export class Performer {
   setRig(rig: Rig, body?: { model: BodyModel; positions: Float32Array }): void {
     // stretching the old figure is instant; measuring waits until a slider has stopped moving
     this.figure = scaleFigure(this.measured, rig)
-    this.pending = body ? { rig, ...body, wait: 0.15 } : null
+    this.body = body ? { rig, ...body } : null
+    this.pending = this.body && { ...this.body, wait: 0.15 }
+  }
+
+  /** What the body wears. Hands then rest on the cloth and arms stay out of it. A pose held as it is keeps its angles. */
+  wear(garments: readonly Worn[]): void {
+    this.worn = garments
+    if (!this.body) return
+    const { rig, model, positions } = this.body
+    const before = this.figure
+    this.pending = null
+    this.figure = this.measured = bodyFigure(rig, model, positions, garments)
+    for (const layer of [this.current, this.previous, this.asked]) if (layer?.reference === before) layer.reference = this.figure
+    this.hands.refit(this.figure)
   }
 
   private measure(): void {
     if (!this.pending) return
     const { rig, model, positions } = this.pending
     this.pending = null
-    this.figure = this.measured = bodyFigure(rig, model, positions)
+    this.figure = this.measured = bodyFigure(rig, model, positions, this.worn)
     this.hands.refit(this.figure)
   }
 

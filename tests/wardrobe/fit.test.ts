@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { wear, type OutfitItem } from '@/avatar/spec'
 import type { FittedGarment } from '@/avatar/types'
-import type { BodyModel } from '@/body/BodyModel'
+import { SKIN_VERTS, type BodyModel } from '@/body/BodyModel'
+import { triangulate } from '@/core/mesh'
 import { fitGarment, fitOutfit, followBody, WARDROBE } from '@/wardrobe'
 import { isCloth } from '@/wardrobe/cloth-mesh'
 import { Form, formPlan } from '@/wardrobe/form'
@@ -96,6 +97,24 @@ for (const body of Object.keys(BODIES)) {
     }, 240000)
   })
 }
+
+it('hides the skin deep inside a loose coat, but not at its openings', () => {
+  const form = new Form(formPlan(model), shapes.get('average')!)
+  const cloth = Float32Array.from({ length: SKIN_VERTS * 3 }, (_, i) => form.base[i] + form.restNormals[form.plan.under[Math.floor(i / 3)] * 3 + (i % 3)] * 0.07)
+  const inCoat = (v: number) => form.base[v * 3 + 1] > 0.75 && form.base[v * 3 + 1] < 1.4 && Math.abs(form.base[v * 3]) < 0.36
+  const faces = triangulate(model.quads)
+  const indices = faces.filter((_, i) => [0, 1, 2].every((k) => faces[i - (i % 3) + k] < SKIN_VERTS && inCoat(faces[i - (i % 3) + k])))
+  const seen = (hides: Uint8Array, place: (x: number, y: number) => boolean) => {
+    const list = [...hides].filter((_, v) => place(Math.abs(form.base[v * 3]), form.base[v * 3 + 1]))
+    return list.filter((h) => !h).length / list.length
+  }
+  const hides = hiddenSkin(form, [{ positions: cloth, indices }], 0.045, 2, 0.012)
+  expect(seen(hides, (x, y) => x < 0.2 && y > 1.12 && y < 1.3)).toBeLessThan(0.05)
+  expect(seen(hides, (x, y) => x < 0.1 && y > 1.5)).toBe(1)
+  expect(seen(hides, (x) => x > 0.42)).toBe(1)
+  // without the look around every point the trunk stays there, and a raised arm pushes it out
+  expect(seen(hiddenSkin(form, [{ positions: cloth, indices }], 0.045), (x, y) => x < 0.2 && y > 1.12 && y < 1.3)).toBeGreaterThan(0.3)
+})
 
 describe('an outfit', () => {
   const items: OutfitItem[] = [wear('field-jacket'), wear('classic-tee'), wear('slim-jeans'), wear('leather-shoes')]
