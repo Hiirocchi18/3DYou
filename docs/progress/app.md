@@ -17,6 +17,8 @@ Round eleven (Dec 27, from 15:00 UTC). Walking the built app with 802 from the p
 - Dec 27, 15:46 UTC — **No foot jumps when a walk ends** Whoever clicked "Sitting on a chair" or "Waving hello" while the avatar was walking could see a foot that had just landed fly back by nine centimetres in one frame: the change asked anew in every frame whether that foot steps, and the walk below it had lifted it in the meantime.
   It is decided once per change now. Largest gain of speed within a frame over 13 moments of the walk: 11 m/s before, 1.5 (sitting) and 2.8 (waving) now. Measured, with a test; changes into standing and out of jogging were even before.
   The end-to-end walk now raises a hand by hand, saves, opens and compares (its new step was tried by itself, the whole walk has not run since).
+- Dec 27, 15:53 UTC — **An empty stage says what it waits for** Tried in the browser: when the graphics card stops (`WEBGL_lose_context`), the app sets the stage up again by itself, and after a second loss it asks. In between the stage was empty without a word for as long as that took; the message stays now until the avatar is back.
+  A full disk was tried too, with a browser that gives the site no room: "Not saved" in the bar, and a sentence that says what helps.
 
 Round ten (Dec 27, last one before the site is shipped). Walking the built app with projects made from r1_602 and r1_703, and from a photo (whole.jpg with face.jpg).
 

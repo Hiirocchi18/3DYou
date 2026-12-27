@@ -148,7 +148,10 @@ export default function Studio({ onLeave }: { onLeave: () => void }) {
         <main className={css.stage} aria-label="Stage">
           <div ref={host} className={css.host} />
           {phase === 'ready' && session && <StageOverlays />}
-          {(phase === 'failed' || phase === 'lost') && <Trouble retry={() => setAttempt((n) => n + 1)} automatic={phase === 'lost' && !recovered} onLeave={onLeave} />}
+          {/* the curtain is open by now, so an empty stage has to say what it waits for */}
+          {(phase === 'failed' || phase === 'lost' || (phase === 'loading' && attempt > 0)) && (
+            <Trouble retry={() => setAttempt((n) => n + 1)} automatic={phase === 'loading' || (phase === 'lost' && !recovered)} onLeave={onLeave} />
+          )}
           <TopBar saver={saver} onDialog={setDialog} />
         </main>
         <div className={css.tabs} role="tablist" aria-label="What to change" aria-orientation="vertical" onKeyDown={alongTabs}>
