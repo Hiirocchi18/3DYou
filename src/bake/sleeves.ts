@@ -258,8 +258,9 @@ export function mirrorSleeve(looks: Seen[], backs: Dressed[], lost: number, tops
     if (roll.triangle[i] < 0) continue
     const j = opposite(roll, looks[twin].roll, i)
     const garment = backs[twin].label[j]
-    // a hand that the photo shows stays as it is, but no leg is half bare
-    if (!tops.has(garment) || (label[i] >= 0 && !tops.has(label[i])) || (isArm(part) && known[i] && seen[i] < 0 && i > label.length * UPPER)) continue
+    // a hand that the photo shows stays as it is, but no leg is half bare. Of a leg that hides behind the other one the photo may show
+    // nothing but a bit of the shoe, which is no reason to make a boot up to the hip of it
+    if (!tops.has(garment) || (label[i] >= 0 && !tops.has(label[i]) && (isArm(part) || known[i])) || (isArm(part) && known[i] && seen[i] < 0 && i > label.length * UPPER)) continue
     label[i] = garment
     tone.set(backs[twin].tone.subarray(j * 3, j * 3 + 3), i * 3)
     known[i] = firm[i] = 0

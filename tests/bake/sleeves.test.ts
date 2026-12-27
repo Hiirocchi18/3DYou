@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { innerAreas } from '@/bake/inner'
 import { bareArms } from '@/bake/back'
 import { bareTwin, hiddenSleeves, lostSleeve, mirrorSleeve, offTheArms, offTheLegs, plainSleeves, shortSleeves } from '@/bake/sleeves'
-import { ARM_L, ARM_R, LEG_L, TRUNK } from '@/fit/shell'
+import { ARM_L, ARM_R, LEG_L, LEG_R, TRUNK } from '@/fit/shell'
 
 const [W, H] = [40, 60]
 
@@ -32,6 +32,17 @@ describe('sleeves', () => {
     expect(label[55 * W + 5]).toBe(-1)
     // left and right change places
     expect(tone[(10 * W + 5) * 3]).toBeCloseTo((W - 1 - 5) / W, 1)
+  })
+
+  it('dress a hidden leg in trousers, not in the shoe of which alone the photo shows a bit', () => {
+    const { looks, backs } = arms(false)
+    // trousers (1) with a shoe (2) on the leg in front, and nothing but that shoe on the one behind
+    ;[looks[LEG_R], backs[LEG_R]] = [looks[ARM_L], backs[ARM_L]]
+    backs[LEG_L].label.fill(2)
+    looks[LEG_L].known.fill(1, 56 * W)
+    looks[LEG_L].label.fill(2, 56 * W)
+    mirrorSleeve(looks, backs, 0, new Set([1]), [LEG_L, LEG_R])
+    expect([5, 30, 48, 58].map((r) => backs[LEG_L].label[r * W + 5])).toEqual([1, 1, 1, 2])
   })
 
   it('are short on a top below an open shirt, but not below a vest', () => {
