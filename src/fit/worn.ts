@@ -73,7 +73,7 @@ export function readWorn(input: WornInput): Worn {
   const place = Uint8Array.from(limb, (l, i) => (l === TORSO && high[i] > 0.3 * input.crotch && high[i] < input.crotch + 0.7 * (input.shoulder - input.crotch) ? 1 : 0))
   const named = skinlikeCloth({ view: { ...view, classes: withoutBackground(view.classes, input.mask, inside) }, mask: input.mask, place, scale })
   const classes = legwear({ ...input, view: { ...view, classes: named } }, inside, high, limb, scale)
-  const carried = carriedThings({ ...view, classes }, input, inside, high, scale, named)
+  const carried = carriedThings({ ...view, classes }, input, inside, high, scale, named, heldThings(view, input.mask, inside, scale))
   if (!carried) return { view: { ...view, classes }, mask: input.mask, carried: new Uint8Array(size * size), limbs: limb }
   const street = besideThings(view.classes, input.mask, inside, carried, scale)
   const without = (p: Plane, bags: boolean): Plane => ({ ...p, data: p.data.map((v, i) => ((bags && carried[i]) || street[i] ? 0 : v)) })
@@ -109,6 +109,95 @@ export function besideThings({ hair, bodySkin, faceSkin, clothes, other }: Pick<
     front = next
   }
   return out
+}
+
+/** Half the width of the thinnest thing that is held flat against the body, in metres, and how much of it has to be that far from its border, in square metres: belts are thinner. */
+const [FLAT, CORE] = [0.03, 0.001]
+/** Least share of the border of such a thing that lies against clothes, and against a hand. Holes between arm and body lie against the street. */
+const [ON_CLOTH, IN_HAND] = [0.3, 0.02]
+/** Least difference in colour (Lab) from most of the clothes beside it. */
+const DIFFERENT = 12
+/** How much closer than to the clothes a colour has to be to the thing, how many pixels of both are asked, and from where on the network is sure of cloth. */
+const [LIKE, SAMPLES, SURE] = [0.6, 60, 0.85]
+/** How far the thing may go on behind the hand, and how far from the wrist a sleeve reaches, in metres. */
+const [BEHIND, CUFF] = [0.12, 0.015]
+
+/**
+ * A laptop, a folder or a book under the arm: the network that names things has no word for it and says `background`, in the
+ * middle of the person. Anything there that lies on clothes of another colour and is held by a hand is carried.
+ */
+export function heldThings({ size, classes: { hair, bodySkin, faceSkin, clothes, other }, image }: Pick<View, 'size' | 'classes' | 'image'>, mask: Plane, inside: Uint8Array, scale: number): number[] {
+  const n = size * size
+  const seen = new Uint8Array(n)
+  const nobody = (i: number) => mask.data[i] > 0.6 && hair.data[i] + bodySkin.data[i] + faceSkin.data[i] + clothes.data[i] + other.data[i] < NOBODY
+  const reach = Math.max(2, Math.round(0.012 * scale))
+  const found: number[] = []
+  for (let start = 0; start < n; start++) {
+    if (seen[start] || !inside[start] || !nobody(start)) continue
+    const island = [start]
+    seen[start] = 1
+    for (let q = 0; q < island.length; q++)
+      for (const j of [island[q] - 1, island[q] + 1, island[q] - size, island[q] + size]) {
+        if (j < 0 || j >= n || seen[j] || !nobody(j)) continue
+        seen[j] = 1
+        island.push(j)
+      }
+    if (thickOf(island, size, Math.max(1, Math.round(FLAT * scale))).length < CORE * scale * scale) continue
+    const own = new Set(island)
+    let [edge, cloth, apartFrom] = [0, 0, 0]
+    const beside: number[] = []
+    const hands: number[] = []
+    for (const i of island)
+      for (const d of [-1, 1, -size, size]) {
+        if (own.has(i + d)) continue
+        edge++
+        const [out, back] = [i + d * reach, i - d * reach]
+        if (!(mask.data[out] > 0.5)) continue
+        if (bodySkin.data[out] > 0.5) hands.push(out)
+        else if (clothes.data[out] > 0.6) {
+          cloth++
+          beside.push(out)
+          if (apart(labAt({ image }, out), labAt({ image }, own.has(back) ? back : i)) > DIFFERENT) apartFrom++
+        }
+      }
+    if (cloth > ON_CLOTH * edge && apartFrom > 0.5 * cloth && hands.length > IN_HAND * edge) found.push(...whole(island, own, beside, hands))
+  }
+  return found
+
+  /** The rest of the thing, which the network may take for cloth: what looks like it and not like the clothes `beside` it, and what stands out behind the hand. */
+  function whole(island: number[], own: Set<number>, beside: number[], hands: number[]): number[] {
+    const some = (all: number[]) => all.filter((_, k) => k % Math.ceil(all.length / SAMPLES) === 0).map((i) => labAt({ image }, i))
+    const [thing, cloth] = [some(island), some(beside)]
+    const nearest = (c: number[], all: number[][]) => all.reduce((least, d) => Math.min(least, apart(c, d)), Infinity)
+    const alike = (i: number) => {
+      if (!(mask.data[i] > 0.3) || bodySkin.data[i] > 0.4 || hair.data[i] > 0.4 || clothes.data[i] > SURE) return false
+      const here = labAt({ image }, i)
+      return nearest(here, thing) < LIKE * nearest(here, cloth)
+    }
+    const out = [...island]
+    let front = island
+    for (let ring = 0; ring < OVER * scale && front.length; ring++) {
+      const next: number[] = []
+      for (const i of front)
+        for (const j of [i - 1, i + 1, i - size, i + size]) {
+          if (j < 0 || j >= n || own.has(j) || !alike(j)) continue
+          own.add(j)
+          next.push(j)
+        }
+      out.push(...next)
+      front = next
+    }
+    // sleeves end at the wrist and are hardly wider than it: what stands out beside the hand is the other end of the thing
+    const far = Math.round(BEHIND * scale)
+    const [x0, y0] = [middle(hands.map((i) => i % size)), middle(hands.map((i) => Math.floor(i / size)))]
+    const deep = signedDistance({ ...mask, data: Float32Array.from(inside, (v) => (v ? 1 : 0)) }).data
+    for (let y = Math.max(0, y0 - far); y <= Math.min(size - 1, y0 + far); y++)
+      for (let x = Math.max(0, x0 - far); x <= Math.min(size - 1, x0 + far); x++) {
+        const i = y * size + x
+        if (deep[i] > CUFF * scale && !own.has(i) && mask.data[i] > 0.3 && bodySkin.data[i] < 0.4 && Math.hypot(x - x0, y - y0) < far) out.push(i)
+      }
+    return out
+  }
 }
 
 /** Continues limbs and heights outwards, ring by ring. */
@@ -323,8 +412,8 @@ export function looseCloth(view: Pick<View, 'size' | 'classes'>, mask: Plane, in
   }).flat()
 }
 
-/** Bags, ropes and other things that are neither worn on the feet nor around the neck. `before` are the classes without tights, which would tie a bag beside them to the clothes. */
-export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { mask, crotch, shoulder }: Pick<WornInput, 'mask' | 'crotch' | 'shoulder'>, inside: Uint8Array, high: Float32Array, scale: number, before: ClassMap = view.classes): Uint8Array | null {
+/** Bags, ropes and other things that are neither worn on the feet nor around the neck. `before` are the classes without tights, which would tie a bag beside them to the clothes, `held` the pixels of things that have no class of their own. */
+export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { mask, crotch, shoulder }: Pick<WornInput, 'mask' | 'crotch' | 'shoulder'>, inside: Uint8Array, high: Float32Array, scale: number, before: ClassMap = view.classes, held: number[] = []): Uint8Array | null {
   const { size, classes } = view
   const { other, clothes, bodySkin, hair } = classes
   const n = size * size
@@ -395,11 +484,12 @@ export function carriedThings(view: Pick<View, 'size' | 'classes' | 'image'>, { 
     straps.push(...strapAbove(view, bag, own, top, scale))
   }
   straps.push(...backpackStraps(view, inside, (i) => shoulder - high[i], scale))
-  if (!any && !straps.length) return null
+  if (!any && !straps.length && !held.length) return null
   for (const i of straps) out[i] = 1
   for (const i of looseCloth({ size, classes: before }, mask, inside, out, Math.round(0.02 * scale))) out[i] = 1
   creep(view, out, inside, scale)
   clothBehind(view, out, inside, worn, BAG * scale * scale)
+  for (const i of held) out[i] = 1
   // a margin of about a centimetre, because the border between the classes is soft
   for (let round = 0; round < Math.max(2, Math.round(0.008 * scale)); round++) {
     const before = out.slice()

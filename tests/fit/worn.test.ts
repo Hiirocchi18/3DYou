@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { plane } from '@/core/image'
-import { besideThings, carriedThings, dressedBands, looseCloth, withoutBackground } from '@/fit/worn'
+import { besideThings, carriedThings, dressedBands, heldThings, looseCloth, withoutBackground } from '@/fit/worn'
 import type { ClassMap } from '@/photo/types'
 
 describe('what the classes say about a person', () => {
@@ -46,6 +46,35 @@ describe('something that the networks have no name for', () => {
   it('is the tail of a jacket below the same cloth, and a bag otherwise', () => {
     expect(run([172, 141, 103])).toBeNull()
     expect(run([150, 20, 30])?.[80 * n + 70]).toBe(1)
+  })
+})
+
+describe('something flat under the arm that the network calls background', () => {
+  const n = 120
+  /** Pixels per metre: the laptop is 20 cm wide. */
+  const scale = 200
+  const at = (value: (x: number, y: number) => number) => ({ ...plane(n, n), data: Float32Array.from({ length: n * n }, (_, i) => value(i % n, Math.floor(i / n))) })
+  const run = ({ low = 90, hand = true, colour = [200, 195, 190] }) => {
+    const thing = (x: number, y: number) => x >= 40 && x < 80 && y >= 50 && y < low
+    const fingers = (x: number, y: number) => hand && x >= 80 && x < 90 && y >= 60 && y < 70
+    const person = (x: number, y: number) => x >= 20 && x < 100
+    const view = {
+      size: n,
+      classes: {
+        background: at((x, y) => (thing(x, y) || !person(x, y) ? 1 : 0)),
+        hair: at(() => 0), bodySkin: at((x, y) => (fingers(x, y) ? 1 : 0)), faceSkin: at(() => 0), other: at(() => 0),
+        clothes: at((x, y) => (person(x, y) && !thing(x, y) && !fingers(x, y) ? 1 : 0)),
+      },
+      image: { width: n, height: n, data: Uint8ClampedArray.from({ length: n * n * 4 }, (_, i) => (i % 4 === 3 ? 255 : (thing((i >> 2) % n, Math.floor((i >> 2) / n)) ? colour : [25, 25, 30])[i % 4])) },
+    }
+    return heldThings(view, at((x, y) => (person(x, y) || thing(x, y) ? 1 : 0)), Uint8Array.from({ length: n * n }, (_, i) => (person(i % n, 0) || thing(i % n, Math.floor(i / n)) ? 1 : 0)), scale)
+  }
+
+  it('is a laptop in the hand', () => expect(run({})).toHaveLength(40 * 40))
+  it('is no belt, which is thin', () => expect(run({ low: 59 })).toHaveLength(0))
+  it('is nothing carried without a hand, or in the colour of the clothes', () => {
+    expect(run({ hand: false })).toHaveLength(0)
+    expect(run({ colour: [32, 32, 36] })).toHaveLength(0)
   })
 })
 
