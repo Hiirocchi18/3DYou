@@ -157,7 +157,9 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   if (shirt >= 0 && wanted(shirt)) continuePrint(looks, backs, fills, garments[shirt], shirt, input.crop, input.shot, pixelsPerCell(looks))
   // polka dots and the like go on all around as well
   garments.forEach((g, index) => index !== shirt && wanted(index) && g.slot === 'top' && looks[TRUNK].dotted?.has(index) && continuePrint(looks, backs, fills, g, index, input.crop, input.shot, pixelsPerCell(looks), true))
-  const cuts = garments.map((g, index) => !wanted(index) ? [] : cutsOf(index, g, garments, backs, fills, unrolled, looks, input.shell.crotch))
+  const places: Float32Array[][] = []
+  const placed = (part: number) => (places[part] ??= ([0, 1, 2] as const).map((axis) => placesOf(looks[part].roll, input, points, axis)))
+  const cuts = garments.map((g, index) => !wanted(index) ? [] : cutsOf(index, g, garments, backs, fills, unrolled, looks, input.shell.crotch, placed))
   const { shoes, light } = input
   const made = shoe >= 0 && wanted(shoe) && shoes && light ? bakeShoes(garments[shoe], garments, shoes, { shot: input.shot, light, share: garments[shoe].share, crop: input.crop }) : null
   // shoes that nobody saw are not made up

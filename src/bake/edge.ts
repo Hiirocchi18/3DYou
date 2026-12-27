@@ -51,3 +51,81 @@ export function evenEdge(mask: Float32Array, open: (i: number) => boolean, W: nu
   }
   return mask.map((m, i) => Math.min(1, Math.max(0, 0.5 + ((m >= 0.5 ? 1 : -1) * Math.sqrt(near(i))) / (2 * RAMP))))
 }
+
+/** How softly the edge is evened out, in metres on the body, and how many cells away others still count. */
+const SPREAD = 0.0075
+const REACH = 14
+/** Cells to both sides of an edge that are looked at: it never moves further. */
+const BAND = 7
+
+/**
+ * The share of cloth around every cell near an edge, 0 or 1 elsewhere. Rolled out, the cloth is stretched differently in every
+ * triangle: a line that is even on the roll comes out wavy on the body. So distances are measured on the body, between the
+ * places `x`, `y`, `z` of the cells in metres.
+ */
+export function evenOnBody(cover: ArrayLike<number>, open: (i: number) => boolean, [x, y, z]: ArrayLike<number>[], W: number, H: number): Float32Array {
+  const out = Float32Array.from(cover, (v) => (v ? 1 : 0))
+  const next = (i: number, dc: number, dr: number) => {
+    const r = ((i / W) | 0) + dr
+    if (r < 0 || r >= H) return -1
+    const j = r * W + (((i % W) + dc + W) % W)
+    return open(j) ? j : -1
+  }
+  const near = new Uint8Array(W * H)
+  let front: number[] = []
+  for (let i = 0; i < near.length; i++) {
+    if (!open(i)) continue
+    for (const [dc, dr] of [[1, 0], [0, 1]]) {
+      const j = next(i, dc, dr)
+      if (j < 0 || !cover[i] === !cover[j]) continue
+      for (const k of [i, j]) {
+        if (near[k]) continue
+        near[k] = 1
+        front.push(k)
+      }
+    }
+  }
+  if (!front.length) return out
+  const band = [...front]
+  for (let ring = 1; ring < BAND; ring++) {
+    const further: number[] = []
+    for (const i of front)
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const j = next(i, dc, dr)
+        if (j < 0 || near[j]) continue
+        near[j] = 1
+        further.push(j)
+      }
+    band.push(...further)
+    front = further
+  }
+  // a cell counts by its size on the body, or places where many cells lie close together would weigh more
+  const sizes = new Float32Array(W * H).fill(-1)
+  const sizeOf = (i: number): number => {
+    if (sizes[i] >= 0) return sizes[i]
+    const way = (dc: number, dr: number) => {
+      const [a, b] = [next(i, -dc, -dr), next(i, dc, dr)]
+      const [from, to] = [a < 0 ? i : a, b < 0 ? i : b]
+      const steps = (a < 0 ? 0 : 1) + (b < 0 ? 0 : 1) || 1
+      return [(x[to] - x[from]) / steps, (y[to] - y[from]) / steps, (z[to] - z[from]) / steps]
+    }
+    const [u, v] = [way(1, 0), way(0, 1)]
+    return (sizes[i] = Math.max(1e-7, Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])))
+  }
+  for (const i of band) {
+    let sum = 0
+    let all = 0
+    for (let dr = -REACH; dr <= REACH; dr++)
+      for (let dc = -REACH; dc <= REACH; dc++) {
+        const j = next(i, dc, dr)
+        if (j < 0) continue
+        const far = ((x[i] - x[j]) ** 2 + (y[i] - y[j]) ** 2 + (z[i] - z[j]) ** 2) / SPREAD ** 2
+        if (far > 6.5) continue
+        const weight = Math.exp(-far / 2) * sizeOf(j)
+        all += weight
+        if (cover[j]) sum += weight
+      }
+    out[i] = all > 0 ? sum / all : out[i]
+  }
+  return out
+}
