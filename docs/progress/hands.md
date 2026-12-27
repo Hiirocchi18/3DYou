@@ -50,3 +50,10 @@ The viewer page `src/dev/scan.ts` does NOT move cloth (no `ClothSim`), the app d
 - `Performer.wear(garments)` measures the body with its clothes (`dressed` in `figure.ts`): hands on hips rest on the coat, crossed arms lie on the sleeves, hanging arms keep out of it.
   Cloth that hangs outside the thighs gives way and does not count. A pose held as given, such as that of the photo, keeps its angles.
   `src/studio/session.ts` has to call it after `this.view.setGarments(garments)`: `this.performer.wear(garments)`. Until then the app poses the bare body.
+- Cloth that an outer garment presses down keeps 6 mm of room where it comes into sight (`IN_SIGHT` in `press`). Before, a shin came through the tights above a boot.
+
+Clips frame by frame with moving cloth, and its time per frame: `build/motion/clips.sh name 602 066`. Seen well: walk, dance step, wave, talk, jumping jacks.
+
+**Left as it is**
+- In the walk clip of the library the knee snaps straight within three frames before the heel lands (the clip itself has it, the solver softens it). A hem swings hard there.
+- Moving cloth is only in the app. Exported files carry plain skinning, so raised thighs come through skirts there.

@@ -263,6 +263,9 @@ function middleOf(meshes: ClothMesh[]): number {
   return low < high ? (low + high) / 2 : 0
 }
 
+/** Room between the skin and pressed cloth that nothing covers, in metres. */
+const IN_SIGHT = 0.006
+
 /**
  * Presses loose cloth in below the garments worn over it, as a jacket does with a wide T-shirt. Cloth beside
  * the outer garment eases back to its own shape over a few centimetres. `body` are the triangles of the skin.
@@ -382,7 +385,9 @@ export function press(inner: FittedGarment, outer: readonly FittedGarment[], bas
     for (let v = 0; v < n; v++) move[v] = Math.max(move[v] * 0.8, added[v] / count[v])
   }
   for (let v = 0; v < weld.id.length; v++) {
-    const d = Math.min(move[weld.id[v]], Math.max(0, gap[v] - 0.0014))
+    // next to the edge of the outer cloth the skin below may be drawn, and has to stay below
+    const keep = roof[v] ? 0.0014 : Math.min(IN_SIGHT, gap[v])
+    const d = Math.min(move[weld.id[v]], Math.max(0, gap[v] - keep))
     if (d > 0) for (let c = 0; c < 3; c++) positions[v * 3 + c] -= away[v * 3 + c] * d
   }
   const normals = clothNormals(positions, indices)

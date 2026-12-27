@@ -4,9 +4,10 @@ import type { FittedGarment } from '@/avatar/types'
 import { SKIN_VERTS, type BodyModel } from '@/body/BodyModel'
 import { triangulate } from '@/core/mesh'
 import { fitGarment, fitOutfit, followBody, WARDROBE } from '@/wardrobe'
+import { FABRICS } from '@/wardrobe/fabrics'
 import { isCloth } from '@/wardrobe/cloth-mesh'
 import { Form, formPlan } from '@/wardrobe/form'
-import { hiddenSkin, shelter } from '@/wardrobe/layers'
+import { hiddenSkin, press, shelter } from '@/wardrobe/layers'
 import { RECIPE } from '@/wardrobe/recipes'
 import { photoSample } from '@/wardrobe/sample'
 import { touch, weldVertices } from '@/wardrobe/tailor'
@@ -114,6 +115,31 @@ it('hides the skin deep inside a loose coat, but not at its openings', () => {
   expect(seen(hides, (x) => x > 0.42)).toBe(1)
   // without the look around every point the trunk stays there, and a raised arm pushes it out
   expect(seen(hiddenSkin(form, [{ positions: cloth, indices }], 0.045), (x, y) => x < 0.2 && y > 1.12 && y < 1.3)).toBeGreaterThan(0.3)
+})
+
+it('keeps tights off the skin right above a tight boot', () => {
+  // a leg as a fine tube, with rings 4 mm apart, since photo clothes have such fine meshes
+  const [rings, around] = [100, 40]
+  const grid = <T>(make: (ring: number, step: number) => T[]) => Array.from({ length: rings * around }, (_, v) => make(Math.floor(v / around), v % around)).flat()
+  const tube = (radius: number) => Float32Array.from(grid((ring, step) => [radius * Math.sin((step * 2 * Math.PI) / around), ring * 0.004, radius * Math.cos((step * 2 * Math.PI) / around)]))
+  const leg = tube(0.05)
+  const wrap = (slot: 'shoes' | 'socks', thick: number, top: number): FittedGarment => {
+    const mesh = {
+      positions: tube(0.05 + thick), normals: tube(1).map((x, i) => (i % 3 === 1 ? 0 : x)), uvs: new Float32Array(rings * around * 2),
+      indices: Uint32Array.from(grid((ring, step) => {
+        if (ring + 1 >= top) return []
+        const [a, b] = [ring * around + step, ring * around + ((step + 1) % around)]
+        return [a, b, b + around, a, b + around, a + around]
+      })),
+      bones: new Uint16Array(rings * around * 4), weights: Float32Array.from(grid(() => [1, 0, 0, 0])),
+      bindIds: Uint32Array.from(grid((ring, step) => Array(3).fill(ring * around + step))), bindWeights: Float32Array.from(grid(() => [1, 0, 0])),
+    }
+    return { id: slot, slot, layer: 0, parts: [{ id: 'main', label: slot, mesh, fabric: FABRICS[0], color: '#000000', twoSided: true }], hides: new Uint8Array(SKIN_VERTS), covers: { top: false, bottom: false } }
+  }
+  const { positions } = press(wrap('socks', 0.009, rings), [wrap('shoes', 0.003, 50)], leg).parts[0].mesh
+  const room = (ring: number) => Math.hypot(positions[ring * around * 3], positions[ring * around * 3 + 2]) - 0.05
+  expect(room(30)).toBeLessThan(0.003)
+  for (let ring = 51; ring < rings; ring++) expect(room(ring), `ring ${ring}`).toBeGreaterThan(0.0055)
 })
 
 describe('an outfit', () => {
