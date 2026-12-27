@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { behindHairline, undercoat } from '@/bake/roots'
 import { SKIN_VERTS } from '@/body/BodyModel'
 import type { Strands } from '@/avatar/types'
-import { aboveHairline, faded, skullOf } from '@/hair/scalp'
+import { aboveHairline, faded, sideburn, skullOf } from '@/hair/scalp'
 import { bed, model } from './setup'
 
 /** A direction on the head, `side` degrees from the face and `up` degrees above its middle. */
@@ -64,4 +64,11 @@ describe('clipped hair', () => {
   it('lets skin through at the temple, which longer hair covers', () => {
     expect(atTemple(0.003)).toBeLessThan(atTemple(0.05) - 0.2)
   })
+})
+
+it('finds the sideburn before the ear only, on both sides alike', () => {
+  expect(sideburn(...towards(72, -10))).toBeCloseTo(1, 3)
+  expect(sideburn(...towards(-72, -10))).toBeCloseTo(1, 3)
+  // forehead, behind the ear and the side of the head above the ear
+  for (const [side, up] of [[20, 0], [110, -10], [72, 30]]) expect(sideburn(...towards(side, up))).toBe(0)
 })

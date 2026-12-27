@@ -28,11 +28,11 @@ import { PhotoHead } from './photoHead'
 import { withHairBehind } from './photoReach'
 import { PhotoHair } from './photoView'
 import { coil, lockOf, ropeOf, spike, SPIKE } from './regrow'
-import { faded, hash, MARK, random, Scalp, taper, type Random, type Roots } from './scalp'
+import { faded, sideburn, hash, MARK, random, Scalp, taper, type Random, type Roots } from './scalp'
 import { clearance, hairLevels, poseStrands, restStrands, type HairLevels } from './skin'
 import { despike, multiply, orderStrands, POINTS, refine, resample, shorten, shuffled, smoothStrands, strandLength } from './strands'
 import { addKnot, tiedAt } from './tied'
-import { slant, tuck } from './rise'
+import { slant, smoothTop, tuck } from './rise'
 import { fillGaps, lowerPeaks, MAX_STEPS, strays, Tracer, trim } from './tracer'
 import { dropWisps } from './wisps'
 
@@ -153,6 +153,13 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
     // nor do single hairs hang over the temple
     const beside = growth.height === 'long' ? dropWisps(hair.positions, strands, input.rest[MARK.brow * 3 + 1] + TEMPLE, input.rest[MARK.ear * 3 + 2] + TEMPLE, levels.head) : strands
     hair = closeGaps(scene, hair, growth, beside, levels, wanted, rand)
+    if (growth.height === 'long') {
+      const posed = poseStrands(levels, hair.positions, POINTS, input.matrices)
+      const moved = smoothTop(posed, head, field)
+      const rest = restStrands(levels, posed, POINTS, input.matrices)
+      for (const i of moved) for (let c = 0; c < 3; c++) hair.positions[i * 3 + c] = rest[i * 3 + c]
+      despike(hair.positions, POINTS)
+    }
   }
   if (!head.cropped) overEars(hair.positions, earsOf(scalp, input.rest))
   // colours come from where the strands lie in the end, and count on the shade that they will have there
@@ -250,7 +257,8 @@ function styled(scene: Scene, hairline: Hairline, roots: Roots, rand: Random, wa
   // how dense the hair is around the root of a guide
   const richness = (g: number) => {
     const r = rootOf[g] * 3
-    return hairline.density(roots.places.subarray(r, r + 3), [roots.positions[r], roots.positions[r + 1], roots.positions[r + 2]])
+    const [x, y, z] = roots.places.subarray(r, r + 3)
+    return hairline.density([x, y, z], [roots.positions[r], roots.positions[r + 1], roots.positions[r + 2]]) * (1 - 0.85 * sideburn(x, y, z))
   }
   // at a thin hairline tight locks would be dark scribbles on the skin
   const locks = gatherLocks(guided, field, lockOf(texture, head.height, cut.long), cut.long ? undefined : richness)

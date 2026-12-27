@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groom, natural, PLAIN, dullness } from '@/hair/groom'
+import { groom, natural, ownFactor, PLAIN, dullness } from '@/hair/groom'
 import { POINTS } from '@/hair/strands'
 import { bed, model, scalp, styleStrands } from './setup'
 
@@ -32,6 +32,24 @@ describe('own hue of photographed hair', () => {
     const red = own((s) => (s % 3 ? [150, 6, 10] : [16, 5, 13]))
     expect(red.even).toBeLessThan(brown.even * 0.6)
     expect(red.hue[0] / red.hue[2]).toBeGreaterThan(6)
+  })
+  it('is as light at the thin ends of blond hair, which a dark coat behind them darkens, as elsewhere', async () => {
+    const style = await styleStrands('layers')
+    const ends = (light: number, dark: number) => {
+      const along = new Float32Array(style.positions.length / 3)
+      for (let i = 1; i < along.length; i++) along[i] = i % style.points ? along[i - 1] + Math.hypot(...[0, 1, 2].map((c) => style.positions[i * 3 + c] - style.positions[i * 3 - 3 + c])) : 0
+      const strands = { ...style, colors: Uint8Array.from(style.colors, (_, i) => (along[Math.floor(i / 3)] > 0.12 ? dark : light) * [1, 0.86, 0.68][i % 3]) }
+      const { behind, colors, points } = groom(model, { strands, from: scalp.average, to: scalp.average, shape: PLAIN, field: bed.field, moves: false, coat: false, photo: true, sun: null })
+      const own = (from: number, to: number) => {
+        const all: number[] = []
+        for (let i = 0; i < behind.length / 4; i++) if (points[i * 4 + 3] > from && points[i * 4 + 3] < to) all.push(ownFactor(behind[i * 4 + 3]) * (colors[i * 8 + 1] / 255) ** 2)
+        return all.sort((a, b) => a - b)[all.length >> 1]
+      }
+      return own(0.24, 1) / own(0.03, 0.15)
+    }
+    expect(ends(120, 35)).toBeGreaterThan(0.6)
+    // dark hair keeps the ends it has
+    expect(ends(8, 3)).toBeLessThan(0.5)
   })
   it('is never khaki', () => {
     const khaki: [number, number, number] = [1.29, 0.95, 0.64]

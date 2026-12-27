@@ -215,3 +215,11 @@ are cut short (`trim` in `tracer.ts`, `bareFrom` in `finish.ts`). 302 has lost i
 
 - `poseStrands` measures the way along each strand, so it poses the short pieces of braids wrongly. The view does it right.
 - Single exposures look dotted; judge pictures with 8 exposures or more.
+
+**New (Dec 27, morning, last round):**
+
+- The top of long hair has one smooth surface (`smoothTop` in `rise.ts`, last step before the colours): where the outline of the photo crosses the crown strands reached up to it and those before and behind stayed lower,
+  a fin on the crown from the side (404, 605) with loops hanging free above the forehead (605).
+- Curls do not wind in a sideburn (`sideburn` in `scalp.ts`, 161: closed loops before the ear).
+- The thin ends of light hair are as light as the rest of it in the studio (`ENDS` in `groom.ts`, 403: brown like fur in front of a dark coat).
+- `build/looks/hh.sh NAME keys` grows hair, packs it as `lab/NAME_<key>.pack` and draws it from four sides without a browser.

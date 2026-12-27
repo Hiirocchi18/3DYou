@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { skullOf } from '@/hair/scalp'
-import { slant, tuck } from '@/hair/rise'
+import { slant, smoothTop, tuck } from '@/hair/rise'
 import { POINTS } from '@/hair/strands'
 import type { Vec3 } from '@/core/vec'
 import { bed } from './setup'
@@ -70,4 +70,32 @@ it('hides ends that lie on top of the head', () => {
   expect(before[POINTS - 1]).toBeGreaterThan(0.025)
   expect(after[POINTS - 1]).toBeLessThan(before[POINTS - 1] * 0.45)
   expect(after[3]).toBeCloseTo(before[3], 4)
+})
+
+it('makes one dome of a fin on the crown and the lower hair on both sides of it', () => {
+  // hair all over the top at 15 mm, and a narrow row of strands across it that stands 20 mm higher
+  const [rows, columns] = [60, 50]
+  const all = new Float32Array(rows * columns * POINTS * 3)
+  const fin = (r: number) => r === 30
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < columns; c++)
+      for (let i = 0; i < POINTS; i++) {
+        const [turn, side] = [((r / (rows - 1)) * 2 - 1) * 1.1, ((c + i / POINTS) / columns) * 2.2 - 1.1]
+        const way = [Math.sin(side), Math.cos(side) * Math.cos(turn), Math.cos(side) * Math.sin(turn)]
+        const p = center.map((v, k) => v + way[k] * radii[k])
+        // out of the skin first, then up to its height
+        for (let step = 0; step < 6; step++) {
+          const more = (i ? (fin(r) ? 0.035 : 0.015) : 0) - bed.field.at(p[0], p[1], p[2])
+          for (let k = 0; k < 3; k++) p[k] += way[k] * more
+        }
+        all.set(p, ((r * columns + c) * POINTS + i) * 3)
+      }
+  const strandAt = (r: number) => heights(all.subarray((r * columns + 25) * POINTS * 3))
+  // from the middle of the fin to 25 degrees beside it
+  const step = () => strandAt(30)[12] - strandAt(23)[12]
+  expect(step()).toBeGreaterThan(0.018)
+  smoothTop(all, head, bed.field)
+  expect(step()).toBeLessThan(0.008)
+  // the hair beside it does not sink
+  expect(strandAt(23)[12]).toBeGreaterThan(0.014)
 })

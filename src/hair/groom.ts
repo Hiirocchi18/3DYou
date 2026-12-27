@@ -299,6 +299,8 @@ const REDDEST = 2
 /** Share of each strand's hue that the usual hue replaces in other light: of natural hair, and of dyed hair, which has streaks of several hues. */
 const EVEN = 0.75
 const EVEN_DYED = 0.4
+/** The least brightness of the ends of light hair, as a share of what is usual for all of it. */
+const ENDS = 0.9
 /** Metres over which light changes across the hair. Streaks are narrower. */
 const WIDTH = 0.035
 
@@ -361,8 +363,10 @@ function ownColors(points: Float32Array, colors: Uint8Array, behind: Uint8Array,
   const own = withoutSun(usualHue(sun ? even : shares, rich), doubt)
   const hue = sun ? natural(own, 1 - blond) : own
   let last = 0
+  // the ends of light hair are thin, and what is behind them darkens them in the photo; they are as light as the rest
+  const least = percentile(lights, 0.55) * blond * (1 - dyed) * ENDS
   // thin bins at the longest tips follow the hair before them
-  const usual = Array.from(lists, (list) => (last = list && (list.length > 60 || !last) ? percentile(list, 0.5 - 0.06 * blond + 0.25 * dyed) : last))
+  const usual = Array.from(lists, (list) => (last = list && (list.length > 60 || !last) ? Math.max(least, percentile(list, 0.5 - 0.06 * blond + 0.25 * dyed)) : last))
   const goals = new Float32Array(total)
   const around = photo ? broadLight(points, total, (i) => Math.log(Math.max(0.0008, light(i)))) : goals
   for (let i = 0; i < total; i++) {

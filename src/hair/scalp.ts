@@ -97,6 +97,12 @@ export function faded(x: number, y: number, z: number): number {
 }
 const SIDEBURN = 0.27
 
+/** How much a place belongs to the sideburn before the ear, 0 to 1. Hair is cut short there and has no room to wind. */
+export function sideburn(x: number, y: number, z: number): number {
+  const az = Math.abs(Math.atan2(x, z)) * (180 / Math.PI)
+  return smoothstep(48, 60, az) * (1 - smoothstep(84, 94, az)) * (1 - smoothstep(-0.12, 0.12, y))
+}
+
 export interface Roots {
   count: number
   positions: Float32Array
