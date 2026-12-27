@@ -1,5 +1,13 @@
 # Hair
 
+**New (Dec 27, afternoon):**
+
+- Dec 27, 15:12 UTC — **Hair on the skin no longer shines like skin** (`SkinMaterial.ts`). The first centimetre behind the hairline, the scalp between short
+  strands, and brows and beard as far as they are a picture on the skin mirrored the lamps of the studio like oily skin: a grey film behind the hairline of 062,
+  milky grey clipped hair (102). What the alpha of the skin map marks as hair, and what is far darker than the skin of the face, keeps an eighth of the gloss,
+  and its colour stays that of the photo. Seen beside the photo: 062, 102, 602 (unchanged, as it should be). Test in `tests/render/drawnHair.test.ts`. Brows of
+  602 are still lighter in the studio than in the photo (0.13 of the forehead instead of 0.08): there the bake takes part of their darkness for shade.
+
 **New (Dec 26, noon round, last repairs):**
 
 - The dark brush on the cheek of 504 came only in the browser: clothes lift hair towards the camera of the photo, and the way there was measured for the

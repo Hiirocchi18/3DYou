@@ -49,6 +49,10 @@ const spots = Fn(([p, density]: [Node<'vec2'>, Node<'float'>]) => {
 
 /** What the layers of oil and skin mirror on average in the light of a studio, as a colour. */
 const MIRRORED = 0.022
+/** Hair that is drawn on the skin keeps this much of the gloss of skin. */
+const DULL = 0.12
+/** Within the face, what has less than these shares of the lightness of the skin is hair as well: brows and beard. */
+const DARK = [0.45, 0.22] as const
 /** Share of the light that the walls of the mouth throw back, against that of skin that faces the lamps. */
 const WALLS = [0.42, 0.26, 0.24] as const
 
@@ -138,7 +142,13 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     // A photo shows skin together with the light that its surface mirrors from everywhere. Lamps bring that back in every
     // other scene, so it is taken out of the colour there, or dark skin would look as if it were dusted with ash.
     const fromPhoto = u.normalStrength.greaterThan(0).select(float(1), float(0))
-    const bare = (color: Node<'vec3'>) => mix(color, color.mul(color).div(color.add(MIRRORED)), studio.mul(fromPhoto))
+    // Skin is oily, while hair mirrors the lamps along its strands only. What lies on the skin as a picture of hair would get a
+    // grey film: the first centimetre behind the hairline, the scalp between strands, brows and beard. See `coverOf` for the alpha.
+    const rooted = clamp(float(1).sub(map.a).mul(2), 0, 1).mul(u.ownScalp).mul(float(1).sub(u.otherHair))
+    const darkness = dot(map.rgb, LUMA).div(max(dot(u.tone as unknown as Node<'vec3'>, LUMA), 0.001))
+    const browed = smoothstep(DARK[0], DARK[1], darkness).mul(onFace.select(float(1), float(0))).mul(fromPhoto).mul(float(1).sub(lips))
+    const drawnHair = max(rooted, browed)
+    const bare = (color: Node<'vec3'>) => mix(color, color.mul(color).div(color.add(float(MIRRORED).mul(float(1).sub(drawnHair)))), studio.mul(fromPhoto))
     // the photo leaves the beginning of the hair on the skin, which only fits to the hair of the photo
     const hairline = smoothstep(0.995, 0.88, min(map.a, soft.a)).mul(u.ownScalp)
     const redrawn = mix(u.tone, u.scalp, mark.r.mul(clamp(u.scalpAmount, 0, 1)).mul(0.5))
@@ -206,12 +216,13 @@ export class SkinMaterial extends MeshPhysicalNodeMaterial {
     this.roughnessNode = mix(mix(dry, lipRough, lips.mul(0.8)), float(0.32), mark.a.mul(0.8))
     // nothing shiny in deep folds: they only see dark skin
     const sheltered = smoothstep(0.08, 0.55, zone.g)
+    const oily = mix(float(1), float(DULL), max(drawnHair, stubble)).mul(studio)
     const oil = (graph.clearcoatNode as Node<'float'>).mul(u.shine.mul(2.4))
     const wetLips = lips.mul(u.lipsGloss.mul(u.lipsAmount).mul(0.8).add(0.1))
-    this.clearcoatNode = clamp(oil.add(u.shine.mul(u.shine).mul(0.12).mul(zone.g)).add(wetLips), 0, 0.9).mul(sheltered).mul(studio)
+    this.clearcoatNode = clamp(oil.add(u.shine.mul(u.shine).mul(0.12).mul(zone.g)).add(wetLips), 0, 0.9).mul(sheltered).mul(oily)
     this.clearcoatRoughnessNode = mix(mix(float(0.42), float(0.3), u.shine), mix(float(0.3), float(0.12), u.lipsGloss), lips)
-    this.specularIntensityNode = mix(float(0.85), float(1.3), u.shine).mul(mix(float(0.15), float(1), sheltered)).mul(studio)
-    this.sheenNode = vec3(0.9, 0.84, 0.8).mul((graph.sheenNode as Node<'float'>).mul(0.75)).mul(studio).mul(float(1).sub(lips))
+    this.specularIntensityNode = mix(float(0.85), float(1.3), u.shine).mul(mix(float(0.15), float(1), sheltered)).mul(oily)
+    this.sheenNode = vec3(0.9, 0.84, 0.8).mul((graph.sheenNode as Node<'float'>).mul(0.75)).mul(oily).mul(float(1).sub(lips))
 
     // --- light inside the skin ---
     const extra = texture(blank.extra, at)
