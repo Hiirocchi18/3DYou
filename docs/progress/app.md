@@ -14,6 +14,8 @@ Round ten (Dec 27, last one before the site is shipped). Walking the built app w
   tails of the old coat hung out below it. A T-shirt, and jeans when needed, go below. Shirts and dresses of the photo stay below a jacket.
 - Folded arms of the photo left their black shade on the jacket for as long as a clip played, on every device that is not fast
   (`src/studio/freshShade.ts` asks for the shade again). Better in `src/render/Shade.ts` itself, which is not mine.
+- The credits show the full licence texts (THIRD_PARTY.md, loaded on request). The licences ask for them to travel with the site, and they
+  did not. A build needs THIRD_PARTY.md beside package.json; without it the button is left out.
 - Seen and not mine: with other hair or none, a green and pink line stays at the hairline of the photo (`src/render/SkinMaterial.ts`, `cast`).
 
 Round nine (Dec 25, evening). In the middle of: checking hats over full hair, then the last walk of tests/e2e/studio.mjs.

@@ -1,4 +1,5 @@
-import { Dialog } from '@/ui/kit'
+import { useState } from 'react'
+import { Button, Dialog, Spinner } from '@/ui/kit'
 import css from './dialogs.module.css'
 
 interface Credit {
@@ -37,6 +38,34 @@ const TOOLS: Credit[] = [
 const found = import.meta.glob<{ CREDITS?: Credit[] }>('../../export/credits.ts', { eager: true })
 const extra = Object.values(found).flatMap((m) => m.CREDITS ?? [])
 
+/** The notices with the full texts of all licences, which have to travel with the site. A page of its own weight, so it is loaded on request. */
+const [notices] = Object.values(import.meta.glob<string>('../../../THIRD_PARTY.md', { query: '?raw', import: 'default' }))
+
+function Notices() {
+  const [text, setText] = useState<string | null>(null)
+  const [state, setState] = useState<'closed' | 'loading' | 'failed'>('closed')
+  if (!notices) return null
+  const read = () => {
+    setState('loading')
+    notices().then(setText, () => setState('failed'))
+  }
+  return (
+    <section className={css.credits}>
+      <h3>Full texts</h3>
+      {text !== null ? (
+        <pre className={css.notices} tabIndex={0} aria-label="Notices and licence texts">{text.replace(/^#+ /gm, '')}</pre>
+      ) : state === 'loading' ? (
+        <Spinner label="Loading the texts" />
+      ) : (
+        <>
+          {state === 'failed' && <p className={css.small} role="alert">The texts could not be loaded. Check your connection and try again.</p>}
+          <Button onClick={read}>Show the licence texts</Button>
+        </>
+      )}
+    </section>
+  )
+}
+
 function List({ title, items }: { title: string; items: Credit[] }) {
   return (
     <section className={css.credits}>
@@ -64,6 +93,7 @@ export function Credits({ open, onClose }: { open: boolean; onClose: () => void 
       <List title="Body, movement and sight" items={SOURCES} />
       <List title="Software and type" items={TOOLS} />
       {more.length > 0 && <List title="Also used" items={more} />}
+      <Notices />
     </Dialog>
   )
 }

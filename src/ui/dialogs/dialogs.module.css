@@ -116,6 +116,18 @@
   font-size: 14px;
 }
 
+.notices {
+  max-height: 340px;
+  margin: 0;
+  padding: 12px;
+  border-radius: var(--radius-small);
+  background: var(--wall);
+  font: 12px/1.5 ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+}
+
 .fields {
   display: grid;
   gap: 16px;
