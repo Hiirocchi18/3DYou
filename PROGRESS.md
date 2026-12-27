@@ -23,8 +23,8 @@ Handcraft). Nothing leaves the visitor's device.
 
 ## Being worked on now
 
-Dec 27, from 09:18 UTC. All tests passed on the state that the usage limit had left (types, style, more than 900 tests). Since then three helpers work on the last round until about 10:50 UTC: people from photos in motion, the whole app as a
-visitor meets it, remaining faults of hair and clothes. The lead looks at rebuilt people and repairs what still gives them away. After that come the checks before release, on the final code.
+Dec 27, from 10:47 UTC. The three helpers have finished and saved their last round (people from photos in motion, the whole app as a visitor meets it, hair and clothes). Now the final checks run on the code of everybody:
+people rebuilt, three photos nobody has tuned anything for, all tests, the production build, the walks through the built site, WebGPU. What the helpers left open is in the progress pages of their parts.
 Details of each part: [clothes](docs/progress/clothes.md), [shoes, gloves and wrists](docs/progress/shoes.md), [hair](docs/progress/hair.md),
 the [app](docs/progress/app.md) and [body, face and skin](docs/progress/person.md). Each of these pages is saved with the code after every step.
 
