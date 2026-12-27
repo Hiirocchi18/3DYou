@@ -23,8 +23,9 @@ Handcraft). Nothing leaves the visitor's device.
 
 ## Being worked on now
 
-Dec 27, from 10:47 UTC. The three helpers have finished and saved their last round (people from photos in motion, the whole app as a visitor meets it, hair and clothes). Now the final checks run on the code of everybody:
-people rebuilt, three photos nobody has tuned anything for, all tests, the production build, the walks through the built site, WebGPU. What the helpers left open is in the progress pages of their parts.
+Dec 27, from 14:45 UTC. Three helpers work in lanes of their own, each saves every step together with its progress page: dressing people from photos (the slimmer figure under coats, wardrobe clothes on photo people),
+hair and beard of the photo, and the whole app as a visitor meets it (motion and exports included). The lead repairs the edges of photo clothes, sunglasses, and whatever four new photos show that nobody has tuned anything for.
+After that: all tests, the production build and the walks through the built site with the newest code.
 Details of each part: [clothes](docs/progress/clothes.md), [shoes, gloves and wrists](docs/progress/shoes.md), [hair](docs/progress/hair.md),
 the [app](docs/progress/app.md) and [body, face and skin](docs/progress/person.md). Each of these pages is saved with the code after every step.
 
