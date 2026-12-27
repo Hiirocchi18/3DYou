@@ -103,6 +103,11 @@ export function openBehind({ roll: { columns: W, rows: H, triangle }, known, own
     const lines = edges.map(straight)
     const [left, right] = lines.map((line, n) => calm(beyond(line, lines[1 - n], top, end), top, end))
     if (Number.isNaN(left[top]) || Number.isNaN(right[top])) return 0
+    // towards the neck it only gets wider
+    for (let r = Math.min(end, neck + NECK) - 1; r >= top; r--) {
+      left[r] = Math.min(left[r], left[r + 1])
+      right[r] = Math.max(right[r], right[r + 1])
+    }
 
     const [inside, strange, unseen] = [new Float64Array(H), new Float64Array(H), new Float64Array(H)]
     const hidden: number[] = []
@@ -179,7 +184,7 @@ export function openBehind({ roll: { columns: W, rows: H, triangle }, known, own
     const kept: typeof spans = []
     for (const piece of spans.sort((a, b) => a.top - b.top)) {
       const above = kept.reduce<(typeof spans)[number] | null>((a, b) => (a && a.low > b.low ? a : b), null)
-      if (above && piece.top > above.low + 1) {
+      if (above && piece.top > above.low + LINE) {
         let [all, shut] = [0, 0]
         for (let r = above.low + 1; r < piece.top; r++) {
           const t = (r - above.low) / (piece.top - above.low)

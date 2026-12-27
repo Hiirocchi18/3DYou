@@ -10,7 +10,7 @@ import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
 import type { View } from '@/photo/types'
 import { cluster } from '@/bake/light'
 import { COLOURS, divide, histograms, plainlyTwo, walk } from './divide'
-import { BORDER, BOTTOM, TOP, coatSides, jacketGoesOn, neckOf, openShirt, overTrousers, trousersBetween, wornOpen } from './layers'
+import { BORDER, BOTTOM, TOP, coatSides, jacketGoesOn, narrowAsALeg, neckOf, openShirt, overTrousers, trousersBetween, wornOpen } from './layers'
 import { TRUNK } from './shell'
 import { MATERIALS } from './surface'
 
@@ -84,7 +84,7 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
   // half the view's resolution is plenty: the borders are refined at the end
   const size = view.size >> 1
   const cam: PhotoCamera = { width: size, height: size, focal: camera.focal / 2, cx: camera.cx / 2, cy: camera.cy / 2 }
-  const seen = renderDepth(projectPoints(cam, points), triangles, size, size).triangle
+  const { triangle: seen, inverse } = renderDepth(projectPoints(cam, points), triangles, size, size)
   const count = size * size
   const cloth = new Uint8Array(count)
   const part = new Int8Array(count).fill(-1)
@@ -191,7 +191,9 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
   // the sides of an open coat hang in front of a skirt, and what their folds do says nothing about it
   const sides = coatSides({ best, pixels, size, lab, part, high }, crotch)
   const between = sides && hemOf(view, label.map((l) => (l === TOP ? -1 : l)), part, high, size, crotch, true)
-  const beneath = between && !trousersBetween({ best, pixels, lab, part, high }, between.spans, crotch) ? between : null
+  const metres = (i: number) => 1 / (inverse.data[i] * cam.focal)
+  const slim = between && (trousersBetween({ best, pixels, lab, part, high }, between.spans, crotch) || narrowAsALeg({ best, pixels, size, part, high }, between.spans, KNEES * crotch, metres))
+  const beneath = between && !slim ? between : null
   const coated = !!beneath && beneath.from - beneath.spans > STEADY && (skirt || beneath.from - beneath.hem > STEADY)
   if (coated) [skirt, hem] = [true, beneath.spans]
   // a coat is cut level, so what lies further down than nearly all of it is something else

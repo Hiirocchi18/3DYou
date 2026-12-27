@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { corner, upward, hemOf, oneLegBare, sleeves, tidy } from '@/fit/garments'
 import { plainlyTwo } from '@/fit/divide'
-import { coatSides, jacketGoesOn, neckOf, openShirt, overTrousers, trousersBetween, wornOpen } from '@/fit/layers'
+import { coatSides, jacketGoesOn, narrowAsALeg, neckOf, openShirt, overTrousers, trousersBetween, wornOpen } from '@/fit/layers'
 import { TRUNK } from '@/fit/shell'
 
 const SIZE = 60
@@ -226,6 +226,26 @@ describe('what shows between the sides of an open coat', () => {
     expect(between((h) => (h > 0.5 ? [37, 43, 11] : [15, 1, 1]))).toBe(false)
     expect(between((h) => (h > 0.5 ? [37, 43, 11] : [60, 16, 22]))).toBe(false)
     expect(between(() => [15, 1, 1])).toBe(false)
+  })
+})
+
+describe('cloth in an open coat that covers both legs without a gap', () => {
+  const size = 60
+  /** Cloth from the hip to the ankles in pixels of one centimetre: `width` tells how wide it is at a height. */
+  const hangs = (width: (h: number) => number, end = 0.12) => {
+    const pixels = [...Array(size * size).keys()].filter((i) => {
+      const h = 0.8 - Math.floor(i / size) * 0.0125
+      return h > end && Math.abs((i % size) - 30) * 0.02 < width(h)
+    })
+    const high = Float32Array.from({ length: size * size }, (_, i) => 0.8 - Math.floor(i / size) * 0.0125)
+    return narrowAsALeg({ best: pixels.map(() => 1), pixels, size, part: new Int8Array(size * size).fill(3), high }, end, 0.5, () => 0.01)
+  }
+  it('is trousers when it is as narrow as one leg along the shins, as on somebody who crosses the legs', () => {
+    expect(hangs((h) => (h > 0.5 ? 0.24 : 0.13))).toBe(true)
+  })
+  it('is a skirt when it stays wider than a leg, and nobody knows when it ends at the knees', () => {
+    expect(hangs((h) => (h > 0.5 ? 0.34 : 0.3))).toBe(false)
+    expect(hangs((h) => (h > 0.5 ? 0.24 : 0.13), 0.44)).toBe(false)
   })
 })
 

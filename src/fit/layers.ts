@@ -168,6 +168,30 @@ export function trousersBetween({ best, pixels, lab, part, high }: Omit<Opened, 
   return one > COLOURED && two > COLOURED && a * c + b * d > ONE_HUE * one * two
 }
 
+/** Widest that cloth around one leg is along the shin, and the shortest piece of shin that tells it from a skirt, in metres. */
+const ONE_LEG = 0.19
+const SHIN = 0.1
+
+/**
+ * Whether cloth that covers both legs without a gap down to `spans` is as narrow below the `knees` as one leg alone: trousers of somebody who
+ * crosses the legs or stands sideways. No skirt around two legs is. `metres` gives the size of a pixel on the legs.
+ */
+export function narrowAsALeg({ best, pixels, size, part, high }: Pick<Opened, 'best' | 'pixels' | 'size' | 'part' | 'high'>, spans: number, knees: number, metres: (i: number) => number): boolean {
+  const rows = new Map<number, { from: number; to: number; at: number; height: number }>()
+  pixels.forEach((i, k) => {
+    if (best[k] !== BOTTOM || (part[i] !== 3 && part[i] !== 4) || high[i] > knees || high[i] < spans) return
+    const x = i % size
+    const row = rows.get((i - x) / size)
+    if (!row) rows.set((i - x) / size, { from: x, to: x, at: i, height: high[i] })
+    else [row.from, row.to] = [Math.min(row.from, x), Math.max(row.to, x)]
+  })
+  const list = [...rows.values()]
+  const heights = list.map(({ height }) => height)
+  if (list.length < 4 || Math.max(...heights) - Math.min(...heights) < SHIN) return false
+  const wide = list.map(({ from, to, at }) => (to - from + 1) * metres(at)).sort((a, b) => a - b)
+  return wide[Math.floor(wide.length * 0.75)] < ONE_LEG
+}
+
 interface Opened {
   best: ArrayLike<number>
   pixels: number[]

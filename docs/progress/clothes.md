@@ -239,7 +239,11 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - Dec 27, 10:06 UTC — **Arms outside the photo are dressed** (504, over the shoulder: a blouse with long sleeves in the photo, bare arms on the avatar). A sleeve that the photo does not show was taken from the other arm; when it shows neither,
   both stayed bare. Cloth that reaches an armhole without any skin beside it now goes on as a plain sleeve in its usual colour that stands off a little (`plainSleeves`, `easeSleeves` in `src/bake/sleeves.ts`). A top that shows the shoulder
   stays without sleeves.
-- Dec 27, 10:08 UTC (looks) — **The hidden leg wears the trousers below an open coat too** (`onBothLegs` in `src/bake/ground.ts`; 402 had one red and one bare leg).
+- Dec 27, 10:20 UTC (looks) — **The hidden leg wears the trousers** (402 had one red and one bare leg): the photo showed nothing of it but a bit of the shoe, so it became a boot up to the hip, which was then cut off. Now it is
+  made like the other leg (`mirrorSleeve`), also below an open coat (`onBothLegs` in `src/bake/ground.ts`).
 - Dec 27, 10:11 UTC — **A scarf goes on behind the hands** (303: a pink patch of coat on the chest between two pieces of scarf). `openBehind` had found the scarf and given up, because its pattern has threads in the colour of the coat, its ends hang
   apart and a dark slit far below counted as more of it. Now cells amid the scarf belong to it, only what lies beside hidden places can speak against an opening, and it ends where the photo shows the coat closed. 602, 402, 145, 404, 405 and 504
   are untouched by the rule, 703 stays as it was. Seen on 504 from five sides: long sleeves, collar all around.
+- Dec 27, 10:17 UTC — **Crossed legs in slim trousers are no long skirt** (601: with the new pose the red trousers in the open coat became a torn skirt). Cloth between the sides of an open coat that covers both legs without a gap was a skirt. Now it is
+  trousers when it is no wider than one leg along the shins (`narrowAsALeg` in `src/fit/layers.ts`, less than 19 cm; 601 has 9 to 16 cm). Lab: `which.ts` with `GIN=1` keeps the inputs of the garment finder, `gin.ts` replays it in five seconds.
+- Dec 27, 10:17 UTC — **No strip of jacket across the throat** (703). The opening of a jacket only gets wider towards the neck, and a gap of a few rows between two pieces of shirt no longer ends it.

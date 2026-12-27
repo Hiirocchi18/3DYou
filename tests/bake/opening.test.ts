@@ -86,6 +86,15 @@ describe('an open jacket', () => {
     for (const r of [160, 188]) expect(shirtAt(r, 100)).toBe(false)
   })
 
+  it('only gets wider towards the neck, whatever a shadow beside the collar says', () => {
+    // one side of the collar is seen from the top on, with a shadow beside it, and the other one from row 24 on
+    const [left, right] = [(r: number) => 66 + r * 0.3, (r: number) => 134 - r * 0.3]
+    const shown = (r: number, c: number) => (r < 44 && c < left(r) + 16) || (r >= 24 && r < 44 && c > right(r) - 10) || r >= 100
+    const { look, back, shirtAt } = trunk((r, c) => !shown(r, c), (r, c) => c >= opening(r)[0] && c <= opening(r)[1] && !(r < 24 && c > left(r) + 10))
+    expect(openBehind(look, back, [JACKET])).toBeGreaterThan(1000)
+    for (const r of [2, 8, 16, 22, 30, 60]) expect([90, 100, 116].map((c) => shirtAt(r, c)), `row ${r}`).toEqual([true, true, r < 40 || shirtAt(r, 116)])
+  })
+
   it('leaves a jacket alone that the photo shows closed', () => {
     // a collar at the neck and a shirt below the last button, and in between the closed front, half behind an arm
     const { look, back } = trunk((r, c) => r > 80 && r < 120 && c < 90, (r, c) => (r < 40 || r > 170) && c >= opening(r)[0] && c <= opening(r)[1])
