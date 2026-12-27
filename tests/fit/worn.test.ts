@@ -57,17 +57,17 @@ describe('something flat under the arm that the network calls background', () =>
   const run = ({ low = 90, hand = true, colour = [200, 195, 190] }) => {
     const thing = (x: number, y: number) => x >= 40 && x < 80 && y >= 50 && y < low
     const fingers = (x: number, y: number) => hand && x >= 80 && x < 90 && y >= 60 && y < 70
-    const person = (x: number, y: number) => x >= 20 && x < 100
+    const person = (x: number) => x >= 20 && x < 100
     const view = {
       size: n,
       classes: {
-        background: at((x, y) => (thing(x, y) || !person(x, y) ? 1 : 0)),
+        background: at((x, y) => (thing(x, y) || !person(x) ? 1 : 0)),
         hair: at(() => 0), bodySkin: at((x, y) => (fingers(x, y) ? 1 : 0)), faceSkin: at(() => 0), other: at(() => 0),
-        clothes: at((x, y) => (person(x, y) && !thing(x, y) && !fingers(x, y) ? 1 : 0)),
+        clothes: at((x, y) => (person(x) && !thing(x, y) && !fingers(x, y) ? 1 : 0)),
       },
       image: { width: n, height: n, data: Uint8ClampedArray.from({ length: n * n * 4 }, (_, i) => (i % 4 === 3 ? 255 : (thing((i >> 2) % n, Math.floor((i >> 2) / n)) ? colour : [25, 25, 30])[i % 4])) },
     }
-    return heldThings(view, at((x, y) => (person(x, y) || thing(x, y) ? 1 : 0)), Uint8Array.from({ length: n * n }, (_, i) => (person(i % n, 0) || thing(i % n, Math.floor(i / n)) ? 1 : 0)), scale)
+    return heldThings(view, at((x, y) => (person(x) || thing(x, y) ? 1 : 0)), Uint8Array.from({ length: n * n }, (_, i) => (person(i % n) || thing(i % n, Math.floor(i / n)) ? 1 : 0)), scale)
   }
 
   it('is a laptop in the hand', () => expect(run({})).toHaveLength(40 * 40))
