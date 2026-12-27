@@ -11,6 +11,7 @@ import { threadsOf } from './fray'
 import { blur, type Look } from './look'
 import { isArm, isLeg, TRUNK } from '@/fit/shell'
 import { goesDown } from './goesDown'
+import { collarLine } from './neck'
 import { aroundNeck, withoutScarf } from './scarf'
 import { CELL } from './unroll'
 
@@ -25,6 +26,8 @@ export interface Back {
   edge?: { garment: number; inside: Float32Array; sure: Float32Array }
   /** 1 where the shirt lies in an open jacket, behind a hand as well. */
   shirt?: Uint8Array
+  /** The top has the collar of a shirt, which goes around behind the neck. */
+  folded?: boolean
 }
 
 /** Cells over which tones are averaged: far around the body, little along it. */
@@ -218,7 +221,7 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
       }
     }
   }
-  if (roll.part === TRUNK) neckline(look, label, sleeved >= 0 ? { garment: sleeved, colour: usual[sleeved], tone } : null)
+  const folded = roll.part === TRUNK && neckline(look, label, sleeved >= 0 ? { garment: sleeved, colour: usual[sleeved], tone } : null)
   holes(look, label, tone)
   const before = label.slice()
   evenLabels(look, label)
@@ -227,7 +230,7 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
   if (roll.part === TRUNK && !skirt) goesDown(look, label, tone)
   const { paint } = look
   const scarf = aroundNeck(look, label, tone, usual)
-  if (!paint) return scarf ? { label, tone, painted: scarf } : { label, tone }
+  if (!paint) return scarf ? { label, tone, painted: scarf } : { label, tone, folded }
   const painted = scarf ?? new Uint8Array(cells)
   for (let i = 0; i < cells; i++) {
     const s = paint[i * 4 + 3]
@@ -235,7 +238,7 @@ export function backOf(look: Look, usual: number[][], skirt: { row: number; garm
     for (let k = 0; k < 3; k++) tone[i * 3 + k] += (paint[i * 4 + k] - tone[i * 3 + k]) * s
     painted[i] = 1
   }
-  return { label, tone, painted }
+  return { label, tone, painted, folded: folded && !scarf }
 }
 
 /** Cells between a bare arm and the edge of a sleeveless top. */
@@ -799,6 +802,9 @@ const COVERED = 20
 /** Rows from the top in which the neckline is looked for. */
 const NECK = 90
 
+/** Rows by which the collar of a shirt, a polo or a coat reaches above the usual neckline beside the neck at least, and those by which it stands up behind: no less and no more. */
+const STANDS = [3, 9, 16]
+
 /** The row in which the armholes begin, 0 without any. They tell where the shoulders are. */
 export function shoulderRow({ columns: W, rows: H, triangle }: Look['roll']): number {
   for (let r = NECK >> 2; r < H; r++) for (let c = 0; c < W; c++) if (triangle[r * W + c] < 0 && triangle[(r >> 1) * W + c] >= 0) return r
@@ -807,11 +813,11 @@ export function shoulderRow({ columns: W, rows: H, triangle }: Look['roll']): nu
 
 /**
  * The neckline goes on around the back from where the photo shows it on both sides, instead of up to the ears. What has
- * sleeves also covers the shoulders, even if hair hides them.
+ * sleeves also covers the shoulders, even if hair hides them. Tells whether it is the collar of a shirt.
  */
-export function neckline({ roll, known }: Pick<Look, 'roll' | 'known'>, label: Int8Array, sleeves: { garment: number; colour: number[]; tone: Float32Array } | null = null): void {
+export function neckline({ roll, known }: Pick<Look, 'roll' | 'known'>, label: Int8Array, sleeves: { garment: number; colour: number[]; tone: Float32Array } | null = null): boolean {
   const { columns: W, rows: H, triangle } = roll
-  if (H <= NECK) return
+  if (H <= NECK) return false
   const top = Array.from({ length: W }, (_, c) => {
     for (let r = 0; r < NECK; r++) if (known[r * W + c]) return r
     return -1
@@ -829,13 +835,13 @@ export function neckline({ roll, known }: Pick<Look, 'roll' | 'known'>, label: I
   })
   const shown = sleeves !== null && border.filter((r) => r >= 0).length > 20
   const gap = widest(Uint8Array.from(shown ? border : top, (t) => (t >= 0 ? 1 : 0)), 0, W)
-  if (!gap || gap.count < W * 0.25) return
+  if (!gap || gap.count < W * 0.25) return false
   // a high collar that closes in front is as high behind
   const middle = (gap.start + (gap.count >> 1) + (W >> 1)) % W
   let first = 0
   while (first < NECK && triangle[first * W + middle] < 0) first++
   const throat = [0, 2, 4, 6].map((d) => label[(first + d) * W + middle])
-  if (throat.every((l) => l >= 0)) return
+  if (throat.every((l) => l >= 0)) return false
   const borders = [-1, 1].map((side) => {
     const rows: number[] = []
     for (let d = 0; d < (sleeves ? 60 : 8) && rows.length < 8; d++) {
@@ -849,10 +855,17 @@ export function neckline({ roll, known }: Pick<Look, 'roll' | 'known'>, label: I
     return rows.sort((a, b) => a - b)[rows.length >> 1] ?? -1
   })
   if (sleeves && borders.some((b) => b >= 0)) borders.forEach((b, n) => b < 0 && (borders[n] = borders[1 - n]))
-  if (borders.some((b) => b < 0)) return
+  if (borders.some((b) => b < 0)) return false
   const shoulder = shoulderRow(roll)
-  if (!shoulder) return
-  const back = Math.max(0, shoulder - COLLAR)
+  if (!shoulder) return false
+  // the collar of a shirt stands up beside the neck, and is as high behind
+  const plain = Math.max(0, shoulder - COLLAR)
+  const cloth = Array.from({ length: W }, (_, c) => {
+    for (let r = 0; r < NECK; r++) if (known[r * W + c] && label[r * W + c] >= 0) return r
+    return -1
+  })
+  const stands = shown ? plain - Math.min(...collarLine(cloth).filter((r) => r >= 0)) : 0
+  const back = stands >= STANDS[0] ? plain - Math.min(Math.max(stands, STANDS[1]), STANDS[2]) : plain
   // the seam of the shoulder lies above the armhole, and there the neckline has come to its height at the back
   const rise = [-1, 1].map((side) => {
     if (!shown) return 0.16
@@ -876,6 +889,7 @@ export function neckline({ roll, known }: Pick<Look, 'roll' | 'known'>, label: I
         sleeves.tone.set(sleeves.colour, i * 3)
       }
   }
+  return back < plain
 }
 
 /** Small hidden places inside the visible part (behind a hand, in a deep fold) blend the tones around them. */

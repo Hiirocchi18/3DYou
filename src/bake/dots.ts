@@ -20,6 +20,8 @@ const CLEAR = 26
 const TINGED = 9
 const THING = 30
 const RIM = 3
+/** Largest share of the cloth that straps and strands of hair cover. */
+const MOST = 0.2
 
 /** The cells of the spots per look, or null for cloth without a pattern of spots. */
 export function dotsOf(looks: (Pick<Look, 'roll' | 'known' | 'label' | 'lab'> | undefined)[], garment: number): (Uint8Array | null)[] | null {
@@ -67,12 +69,14 @@ export function withoutStrap({ roll: { columns: W, rows: H }, known, firm, label
   ]
   const off = new Uint8Array(mine.length)
   tests.forEach((odd, dyed) => {
-    for (const { cells } of piecesOf(Uint8Array.from(mine, (m, i) => (m && odd(i) ? 1 : 0)), new Int8Array(mine.length), W, H).areas) {
-      if (cells.length < THING || cells.length > cloth.length) continue
+    const things = piecesOf(Uint8Array.from(mine, (m, i) => (m && odd(i) ? 1 : 0)), new Int8Array(mine.length), W, H).areas.filter(({ cells }) => {
+      if (cells.length < THING || cells.length > cloth.length) return false
       // a strap hangs, while the dark line above a belt lies
-      if (!dyed && new Set(cells.map((i) => Math.floor(i / W))).size < 1.5 * new Set(cells.map((i) => i % W)).size) continue
-      for (const i of cells) off[i] = 1
-    }
+      return dyed || new Set(cells.map((i) => Math.floor(i / W))).size >= 1.5 * new Set(cells.map((i) => i % W)).size
+    })
+    // what comes back all over the cloth is its pattern, like the squares of a plaid
+    if (things.reduce((sum, { cells }) => sum + cells.length, 0) > MOST * 3 * cloth.length) return
+    for (const { cells } of things) for (const i of cells) off[i] = 1
   })
   if (!off.includes(1)) return
   const { from } = ringsFrom(off, (i) => known[i] > 0 && label[i] === garment, W, H, RIM)

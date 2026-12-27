@@ -30,4 +30,16 @@ describe('a pattern of spots', () => {
     expect(cloth.known[102 * W + 20]).toBe(1)
     expect(cloth.known[24 * W + 24]).toBe(1)
   })
+
+  it('leaves a plaid whole: squares of another colour are no straps', () => {
+    // red squares on brown, with a bright spot where the lines cross
+    const spot = (c: number, r: number) => c % 16 < 3 && r % 16 < 3
+    const red = (c: number, r: number) => ((c >> 3) & 1) === 1 && ((r >> 3) & 1) === 1
+    const cloth = { ...look((c, r) => (spot(c, r) ? 80 : red(c, r) ? 34 : 25)), firm: new Uint8Array(W * H).fill(1) }
+    for (let i = 0; i < W * H; i++) if (red(i % W, (i / W) | 0)) cloth.lab.set([45, 25], i * 3 + 1)
+    const dots = dotsOf([cloth] as never, 0)
+    expect(dots).not.toBeNull()
+    withoutStrap(cloth as never, 0, dots![0]!)
+    expect(cloth.known.every((k) => k === 1)).toBe(true)
+  })
 })

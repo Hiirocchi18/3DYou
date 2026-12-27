@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { backOf, bareArms, closeBoots, neckline, openArms, type Back } from '@/bake/back'
 import { cutsOf } from '@/bake/cuts'
 import { CUT } from '@/bake/edge'
+import { foldBehind } from '@/bake/foldBehind'
 import { shoesOn } from '@/bake/last'
 import type { Look } from '@/bake/look'
 import { emptyFill, type Fill } from '@/bake/quilt'
@@ -122,6 +123,33 @@ describe('the hidden side', () => {
     })
     top.forEach((r, c) => expect(Math.abs(r - top[(c + 1) % W])).toBeLessThanOrEqual(3))
     expect(top[0]).toBeGreaterThan(10)
+  })
+
+  it('leads the collar of a shirt around the neck as high as it stands beside it, with the edge of its fold', () => {
+    const [W, H] = [120, 160]
+    const roll = rollOf(TRUNK, W, H)
+    for (let r = 50; r < 80; r++) for (const c of [30, 31, 32, 88, 89, 90]) roll.triangle[r * W + c] = -1
+    const front = (c: number) => c > 32 && c < 88
+    // open at the throat, and up on the neck at both sides, or no higher than any jumper
+    for (const [high, collar] of [[16, true], [26, false]] as const) {
+      const edge = (c: number) => Math.max(high, 45 - 1.6 * Math.abs(c - 60))
+      const look = lookOf(roll, (c, r) => (front(c) && r >= edge(c) ? 0 : front(c) ? -1 : 0), (c) => front(c))
+      const label = look.label.slice()
+      const tone = new Float32Array(W * H * 3).fill(0.3)
+      expect(neckline(look, label, { garment: 0, colour: [0.3, 0.3, 0.3], tone })).toBe(collar)
+      const top = Array.from({ length: W }, (_, c) => label.findIndex((l, i) => i % W === c && l === 0) / W | 0)
+      expect(Math.abs(top[0] - (collar ? high : 28))).toBeLessThan(4)
+      const back: Back = { label, tone, folded: collar }
+      foldBehind(look, back, new Set([0]))
+      const rows = Array.from({ length: H }, (_, r) => tone[r * W * 3])
+      expect(Math.min(...rows) < 0.2).toBe(collar)
+      if (!collar) continue
+      const lower = rows.indexOf(Math.min(...rows))
+      expect(lower - top[0]).toBeGreaterThan(15)
+      expect(lower - top[0]).toBeLessThan(27)
+      // the photo knows better where it shows the cloth
+      for (let i = 0; i < W * H; i++) if (look.known[i]) expect(tone[i * 3]).toBeCloseTo(0.3)
+    }
   })
 
   it('has the usual colour far below a lit spot', () => {

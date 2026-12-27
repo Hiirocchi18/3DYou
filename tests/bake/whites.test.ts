@@ -40,6 +40,15 @@ describe('light cloth with a dye', () => {
     expect(b).toBeGreaterThan(1)
   })
 
+  it('is not mint where the photo shows cream', () => {
+    const [, a, b] = colour([0.363, 0.489, 0.471], [1.256, 0.971, 0.728])
+    expect(b).toBeGreaterThan(5)
+    expect(a).toBeGreaterThan(-5)
+    // butter in a warm light is a paler butter, as before
+    const own = [0.62, 0.58, 0.44]
+    expect(run(own, [1.12, 1, 0.8], paleDye).own[2]).toBeCloseTo(own[2], 2)
+  })
+
   it('keeps what a warm lamp hides, and dark cloth is left alone', () => {
     expect(run([0.4, 0.55, 0.75], [1.5, 1, 0.7], paleDye).own[2]).toBeCloseTo(0.75)
     expect(run([0.05, 0.1, 0.09], [1.06, 1, 1.12], paleDye).own[1]).toBeCloseTo(0.1)

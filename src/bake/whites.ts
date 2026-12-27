@@ -51,16 +51,18 @@ export function plainWhite(looks: Part[], garment: number): void {
 /** Lightness (Lab) from which on cloth counts as light, and the least strength of colour in the photo that is a dye. */
 const LIGHT = [58, 70]
 const DYED = 7
-/** Strength of colour that light cloth may have on the other side of grey than in the photo, and the share of the photo's colour it gets instead. */
+/** Strength of colour that light cloth may have when it is another one than in the photo, and the share of the photo's colour it gets instead. */
 const TURNED = 5
 const KEPT = 0.6
+/** Two colours are different ones below the first, and shades of one above the second (cosine between them in a and b of Lab): cream and mint, cream and butter. */
+const SHADE = [0.4, 0.75]
 /** How much more colourful than in the photo cloth of middle lightness may be, and where that begins (Lab): washed jeans are no ink. */
 const RICHER = 0.7
 const DARK = 22
 
 /**
  * Light cloth shows its dye in the photo, so without the light it cannot be more colourful than there: a pale blue shirt
- * would turn mint green. And what is rose or cream in the photo is not icy blue: the light on the skin is warmer than that on
+ * would turn mint green. And what is rose or cream in the photo is not icy blue or mint: the light on the skin is warmer than that on
  * the cloth when the sun is low. Darker cloth may gain some colour. Changes `own`, `lit` and `lab`.
  */
 export function paleDye(looks: Part[], garment: number): void {
@@ -71,9 +73,11 @@ export function paleDye(looks: Part[], garment: number): void {
   const [[l, a, b], [, c, d]] = [linearToLab(cloth[0], cloth[1], cloth[2]), linearToLab(shown[0], shown[1], shown[2])]
   const [much, least] = [Math.hypot(a, b), Math.hypot(c, d)]
   const share = smoothstep(LIGHT[0], LIGHT[1], l)
-  if (share > 0 && least >= DYED && much > TURNED && a * c + b * d < 0) {
+  const alike = (a * c + b * d) / Math.max(1e-6, much * least)
+  const turned = share * (1 - smoothstep(SHADE[0], SHADE[1], alike)) * smoothstep(DYED - 1, DYED + 1, least) * smoothstep(TURNED - 1, TURNED + 1, much)
+  if (turned > 0.02) {
     const grey = luminance(cloth[0], cloth[1], cloth[2])
-    return dyeBy(looks, garment, cloth.map((v, k) => ((grey * (shown[k] / grey) ** KEPT) / Math.max(1e-4, v)) ** share))
+    return dyeBy(looks, garment, cloth.map((v, k) => ((grey * (shown[k] / grey) ** KEPT) / Math.max(1e-4, v)) ** turned))
   }
   // where the two are no shades of the same colour, the light was strong and the photo does not tell
   if (least < DYED || a * c + b * d < 0.6 * much * least || l < DARK) return

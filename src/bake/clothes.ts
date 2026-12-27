@@ -11,6 +11,7 @@ import { backOf, bareArms, closeBoots, emptyBack, openArms, sheer, usualTones, w
 import { runBands } from './bands'
 import { wearBelt } from './belt'
 import { dropHem, levelHem, seamOf } from './borders'
+import { foldBehind } from './foldBehind'
 import { hangsOver, hemAtHip, layersOf, longLegs, plainLegs } from './cutOff'
 import { borrow, cutsOf, seatOf } from './cuts'
 import { hang, spanOf } from './hang'
@@ -125,6 +126,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   }
   for (const pair of [[ARM_L, ARM_R], [LEG_L, LEG_R]]) garments.forEach((g, index) => g.slot !== 'shoes' && runBands(pair.map((p) => looks[p]), pair.map((p) => backs[p]), index))
   for (const g of tops) runBands([looks[TRUNK]], [backs[TRUNK]], g, true)
+  foldBehind(looks[TRUNK], backs[TRUNK], tops)
   withoutPeeps(looks[TRUNK], backs[TRUNK], usual)
   const under = garments.findIndex((g) => g.slot === 'bottom')
   if (unrolled.skirt?.coat) openCoat(looks[TRUNK], backs[TRUNK], unrolled.skirt.garment, unrolled.skirt.row, under, usual[unrolled.skirt.garment], placesOf(looks[TRUNK].roll, input, input.outer, 0))
