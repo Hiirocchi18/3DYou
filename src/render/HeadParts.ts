@@ -95,7 +95,9 @@ export class HeadParts {
       const base = mix(flesh, crown.rgb, crown.a)
       // light comes in between the lips, and some of it is thrown back by the walls of the mouth
       const got = attribute<'float'>('light', 'float').mul(kind === 'teeth' ? attribute<'float'>('open', 'float') : float(HOLLOW))
-      const all = vec3(got).div(vec3(1).sub(vec3(...INNER).mul(float(1).sub(got))))
+      // the lamps of a studio stand high, so teeth right behind a lip that is hardly raised lie in its shade
+      const lit = mix(got.pow(kind === 'teeth' ? 2.1 : 1.3), got, light.photo)
+      const all = vec3(lit).div(vec3(1).sub(vec3(...INNER).mul(float(1).sub(lit))))
       material.map = null
       const seen = kind === 'teeth' ? mix(this.deep, this.mouthShade, crown.a) : this.deep
       const own = kind === 'teeth' ? mix(vec3(1), this.enamel, crown.a) : vec3(1)
@@ -105,8 +107,8 @@ export class HeadParts {
       material.normalNode = normalize(transformNormalToView(mix(normalLocal, vec3(0, 0, 1), float(1).sub(got).mul(0.7))))
       // the photo shows the gloss together with the colour
       material.roughnessNode = kind === 'teeth' ? mix(float(0.35), float(0.2), crown.a) : float(0.4)
-      material.clearcoatNode = kind === 'teeth' ? got.mul(0.45).mul(studio) : float(0)
-      material.specularIntensityNode = got.mul(0.8).mul(studio)
+      material.clearcoatNode = kind === 'teeth' ? lit.mul(0.45).mul(studio) : float(0)
+      material.specularIntensityNode = lit.mul(0.8).mul(studio)
       // the share that gets between the lips is known already, their shadow would take it away once more
       this.add(bound.geometry, material, kind).receiveShadow = false
     }

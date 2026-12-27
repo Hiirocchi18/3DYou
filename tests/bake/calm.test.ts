@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calmed } from '@/bake/seen'
+import { calmed, turned } from '@/bake/seen'
 import { plane } from '@/core/image'
 
 describe('the relief of the skin', () => {
@@ -22,5 +22,15 @@ describe('the relief of the skin', () => {
     expect(calmed(known, hidden).data.every((v) => v === 1)).toBe(true)
     hidden.data.fill(0)
     expect(calmed(known, hidden).data.every((v) => v === 1)).toBe(true)
+  })
+
+  it('follows the photo on the head, and turns throats and hands only a little', () => {
+    const degrees = (deg: number, onHead: number) => deg * turned((deg * Math.PI) / 180, onHead)
+    for (const deg of [2, 10, 20]) expect(degrees(deg, 1)).toBeCloseTo(deg, 5)
+    expect(degrees(3, 0)).toBeGreaterThan(2.8)
+    expect(degrees(21, 0)).toBeLessThan(12)
+    // more in the photo is never less on the skin, which would raise a ridge of its own
+    for (let deg = 1; deg < 25; deg++) expect(degrees(deg, 0)).toBeGreaterThan(degrees(deg - 1, 0))
+    expect(turned(1.5, 1)).toBe(0)
   })
 })

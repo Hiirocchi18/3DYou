@@ -1,4 +1,5 @@
 /** What one photo shows of the skin: on the texels of the skin map, without the light of the photo. */
+import { BONE } from '@/body/skeleton'
 import type { RenderSurface } from '@/body/surface'
 import { distanceTo, gaussianBlur, luminance, morph, plane, rgba, samplePlane, type Plane, type Rgba } from '@/core/image'
 import { clamp, smoothstep } from '@/core/linalg'
@@ -241,6 +242,21 @@ export function calmed(known: Plane, hidden: Plane): Plane {
   return away
 }
 
+/** How far the relief may turn the mesh where that was not fitted to marks of the photo, in radians. */
+const FREE = 0.2
+
+/**
+ * Share of the way from the normal of the mesh to that in the photo, `angle` apart, which the relief goes. On the head both show the same
+ * shape. Elsewhere they are often 20 degrees and more apart, and throats and hands would get ridges that shine like wet
+ * plastic in other light: tendons and knuckles stay, the rest is held back. `onHead` is the share of the head in a place.
+ */
+export function turned(angle: number, onHead: number): number {
+  const held = angle > 1e-4 ? (FREE * Math.tanh(angle / FREE)) / angle : 1
+  // so much apart, the photo shows something else than the mesh has there
+  const same = clamp(1.35 - angle, 0, 1)
+  return held + (same - held) * onHead
+}
+
 /**
  * 1 where the photo shows a place, fading out where it is no longer seen. Between the pixels of the photo a surface below
  * another one, like the lower lip, appears here and there; without this the skin would end in a ragged line. `pixels` is the
@@ -371,7 +387,12 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
     shot.place(px, py, pz, at)
     return smoothstep(0.12, 0.42, facing) * shot.visible(at[0], at[1], at[2], 0.004 + 0.004 * (1 - facing))
   }
-  const shows = (w: number) => openings.within(at[0], at[1]) || w * shot.material(at[0], at[1], share) * (covered ? 1 - covered(at[0], at[1]) : 1) > 0.01
+  /** Whether that pixel shows skin, or strands on it. The folds of cloth are no relief of the skin below. */
+  const bare = (part: number) => (part ? 1 : smoothstep(0.3, 0.7, share[SKIN] + share[HAIR]))
+  const partAt = () => parts[(at[1] | 0) * detail.image.width + (at[0] | 0)]
+  const shows = (w: number) => openings.within(at[0], at[1]) || w * shot.material(at[0], at[1], share) * bare(partAt()) * (covered ? 1 - covered(at[0], at[1]) : 1) > 0.01
+  const { bones, weights } = surface.skin
+  const onHead = Float32Array.from({ length: surface.pointCount }, (_, i) => [0, 1, 2, 3].reduce((sum, k) => sum + (bones[i * 4 + k] === BONE.head ? weights[i * 4 + k] : 0), 0))
   const { clear, pixels, calm } = clearly({ xy, size, tris, pointTris, coarseness, sight, shows })
   rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
     const [a, b, c] = [pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2]]
@@ -380,7 +401,7 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
     w *= shot.material(at[0], at[1], share) * (covered ? 1 - covered(at[0], at[1]) : 1)
     const onScalp = scalp ? b0 * scalp[a] + b1 * scalp[b] + b2 * scalp[c] : 0
     const pure = shot.pureSkin(at[0], at[1])
-    const part = parts[(at[1] | 0) * detail.image.width + (at[0] | 0)]
+    const part = partAt()
     if (w <= 0.01 || openings.within(at[0], at[1])) return
     // within the face only strands can lie over the skin, whatever else the networks see in a beard
     const strands = shot.hairAround(at[0], at[1])
@@ -396,8 +417,9 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
     shot.normal(at[0], at[1], m)
     const blend = part >= OPENING ? openings.seam(at[0], at[1]) : 0
     const relieved = samplePlane(calm, ((pixel % size) + 0.5) / CELL, (Math.floor(pixel / size) + 0.5) / CELL)
-    const turn = w * clear[pixel] * relieved * (1 - blend) * Math.min(1, 1.35 - Math.acos(Math.min(1, m[0] * n[0] + m[1] * n[1] + m[2] * n[2])))
-    for (let k = 0; k < 3; k++) m[k] = n[k] + (m[k] - n[k]) * Math.max(0, turn)
+    const angle = Math.acos(Math.min(1, m[0] * n[0] + m[1] * n[1] + m[2] * n[2]))
+    const turn = w * clear[pixel] * relieved * (1 - blend) * bare(part) * turned(angle, b0 * onHead[a] + b1 * onHead[b] + b2 * onHead[c])
+    for (let k = 0; k < 3; k++) m[k] = n[k] + (m[k] - n[k]) * turn
     const ml = Math.hypot(m[0], m[1], m[2])
     for (let k = 0; k < 3; k++) m[k] /= ml
     encodeNormal(gradients, t * 6, n[0], n[1], n[2], m[0], m[1], m[2], code)

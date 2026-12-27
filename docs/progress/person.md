@@ -280,3 +280,7 @@ its own, eyes, lashes, lips, plausible own colours under any other light.
 - Dec 27, 10:06 UTC — **No edges and squares in the skin beside a hand** In the studio 602 had a brown square beside the mouth, steps down the cheek and a bright line along the neck. The colours were clean, the relief (normal map) was not: it ended at once
   where the hand hides the skin, and other light shows such an edge. It now rises over half a centimetre from every place that the photo does not show (`calmed` in `src/bake/seen.ts`). The light is taken out of the colour with the same relief,
   so in the light of the photo nothing changes.
+- Dec 27, 10:32 UTC — **Throats and hands without shiny ridges, teeth in the shade of the lip** In studio light 602 had bright lines like wet plastic along throat and jaw. The network reads the shape of a neck 20 and more degrees away from
+  the mesh, and that whole difference went into the relief. On the head, which is fitted to hundreds of marks, the relief still follows the photo. Everywhere else it keeps tendons and knuckles, but a difference of 20 degrees becomes
+  11 (`turned` in `src/bake/seen.ts`, with a test). Folds of cloth no longer get into the relief of the skin either. And teeth that show through a narrow slit were nearly as bright as the skin in the studio: lamps stand high, so they now lie in the
+  shade of the lip, wide smiles hardly change (`src/render/HeadParts.ts`). In the light of the photo everything looks as before. Lab: `turns.ts` measures how far the relief turns head, neck and body.
