@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { PhotoHairInput, PhotoSurface } from '@/avatar/types'
-import { plane } from '@/core/image'
+import { plane, samplePlane } from '@/core/image'
 import { triangulate } from '@/core/mesh'
 import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
 import { SKIN_BONE_COUNT } from '@/body/skeleton'
 import { strandsFromPhoto } from '@/hair/fromPhoto'
 import { withHairBehind } from '@/hair/photoReach'
+import { PhotoHair } from '@/hair/photoView'
 import { strandLength } from '@/hair/strands'
 import { bed, buried, model, rooted, scalp } from './setup'
 
@@ -105,6 +106,31 @@ describe('hair from a photo', () => {
     long.colors.forEach((v, i) => (sum[i % 3] += v))
     expect(sum[0]).toBeGreaterThan(sum[1] * 1.3)
     expect(sum[1]).toBeGreaterThan(sum[2])
+  })
+
+  it('has no crowd of strands before the border that the picture shows', () => {
+    const [, long] = grown
+    const photo = input(true)
+    const view = new PhotoHair(withHairBehind(photo, photo.head), 384, 0.015, 2)
+    const px = [0, 0]
+    // area of the hairs that lie 2 to 5 mm before the border, over the skin beside the face, and area of that strip
+    let [hairs, strip] = [0, 0]
+    const before = (x: number, y: number) => {
+      const off = (samplePlane(view.edge, x, y) * DISTANCE) / view.camera.focal
+      return off < -0.002 && off > -0.005 && view.camera.cy - y > (0.1 * view.camera.focal) / DISTANCE && view.nearest(view.front, x, y) > 0
+    }
+    for (let y = 0; y < view.size; y++) for (let x = 0; x < view.size; x++) if (before(x + 0.5, y + 0.5)) strip += (DISTANCE / view.camera.focal) ** 2
+    for (let s = 0; s < long.count; s++)
+      for (let i = 1; i < long.points; i++) {
+        const [a, b] = [(s * long.points + i) * 3, (s * long.points + i - 1) * 3]
+        const [x, y, z] = [0, 1, 2].map((c) => long.positions[a + c] - [0, HEIGHT, DISTANCE][c])
+        const d = view.project(x, y, z, px)
+        // hair behind the head does not count
+        if (!view.covers(px[0], px[1], 4) || !before(px[0], px[1]) || d > view.nearest(view.front, px[0], px[1]) + 0.012) continue
+        hairs += 2 * long.radii[s] * Math.hypot(long.positions[a] - long.positions[b], long.positions[a + 1] - long.positions[b + 1])
+      }
+    expect(strip).toBeGreaterThan(0.0002)
+    expect(hairs / strip).toBeLessThan(1.25)
   })
 
   it('tells hair that is combed flat from clipped hair', () => {

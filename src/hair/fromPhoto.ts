@@ -31,6 +31,7 @@ import { coil, lockOf, ropeOf, spike, SPIKE } from './regrow'
 import { faded, sideburn, hash, MARK, random, Scalp, taper, type Random, type Roots } from './scalp'
 import { clearance, hairLevels, poseStrands, restStrands, type HairLevels } from './skin'
 import { despike, multiply, orderStrands, POINTS, refine, resample, shorten, shuffled, smoothStrands, strandLength } from './strands'
+import { flyaway, softEdge } from './softEdge'
 import { addKnot, tiedAt } from './tied'
 import { slant, smoothTop, tuck } from './rise'
 import { fillGaps, lowerPeaks, MAX_STEPS, strays, Tracer, trim } from './tracer'
@@ -162,9 +163,27 @@ function growHair(scene: Scene, options: PhotoHairOptions): Strands | null {
     }
   }
   if (!head.cropped) overEars(hair.positions, earsOf(scalp, input.rest))
+  if (!head.cropped) hair = soften(scene, hair, growth, levels, (some) => settle(some, settled, levels, margin))
   // colours come from where the strands lie in the end, and count on the shade that they will have there
   const between = paintFromPhoto(scene, { ...hair, positions: poseStrands(levels, hair.positions, POINTS, input.matrices) }, growth, rand, { positions: hair.positions, field: settled, levels })
   return orderStrands(refine(hair, between), shuffled(hair.count))
+}
+
+/** Thins out the border of the hair as the camera of the photo sees it, and lets single hairs come out there. */
+function soften(scene: Scene, hair: Strands, growth: Growth, levels: HairLevels, settled: (some: Strands) => void): Strands {
+  const { matrices } = scene.input
+  const row = POINTS * 3
+  const posed = poseStrands(levels, hair.positions, POINTS, matrices)
+  const { moved, gone } = softEdge(scene, posed, hair.radii)
+  if (scene.head.height > 0.012) for (const s of flyaway(scene, posed, hair.radii)) moved.add(s)
+  const list = [...moved].filter((s) => !gone.has(s))
+  const some = orderStrands({ ...hair, positions: restStrands(levels, posed, POINTS, matrices) }, list)
+  settled(some)
+  list.forEach((s, k) => hair.positions.set(some.positions.subarray(k * row, (k + 1) * row), s * row))
+  if (!gone.size) return hair
+  const kept = Array.from({ length: hair.count }, (_, s) => s).filter((s) => !gone.has(s))
+  pick(growth, kept, [])
+  return orderStrands(hair, kept)
 }
 
 /** What has been moved out of the way or cut leaves gaps in the hair that the photo shows. The strands beside them get neighbours. */

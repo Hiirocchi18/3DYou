@@ -53,7 +53,6 @@ export function finish(scene: Scene, hairline: Hairline, roots: Roots, growth: G
   }
   pick(growth, kept, [])
   thicken(scene, growth, most, rand)
-  if (head.height > 0.012) flyaway(scene, growth, rand)
 }
 
 /** Metres that hair may stand over the outline of the photo, and most that it is brought back. */
@@ -88,53 +87,6 @@ function tuckIn({ views, field }: Scene, positions: Float32Array, spikes: number
     for (let round = 0; round < 3; round++) for (let i = 3; i < POINTS * 3; i++) move[i] = (move[i - 3] + 2 * move[i] + move[i + 3 < POINTS * 3 ? i + 3 : i]) / 4
     for (let i = 3; i < POINTS * 3; i++) positions[o + i] += move[i]
     for (let i = 1; i < POINTS; i++) field.push(positions, o + i * 3, 0.0015)
-  }
-}
-
-/** Share of single hairs and of whole wisps that leave the outline. */
-const LOOSE = 0.005
-const WISPS = 0.02
-/** Metres they come away from it at most. Further out nothing connects them with the hair, and from afar they look like dots. */
-const MOST_FLY = 0.006
-
-/** A photo keeps single hairs that stand off the outline, which the measured outline has lost. Without them hair looks cut out. */
-function flyaway(scene: Scene, growth: Growth, rand: Random): void {
-  const { views } = scene
-  const { positions, radii, lock } = growth
-  const px = [0, 0]
-  for (let s = 0; s < radii.length; s++) {
-    const wisp = hash(lock[s] * 7 + 5) < WISPS
-    // a few hairs of a wisp stay behind
-    if (rand() > (wisp ? 0.6 : LOOSE)) continue
-    const own = (n: number) => (wisp ? hash(lock[s] * 13 + n) * 0.85 + 0.15 * rand() : rand())
-    const o = s * POINTS * 3
-    const at = Math.floor(POINTS * (0.45 + 0.5 * own(1)))
-    const a = o + at * 3
-    const d = views[0].project(positions[a], positions[a + 1], positions[a + 2], px)
-    const view = views[0].covers(px[0], px[1], 4) ? views[0] : views[1]
-    if (view !== views[0]) view.project(positions[a], positions[a + 1], positions[a + 2], px)
-    if (!view.covers(px[0], px[1], 4)) continue
-    const { edge } = view
-    const pixel = d / view.camera.focal
-    const inside = samplePlane(edge, px[0], px[1]) * pixel
-    if (inside > 0.007 || inside < -0.004) continue
-    const gx = samplePlane(edge, px[0] - 3, px[1]) - samplePlane(edge, px[0] + 3, px[1])
-    const gy = samplePlane(edge, px[0], px[1] + 3) - samplePlane(edge, px[0], px[1] - 3)
-    const l = Math.hypot(gx, gy)
-    // only against the background, never over the face or the clothes
-    if (l < 3 || view.nearest(view.front, px[0] + (gx / l) * 6, px[1] - (gy / l) * 6) > 0) continue
-    const length = strandLength(positions, POINTS, s)
-    const far = Math.min(MOST_FLY, length * 0.1) * (0.2 + own(2) ** 2)
-    const [phase, turns] = [own(3) * 6.28, 3 + 5 * own(4)]
-    const rise = length < 0.12 ? far * 0.4 * own(5) : 0
-    for (let i = 1; i < POINTS; i++) {
-      const t = i / (POINTS - 1)
-      const out = far * t * t + Math.sin(phase + t * turns) * far * 0.3 * smoothstep(0, 0.4, t)
-      positions[o + i * 3] += (gx / l) * out
-      positions[o + i * 3 + 1] += (gy / l) * out + rise * t
-      positions[o + i * 3 + 2] += Math.cos(phase + t * turns) * far * 0.4 * t
-    }
-    if (!wisp) radii[s] *= 0.7
   }
 }
 

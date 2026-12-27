@@ -8,6 +8,16 @@
   and its colour stays that of the photo. Seen beside the photo: 062, 102, 602 (unchanged, as it should be). Test in `tests/render/drawnHair.test.ts`. Brows of
   602 are still lighter in the studio than in the photo (0.13 of the forehead instead of 0.08): there the bake takes part of their darkness for shade.
 
+- Dec 27, 15:53 UTC — **The border of the hair is soft** (new `softEdge.ts`, used by `fromPhoto.ts`). Every step that brings strands back to the outline of the photo left them on
+  one line, so the hair ended in a dark contour, hard as that of a helmet (404 along the whole forehead, 605, 303). Now the layers of hair at every pixel near the border are
+  counted, and only as many strands stay out there as a photo shows: within a millimetre or two against the background, within a centimetre where hair grows out of the skin, and
+  there no more than the colours of the photo allow. The others lie further in, each at a depth of its own that changes along its way. What stays before the others at a hairline are
+  the first centimetres of the hairs that grow there, a third finer; strands with their root on bare skin before the hairline are gone. Layers of hair 1 to 4 mm before the
+  hairline of 404: 1 to 3 before, 0 to 0.2 now. The single hairs that stand off the outline used to be whole wisps that ran beside it like wires; now they are single hairs that
+  leave it in a bow of a few centimetres or end there, only against the background. Seen in the browser: 404 (forehead), 605; drawn without a browser: 303. Tests:
+  `tests/hair/softEdge.test.ts`, and one in `photo.test.ts` (0.8 layers before the border, 1.9 with the old code). Left: some hairs before the ear and behind it are still a
+  little wavy (404), and its dark hook at the ear lobe is unchanged.
+
 **New (Dec 26, noon round, last repairs):**
 
 - The dark brush on the cheek of 504 came only in the browser: clothes lift hair towards the camera of the photo, and the way there was measured for the
