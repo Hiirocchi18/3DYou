@@ -14,6 +14,11 @@ const FEW = 420
 /** Bare skin in the middle of the trunk up to this many cells is a finger or a hand. */
 const FINGERS = 1600
 
+/** Rows within which cloth begins above and below a bare waist, those in which the two garments are looked for, and the share of the columns with both that show it at least. */
+const NEXT = 12
+const NEARBY = 45
+const ALONG = 0.5
+
 /** Forgets what cannot be: small islands of a garment or of skin. */
 export function withoutIslands({ roll, known, firm, label }: Pick<Look, 'roll' | 'known' | 'firm' | 'label'>): void {
   const { columns: W, rows: H } = roll
@@ -22,9 +27,28 @@ export function withoutIslands({ roll, known, firm, label }: Pick<Look, 'roll' |
   for (const { label: l, cells } of areas) largest.set(l, Math.max(largest.get(l) ?? 0, cells.length))
   for (const { label: l, cells, top } of areas) {
     // the neck of the trunk is bare, and trousers have holes
-    const scrap = l < 0 ? (roll.part === TRUNK ? top > 25 && cells.length < FINGERS : cells.length < 60) : cells.length < FEW && cells.length < SCRAP * largest.get(l)!
+    const scrap = l < 0 ? (roll.part === TRUNK ? top > 25 && cells.length < FINGERS && !isWaist(cells, known, label, W) : cells.length < 60) : cells.length < FEW && cells.length < SCRAP * largest.get(l)!
     if (scrap) for (const i of cells) known[i] = firm[i] = 0
   }
+}
+
+/** Whether skin is the bare strip between a short top and the trousers: it goes along with their borders, while fingers cover a few columns of them. */
+function isWaist(cells: number[], known: Uint8Array, label: Int8Array, W: number): boolean {
+  const ends = new Map<number, [number, number]>()
+  for (const i of cells) {
+    const [from, to] = ends.get(i % W) ?? [i, i]
+    ends.set(i % W, [Math.min(from, i), Math.max(to, i)])
+  }
+  const cloth = (from: number, way: number, rows: number) => {
+    for (let k = 1, i = from + way * W; k <= rows && i >= 0 && i < known.length; k++, i += way * W) if (known[i] && label[i] >= 0) return label[i]
+    return -1
+  }
+  const pairs = [...ends.values()].map(([from, to]) => `${cloth(from, -1, NEXT)} ${cloth(to, 1, NEXT)}`).filter((pair) => !pair.includes('-') && pair.split(' ')[0] !== pair.split(' ')[1])
+  if (pairs.length < 0.6 * ends.size) return false
+  const middle = cells.map((i) => (i / W) | 0).sort((a, b) => a - b)[cells.length >> 1]
+  let both = 0
+  for (let c = 0; c < W; c++) if (pairs.includes(`${cloth(middle * W + c, -1, NEARBY)} ${cloth(middle * W + c, 1, NEARBY)}`)) both++
+  return pairs.length > ALONG * both
 }
 
 /** Share of the usual light below which pale cloth lies in deep shadow, how pale that is, and the largest share of the cloth on a roll that something in front of it covers. */

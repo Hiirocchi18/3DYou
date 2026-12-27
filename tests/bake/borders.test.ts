@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { levelHem, rename, withoutThings } from '@/bake/borders'
+import { levelHem, rename, withoutIslands, withoutThings } from '@/bake/borders'
 import type { Look } from '@/bake/look'
 import { drawStripes } from '@/bake/stripe'
 import type { Roll } from '@/bake/unroll'
@@ -22,6 +22,26 @@ describe('pieces of a garment', () => {
   it('that crossed arms cut off stay what they are, highlights go to the trousers', () => {
     expect(below(10, 60)).toBe(0)
     expect(below(30, 36)).toBe(1)
+  })
+})
+
+describe('bare skin on the trunk', () => {
+  const [W, H] = [120, 150]
+  /** A short top, trousers from row 83 on, and skin between the two in the columns given; the photo shows columns 20 to 90. */
+  const bare = (from: number, to: number, trousers = 1) => {
+    const at = (i: number) => ({ c: i % W, r: (i / W) | 0 })
+    const known = Uint8Array.from({ length: W * H }, (_, i) => (at(i).c >= 20 && at(i).c < 90 ? 1 : 0))
+    const label = Int8Array.from({ length: W * H }, (_, i) => (at(i).r >= 68 && at(i).r < 83 && at(i).c >= from && at(i).c < to ? -1 : at(i).r < 76 ? 0 : trousers))
+    const firm = known.slice()
+    withoutIslands({ roll: rollOf(TRUNK, W, H), known, firm, label })
+    return known[75 * W + ((from + to) >> 1)]
+  }
+  it('is a waist where it goes along the border of two garments, and otherwise a finger', () => {
+    expect(bare(24, 88)).toBe(1)
+    expect(bare(50, 90)).toBe(1)
+    expect(bare(40, 56)).toBe(0)
+    // a hand that lies on a dress
+    expect(bare(30, 80, 0)).toBe(0)
   })
 })
 

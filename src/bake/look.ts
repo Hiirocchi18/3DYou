@@ -23,7 +23,7 @@ import { openHoles } from './ripped'
 import { shoulderOf } from './shoulder'
 import { drawStripes } from './stripe'
 import { CLOTH, HAIR, OTHER, SKIN, type Shot } from './shot'
-import { dotsOf, withoutStrap } from './dots'
+import { dotsOf, withoutStraps } from './dots'
 import { wholeTights, withoutHem } from './tights'
 import { oneCoat } from './twoLights'
 import type { Roll, Unrolled } from './unroll'
@@ -134,12 +134,10 @@ export function readLook(input: LookInput): Look[] {
   findBelt(looks, input)
   input.garments.forEach(({ slot }, g) => {
     const dots = slot === 'shoes' ? null : dotsOf(looks, g)
-    if (dots)
-      looks.forEach((look, part) => {
-        ;(look.dotted ??= new Set()).add(g)
-        const own = dots[part]
-        if (own) withoutStrap(look, g, own)
-      })
+    if (dots) {
+      for (const look of looks) (look.dotted ??= new Set()).add(g)
+      withoutStraps(looks, g, dots)
+    }
     const marks = slot === 'shoes' ? [] : looks.map((look, part) => keepMarks(look, g, dots?.[part]))
     brighten(looks, g)
     if (slot === 'shoes') return
