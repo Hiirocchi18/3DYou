@@ -55,6 +55,9 @@ npm run build && node tests/e2e/studio.mjs
 
 ## Log
 
+- **Dec 27, 10:46 UTC** New since the last entry: coat, skirt, tights and shopping bags are told apart in any pose; crossed legs in slim trousers are no skirt; scarves go on behind hands; throats have no shiny ridges in studio light;
+  teeth lie in the shade of the lip where the photo shows a dark slit, and stay white in a smile; no dotted line along the jaw above a high collar; a leg behind the other one wears the trousers; trousers of a photo leave together with its coat;
+  poses made by hand keep their height in saved projects. Three new photos that no rule was made for are being tried.
 - **Dec 27, 10:08 UTC** New since the last entry: open jackets stay open behind a hand, their shirt goes on in the middle; turtlenecks close on both sides; arms outside the photo are dressed; skirts and
   coats of a photo move with the legs; wardrobe jackets replace the coat of the photo; photos can be pasted; the waiting page tells the time left; licence texts in the credits; no line at the old hairline with another hair style.
 - **Dec 26, 10:39 UTC** All 863 tests pass, the style check is clean. New since the last entry: long open coats over skirts, jackets below crossed arms, shopping
