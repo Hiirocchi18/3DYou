@@ -72,6 +72,20 @@ describe('an open jacket', () => {
     expect(middle(70)).toBeGreaterThan(8)
   })
 
+  it('is also the way of a scarf behind the hands, whose ends hang apart over a closed coat', () => {
+    // with flecks in the colour of the coat, and a slit in the coat far below
+    const scarf = (r: number, c: number) => {
+      if (r < 50) return Math.abs(c - 100) < 34
+      if (r < 145) return Math.abs(c - 100) < 22 && !(r % 9 < 2 && c % 9 < 2)
+      if (r < 175) return Math.abs(Math.abs(c - 100) - 18) < 7
+      return r > 200 && Math.abs(c - 100) < 6
+    }
+    const { look, back, shirtAt } = trunk((r) => r > 50 && r < 112, scarf)
+    expect(openBehind(look, back, [JACKET])).toBeGreaterThan(1500)
+    for (const r of [55, 80, 105]) expect([60, 100, 140].map((c) => shirtAt(r, c)), `row ${r}`).toEqual([false, true, false])
+    for (const r of [160, 188]) expect(shirtAt(r, 100)).toBe(false)
+  })
+
   it('leaves a jacket alone that the photo shows closed', () => {
     // a collar at the neck and a shirt below the last button, and in between the closed front, half behind an arm
     const { look, back } = trunk((r, c) => r > 80 && r < 120 && c < 90, (r, c) => (r < 40 || r > 170) && c >= opening(r)[0] && c <= opening(r)[1])

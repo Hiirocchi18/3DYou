@@ -240,3 +240,6 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
   both stayed bare. Cloth that reaches an armhole without any skin beside it now goes on as a plain sleeve in its usual colour that stands off a little (`plainSleeves`, `easeSleeves` in `src/bake/sleeves.ts`). A top that shows the shoulder
   stays without sleeves.
 - Dec 27, 10:08 UTC (looks) — **The hidden leg wears the trousers below an open coat too** (`onBothLegs` in `src/bake/ground.ts`; 402 had one red and one bare leg).
+- Dec 27, 10:11 UTC — **A scarf goes on behind the hands** (303: a pink patch of coat on the chest between two pieces of scarf). `openBehind` had found the scarf and given up, because its pattern has threads in the colour of the coat, its ends hang
+  apart and a dark slit far below counted as more of it. Now cells amid the scarf belong to it, only what lies beside hidden places can speak against an opening, and it ends where the photo shows the coat closed. 602, 402, 145, 404, 405 and 504
+  are untouched by the rule, 703 stays as it was. Seen on 504 from five sides: long sleeves, collar all around.

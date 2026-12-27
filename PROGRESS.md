@@ -23,8 +23,8 @@ Handcraft). Nothing leaves the visitor's device.
 
 ## Being worked on now
 
-Dec 27, from 09:18 UTC. The usage limit had stopped the lead and three helpers at 13:27 UTC on Dec 26; nothing was lost, everything is saved. Now, in this order: the checks before release run
-on the saved state, twelve people are rebuilt with it, and three helpers go on with the last round: people from photos in motion, the whole app as a visitor meets it, remaining faults of hair and clothes.
+Dec 27, from 09:18 UTC. All tests passed on the state that the usage limit had left (types, style, more than 900 tests). Since then three helpers work on the last round until about 10:50 UTC: people from photos in motion, the whole app as a
+visitor meets it, remaining faults of hair and clothes. The lead looks at rebuilt people and repairs what still gives them away. After that come the checks before release, on the final code.
 Details of each part: [clothes](docs/progress/clothes.md), [shoes, gloves and wrists](docs/progress/shoes.md), [hair](docs/progress/hair.md),
 the [app](docs/progress/app.md) and [body, face and skin](docs/progress/person.md). Each of these pages is saved with the code after every step.
 
@@ -37,9 +37,9 @@ the [app](docs/progress/app.md) and [body, face and skin](docs/progress/person.m
 
 ## Known faults
 
-- Skin beside something that hides it (mask, bracelet, sleeve) can start with a visible edge.
+- Skin beside something that hides it (mask, bracelet, sleeve) can start with a visible edge of colour.
 - What a photo hides is a plausible guess: legs below the edge, the far side of the head, the back.
-- Not tried yet: a real graphics card, WebGPU on hardware, Firefox, Safari.
+- WebGPU was tried in software only, with whole people from photos. Not tried yet: a real graphics card, Firefox, Safari.
 
 ## How to go on
 
@@ -55,6 +55,8 @@ npm run build && node tests/e2e/studio.mjs
 
 ## Log
 
+- **Dec 27, 10:08 UTC** New since the last entry: open jackets stay open behind a hand, their shirt goes on in the middle; turtlenecks close on both sides; arms outside the photo are dressed; skirts and
+  coats of a photo move with the legs; wardrobe jackets replace the coat of the photo; photos can be pasted; the waiting page tells the time left; licence texts in the credits; no line at the old hairline with another hair style.
 - **Dec 26, 10:39 UTC** All 863 tests pass, the style check is clean. New since the last entry: long open coats over skirts, jackets below crossed arms, shopping
   bags leave clothes alone, walls no longer colour the edges of people, brown eyes behind glasses stay brown, white shoes stay white, calmer collars and backs,
   hair without plastic sheen.

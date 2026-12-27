@@ -19,6 +19,8 @@ const NECK = 36
 const BESIDE = 14
 /** Largest share of the opening that may show the jacket instead. */
 const STRANGE = 0.12
+/** Fewest hidden cells in a row of the opening that are worth a look. */
+const THIN = 4
 /** Cells of a piece that stand for all of it when distances are measured. */
 const SAMPLES = 90
 /** Widest shadow line in rows between the shirt and what hides it. */
@@ -30,7 +32,21 @@ const CALM = 6
 /** Difference (Lab) from the jacket from which on a hidden cell beside the opening has a trace of the shirt. */
 const TRACE = 4
 
+/** Share of the way from one piece to the next that shows the jacket where it is closed. */
+const CLOSED = 0.3
+
 type Colour = [number, number, number]
+
+/** The least and the largest row (1) or column (0) of some cells. */
+function ends(cells: number[], W: number, rows: 0 | 1): [number, number] {
+  let [least, most] = [Infinity, -Infinity]
+  for (const i of cells) {
+    const v = rows ? Math.floor(i / W) : i % W
+    if (v < least) least = v
+    if (v > most) most = v
+  }
+  return [least, most]
+}
 
 /** Goes on with the other cloth in the middle of the trunk where it is hidden. `usual` are the middle colours of the garments. Changes the tones, marks the shirt and returns how many cells were given to it. */
 export function openBehind({ roll: { columns: W, rows: H, triangle }, known, own }: Pick<Look, 'roll' | 'known' | 'own'>, back: Pick<Back, 'label' | 'tone' | 'shirt'>, usual: number[][]): number {
@@ -49,12 +65,15 @@ export function openBehind({ roll: { columns: W, rows: H, triangle }, known, own
     const like = share(jacket, colourOf(main, tone))
     const mine = Uint8Array.from(known, (k, i) => (k && label[i] === garment && inFront(i) && (odd[i] || like(own, i) > 0.5) ? 1 : 0))
     for (const { cells } of piecesOf(mine, label, W, H).areas) if (cells.length < FEW) for (const i of cells) mine[i] = 0
-    const shirt = reach(main, mine, garment)
+    const closed = (i: number) => known[i] > 0 && label[i] === garment && !mine[i] && !odd[i]
+    const shirt = down(reach(main, mine, garment), (i) => triangle[i] >= 0 && label[i] === garment, closed)
     if (shirt.length < 2) return 0
 
     const rows: ({ from: number; to: number } | null)[] = new Array(H).fill(null)
     mine.fill(0)
     for (const cells of shirt) for (const i of cells) mine[i] = 1
+    // a pattern can have the colour of the jacket, but the jacket does not lie amid the shirt
+    amid(mine)
     const isJacket = (i: number) => known[i] > 0 && label[i] === garment && !mine[i] && !odd[i]
     const beside = (r: number, c: number, way: number) => Array.from({ length: BESIDE }, (_, d) => c + way * (d + 1)).some((x) => x >= 0 && x < W && isJacket(r * W + x))
     const edges = [new Float32Array(H).fill(NaN), new Float32Array(H).fill(NaN)]
@@ -85,7 +104,7 @@ export function openBehind({ roll: { columns: W, rows: H, triangle }, known, own
     const [left, right] = lines.map((line, n) => calm(beyond(line, lines[1 - n], top, end), top, end))
     if (Number.isNaN(left[top]) || Number.isNaN(right[top])) return 0
 
-    let [inside, strange] = [0, 0]
+    const [inside, strange, unseen] = [new Float64Array(H), new Float64Array(H), new Float64Array(H)]
     const hidden: number[] = []
     const besides: number[] = []
     for (let r = 0; r <= end; r++) {
@@ -100,11 +119,16 @@ export function openBehind({ roll: { columns: W, rows: H, triangle }, known, own
         const i = r * W + c
         if (triangle[i] < 0 || label[i] !== garment) continue
         const within = c >= from && c <= to
-        if (!known[i]) (within ? hidden : besides).push(i)
-        else if (within) isJacket(i) ? strange++ : inside++
+        if (!known[i]) {
+          if (within) unseen[r]++
+          ;(within ? hidden : besides).push(i)
+        } else if (within) (isJacket(i) ? strange : inside)[r]++
       }
     }
-    if (strange > STRANGE * inside) return 0
+    // what lies further down than the hidden places says nothing about them: the two ends of a scarf hang apart
+    const until = unseen.findLastIndex((n) => n >= THIN) + 2 * BESIDE
+    const sum = (list: Float64Array) => list.subarray(0, until).reduce((a, b) => a + b, 0)
+    if (sum(strange) > STRANGE * sum(inside)) return 0
 
     const samples = shirt.map((cells) => ({ colour: colourOf(cells, own), size: Math.sqrt(cells.length), some: cells.filter((_, n) => n % Math.ceil(cells.length / SAMPLES) === 0) }))
     back.shirt ??= new Uint8Array(W * H)
@@ -125,6 +149,52 @@ export function openBehind({ roll: { columns: W, rows: H, triangle }, known, own
     // and beside it lies the jacket, without a trace of the shirt
     for (const i of besides) if (apart(tone.subarray(i * 3, i * 3 + 3), jacket) > TRACE && like(tone, i) > 0.1) tone.set(jacket, i * 3)
     return hidden.length
+  }
+
+  /** Adds the cells to a set that it encloses. */
+  function amid(set: Uint8Array): void {
+    const outside = new Uint8Array(W * H)
+    const front: number[] = []
+    const visit = (i: number) => {
+      if (i < 0 || i >= W * H || set[i] || outside[i]) return
+      outside[i] = 1
+      front.push(i)
+    }
+    for (let c = 0; c < W; c++) for (const r of [0, H - 1]) visit(r * W + c)
+    for (let q = 0; q < front.length; q++) {
+      const row = front[q] - (front[q] % W)
+      const c = front[q] % W
+      for (const j of [row + ((c + 1) % W), row + ((c + W - 1) % W), front[q] - W, front[q] + W]) visit(j)
+    }
+    for (let i = 0; i < W * H; i++) if (!outside[i] && known[i]) set[i] = 1
+  }
+
+  /** The pieces from the top on, up to where the photo shows the jacket closed below one: a scarf ends there, and a slit further down is none. */
+  function down(pieces: number[][], cloth: (i: number) => boolean, closed: (i: number) => boolean): number[][] {
+    const spans = pieces.map((cells) => {
+      const [top, low] = ends(cells, W, 1)
+      const across = (from: number, to: number) => ends(cells.filter((i) => i >= from * W && i < (to + 1) * W), W, 0)
+      return { cells, top, low, first: across(top, top + CORNER), last: across(low - CORNER, low) }
+    })
+    const kept: typeof spans = []
+    for (const piece of spans.sort((a, b) => a.top - b.top)) {
+      const above = kept.reduce<(typeof spans)[number] | null>((a, b) => (a && a.low > b.low ? a : b), null)
+      if (above && piece.top > above.low + 1) {
+        let [all, shut] = [0, 0]
+        for (let r = above.low + 1; r < piece.top; r++) {
+          const t = (r - above.low) / (piece.top - above.low)
+          const [from, to] = [0, 1].map((n) => Math.round(above.last[n] * (1 - t) + piece.first[n] * t))
+          for (let c = from; c <= to; c++) {
+            if (!cloth(r * W + c)) continue
+            all++
+            if (closed(r * W + c)) shut++
+          }
+        }
+        if (shut > CLOSED * all) break
+      }
+      kept.push(piece)
+    }
+    return kept.map(({ cells }) => cells)
   }
 
   /** The pieces that belong together: from one to the next leads a way that the photo does not show, if not for the shadow line below an arm. */
