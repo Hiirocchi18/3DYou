@@ -138,3 +138,37 @@ export function evenOnBody(cover: ArrayLike<number>, open: (i: number) => boolea
   }
   return out
 }
+
+/** Cells beyond the end of a part of the body that go on like the last ones. */
+const PAST = 3
+
+/**
+ * Lets values go on beyond the end of a part. A sleeve and the trunk have a roll of their own each, and pictures are read between
+ * the cells: with nothing behind the last cell, cloth that runs on over the seam would have a row of holes there.
+ */
+export function pastTheEnd(values: Float32Array, open: (i: number) => boolean, W: number, H: number): Float32Array {
+  const out = values.slice()
+  const known = Uint8Array.from(values, (_, i) => (open(i) ? 1 : 0))
+  for (let ring = 0; ring < PAST; ring++) {
+    const found: [cell: number, value: number][] = []
+    for (let i = 0; i < W * H; i++) {
+      if (known[i]) continue
+      const [r, c] = [(i / W) | 0, i % W]
+      let [sum, n] = [0, 0]
+      for (let dr = -1; dr <= 1; dr++)
+        for (let dc = -1; dc <= 1; dc++) {
+          if (r + dr < 0 || r + dr >= H) continue
+          const j = (r + dr) * W + ((c + dc + W) % W)
+          if (!known[j]) continue
+          sum += out[j]
+          n++
+        }
+      if (n) found.push([i, sum / n])
+    }
+    for (const [i, value] of found) {
+      out[i] = value
+      known[i] = 1
+    }
+  }
+  return out
+}

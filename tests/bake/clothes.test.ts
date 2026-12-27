@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { backOf, bareArms, closeBoots, neckline, openArms, type Back } from '@/bake/back'
 import { cutsOf } from '@/bake/cuts'
+import { CUT } from '@/bake/edge'
 import { shoesOn } from '@/bake/last'
 import type { Look } from '@/bake/look'
 import { emptyFill, type Fill } from '@/bake/quilt'
@@ -81,6 +82,18 @@ describe('the edge of a garment', () => {
       const from = cut.fill.r1[i] * W + cut.fill.c1[i]
       expect(look.label[from]).toBe(0)
       expect(look.mixed[from]).toBe(0)
+    }
+  })
+
+  it('goes on beyond the end of a part, or the seam to the next one would show holes', () => {
+    // a sleeve whose lower end is the hem, or none at all, and whose roll ends at a slant at the armhole
+    for (const hem of [50, H]) {
+      const roll = rollOf(TRUNK, W, H)
+      const end = (c: number) => 12 + Math.abs((c % 20) - 10)
+      const sleeve = lookOf(roll, (c, r) => (r < end(c) ? -2 : r < hem ? 0 : -1), (c, r) => r >= end(c))
+      for (let i = 0; i < W * H; i++) if (((i / W) | 0) < end(i % W)) roll.triangle[i] = -1
+      const [{ mask }] = cutsOf(0, garment, [garment], [backOfLook(sleeve)], [itself(sleeve)], { corners: new Float32Array(0), rolls: [roll], skirt: null }, [sleeve], 0.8, () => () => tube(roll))
+      for (let c = 0; c < W; c++) for (let r = end(c) - 2; r < 40; r++) expect(mask[r * W + c], `${c} ${r}`).toBeGreaterThan(CUT)
     }
   })
 })

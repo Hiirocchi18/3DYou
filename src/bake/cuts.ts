@@ -2,7 +2,7 @@
 import type { FoundGarment } from '@/fit/garments'
 import { isFoot, LEG_L, LEG_R, TRUNK } from '@/fit/shell'
 import { apart, emptyBack, type Back } from './back'
-import { evenEdge, evenOnBody } from './edge'
+import { evenEdge, evenOnBody, pastTheEnd } from './edge'
 import { frayOf, type Fray } from './fray'
 import type { Look } from './look'
 import { emptyFill, type Fill } from './quilt'
@@ -135,8 +135,9 @@ function finish(cut: Cut, { roll, mixed, soft: calm, known, label, lab }: Look, 
     return
   }
   // hems are lines, not staircases
-  const soft = evenOnBody(cut.cover, (i) => triangle[i] >= 0, places(), W, H)
-  cut.mask = evenEdge(soft, (i) => triangle[i] >= 0, W, H, INSIDE)
+  const open = (i: number) => triangle[i] >= 0
+  const soft = pastTheEnd(evenOnBody(cut.cover, open, places(), W, H), open, W, H)
+  cut.mask = evenEdge(soft, open, W, H, INSIDE)
   // a drawn edge ends with the cloth: below the hem there is nothing to draw
   const beyond = (i: number) => {
     const row = i - (i % W)
