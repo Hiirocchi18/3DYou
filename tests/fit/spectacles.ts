@@ -27,8 +27,8 @@ export const EDGE = 1
 const bars = (u: number, v: number) => Math.max(box(u, v, [0, 2, 13, 0.8, 0.5]), box(Math.abs(u), v, [HALF - 6, 2, 6, 0.8, 0.5]))
 const edgeAt = (u: number, v: number) => Math.max((EDGE / 2) * MM - Math.abs(lensAt(u, v)), bars(u, v))
 
-/** With `shadow`, the arm throws one on the cheek, which the network takes for a part of the glasses. `fine` ones have no rims, and the network hardly sees them. */
-export async function wearing({ aside = 0, dark = true, shadow = false, fine = false, tint = 'even' as 'even' | 'graded' | 'sky', front: placed = {} as Partial<Front> } = {}) {
+/** With `shadow`, the arm throws one on the cheek, which the network takes for a part of the glasses. `fine` ones have no rims, and the network hardly sees them. With `glint`, light is mirrored in the middle of the upper edge. */
+export async function wearing({ aside = 0, dark = true, shadow = false, fine = false, glint = false, tint = 'even' as 'even' | 'graded' | 'sky', front: placed = {} as Partial<Front> } = {}) {
   const model = await loadBody()
   const rest = model.shape(averageShape())
   const triangles = triangulate(model.quads.filter((_, i, all) => all.slice(i - (i % 4), i - (i % 4) + 4).every((v) => v < SKIN_VERTS)))
@@ -95,6 +95,11 @@ export async function wearing({ aside = 0, dark = true, shadow = false, fine = f
     // no surface has only one colour
     const grain = 1 + 0.06 * Math.sin(x * 1.7) * Math.cos(y * 2.3)
     for (let i = 0; i < 3; i++) out[i] = own[i] * grain
+    if (glint) {
+      const [u, v] = meets(x, y).map((w) => w / MM)
+      const top = LENS[1] + LENS[3]
+      if (Math.abs(Math.abs(u) - LENS[0] + 3) < 9 && v < top - 0.5 && v > top - 4) for (let i = 0; i < 3; i++) out[i] = 0.45 * grain
+    }
     if (tint === 'even' || what(x, y) !== 'lens') return
     // brown at the bottom, or the sky mirrored at the top
     const v = meets(x, y)[1] / MM

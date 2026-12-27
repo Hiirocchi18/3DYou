@@ -263,4 +263,4 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
   triangle is stretched differently (`evenOnBody` in `edge.ts`), and the mesh is cut on the even line itself (`CUT`), not three millimetres beside it. Tests: a line that is straight on the body and a zigzag on the roll; a slanted neckline over a coarse mesh.
   Lab: `linewhy.ts` lays the edge of every step on the photo, `zpic.ts` draws the relief of the sheet.
 - Dec 27, 15:13 UTC — **No holes along the armholes** (802: dark specks where the sleeves begin, made by the step before this one). A sleeve and the trunk have a picture of their own each, which is read between its cells, and beyond the last cell there was nothing.
-  The mask goes on for three cells beyond the end of a part now (`pastTheEnd` in `edge.ts`, with a test). Of 462 points on the seams of 802's shirt 137 were cut away, now 2. Lab: `seams.ts` counts them for any scan.
+  The mask goes on for three cells beyond the end of a part now (`pastTheEnd` in `edge.ts`, with a test). Of 462 points on the seams of 802's shirt 137 were cut away, now 2. Lab: `seamholes.ts` counts them for any scan.

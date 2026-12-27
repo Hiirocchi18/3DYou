@@ -110,6 +110,7 @@ const PIECE = [2 * MM, 9 * MM]
 const RIMS = [4 * MM, 3.4 * MM, 2.6 * MM]
 /** The edge of a lens is searched on so many rays from its middle, in such steps and between these distances. */
 const RAYS = 96
+const ALL = Array.from({ length: RAYS }, () => 1)
 const STRIDE = 0.4 * MM
 const SPAN = [6 * MM, 46 * MM]
 /** Both sides of a front lie on each other as closely as this. */
@@ -725,6 +726,39 @@ function lensLine(outer: Signed, body: Signed, picture: Plane, [cu, cv]: [number
   return closedPath(cost, count).line
 }
 
+/**
+ * The edge of a dark lens in a dark rim. Between them there is little to see but reflections, which pull the line that was `found` up
+ * and down. The outline is clear, so the edge keeps an even distance from it: the usual one of the found line.
+ */
+export function insideOf(body: Signed, [cu, cv]: [number, number], found: ArrayLike<number>): Float64Array {
+  const outline = Array.from({ length: RAYS }, (_, n) => {
+    const [du, dv] = [Math.cos((n / RAYS) * 2 * Math.PI), Math.sin((n / RAYS) * 2 * Math.PI)]
+    const at = (r: number) => body(cu + du * r, cv + dv * r)
+    let r = SPAN[0]
+    while (r < SPAN[1] + RIMS[0] && at(r + STRIDE) > 0) r += STRIDE
+    const [a, b] = [at(r), at(r + STRIDE)]
+    return a > 0 && b <= 0 ? r + (STRIDE * a) / (a - b) : r
+  })
+  const even = waves(outline, ALL, 9)
+  const rim = waves(outline.map((r, n) => clamp(r - found[n], 1.2 * MM, 1.6 * RIMS[0])), ALL, 2)
+  return bulging(even.map((r, n) => r - rim[n]))
+}
+
+/** Lenses bulge outwards everywhere: the closest line around the given one that does. All lines are distances on rays. */
+export function bulging(rays: Float64Array): Float64Array {
+  const step = (2 * Math.PI) / rays.length
+  return rays.map((own, n) => {
+    let most = own
+    for (let i = 1; i * step < Math.PI; i++)
+      for (let j = 1; (i + j) * step < Math.PI - 1e-6; j++) {
+        // where the chord between the rays on either side crosses this one
+        const [a, b] = [rays[(n - i + rays.length) % rays.length], rays[(n + j) % rays.length]]
+        most = Math.max(most, (a * b * Math.sin((i + j) * step)) / (a * Math.sin(i * step) + b * Math.sin(j * step)))
+      }
+    return most
+  })
+}
+
 /** The cheapest smooth closed line through costs on rays, as distances from their middle, and what it costs in the mean. */
 function closedPath(cost: Float32Array, count: number): { line: Float64Array; mean: number } {
   // the best path twice around, of which the middle is taken, so that its ends meet
@@ -896,7 +930,8 @@ function shapeOf(input: GlassesInput, front: Front, half: Half, ears: GlassesInp
 
   const middle = middleOf(cut, lensEnd)
   const wire = input.dark ? wireOf(outer, half.level, lensEnd) : null
-  const line = waves(lensLine(outer, body, input.dark ? gaussianBlur(half.level, 1.2) : shown, middle, wire ? [wire, wire, wire] : RIMS), Array.from({ length: RAYS }, () => 1), 9)
+  const drawnLine = lensLine(outer, body, input.dark ? gaussianBlur(half.level, 1.2) : shown, middle, wire ? [wire, wire, wire] : RIMS)
+  const line = input.dark && !wire ? insideOf(body, middle, drawnLine) : waves(drawnLine, ALL, 9)
   const lens = drawn((u, v) => at(line, u - middle[0], v - middle[1]) - Math.hypot(u - middle[0], v - middle[1]))
   const hole = signed(lens)
   const ways = Array.from({ length: RAYS }, (_, n) => [Math.cos((n / RAYS) * 2 * Math.PI), Math.sin((n / RAYS) * 2 * Math.PI)])

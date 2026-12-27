@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { traceGlasses } from '@/fit/glasses'
+import { bulging, insideOf, traceGlasses } from '@/fit/glasses'
 import { EDGE, HALF, LENS, lensAt, MM, outlineAt, RIM, wearing } from './spectacles'
 
 /** Largest and usual distance between a traced edge and the true one, in millimetres, measured across the edge. */
@@ -11,15 +11,16 @@ function apart(traced: (u: number, v: number) => number, real: (u: number, v: nu
 }
 
 describe('glasses in a photo', () => {
-  for (const { name, aside, dark, shadow = false, most = 2 } of [
+  for (const { name, aside, dark, shadow = false, glint = false, most = 2 } of [
     { name: 'sunglasses from the front', aside: 0, dark: true },
     { name: 'sunglasses from the side', aside: 0.6, dark: true },
     { name: 'clear glasses from the front', aside: 0, dark: false },
     { name: 'clear glasses from the other side', aside: -0.55, dark: false },
     { name: 'sunglasses whose arm throws a shadow on the cheek', aside: 0.6, dark: true, shadow: true, most: 3 },
+    { name: 'sunglasses that mirror light along their upper edge', aside: 0.4, dark: true, glint: true },
   ])
     it(`are traced within a millimetre: ${name}`, { timeout: 90_000 }, async () => {
-      const { input } = await wearing({ aside, dark, shadow })
+      const { input } = await wearing({ aside, dark, shadow, glint })
       const found = traceGlasses(input)!
       expect(found).not.toBeNull()
       const outline = apart((u, v) => Math.max(found.frame(u, v), found.lens(u, v)), outlineAt)
@@ -48,6 +49,27 @@ describe('glasses in a photo', () => {
       expect(found.frame(0, 2 * MM)).toBeGreaterThan(0)
       for (const v of [8, -4]) expect(found.frame(0, v * MM)).toBeLessThan(0)
     })
+
+  it('have lenses that bulge outwards everywhere', () => {
+    const rays = 96
+    const oval = Float64Array.from({ length: rays }, (_, n) => 1 / Math.hypot(Math.cos((n / rays) * 2 * Math.PI) / 25, Math.sin((n / rays) * 2 * Math.PI) / 18))
+    bulging(oval).forEach((r, n) => expect(r).toBeCloseTo(oval[n], 6))
+    const dented = oval.map((r, n) => (n > 20 && n < 28 ? r - 2 : r))
+    bulging(dented).forEach((r, n) => {
+      expect(r).toBeGreaterThanOrEqual(dented[n])
+      expect(Math.abs(r - oval[n])).toBeLessThan(0.7)
+    })
+  })
+
+  it('have dark lenses that keep an even distance from the outline, whatever is mirrored in them', () => {
+    const rays = 96
+    const [wide, high, rim] = [29, 21, 3.4]
+    const oval = (turn: number, less: number) => 1 / Math.hypot(Math.cos(turn) / (wide - less), Math.sin(turn) / (high - less))
+    const body = (u: number, v: number) => (oval(Math.atan2(v, u), 0) - Math.hypot(u, v) / MM) * MM
+    // light on the upper edge of the rim pulls the line outwards, a dark place in the glass draws it in
+    const found = Float64Array.from({ length: rays }, (_, n) => (oval((n / rays) * 2 * Math.PI, rim) + (n > 14 && n < 24 ? 2.2 : n > 30 && n < 38 ? -2.5 : 0)) * MM)
+    insideOf(body, [0, 0], found).forEach((r, n) => expect(Math.abs(r / MM - oval((n / rays) * 2 * Math.PI, rim)), `ray ${n}`).toBeLessThan(0.9))
+  })
 
   it('are found where they are when they sit further down the nose or are bent less', async () => {
     const { input, front } = await wearing({ aside: 0.6, front: { shift: 1 * MM, bend: 0.6, depth: 34 * MM } })
