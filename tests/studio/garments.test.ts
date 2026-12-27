@@ -5,7 +5,7 @@ import { BONE } from '@/body/skeleton'
 import { WARDROBE } from '@/wardrobe'
 import { EXAMPLES } from '@/studio/documents'
 import { HAIR_STYLES } from '@/hair'
-import { barefoot, garmentInfo, lent, moveLayer, putOn, takeOff } from '@/ui/studio/garments'
+import { barefoot, garmentInfo, garmentLabel, lent, moveLayer, notesOf, putOn, takeOff } from '@/ui/studio/garments'
 
 const ids = (outfit: { garment: string }[]) => outfit.map((i) => i.garment)
 const start = [wear('crew-socks'), wear('classic-tee'), wear('straight-jeans'), wear('leather-sneakers')]
@@ -92,4 +92,20 @@ it('takes off what was cut together with the coat, once the coat is gone', () =>
   // whole trousers stay, and so does everything while the coat is worn
   expect(ids(putOn(worn, 'hoodie', scan(0.02)))).toContain('photo:bottom')
   expect(ids(putOn(worn, 'high-tops', scan(0.042)))).toContain('photo:bottom')
+})
+
+it('calls a coat a coat, though the photo gives it as a dress', () => {
+  expect(garmentLabel('photo:dress', withPiece(piece('dress', 0.018, 0.08)))).toBe('Coat from the photo')
+  expect(garmentLabel('photo:top', withPiece(piece('top', 0.02, 0.029)))).toBe('Jacket from the photo')
+  expect(garmentLabel('photo:dress', withPiece(piece('dress', 0.009, 0.06)))).toBe('From the photo')
+  expect(garmentLabel('classic-tee', null)).toBe(garmentInfo('classic-tee')!.label)
+})
+
+it('does not say that legs are hidden when their tights were taken from the photo', () => {
+  const read = (...slots: string[]) => notesOf({ notes: ['legs-hidden', 'face-small'], garments: slots.map((slot) => ({ id: `photo:${slot}`, slot })) } as unknown as Scan)
+  expect(read('dress', 'socks', 'shoes')).toEqual(['face-small'])
+  expect(read('top', 'bottom', 'shoes')).toEqual(['face-small'])
+  // a long dress hides the legs though the shoes look out below it, and trousers alone may end above the knees
+  expect(read('dress', 'shoes')).toEqual(['legs-hidden', 'face-small'])
+  expect(read('top', 'bottom')).toEqual(['legs-hidden', 'face-small'])
 })

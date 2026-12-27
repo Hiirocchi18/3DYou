@@ -9,6 +9,8 @@ Round eleven (Dec 27, from 15:00 UTC). Walking the built app with 802 from the p
 - Dec 27, 15:14 UTC — **Knees that do not snap when walking** "Relaxed walk" and "Happy walk", the first ones people click, stretched the knee with 740 and 1150 degrees a second just before the heel lands, held it locked and let it buckle again;
   so did Walking with a phone, Limping and Tightrope walk. The bend is rounded over time when a walk is loaded (`src/motion/knees.ts`): the feet stay where they were, the hips go down by less than two centimetres while the heel lands.
   Seen in frames of 802 beside the old ones; it holds for exported movements too. Runs and jumps were left as they are.
+- Dec 27, 15:25 UTC — **Three wrong words in the panels** The Body tab told 602, whose tights and boots are plainly in the photo, that her legs are hidden: the reading asks for the knees, and those are below a skirt. The note stays away now
+  when tights, socks, or trousers with shoes came from the photo. The coat of the photo was called "Dress from the photo" on the rail; coats and jackets go by their names. The little mark for "as in the photo" lay on the first letter of the words below a slider.
 
 Round ten (Dec 27, last one before the site is shipped). Walking the built app with projects made from r1_602 and r1_703, and from a photo (whole.jpg with face.jpg).
 

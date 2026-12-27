@@ -243,6 +243,11 @@
   grid-column: 1 / -1;
 }
 
+/* the mark of the photo hangs from the tape and must not lie on the words below it */
+.track + .hint {
+  margin-top: 6px;
+}
+
 /* Segmented control */
 .segmented {
   display: grid;

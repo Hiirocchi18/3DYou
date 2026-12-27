@@ -8,7 +8,7 @@ import { changeSettings, useSettings } from '@/studio/settings'
 import { useStudio } from '@/studio/state'
 import { feetAndInches, heightText, lengthText, readHeight } from '@/ui/format'
 import { Chips, Notice, Section, Segmented, TapeSlider } from '@/ui/kit'
-import { barefoot, lent } from '../garments'
+import { barefoot, lent, notesOf } from '../garments'
 import { useSession } from '../session'
 import { fromPercent, PanelHead, percent } from './common'
 import css from './panels.module.css'
@@ -203,7 +203,8 @@ function Remarks() {
   const home = useAvatar((s) => s.home.outfit)
   const extra = lent(home, scan)
   const coated = scan?.garments.some(isCoat)
-  if (!scan || !(scan.notes.length || missing || extra.length || coated) || dismissed === scan.id) return null
+  const notes = scan ? notesOf(scan) : []
+  if (!scan || !(notes.length || missing || extra.length || coated) || dismissed === scan.id) return null
   return (
     <div className={css.remarkBox}>
     <Notice
@@ -221,7 +222,7 @@ function Remarks() {
       }
     >
       <ul className={css.remarks}>
-        {scan.notes.map((note) => (
+        {notes.map((note) => (
           <li key={note}>{REMARKS[note]}</li>
         ))}
         {coated && <li>Your coat or jacket hides your figure in the photo, so the measurements are an estimate. You can correct them below.</li>}

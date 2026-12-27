@@ -1,11 +1,16 @@
 import { wear, type OutfitItem } from '@/avatar/spec'
-import type { GarmentSlot, Scan } from '@/avatar/types'
+import type { GarmentSlot, Scan, ScanGarment, ScanNote } from '@/avatar/types'
 import { isCoat, tornByCoat } from '@/studio/coat'
 import { WARDROBE, type GarmentInfo } from '@/wardrobe'
 
 const byId = new Map(WARDROBE.map((g) => [g.id, g]))
 export const garmentInfo = (id: string): GarmentInfo | undefined => byId.get(id)
-export const garmentLabel = (id: string, scan: Scan | null): string => byId.get(id)?.label ?? scan?.garments.find((g) => g.id === id)?.label ?? 'Garment'
+/** The photo gives a coat with everything below it as one piece, and that piece is called a dress or a top there. */
+const fromPhoto = (garment: ScanGarment): string => (isCoat(garment) ? (garment.slot === 'dress' ? 'Coat from the photo' : 'Jacket from the photo') : garment.label)
+export const garmentLabel = (id: string, scan: Scan | null): string => {
+  const own = scan?.garments.find((g) => g.id === id)
+  return byId.get(id)?.label ?? (own ? fromPhoto(own) : 'Garment')
+}
 export const garmentSlot = (id: string, scan: Scan | null): GarmentSlot => byId.get(id)?.slot ?? scan?.garments.find((g) => g.id === id)?.slot ?? 'top'
 
 /** From the skin outwards. */
@@ -67,3 +72,13 @@ export const barefoot = (outfit: readonly OutfitItem[], scan: Scan | null): bool
 
 /** Pieces of the wardrobe that dress what the photo does not show, or what could not be taken from it. */
 export const lent = (outfit: readonly OutfitItem[], scan: Scan | null): string[] => outfit.flatMap(({ garment }) => (scan && !scan.garments.some((g) => g.id === garment) ? [garmentLabel(garment, scan)] : []))
+
+/**
+ * What the photo did not show well. The reading asks for the knees when it says that legs are hidden, and a skirt or a coat
+ * covers knees: whoever has tights, socks, or trousers with shoes from the photo was seen down to the feet.
+ */
+export function notesOf(scan: Scan): ScanNote[] {
+  const seen = (slot: GarmentSlot) => scan.garments.some((g) => g.slot === slot)
+  const legs = seen('socks') || (seen('bottom') && seen('shoes'))
+  return scan.notes.filter((note) => !(legs && note === 'legs-hidden'))
+}
