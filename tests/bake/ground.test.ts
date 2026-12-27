@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hiddenLeg, withoutGround } from '@/bake/ground'
+import { hiddenLeg, onBothLegs, withoutGround } from '@/bake/ground'
 import { LEG_L, LEG_R } from '@/fit/shell'
 
 const [W, H] = [60, 120]
@@ -55,6 +55,12 @@ describe('scraps of a leg behind the other one', () => {
     legs[0].known.fill(1, 0, 300)
     legs[0].label.fill(-1)
     expect(hiddenLeg(legs as never, 0)).toBe(true)
+  })
+
+  it('are looked for in trousers below an open coat as well, and not in a skirt', () => {
+    expect(onBothLegs('bottom', { coat: true })).toBe(true)
+    expect(onBothLegs('bottom', {})).toBe(false)
+    expect(onBothLegs('top', { coat: true })).toBe(false)
   })
 
   it('stay where they show the same cloth', () => {

@@ -18,7 +18,7 @@ import { shade } from './light'
 import { keepMarks } from './marks'
 import { oneDye, oneDyeSleeves } from './oneDye'
 import { evenRim } from './rim'
-import { hiddenLeg, withoutGround } from './ground'
+import { hiddenLeg, onBothLegs, withoutGround } from './ground'
 import { openHoles } from './ripped'
 import { shoulderOf } from './shoulder'
 import { drawStripes } from './stripe'
@@ -160,7 +160,11 @@ export function readLook(input: LookInput): Look[] {
       withoutHem(looks, g, input.garments.flatMap(({ slot: other }, n) => (other === 'shoes' || n === g ? [] : [n])))
       hiddenLeg(looks, g)
     }
-    if (slot !== 'bottom' || input.unrolled.skirt) return
+    if (!onBothLegs(slot, input.unrolled.skirt)) return
+    if (input.unrolled.skirt) {
+      hiddenLeg(looks, g)
+      return
+    }
     looks.forEach((look) => isLeg(look.roll.part) && withoutThings(look, g))
     withoutGround(looks, g)
     hiddenLeg(looks, g)

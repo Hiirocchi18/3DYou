@@ -137,7 +137,7 @@ export function fitSkirt(input: SkirtInput): SkirtFit | null {
   // the edge of a bag in front of it is not the edge of the skirt: pulled back to it, the cloth would have a notch there
   const within = signedDistance(behindThings(worn.mask, worn.carried))
   const settled = settleOn({ camera, outline, signed: within, within: cloth.within, triangles, net, bones: skin.bones, weights: skin.weights, hold: free, inside: points.filter((_, i) => i % 3 === 1).map((y) => (y > input.hem ? 1 : 0)) }, minimum(eased), targetOf(cloth.surface, trust, 0.008), [[0.03, 0.12, 0.1], [0.012, 0.09, 0.05], [0.006, 0.06, 0.03]])
-  const clean = over(minimum(settled), shell, cloth.body, loop.length, columns)
+  const clean = over(minimum(taut(settled, shell, cloth.body, loop.length, columns)), shell, cloth.body, loop.length, columns)
   const shaped = under ? over(clean, under.shell, under.points, loop.length, columns) : clean
   shaped.set(start.subarray(0, loop.length * 3))
 
@@ -458,6 +458,85 @@ function clear(posed: Float32Array, start: Float32Array, skin: Skin, matrices: F
   }
   return skinPoints(flat, skin.bones, skin.weights, matrices, new Float32Array(flat.length))
 }
+
+/**
+ * In a step the legs stand one before the other, where the cloth, which follows both of them, would pass through the middle of each. There
+ * it is stretched around the two like the skirt it is, and stays as it is everywhere else. Goes on gently from the row where it hangs from the hips.
+ */
+export function taut(posed: Float32Array, shell: Pick<Shell, 'triangles' | 'partOf'>, body: Float32Array, loop: number, columns: number): Float32Array {
+  let [low, high] = [Infinity, -Infinity]
+  for (let i = loop * 3 + 1; i < posed.length; i += 3) [low, high] = [Math.min(low, posed[i]), Math.max(high, posed[i])]
+  // the middle of both legs per height, which goes with them as they lean
+  const step = 0.02
+  const count = Math.max(2, Math.ceil((high - low) / step) + 1)
+  const box = Array.from({ length: count }, () => [Infinity, -Infinity, Infinity, -Infinity])
+  const own = new Set<number>()
+  shell.partOf.forEach((p, t) => {
+    if (p === TRUNK || p === LEG_L || p === LEG_R) for (let c = 0; c < 3; c++) own.add(shell.triangles[t * 3 + c])
+  })
+  for (const v of own) {
+    const b = box[Math.round((body[v * 3 + 1] - low) / step)]
+    if (!b) continue
+    const [x, z] = [body[v * 3], body[v * 3 + 2]]
+    ;[b[0], b[1], b[2], b[3]] = [Math.min(b[0], x), Math.max(b[1], x), Math.min(b[2], z), Math.max(b[3], z)]
+  }
+  if (box.some((b) => b[1] < b[0])) return posed
+  const middle = (y: number): [number, number] => {
+    const row = clamp((y - low) / step, 0, count - 1.001)
+    const [a, b] = [box[Math.floor(row)], box[Math.floor(row) + 1]]
+    const t = row - Math.floor(row)
+    return [lerp(a[0] + a[1], b[0] + b[1], t) / 2, lerp(a[2] + a[3], b[2] + b[3], t) / 2]
+  }
+  const shifted = (points: Float32Array) => {
+    const next = points.slice()
+    for (let i = 0; i < next.length; i += 3) {
+      const [x, z] = middle(next[i + 1])
+      next[i] -= x
+      next[i + 2] -= z
+    }
+    return next
+  }
+  const around = hull(shifted(body), shell, low, high, 0, 0)
+  const out = posed.slice()
+  const from = shifted(posed)
+  const even = (2 * Math.PI) / columns
+  const tree = contactTree(body, shell.triangles.filter((_, i) => [LEG_L, LEG_R, TRUNK].includes(shell.partOf[(i / 3) | 0])))
+  const deep = (i: number) => (tree.closest(posed[i * 3], posed[i * 3 + 1], posed[i * 3 + 2], 0.15) ? smoothstep(0.01, 0.03, -(tree.dx * tree.nx + tree.dy * tree.ny + tree.dz * tree.nz)) : 0)
+  const near = (angle: number) => angle - 2 * Math.PI * Math.round(angle / (2 * Math.PI))
+  let way = 0
+  for (let o = loop; o + columns <= posed.length / 3; o += columns) {
+    const turn = Array.from({ length: columns }, (_, k) => Math.atan2(-from[(o + k) * 3], -from[(o + k) * 3 + 2]))
+    way ||= Math.sign(turn.reduce((sum, v, k) => sum + near(turn[(k + 1) % columns] - v), 0))
+    // inside a leg the columns got out of order: there they are spread again like those around them
+    let off = turn.map((v, k) => near(v - way * even * k - turn[0]))
+    for (let k = 1; k < columns; k++) off[k] = off[k - 1] + near(off[k] - off[k - 1])
+    const sorted = off.slice()
+    for (let round = 0; round < 3; round++) off = off.map((_, k) => mean(beside(off, k)))
+    const drop = smoothstep(0, BLEND, ((o - loop) / columns + 0.6) * CELL)
+    // what is inside a leg comes out, and the cloth beside it comes along
+    const sunk = turn.map((_, k) => deep(o + k))
+    if (!sunk.some((v) => v > 0)) continue
+    const wide = sunk.map((_, k) => Math.max(...beside(sunk, k)))
+    const parts = wide.map((_, k) => drop * mean(beside(wide, k)))
+    for (let k = 0; k < columns; k++) {
+      const i = o + k
+      const [x, y, z] = [from[i * 3], from[i * 3 + 1], from[i * 3 + 2]]
+      const r = Math.hypot(x, z)
+      const part = parts[k]
+      const inside = part * smoothstep(-0.01, 0.01, around(turn[k], y) + ROOM - r)
+      if (!inside) continue
+      const angle = turn[k] + (off[k] - sorted[k]) * inside
+      const least = Math.max(r, lerp(r, around(angle, y) + ROOM, part))
+      out[i * 3] -= Math.sin(angle) * least + x
+      out[i * 3 + 2] -= Math.cos(angle) * least + z
+    }
+  }
+  return out
+}
+/** Columns on either side over which their order inside a leg is evened out. */
+const ORDER = 9
+const beside = (row: number[], k: number) => Array.from({ length: 2 * ORDER + 1 }, (_, d) => row[(k + d - ORDER + row.length) % row.length])
+const mean = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / values.length
 
 /** Distance in metres up to which cloth that got into a leg is brought out of it again. */
 const INTO = 0.06

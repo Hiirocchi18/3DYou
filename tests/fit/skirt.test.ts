@@ -9,7 +9,7 @@ import type { ClothFit } from '@/fit/cloth'
 import type { MeasuredSurface } from '@/fit/surface'
 import { Patch, unpose } from '@/fit/patch'
 import { FOOT_L, LEG_L, shellOf } from '@/fit/shell'
-import { behindThings, closeHem, fitSkirt, hull, levelled, over, unfolded, type SkirtFit } from '@/fit/skirt'
+import { behindThings, closeHem, fitSkirt, hull, levelled, over, taut, unfolded, type SkirtFit } from '@/fit/skirt'
 import type { Worn } from '@/fit/worn'
 
 const SIZE = 256
@@ -146,6 +146,38 @@ describe('a leg that is further forward than at rest', () => {
     const out = over(cloth, shell, body, 0, columns)
     for (let i = 0; i < columns * rows; i++) expect(out[i * 3 + 2]).toBeLessThan(-0.004)
     expect(out[2]).toBeCloseTo(-0.03, 5)
+  })
+})
+
+describe('a skirt in a step', () => {
+  it('goes around both legs, with its columns in order, instead of through the middle of each', () => {
+    // two upright legs of 7 cm radius, one before the other
+    const ring = 24
+    const levels = 41
+    const centers = [[-0.06, 0.15], [0.06, -0.15]]
+    const body: number[] = []
+    const triangles: number[] = []
+    for (const [x, z] of centers) {
+      const first = body.length / 3
+      for (let l = 0; l < levels; l++) for (let k = 0; k < ring; k++) body.push(x + 0.07 * Math.sin((k / ring) * 2 * Math.PI), l * 0.01, z + 0.07 * Math.cos((k / ring) * 2 * Math.PI))
+      for (let l = 0; l < levels - 1; l++) for (let k = 0; k < ring; k++) triangles.push(first + l * ring + k, first + l * ring + ((k + 1) % ring), first + (l + 1) * ring + k)
+    }
+    const shell = { triangles: Uint32Array.from(triangles), partOf: new Uint8Array(triangles.length / 3).fill(LEG_L) }
+    // the cloth hangs around the place between them, too narrow for either: it passes 3 cm from the middle of each. The last millimetres are the task of `over`
+    const [columns, rows] = [120, 40]
+    const cloth = new Float32Array(columns * rows * 3)
+    for (let r = 0; r < rows; r++) for (let k = 0; k < columns; k++) cloth.set([-Math.sin((k / columns) * 2 * Math.PI) * 0.13, 0.395 - r * 0.01, -Math.cos((k / columns) * 2 * Math.PI) * 0.13], (r * columns + k) * 3)
+    const out = taut(cloth, shell, Float32Array.from(body), 0, columns)
+    let before = NaN
+    for (let k = 0; k < columns; k++) {
+      const o = (30 * columns + k) * 3
+      for (const [x, z] of centers) expect(Math.hypot(out[o] - x, out[o + 2] - z)).toBeGreaterThan(0.066)
+      const angle = Math.atan2(-out[o], -out[o + 2])
+      if (k) expect(Math.sin(angle - before)).toBeGreaterThan(0)
+      before = angle
+    }
+    // where it hangs from the hips it stays
+    expect(out[0]).toBeCloseTo(cloth[0], 2)
   })
 })
 

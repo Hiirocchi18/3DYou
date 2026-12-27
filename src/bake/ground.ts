@@ -62,6 +62,9 @@ const MANY = 0.25
 /** Share of what is seen of the other leg up to which the skin that shows on this one is that of its ankle or a mistake: nobody wears one trouser leg. */
 const BARE = 0.3
 
+/** Whether a garment has two legs. A skirt has none, but below an open coat, which has the shape of one, trousers go down both. */
+export const onBothLegs = (slot: string, skirt: { coat?: boolean } | null): boolean => slot === 'bottom' && (!skirt || !!skirt.coat)
+
 /**
  * Of a leg behind the other one the photo shows a few scraps, half of them in deep shadow. Laid out all around the leg they
  * become a pattern that the trousers do not have, and a leg that it does not show at all would stay bare, so the leg is made from the cloth of the other one (`mirrorSleeve`). Marks it as `behind`.
