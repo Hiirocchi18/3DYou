@@ -3,6 +3,7 @@ import { useAvatar } from '@/avatar/store'
 import type { Macros } from '@/body/macro'
 import { SLIDERS, type ShapeSlider, type SliderGroup } from '@/body/sliders'
 import type { ScanNote } from '@/avatar/types'
+import { isCoat } from '@/studio/coat'
 import { changeSettings, useSettings } from '@/studio/settings'
 import { useStudio } from '@/studio/state'
 import { feetAndInches, heightText, lengthText, readHeight } from '@/ui/format'
@@ -201,7 +202,8 @@ function Remarks() {
   const missing = useAvatar((s) => s.scan !== null && barefoot(s.home.outfit, s.scan))
   const home = useAvatar((s) => s.home.outfit)
   const extra = lent(home, scan)
-  if (!scan || !(scan.notes.length || missing || extra.length) || dismissed === scan.id) return null
+  const coated = scan?.garments.some(isCoat)
+  if (!scan || !(scan.notes.length || missing || extra.length || coated) || dismissed === scan.id) return null
   return (
     <div className={css.remarkBox}>
     <Notice
@@ -222,6 +224,7 @@ function Remarks() {
         {scan.notes.map((note) => (
           <li key={note}>{REMARKS[note]}</li>
         ))}
+        {coated && <li>Your coat or jacket hides your figure in the photo, so the measurements are an estimate. You can correct them below.</li>}
         {extra.length > 0 && <li>Not from your photo: {extra.map((label) => label.toLowerCase()).join(', ')}. Choose others under Outfit.</li>}
         {missing && <li>No shoes could be taken from the photo, so the avatar is barefoot. You find some under Outfit.</li>}
       </ul>
