@@ -1,6 +1,6 @@
 import { wear, type OutfitItem } from '@/avatar/spec'
 import type { GarmentSlot, Scan } from '@/avatar/types'
-import { isCoat } from '@/studio/coat'
+import { isCoat, tornByCoat } from '@/studio/coat'
 import { WARDROBE, type GarmentInfo } from '@/wardrobe'
 
 const byId = new Map(WARDROBE.map((g) => [g.id, g]))
@@ -19,6 +19,17 @@ const REPLACES: Record<GarmentSlot, GarmentSlot[]> = {
 
 /** Puts a piece on. With `layer` it goes over tops and dresses that are already worn. */
 export function putOn(outfit: readonly OutfitItem[], garment: string, scan: Scan | null, layer = false): OutfitItem[] {
+  return mend(outfit, place(outfit, garment, scan, layer), scan)
+}
+
+/** Without its coat, trousers that have the hem of the coat in them give way to whole ones. */
+function mend(before: readonly OutfitItem[], after: OutfitItem[], scan: Scan | null): OutfitItem[] {
+  const has = (outfit: readonly OutfitItem[], is: typeof isCoat) => scan?.garments.find((g) => is(g) && outfit.some((item) => item.garment === g.id))
+  const torn = has(after, tornByCoat)
+  return torn && has(before, isCoat) && !has(after, isCoat) ? place(after, PLAIN.bottom, scan) : after
+}
+
+function place(outfit: readonly OutfitItem[], garment: string, scan: Scan | null, layer = false): OutfitItem[] {
   const slot = garmentSlot(garment, scan)
   const off = layer && (slot === 'top' || slot === 'outer') ? [] : REPLACES[slot]
   const coats = scan && !layer ? scan.garments.filter(isCoat).map((g) => g.id) : []
@@ -26,7 +37,7 @@ export function putOn(outfit: readonly OutfitItem[], garment: string, scan: Scan
   const under = (item: OutfitItem) => coats.includes(garment) && garmentInfo(item.garment)?.slot === 'outer'
   const kept = outfit.filter((item) => item.garment !== garment && !off.includes(garmentSlot(item.garment, scan)) && !under(item))
   const coat = slot === 'outer' ? kept.find((item) => coats.includes(item.garment)) : undefined
-  if (coat) return changeCoat(takeOff(kept, coat.garment), garment, garmentSlot(coat.garment, scan) === 'dress', scan)
+  if (coat) return changeCoat(kept.filter((item) => item !== coat), garment, garmentSlot(coat.garment, scan) === 'dress', scan)
   let at = kept.length
   while (at > 0 && RANK[garmentSlot(kept[at - 1].garment, scan)] > RANK[slot]) at--
   return [...kept.slice(0, at), wear(garment), ...kept.slice(at)]
@@ -36,10 +47,10 @@ export function putOn(outfit: readonly OutfitItem[], garment: string, scan: Scan
 function changeCoat(outfit: OutfitItem[], garment: string, long: boolean, scan: Scan | null): OutfitItem[] {
   const worn = (slot: GarmentSlot) => outfit.some((item) => garmentSlot(item.garment, scan) === slot)
   const missing = (['top', 'bottom'] as const).filter((slot) => !worn('dress') && !worn(slot) && (slot === 'top' || long))
-  return [...missing.map((slot) => PLAIN[slot]), garment].reduce((on, id) => putOn(on, id, scan), outfit)
+  return [...missing.map((slot) => PLAIN[slot]), garment].reduce((on, id) => place(on, id, scan), outfit)
 }
 
-export const takeOff = (outfit: readonly OutfitItem[], garment: string): OutfitItem[] => outfit.filter((item) => item.garment !== garment)
+export const takeOff = (outfit: readonly OutfitItem[], garment: string, scan: Scan | null = null): OutfitItem[] => mend(outfit, outfit.filter((item) => item.garment !== garment), scan)
 
 /** Moves a piece one place outwards (+1) or inwards (-1). */
 export function moveLayer(outfit: readonly OutfitItem[], garment: string, by: 1 | -1): OutfitItem[] {

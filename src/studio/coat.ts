@@ -10,34 +10,54 @@ const HANGS = 0.018
 const PADDED = 0.012
 /** Points of a sleeve below the elbow, and of cloth beside the thighs, that count as more than an edge. */
 const MANY = 500
+/** Trousers and tights lie at 6 to 21 mm on the thighs. What stands further off and still reaches the shins has the hem of a coat in it. */
+const TORN = 0.03
 
+const CHEST = new Set([BONE.spine_03])
 const FOREARMS = new Set([BONE.lowerarm_l, BONE.lowerarm_r])
 const THIGHS = new Set([BONE.thigh_l, BONE.thigh_r])
-const known = new WeakMap<ScanGarment, boolean>()
+const CALVES = new Set([BONE.calf_l, BONE.calf_r])
 
 const middle = (values: number[]): number => values.sort((a, b) => a - b)[values.length >> 1] ?? 0
 
-function measure({ slot, offsets, bones, weights }: ScanGarment): boolean {
-  if (slot !== 'top' && slot !== 'dress') return false
-  const chest: number[] = []
-  const thighs: number[] = []
-  let sleeves = 0
+/** How far the cloth is from the skin, for the points that follow each bone most. */
+function distances({ offsets, bones, weights }: ScanGarment): (on: ReadonlySet<number>) => number[] {
+  const byBone = new Map<number, number[]>()
   for (let i = 0; i < offsets.length / 3; i++) {
     let most = 0
     for (let k = 1; k < 4; k++) if (weights[i * 4 + k] > weights[i * 4 + most]) most = k
     const bone = bones[i * 4 + most]
-    const away = () => Math.hypot(offsets[i * 3], offsets[i * 3 + 1], offsets[i * 3 + 2])
-    if (FOREARMS.has(bone)) sleeves++
-    else if (THIGHS.has(bone)) thighs.push(away())
-    else if (bone === BONE.spine_03) chest.push(away())
+    const away = Math.hypot(offsets[i * 3], offsets[i * 3 + 1], offsets[i * 3 + 2])
+    const list = byBone.get(bone)
+    if (list) list.push(away)
+    else byBone.set(bone, [away])
   }
-  return sleeves > MANY && thighs.length > MANY && middle(thighs) > HANGS && middle(chest) > PADDED
+  return (on) => [...on].flatMap((bone) => byBone.get(bone) ?? [])
 }
 
-export function isCoat(garment: ScanGarment): boolean {
-  const before = known.get(garment)
-  if (before !== undefined) return before
-  const coat = measure(garment)
-  known.set(garment, coat)
-  return coat
+/** Measuring goes over every point, so each piece is measured once. */
+function once(measure: (garment: ScanGarment) => boolean): (garment: ScanGarment) => boolean {
+  const known = new WeakMap<ScanGarment, boolean>()
+  return (garment) => {
+    const before = known.get(garment)
+    if (before !== undefined) return before
+    const answer = measure(garment)
+    known.set(garment, answer)
+    return answer
+  }
 }
+
+export const isCoat = once((garment) => {
+  if (garment.slot !== 'top' && garment.slot !== 'dress') return false
+  const on = distances(garment)
+  const thighs = on(THIGHS)
+  return on(FOREARMS).length > MANY && thighs.length > MANY && middle(thighs) > HANGS && middle(on(CHEST)) > PADDED
+})
+
+/** Whether what is worn below a coat was cut out of the photo together with the hem of the coat. It looks right only below it. */
+export const tornByCoat = once((garment) => {
+  if (garment.slot !== 'bottom') return false
+  const on = distances(garment)
+  const thighs = on(THIGHS)
+  return on(CALVES).length > MANY && thighs.length > MANY && middle(thighs) > TORN
+})

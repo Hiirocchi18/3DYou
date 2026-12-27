@@ -80,7 +80,7 @@ export function OutfitPanel() {
                 className={css.good}
                 aria-pressed={worn}
                 onClick={() => {
-                  change(`wear ${id}`, (now) => (worn ? takeOff(now, id) : putOn(now, id, scan, layer)))
+                  change(`wear ${id}`, (now) => (worn ? takeOff(now, id, scan) : putOn(now, id, scan, layer)))
                   setChosen(worn ? null : id)
                 }}
               >
@@ -166,7 +166,7 @@ function Tag({ item, scan, inner, outer }: { item: OutfitItem; scan: Scan | null
       <div className={css.tagBody}>
         <div className={css.tagHead}>
           <h4>{garmentLabel(garment, scan)}</h4>
-          <IconButton label={`Take off ${garmentLabel(garment, scan).toLowerCase()}`} icon={X} onClick={() => change(`wear ${garment}`, (outfit) => takeOff(outfit, garment))} />
+          <IconButton label={`Take off ${garmentLabel(garment, scan).toLowerCase()}`} icon={X} onClick={() => change(`wear ${garment}`, (outfit) => takeOff(outfit, garment, scan))} />
         </div>
         {info ? (
           info.colours.map((slot) => (

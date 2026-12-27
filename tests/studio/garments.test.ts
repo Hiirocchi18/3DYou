@@ -78,3 +78,18 @@ it('wears a jacket over the shirt or the dress of the photo', () => {
   expect(ids(putOn([wear('photo:top'), wear('chinos')], 'blazer', withPiece(piece('top', 0.009, 0.009))))).toEqual(['photo:top', 'chinos', 'blazer'])
   expect(ids(putOn([wear('photo:dress')], 'blazer', withPiece(piece('dress', 0.009, 0.06))))).toEqual(['photo:dress', 'blazer'])
 })
+
+it('takes off what was cut together with the coat, once the coat is gone', () => {
+  const legs = (away: number) => {
+    const points = [BONE.thigh_r, BONE.calf_r].flatMap((bone) => Array.from({ length: 600 }, () => bone))
+    return { id: 'photo:bottom', slot: 'bottom', label: 'From the photo', offsets: Float32Array.from(points.flatMap(() => [0, 0, away])), bones: Uint16Array.from(points.flatMap((bone) => [0, bone, 0, 0])), weights: Float32Array.from(points.flatMap(() => [0.2, 0.8, 0, 0])) } as unknown as ScanGarment
+  }
+  const worn = [wear('photo:bottom'), wear('photo:top')]
+  const scan = (away: number) => ({ garments: [piece('top', 0.013, 0.048), legs(away)] }) as unknown as Scan
+  expect(ids(putOn(worn, 'hoodie', scan(0.042)))).toEqual(expect.arrayContaining(['straight-jeans', 'hoodie']))
+  expect(ids(putOn(worn, 'hoodie', scan(0.042)))).not.toContain('photo:bottom')
+  expect(ids(takeOff(worn, 'photo:top', scan(0.042)))).toEqual(['straight-jeans'])
+  // whole trousers stay, and so does everything while the coat is worn
+  expect(ids(putOn(worn, 'hoodie', scan(0.02)))).toContain('photo:bottom')
+  expect(ids(putOn(worn, 'high-tops', scan(0.042)))).toContain('photo:bottom')
+})
