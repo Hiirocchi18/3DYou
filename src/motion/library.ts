@@ -4,6 +4,7 @@ import { decodeClip, type Clip, type ClipData } from './clip'
 import list from './clips.json'
 import stored from './figures.json'
 import { restoreFigure, type Figure, type StoredFigure } from './figure'
+import { softKnees } from './knees'
 
 export const CLIP_GROUPS = ['Standing', 'Gestures', 'Walking', 'Running', 'Dance', 'Sport', 'Everyday', 'Sitting', 'Play'] as const
 export type ClipGroup = (typeof CLIP_GROUPS)[number]
@@ -39,10 +40,11 @@ const clips = new Map<string, Promise<Clip>>()
 
 /** Downloads and unpacks a clip once. A failed download is forgotten, so the next call tries again. */
 export function loadClip(id: string): Promise<Clip> {
-  if (!byId.has(id)) return Promise.reject(new Error(`There is no movement called "${id}"`))
+  const info = byId.get(id)
+  if (!info) return Promise.reject(new Error(`There is no movement called "${id}"`))
   let clip = clips.get(id)
   if (!clip) {
-    clip = loadPack<ClipData>(`assets/motion/clip-${id}.pack`).then(decodeClip)
+    clip = loadPack<ClipData>(`assets/motion/clip-${id}.pack`).then(decodeClip).then((made) => (info.group === 'Walking' ? softKnees(made, info.made === 'average' ? AVERAGE : MANNEQUIN) : made))
     clip.catch(() => clips.delete(id))
     clips.set(id, clip)
   }

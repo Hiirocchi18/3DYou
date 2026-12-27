@@ -4,6 +4,12 @@ Start page, measuring, studio, dialogs, saving, export, and the build.
 
 ## Works now
 
+Round eleven (Dec 27, from 15:00 UTC). Walking the built app with 802 from the photo (195 seconds to the finished avatar) and with projects of 602, 703, 801 and 802.
+
+- Dec 27, 15:14 UTC — **Knees that do not snap when walking** "Relaxed walk" and "Happy walk", the first ones people click, stretched the knee with 740 and 1150 degrees a second just before the heel lands, held it locked and let it buckle again;
+  so did Walking with a phone, Limping and Tightrope walk. The bend is rounded over time when a walk is loaded (`src/motion/knees.ts`): the feet stay where they were, the hips go down by less than two centimetres while the heel lands.
+  Seen in frames of 802 beside the old ones; it holds for exported movements too. Runs and jumps were left as they are.
+
 Round ten (Dec 27, last one before the site is shipped). Walking the built app with projects made from r1_602 and r1_703, and from a photo (whole.jpg with face.jpg).
 
 - Skin that comes out from under a sleeve is no longer black for a moment (`src/studio/uncover.ts`): the shade below clothes stays until

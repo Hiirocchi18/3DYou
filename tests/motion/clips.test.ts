@@ -1,9 +1,11 @@
-import { readdirSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { BONES, type Pose } from '@/body/skeleton'
+import { BONE, BONES, type Pose } from '@/body/skeleton'
+import { readPack } from '@/core/pack'
 import { dist } from '@/core/vec'
-import { decodeClip, encodeClip, sampleClip } from '@/motion/clip'
-import { newPose } from '@/motion/fk'
+import { decodeClip, encodeClip, sampleClip, type ClipData } from '@/motion/clip'
+import { lowest } from '@/motion/figure'
+import { fk, newPose, newWorld } from '@/motion/fk'
 import { CLIP_GROUPS, CLIPS, clipInfo, IDLE, loadClip, MANNEQUIN } from '@/motion/library'
 import { jointAngles } from '@/motion/posing'
 import { angle, keep, serveAssets, widest } from './setup'
@@ -51,6 +53,39 @@ describe('clip library', () => {
         for (const bone of ['lowerarm_l', 'lowerarm_r', 'calf_l', 'calf_r']) expect(jointAngles(MANNEQUIN.rig, pose, bone)[0], `${id} ${t.toFixed(1)} ${bone}`).toBeGreaterThan(-0.2)
       }
     }
+  })
+
+  it('walks with knees that neither snap straight nor lock', async () => {
+    const step = 1 / 60
+    for (const { id, group } of CLIPS) {
+      if (group !== 'Walking') continue
+      const clip = await loadClip(id)
+      for (const bone of ['calf_l', 'calf_r']) {
+        const bend = Array.from({ length: Math.ceil(clip.duration / step) + 1 }, (_, f) => jointAngles(MANNEQUIN.rig, sampleClip(clip, f * step, newPose()), bone)[0])
+        // people stretch the knee with six to eight radians a second before the heel lands
+        for (let f = 1; f < bend.length; f++) expect(bend[f - 1] - bend[f], `${id} ${(f * step).toFixed(2)} ${bone}`).toBeLessThan(10.5 * step)
+        expect(Math.min(...bend), `${id} ${bone}`).toBeGreaterThan(0.04)
+      }
+    }
+  })
+
+  it('leaves the feet of walking clips where they were', async () => {
+    const stored = decodeClip(await readPack<ClipData>(new Uint8Array(readFileSync('public/assets/motion/clip-walk-relaxed.pack'))))
+    const soft = await loadClip('walk-relaxed')
+    const [a, b] = [newWorld(), newWorld()]
+    let moved = 0
+    for (let f = 0; f < stored.frames; f++) {
+      const t = (f / (stored.frames - 1)) * stored.duration * 0.9999
+      fk(MANNEQUIN.rig, sampleClip(stored, t, newPose()), a)
+      fk(MANNEQUIN.rig, sampleClip(soft, t, newPose()), b)
+      for (const foot of ['footL', 'footR'] as const) {
+        const ball = BONE[foot === 'footL' ? 'ball_l' : 'ball_r']
+        if (lowest(MANNEQUIN, a, foot) < 0.02 * MANNEQUIN.rig.leg) expect(dist(a.p[ball], b.p[ball]), `${foot} ${t.toFixed(2)}`).toBeLessThan(0.004)
+        moved = Math.max(moved, dist(a.p[ball], b.p[ball]))
+      }
+      expect(a.p[0][1] - b.p[0][1], `hips ${t.toFixed(2)}`).toBeLessThan(0.02)
+    }
+    expect(moved).toBeLessThan(0.05)
   })
 
   it('stores rotations to a fraction of a degree', () => {
