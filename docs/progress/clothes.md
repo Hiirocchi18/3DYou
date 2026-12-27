@@ -251,3 +251,6 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
   Sheer tights were judged in bands of three centimetres, some cloth and some skin: now they are worn without gaps (`dressedBands` in `src/fit/worn.ts`). Bags are looked for before the legs are dressed, because tights beside a bag tied it to
   the clothes. And a skirt in an open coat is also told by where it ends (`endsOnLegs` in `src/fit/layers.ts`: other colours on the legs and an outline that jumps inwards, a shadow does only one of the two), not only by eight calm centimetres
   below the crotch. 402, 404, 145, 601, 602 and 605 stay as they were. Lab: `WORN=1` in `which.ts` stops after the reading of what is worn, `wmpic.ts` and `ginpic.ts` draw both steps for several poses side by side.
+- Dec 27, 10:54 UTC — **A pencil skirt over tights in an open coat stays a skirt in the whole build too** Since sheer tights are worn without gaps, two legs that touch each other went on below the skirt as one piece, as narrow as one leg, and the rule for
+  crossed legs in slim trousers took all of it for trousers (401; the bench had missed it, its inputs were older). `skirtBetween` in `layers.ts` now looks for a hem first and judges only what is above it. Everybody else whose inputs are kept (601, 605, 602, 402, 404,
+  145) is unchanged. One test more.

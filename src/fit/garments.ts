@@ -10,7 +10,7 @@ import { projectPoints, renderDepth, type PhotoCamera } from '@/core/raster'
 import type { View } from '@/photo/types'
 import { cluster } from '@/bake/light'
 import { COLOURS, divide, histograms, plainlyTwo, walk } from './divide'
-import { BORDER, BOTTOM, TOP, coatSides, endsOnLegs, jacketGoesOn, narrowAsALeg, neckOf, openShirt, overTrousers, trousersBetween, wornOpen } from './layers'
+import { BORDER, BOTTOM, TOP, coatSides, jacketGoesOn, neckOf, openShirt, overTrousers, skirtBetween, wornOpen } from './layers'
 import { TRUNK } from './shell'
 import { MATERIALS } from './surface'
 
@@ -192,12 +192,9 @@ export function findGarments({ view, mask, materials, camera, points, triangles,
   const sides = coatSides({ best, pixels, size, lab, part, high }, crotch)
   const between = sides && hemOf(view, label.map((l) => (l === TOP ? -1 : l)), part, high, size, crotch, true)
   const metres = (i: number) => 1 / (inverse.data[i] * cam.focal)
-  const slim = between && (trousersBetween({ best, pixels, lab, part, high }, between.spans, crotch) || narrowAsALeg({ best, pixels, size, part, high }, between.spans, KNEES * crotch, metres))
-  const beneath = between && !slim ? between : null
-  // legs that touch each other hide where it ends, and a fold between the thighs that it hangs across both
-  const ends = beneath && endsOnLegs({ best, pixels, size, groups, part, high }, beneath.from, KNEES * crotch)
-  const coated = !!beneath && beneath.from - beneath.spans > STEADY && (skirt || beneath.from - beneath.hem > STEADY || !!ends)
-  if (coated) [skirt, hem] = [true, Math.max(beneath.spans, ends ?? 0)]
+  const under = between && skirtBetween({ best, pixels, size, lab, groups, part, high }, between, crotch, KNEES * crotch, metres)
+  const coated = !!between && !!under && between.from - between.spans > STEADY && (skirt || between.from - between.hem > STEADY || under.told)
+  if (coated) [skirt, hem] = [true, under.hem]
   // a coat is cut level, so what lies further down than nearly all of it is something else
   const tails = coated && sides ? sides[Math.floor(sides.length * 0.08)] : null
   let dress = false

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { corner, upward, hemOf, oneLegBare, sleeves, tidy } from '@/fit/garments'
 import { plainlyTwo } from '@/fit/divide'
-import { coatSides, endsOnLegs, jacketGoesOn, narrowAsALeg, neckOf, openShirt, overTrousers, trousersBetween, wornOpen } from '@/fit/layers'
+import { coatSides, endsOnLegs, jacketGoesOn, narrowAsALeg, neckOf, openShirt, overTrousers, skirtBetween, trousersBetween, wornOpen } from '@/fit/layers'
 import { TRUNK } from '@/fit/shell'
 
 const SIZE = 60
@@ -251,19 +251,29 @@ describe('cloth in an open coat that covers both legs without a gap', () => {
 
 describe('where cloth in an open coat ends', () => {
   const size = 80
-  /** Rows of one centimetre from the hip down: `width` in pixels and the colour group at a height. */
-  const ends = (width: (h: number) => number, group: (h: number) => number) => {
-    const height = (i: number) => 0.76 - Math.floor(i / size) * 0.0075
+  const height = (i: number) => 0.76 - Math.floor(i / size) * 0.0075
+  /** Rows of three quarters of a centimetre from the hip down: `width` in pixels and the colour group at a height. */
+  const hangs = (width: (h: number) => number, group: (h: number) => number) => {
     const pixels = [...Array(size * size).keys()].filter((i) => height(i) > 0.17 && Math.abs((i % size) - 40) < width(height(i)) / 2)
-    const high = Float32Array.from({ length: size * size }, (_, i) => height(i))
-    return endsOnLegs({ best: pixels.map(() => 1), pixels, size, groups: Uint8Array.from(pixels, (i) => group(height(i)) + (i % 2)), part: new Int8Array(size * size).fill(3), high }, 0.74, 0.47)
+    const lab = Float32Array.from({ length: size * size * 3 }, (_, k) => (k % 3 ? 0 : 20 + 6 * group(height((k - (k % 3)) / 3))))
+    return { best: pixels.map(() => 1), pixels, size, lab, groups: Uint8Array.from(pixels, (i) => group(height(i)) + (i % 2)), part: new Int8Array(size * size).fill(3), high: Float32Array.from({ length: size * size }, (_, i) => height(i)) }
   }
+  const ends = (width: (h: number) => number, group: (h: number) => number) => endsOnLegs(hangs(width, group), 0.74, 0.47)
   it('is a hem when the colours change and the outline jumps inwards', () => {
     expect(ends((h) => (h > 0.48 ? 30 : 20), (h) => (h > 0.48 ? 0 : 4))).toBeCloseTo(0.48, 1)
   })
   it('is no hem in a shadow, and none where trousers only get narrower', () => {
     expect(ends((h) => 14 + h * 24, (h) => (h > 0.48 ? 0 : 4))).toBeNull()
     expect(ends((h) => (h > 0.48 ? 30 : 20), () => 0)).toBeNull()
+  })
+  it('is where a skirt ends also when the legs below it touch each other in tights, and nowhere on crossed legs in slim trousers', () => {
+    // two crossed legs are 14 cm wide along the shins, with and without a skirt above them
+    const legs = (h: number) => (h > 0.48 ? 30 : 14)
+    const below = (group: (h: number) => number) => skirtBetween(hangs(legs, group), { from: 0.74, spans: 0.18 }, 0.78, 0.47, () => 0.01)
+    const skirt = below((h) => (h > 0.48 ? 0 : 4))
+    expect(skirt?.hem).toBeCloseTo(0.48, 1)
+    expect(skirt?.told).toBe(true)
+    expect(below(() => 0)).toBeNull()
   })
 })
 

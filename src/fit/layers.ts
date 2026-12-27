@@ -234,6 +234,17 @@ export function endsOnLegs({ best, pixels, size, groups, part, high }: Omit<Open
   return found
 }
 
+/**
+ * How far down a skirt reaches that shows between the sides of an open coat, or null for trousers. The cloth comes into sight at `from` and covers
+ * both legs without a gap down to `spans`. Legs in tights that touch each other look like a part of it, narrow as one leg, so a hem that the
+ * picture tells comes first (`told`).
+ */
+export function skirtBetween(opened: Opened, { from, spans }: { from: number; spans: number }, crotch: number, knees: number, metres: (i: number) => number): { hem: number; told: boolean } | null {
+  const ends = endsOnLegs(opened, from, knees)
+  const hem = Math.max(spans, ends ?? 0)
+  return trousersBetween(opened, hem, crotch) || narrowAsALeg(opened, hem, knees, metres) ? null : { hem, told: ends !== null }
+}
+
 interface Opened {
   best: ArrayLike<number>
   pixels: number[]
