@@ -23,8 +23,8 @@ Handcraft). Nothing leaves the visitor's device.
 
 ## Being worked on now
 
-Dec 26, from 10:32 UTC. The usage limit had stopped the lead and three helpers at 04:24 UTC; what they had made is saved. Now: everybody is being rebuilt
-with the newest code (pictures follow), and the checks before release run beside it. All 863 tests and the style check pass at `bbeb30b`.
+Dec 27, from 09:18 UTC. The usage limit had stopped the lead and three helpers at 13:27 UTC on Dec 26; nothing was lost, everything is saved. Now, in this order: the checks before release run
+on the saved state, twelve people are rebuilt with it, and three helpers go on with the last round: people from photos in motion, the whole app as a visitor meets it, remaining faults of hair and clothes.
 Details of each part: [clothes](docs/progress/clothes.md), [shoes, gloves and wrists](docs/progress/shoes.md), [hair](docs/progress/hair.md),
 the [app](docs/progress/app.md) and [body, face and skin](docs/progress/person.md). Each of these pages is saved with the code after every step.
 
