@@ -1,6 +1,6 @@
 /** What one photo shows of the skin: on the texels of the skin map, without the light of the photo. */
 import type { RenderSurface } from '@/body/surface'
-import { gaussianBlur, luminance, morph, plane, rgba, samplePlane, type Plane, type Rgba } from '@/core/image'
+import { distanceTo, gaussianBlur, luminance, morph, plane, rgba, samplePlane, type Plane, type Rgba } from '@/core/image'
 import { clamp, smoothstep } from '@/core/linalg'
 import { applyStencil, vertexNormals } from '@/core/mesh'
 import { projectPoints, rasterTriangles } from '@/core/raster'
@@ -218,6 +218,27 @@ interface Look {
   /** Texels to a pixel of the photo, per triangle. */
   coarseness: Float32Array
   sight(a: number, b: number, c: number, b0: number, b1: number, b2: number): number
+  /** Whether what the photo shows at the place of the last `sight` belongs to the skin. */
+  shows(weight: number): boolean
+}
+
+/** Texels to the side of a cell in which places that the photo does not show are counted, and the share of a cell from which it is one. */
+const CELL = 4
+const HIDDEN = 0.4
+/** Cells over which the relief of the skin comes up beside such a place: about half a centimetre on the face. */
+const RISE = 3.5
+
+/**
+ * How much of the relief that the photo shows a texel gets, 0 to 1. Where a hand, hair or cloth hides the skin nothing is known
+ * about it. A relief that ended there at once would cast its edge as a line across the cheek in other light. `known` and `hidden`
+ * count the texels of each cell.
+ */
+export function calmed(known: Plane, hidden: Plane): Plane {
+  const open = plane(known.width, known.height)
+  for (let i = 0; i < open.data.length; i++) open.data[i] = hidden.data[i] > HIDDEN * (known.data[i] + hidden.data[i]) ? 1 : 0
+  const away = distanceTo(open)
+  away.data.forEach((d, i) => (away.data[i] = smoothstep(0.5, RISE, d)))
+  return away
 }
 
 /**
@@ -225,18 +246,24 @@ interface Look {
  * another one, like the lower lip, appears here and there; without this the skin would end in a ragged line. `pixels` is the
  * usual size of a pixel of the photo in texels.
  */
-function clearly({ xy, size, tris, pointTris, coarseness, sight }: Look): { clear: Float32Array; pixels: number } {
+function clearly({ xy, size, tris, pointTris, coarseness, sight, shows }: Look): { clear: Float32Array; pixels: number; calm: Plane } {
   const [onMap, seen] = [plane(size, size), plane(size, size)]
+  const cells = Math.ceil(size / CELL)
+  const [known, hidden] = [plane(cells, cells), plane(cells, cells)]
   const sizes: number[] = []
   rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
     onMap.data[pixel] = 1
-    if (sight(pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2], b0, b1, b2) < 0.01) return
+    const cell = Math.floor(pixel / size / CELL) * cells + Math.floor((pixel % size) / CELL)
+    const w = sight(pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2], b0, b1, b2)
+    if (w < 0.01 || !shows(w)) hidden.data[cell]++
+    else known.data[cell]++
+    if (w < 0.01) return
     seen.data[pixel] = 1
     if (pixel % 97 === 0) sizes.push(coarseness[t])
   })
   const pixels = clamp(sizes.sort((a, b) => a - b)[sizes.length >> 1] ?? 2, 1.5, 9)
   const [some, all] = [seen, onMap].map((of) => gaussianBlur(of, 0.7 * pixels).data)
-  return { clear: some.map((v, i) => (all[i] ? smoothstep(0.4, 0.9, v / all[i]) : 0)), pixels }
+  return { clear: some.map((v, i) => (all[i] ? smoothstep(0.4, 0.9, v / all[i]) : 0)), pixels, calm: calmed(known, hidden) }
 }
 
 /** What the photo shows goes on for some texels beyond the line where a surface disappears, less and less surely. */
@@ -344,7 +371,8 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
     shot.place(px, py, pz, at)
     return smoothstep(0.12, 0.42, facing) * shot.visible(at[0], at[1], at[2], 0.004 + 0.004 * (1 - facing))
   }
-  const { clear, pixels } = clearly({ xy, size, tris, pointTris, coarseness, sight })
+  const shows = (w: number) => openings.within(at[0], at[1]) || w * shot.material(at[0], at[1], share) * (covered ? 1 - covered(at[0], at[1]) : 1) > 0.01
+  const { clear, pixels, calm } = clearly({ xy, size, tris, pointTris, coarseness, sight, shows })
   rasterTriangles(xy, 2, tris, size, size, (pixel, t, b0, b1, b2) => {
     const [a, b, c] = [pointTris[t * 3], pointTris[t * 3 + 1], pointTris[t * 3 + 2]]
     let w = sight(a, b, c, b0, b1, b2)
@@ -367,7 +395,8 @@ export function seeSkin({ surface, xy, size, base }: SkinMap, photo: SkinPhoto, 
     // relief first, because the light is taken away with the normal that will be shown
     shot.normal(at[0], at[1], m)
     const blend = part >= OPENING ? openings.seam(at[0], at[1]) : 0
-    const turn = w * clear[pixel] * (1 - blend) * Math.min(1, 1.35 - Math.acos(Math.min(1, m[0] * n[0] + m[1] * n[1] + m[2] * n[2])))
+    const relieved = samplePlane(calm, ((pixel % size) + 0.5) / CELL, (Math.floor(pixel / size) + 0.5) / CELL)
+    const turn = w * clear[pixel] * relieved * (1 - blend) * Math.min(1, 1.35 - Math.acos(Math.min(1, m[0] * n[0] + m[1] * n[1] + m[2] * n[2])))
     for (let k = 0; k < 3; k++) m[k] = n[k] + (m[k] - n[k]) * Math.max(0, turn)
     const ml = Math.hypot(m[0], m[1], m[2])
     for (let k = 0; k < 3; k++) m[k] /= ml

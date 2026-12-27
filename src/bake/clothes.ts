@@ -29,7 +29,7 @@ import { bakeShoes, type ShoesInput } from './shoe'
 import { besideShoes, shaftsSeen } from './shoeShaft'
 import { withoutLedges } from './ledge'
 import { closed, slim } from './shape'
-import { bareTwin, lostSleeve, mirrorSleeve, offTheArms, offTheLegs, shortSleeves, widenSleeve } from './sleeves'
+import { bareTwin, easeSleeves, lostSleeve, mirrorSleeve, offTheArms, offTheLegs, plainSleeves, shortSleeves, widenSleeve } from './sleeves'
 import { pairShoes } from './shoes'
 import type { Shot } from './shot'
 import { strapEdges } from './strapEdge'
@@ -108,6 +108,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   if (tops.has(sleeve)) for (const part of [ARM_L, ARM_R]) if (looks[part].known.length > 1) onlySleeve(looks[part], backs[part], sleeve, tops, usual[sleeve])
   const lost = lostSleeve(looks, backs, tops)
   if (lost >= 0) mirrorSleeve(looks, backs, lost, tops)
+  const madeUp = lost < 0 && plainSleeves(looks, backs, tops, usual) >= 0
   if (input.hidden && inShirt >= 0) shortSleeves(looks, backs, inShirt, usual[inShirt], input.hidden)
   const bare = bareArms([backs[ARM_L], backs[ARM_R]], [ARM_L, ARM_R].map((part) => looks[part].roll.columns))
   const twin = bareTwin(looks, bare, tops)
@@ -151,7 +152,7 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   const bottoms = (part: number, cell: number) => garments[backs[part].label[cell]]?.slot === 'bottom'
   const plain = plainLegs({ ...input, outer: slim(input, backs, tights, bare, trousers, tops) }, unrolled.skirt ? Infinity : input.shot.image.height - 3, bottoms)
   const slender = trousers >= 0 ? withoutLedges(input, plain, bottoms) : plain
-  const folded = hang(input, closed({ ...input, outer: lost < 0 ? slender : widenSleeve(input, slender, lost) }, backs, fills), backs, fills, spanOf(garments, usual, looks[TRUNK], backs[TRUNK]))
+  const folded = hang(input, closed({ ...input, outer: lost >= 0 ? widenSleeve(input, slender, lost) : madeUp ? easeSleeves(input, slender) : slender }, backs, fills), backs, fills, spanOf(garments, usual, looks[TRUNK], backs[TRUNK]))
   const points = shoe < 0 ? folded : shoesOn(input, folded)
   if (shirt >= 0 && wanted(shirt)) continuePrint(looks, backs, fills, garments[shirt], shirt, input.crop, input.shot, pixelsPerCell(looks))
   // polka dots and the like go on all around as well

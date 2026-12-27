@@ -121,6 +121,77 @@ export function bareTwin(looks: Pick<Seen, 'roll' | 'known' | 'label'>[], bare: 
   })
 }
 
+/** Share of an arm that the photo has to show before it tells anything about a sleeve. */
+const NOTHING = 0.003
+/** Cells around an armhole that tell whether a top goes on beyond it, the fewest that the photo has to show of them, and the share of cloth among those. */
+const AROUND = 12
+const SEEN = 100
+const CLOTHED = 0.95
+/** Metres that a plain sleeve stands off in its middle and at the hand, and the share of its length over which it gets there. */
+const PLAIN = 0.013
+const WRIST = 0.008
+const GETS = 0.2
+
+/**
+ * A portrait can end before the arms begin, or show somebody over the shoulder. Then nothing tells that the arms are dressed, and
+ * both would hang bare beside a blouse. Cloth that reaches an armhole without any skin there goes on as a plain sleeve. Returns
+ * its garment, or -1. Changes `backs`.
+ */
+export function plainSleeves(looks: Pick<Seen, 'roll' | 'known' | 'label'>[], backs: Dressed[], tops: ReadonlySet<number>, usual: number[][]): number {
+  const count = (list: ArrayLike<number>, is: (v: number) => boolean) => Array.prototype.reduce.call<ArrayLike<number>, [(sum: number, v: number) => number, number], number>(list, (sum, v) => sum + (is(v) ? 1 : 0), 0)
+  for (const part of [ARM_L, ARM_R]) {
+    const { roll: { triangle }, known } = looks[part]
+    if (known.length <= 1 || count(known, (v) => v > 0) > NOTHING * count(triangle, (t) => t >= 0)) return -1
+  }
+  const { roll: { columns: W, rows: H, triangle }, known, label } = looks[TRUNK]
+  const beside = new Uint8Array(W * H)
+  for (let c = 0; c < W; c++) {
+    let begun = false
+    for (let r = 0; r < H * 0.7; r++) {
+      if (triangle[r * W + c] >= 0) begun = true
+      else if (begun)
+        for (let dr = -AROUND; dr <= AROUND; dr += 2)
+          for (let dc = -AROUND; dc <= AROUND; dc += 2) if (r + dr >= 0 && r + dr < H) beside[(r + dr) * W + ((c + dc + W) % W)] = 1
+    }
+  }
+  const cells = new Map<number, number>()
+  let seen = 0
+  beside.forEach((is, i) => {
+    if (!is || !known[i]) return
+    seen++
+    if (tops.has(label[i])) cells.set(label[i], (cells.get(label[i]) ?? 0) + 1)
+  })
+  if (!cells.size) return -1
+  const [garment, most] = [...cells].reduce((a, b) => (b[1] > a[1] ? b : a))
+  if (seen < SEEN || most < CLOTHED * seen) return -1
+  for (const part of [ARM_L, ARM_R]) {
+    const { label: worn, tone } = backs[part]
+    looks[part].roll.triangle.forEach((t, i) => {
+      if (t < 0) return
+      worn[i] = garment
+      tone.set(usual[garment], i * 3)
+    })
+  }
+  return garment
+}
+
+/** Lets plain sleeves stand off a little, as cloth does. Returns new points. */
+export function easeSleeves({ shell, unrolled, looks, body }: Pick<ClothesBake, 'shell' | 'unrolled' | 'looks' | 'body'>, outer: Float32Array): Float32Array {
+  const normals = normalsOf(shell, body)
+  const out = outer.slice()
+  shell.partOf.forEach((part, t) => {
+    if (!isArm(part)) return
+    for (let q = 0; q < 3; q++) {
+      const v = shell.triangles[t * 3 + q]
+      const down = Math.min(1, Math.max(0, unrolled.corners[(t * 3 + q) * 2 + 1] / looks[part].roll.rows))
+      const s = Math.min(1, down / GETS)
+      const off = PLAIN + (WRIST - PLAIN) * Math.max(0, 2 * down - 1)
+      for (let k = 0; k < 3; k++) out[v * 3 + k] = outer[v * 3 + k] * (1 - s) + (body[v * 3 + k] + normals[v * 3 + k] * off) * s
+    }
+  })
+  return out
+}
+
 /** Nobody wears trousers or shoes on an arm: what looks like that there lies beside or behind it. `lower` are those garments. Changes `looks`. */
 export function offTheArms(looks: (Pick<Look, 'roll' | 'known' | 'firm' | 'label'> & Partial<Pick<Look, 'mixed' | 'hint' | 'torn'>>)[], lower: ReadonlySet<number>): void {
   for (const { roll, known, firm, label, mixed, hint, torn } of looks) {

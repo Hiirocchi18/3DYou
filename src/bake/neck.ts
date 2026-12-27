@@ -1,6 +1,7 @@
 /** The upper edge of a collar is a line around the neck. Hair, a chin or the end of what the photo shows leave shards on it. */
 import { TRUNK } from '@/fit/shell'
 import type { Back } from './back'
+import { piecesOf } from './borders'
 import type { Look } from './look'
 
 /** Columns to both sides that a rise of the edge has to be wide to belong to the collar: narrower ones are shards. */
@@ -45,11 +46,11 @@ const GOES_ON = 30
  * Hair hides a part of the collar. Where the edge would dip there between two higher parts, the seen one would stand beside the
  * neck like a spike. The edge without such dips: the row up to which each column has to be filled, or its own.
  */
-export function withoutDips(edge: ArrayLike<number>, skin: (row: number, column: number) => boolean): Int16Array {
+export function withoutDips(edge: ArrayLike<number>, skin: (row: number, column: number) => boolean, reach = GOES_ON): Int16Array {
   const W = edge.length
   const highest = (c: number, step: number) => {
     let best = Infinity
-    for (let d = 0; d <= GOES_ON; d++) {
+    for (let d = 0; d <= reach; d++) {
       const e = edge[(c + d * step + W) % W]
       if (e >= 0) best = Math.min(best, e)
     }
@@ -60,6 +61,49 @@ export function withoutDips(edge: ArrayLike<number>, skin: (row: number, column:
     const line = Math.max(highest(c, -1), highest(c, 1))
     for (let r = line; r < edge[c]; r++) if (skin(r, c)) return edge[c]
     return Math.min(line, edge[c])
+  })
+}
+
+/** Fewest cells of skin at the neck that tell its usual brightness, and the share of that below which it lies in the dark of a collar. */
+const BARE = 200
+const DEEP = 0.25
+/** Largest spot in that dark, as a share of the skin that is lit. */
+const SPOT = 0.25
+
+/**
+ * The dark between a neck and a collar that stands around it looks like skin to the networks. The photo does not show what is
+ * there, so it says nothing about where the collar ends. Changes `known` and `firm`.
+ */
+export function withoutDeepShade({ roll: { columns: W, rows: H }, known, firm, own }: Pick<Look, 'roll' | 'known' | 'firm' | 'own'>, label: Int8Array): void {
+  const bright = (i: number) => 0.21 * own[i * 3] + 0.72 * own[i * 3 + 1] + 0.07 * own[i * 3 + 2]
+  const skin: number[] = []
+  for (let i = 0; i < W * NECK && i < known.length; i++) if (known[i] && label[i] < 0) skin.push(i)
+  if (skin.length < BARE) return
+  const usual = skin.map(bright).sort((a, b) => a - b)[Math.floor(skin.length * 0.6)]
+  const dark = skin.filter((i) => bright(i) < DEEP * usual)
+  if (!dark.length) return
+  for (const i of dark) known[i] = firm[i] = 0
+  // spots in it that are a little lighter are no more than that
+  const left = Uint8Array.from(known, (k, i) => (k && i < W * NECK && label[i] < 0 ? 1 : 0))
+  const { areas } = piecesOf(left, label, W, H)
+  const most = Math.max(0, ...areas.map(({ cells }) => cells.length))
+  for (const { cells } of areas) {
+    if (cells.length > SPOT * most || cells.map(bright).sort((a, b) => a - b)[cells.length >> 1] > 2 * DEEP * usual) continue
+    for (const i of cells) known[i] = firm[i] = 0
+  }
+}
+
+/** Rows below the edge of a collar in which the photo has to show it. */
+const RIM = 8
+
+/** Where a hand, hair or the dark hides one side of a collar, the other side tells how high it reaches. The upper edge (row per column) with such places raised. */
+export function likeOtherSide(edge: ArrayLike<number>, skin: (row: number, column: number) => boolean, seen: (column: number) => boolean): Int16Array {
+  const W = edge.length
+  return Int16Array.from({ length: W }, (_, c) => {
+    const other = W - 1 - c
+    if (edge[c] < 0 || edge[other] < 0 || edge[other] >= edge[c] || !seen(other)) return edge[c]
+    for (let r = edge[other]; r < edge[c]; r++) if (skin(r, c)) return edge[c]
+    return edge[other]
   })
 }
 
@@ -170,6 +214,7 @@ export function evenCollar(look: Pick<Look, 'roll' | 'known' | 'firm' | 'own'>, 
   const { label, tone } = back
   if (part !== TRUNK || H <= NECK) return
   withoutDarkGaps(look, back, tops)
+  withoutDeepShade(look, label)
   const edgeOf = () =>
     Int16Array.from({ length: W }, (_, c) => {
       for (let r = 0; r < NECK; r++) if (tops.has(label[r * W + c])) return r
@@ -186,7 +231,7 @@ export function evenCollar(look: Pick<Look, 'roll' | 'known' | 'firm' | 'own'>, 
     }
   })
   const skin = (r: number, c: number) => known[r * W + c] > 0 && label[r * W + c] < 0
-  const fill = (lines: ArrayLike<number>, calm: ArrayLike<number>) => {
+  const fill = (lines: ArrayLike<number>, calm: ArrayLike<number>, asOtherSide = false) => {
     for (let c = 0; c < W; c++) {
       if (calm[c] < 0 || lines[c] < 0) continue
       let from = calm[c]
@@ -197,12 +242,19 @@ export function evenCollar(look: Pick<Look, 'roll' | 'known' | 'firm' | 'own'>, 
         if (triangle[i] < 0) continue
         label[i] = label[like]
         known[i] = firm[i] = 0
-        for (let k = 0; k < 3; k++) tone[i * 3 + k] = tone[like * 3 + k]
+        const other = r * W + W - 1 - c
+        const model = asOtherSide && label[other] === label[like] ? other : like
+        for (let k = 0; k < 3; k++) tone[i * 3 + k] = tone[model * 3 + k]
       }
     }
   }
   const calm = edgeOf()
   fill(withoutDips(calm, skin), calm)
+  const sides = edgeOf()
+  const shown = (c: number) => Array.from({ length: RIM }, (_, d) => (sides[c] + d) * W + c).some((i) => known[i] > 0)
+  fill(likeOtherSide(sides, skin, shown), sides, true)
+  const raised = edgeOf()
+  fill(withoutDips(raised, skin, 2 * GOES_ON), raised)
   // below the neck, whose cells have no surface either
   const armhole = Int16Array.from({ length: W }, (_, c) => {
     let r = 0

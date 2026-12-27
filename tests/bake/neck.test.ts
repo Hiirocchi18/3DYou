@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Roll } from '@/bake/unroll'
-import { collarLine, overShoulders, quietEdge, withoutDips, withoutDarkGaps } from '@/bake/neck'
+import { collarLine, evenCollar, likeOtherSide, overShoulders, quietEdge, withoutDarkGaps, withoutDeepShade, withoutDips } from '@/bake/neck'
+import { TRUNK } from '@/fit/shell'
 
 describe('collarLine', () => {
   const W = 200
@@ -70,5 +71,66 @@ describe('quietEdge', () => {
     expect(line[39]).toBe(30)
     expect(Math.abs(line[70] - line[73])).toBeLessThan(1)
     expect(line[41]).toBeGreaterThan(line[70])
+  })
+})
+
+describe('a collar that is half hidden', () => {
+  const [W, H] = [240, 140]
+  /** A collar that is lowest in front (column 120) and rises to both sides, as rows per column. */
+  const collar = (c: number) => Math.round(60 - Math.min(40, Math.abs(c - 119.5) * 0.9))
+  const at = (c: number, r: number) => r * W + c
+
+  /** The neck in the sun, with the right side of the photo hidden from column 140 on: by a hand, or by the dark that the network takes for skin. */
+  function neck(dark: boolean) {
+    const look = { roll: { part: TRUNK, columns: W, rows: H, triangle: new Int32Array(W * H).fill(1) } as unknown as Roll, known: new Uint8Array(W * H), firm: new Uint8Array(W * H), own: new Float32Array(W * H * 3) }
+    const back = { label: new Int8Array(W * H).fill(-1), tone: new Float32Array(W * H * 3) }
+    for (let r = 0; r < H; r++)
+      for (let c = 0; c < W; c++) {
+        const cloth = r >= (c < 140 || c > 190 ? collar(c) : 62)
+        const shade = c >= 140 && !cloth
+        back.label[at(c, r)] = cloth ? 0 : -1
+        // the cloth beside the dark lies in it as well
+        if (cloth) back.tone.set(c < 140 ? [0.1, 0.02, 0.03] : [0.01, 0.01, 0.01], at(c, r) * 3)
+        if (c < 60 || c > 180 || (shade && !dark)) continue
+        look.known[at(c, r)] = look.firm[at(c, r)] = 1
+        look.own.set(cloth ? [0.1, 0.02, 0.03] : shade ? [0.03, 0.02, 0.02] : [0.6, 0.4, 0.3], at(c, r) * 3)
+      }
+    return { look, back }
+  }
+
+  it('reaches as high as on the side that the photo shows', () => {
+    for (const dark of [false, true]) {
+      const { look, back } = neck(dark)
+      evenCollar(look, back, new Set([0]))
+      for (const c of [150, 165, 175, 185]) {
+        const edge = Array.from({ length: H }, (_, r) => r).find((r) => back.label[at(c, r)] === 0)!
+        expect(Math.abs(edge - collar(c)), `${dark ? 'dark' : 'hidden'}, column ${c}: ${edge} instead of ${collar(c)}`).toBeLessThan(5)
+        if (c < 180) expect(back.tone[at(c, edge) * 3]).toBeCloseTo(0.1)
+      }
+      // and the lit neck stays bare
+      expect(back.label[at(120, 40)]).toBe(-1)
+    }
+  })
+
+  it('stays low where the photo shows the bare neck', () => {
+    const { look, back } = neck(true)
+    for (let i = 0; i < W * H; i++) if (back.label[i] < 0) look.own.set([0.6, 0.4, 0.3], i * 3)
+    evenCollar(look, back, new Set([0]))
+    expect(back.label[at(165, 55)]).toBe(-1)
+  })
+
+  it('is no model for the other side where it is only a guess itself', () => {
+    const edge = [10, 12, 14, 30, 30, 30]
+    expect([...likeOtherSide(edge, () => false, () => true)]).toEqual([10, 12, 14, 14, 12, 10])
+    expect([...likeOtherSide(edge, () => false, () => false)]).toEqual(edge)
+    expect([...likeOtherSide(edge, (r, c) => c === 4 && r === 20, () => true)]).toEqual([10, 12, 14, 14, 30, 10])
+  })
+
+  it('forgets no skin that only lies in the shade', () => {
+    const { look, back } = neck(true)
+    for (let i = 0; i < W * H; i++) if (back.label[i] < 0 && i % W >= 140) look.own.set([0.25, 0.16, 0.12], i * 3)
+    const was = look.known.slice()
+    withoutDeepShade(look, back.label)
+    expect(look.known).toEqual(was)
   })
 })

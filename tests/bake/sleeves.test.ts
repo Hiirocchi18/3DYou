@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { innerAreas } from '@/bake/inner'
 import { bareArms } from '@/bake/back'
-import { bareTwin, hiddenSleeves, lostSleeve, mirrorSleeve, offTheArms, offTheLegs, shortSleeves } from '@/bake/sleeves'
+import { bareTwin, hiddenSleeves, lostSleeve, mirrorSleeve, offTheArms, offTheLegs, plainSleeves, shortSleeves } from '@/bake/sleeves'
 import { ARM_L, ARM_R, LEG_L, TRUNK } from '@/fit/shell'
 
 const [W, H] = [40, 60]
@@ -122,6 +122,43 @@ describe('sleeves', () => {
   it('are not made up for tops without any', () => {
     const { looks, backs } = arms(false)
     expect(lostSleeve(looks, backs, new Set([0]))).toBe(-1)
+  })
+})
+
+describe('arms that lie outside the photo', () => {
+  const [C, R] = [200, 160]
+  /** A trunk with an armhole on either side. The photo shows the front between them; `at` tells what it shows in a cell. */
+  function portrait(at: (row: number, column: number) => number, arm = 0) {
+    const hole = (r: number, c: number) => Math.hypot(r - 50, c - 40) < 15 || Math.hypot(r - 50, c - 160) < 15
+    const looks: { roll: never; known: Uint8Array; label: Int8Array }[] = []
+    const backs: { label: Int8Array; tone: Float32Array }[] = []
+    const triangle = Int32Array.from({ length: C * R }, (_, i) => (hole(Math.floor(i / C), i % C) ? -1 : 1))
+    const label = Int8Array.from({ length: C * R }, (_, i) => at(Math.floor(i / C), i % C))
+    looks[TRUNK] = { roll: { columns: C, rows: R, triangle } as never, known: Uint8Array.from({ length: C * R }, (_, i) => (triangle[i] > 0 && i % C >= 50 && i % C < 175 && i < C * 80 ? 1 : 0)), label }
+    backs[TRUNK] = { label: label.slice(), tone: new Float32Array(C * R * 3) }
+    for (const part of [ARM_L, ARM_R]) {
+      looks[part] = { roll: { columns: W, rows: H, triangle: new Int32Array(W * H) } as never, known: new Uint8Array(W * H).fill(1, 0, arm), label: new Int8Array(W * H).fill(-1) }
+      backs[part] = { label: new Int8Array(W * H).fill(-1), tone: new Float32Array(W * H * 3) }
+    }
+    return { looks, backs }
+  }
+  const usual = [[0.5, 0.1, 0.1], [0.7, 0.6, 0.5]]
+
+  it('get plain sleeves below a blouse that reaches the armholes', () => {
+    const { looks, backs } = portrait((r) => (r > 8 ? 1 : -1))
+    expect(plainSleeves(looks, backs, new Set([1]), usual)).toBe(1)
+    for (const part of [ARM_L, ARM_R]) {
+      expect(backs[part].label.every((l) => l === 1)).toBe(true)
+      expect(backs[part].tone[300]).toBeCloseTo(0.7)
+    }
+  })
+
+  it('stay bare beside a top that shows the shoulder, and where the photo shows an arm', () => {
+    const bare = portrait((r, c) => (r > 8 && Math.abs(c - 100) < 40 ? 1 : -1))
+    expect(plainSleeves(bare.looks, bare.backs, new Set([1]), usual)).toBe(-1)
+    const shown = portrait((r) => (r > 8 ? 1 : -1), 200)
+    expect(plainSleeves(shown.looks, shown.backs, new Set([1]), usual)).toBe(-1)
+    expect(shown.backs[ARM_L].label.every((l) => l === -1)).toBe(true)
   })
 })
 
