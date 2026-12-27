@@ -62,6 +62,25 @@ describe('the band of a neckline', () => {
     expect(back.tone[(28 * W + 12) * 3]).toBeCloseTo(0.05, 2)
     expect(back.tone[(48 * W + 12) * 3]).toBeCloseTo(0.6, 2)
   })
+
+  it('ends where the shirt begins in an open jacket', () => {
+    const at = <T>(f: (c: number, r: number) => T) => Array.from({ length: W * H }, (_, i) => f(i % W, (i / W) | 0))
+    // the photo shows both sides of a collar, and a hand hides the middle of the chest
+    const known = Uint8Array.from(at((c) => ((c > 5 && c < 24) || (c > 38 && c < 55) ? 1 : 0)))
+    const own = Float32Array.from(at((_, r) => (r >= 20 && r < 27 ? blue : cloth)).flat())
+    const look = { roll: { part: TRUNK, columns: W, rows: H, triangle: new Int32Array(W * H) }, known, own, mixed: new Uint8Array(W * H) } as unknown as Look
+    const bandAt = (shirt?: Uint8Array) => {
+      const back: Back = { label: Int8Array.from(at((_, r) => (r >= 20 ? 0 : -1))), tone: Float32Array.from(at(() => cloth).flat()), shirt }
+      runBands([look], [back], 0, true)
+      return [30, 58].map((c) => back.tone[(23 * W + c) * 3 + 2])
+    }
+    const [middle, nape] = bandAt()
+    expect(middle).toBeCloseTo(0.4, 2)
+    expect(nape).toBeCloseTo(0.4, 2)
+    const [throat, behind] = bandAt(Uint8Array.from(at((c, r) => (r > 24 && c > 24 && c < 38 ? 1 : 0))))
+    expect(throat).toBeCloseTo(0.6, 2)
+    expect(behind).toBeCloseTo(0.4, 2)
+  })
 })
 
 describe('movedBands', () => {

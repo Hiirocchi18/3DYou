@@ -23,6 +23,8 @@ export interface Back {
   painted?: Uint8Array
   /** Edge of a garment where it was drawn and not seen: how far inside each cell lies (a half on the edge), and how much that counts. */
   edge?: { garment: number; inside: Float32Array; sure: Float32Array }
+  /** 1 where the shirt lies in an open jacket, behind a hand as well. */
+  shirt?: Uint8Array
 }
 
 /** Cells over which tones are averaged: far around the body, little along it. */

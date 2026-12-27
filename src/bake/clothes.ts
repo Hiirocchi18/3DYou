@@ -20,6 +20,7 @@ import { belowCollar, continuePrint, openFront } from './openShirt'
 import type { Look } from './look'
 import { evenCollar } from './neck'
 import { compose, emptyFill, type Fill } from './quilt'
+import { openBehind } from './opening'
 import { crispPieces } from './pieces'
 import { raiseStripes } from './rise'
 import { sew } from './sew'
@@ -77,7 +78,10 @@ export function bakeClothes(input: ClothesBake): ScanGarment[] {
   looks.forEach((look, part) => {
     if (part === FOOT_L || part === FOOT_R || part === SEAT) return
     backs[part] = look.known.length > 1 ? backOf(look, usual, part === TRUNK ? unrolled.skirt : null, part === TRUNK ? sleevesOf(looks) : -1) : emptyBack()
-    if (part === TRUNK) crispPieces(look, backs[part], usual)
+    if (part === TRUNK) {
+      openBehind(look, backs[part], usual)
+      crispPieces(look, backs[part], usual)
+    }
     // boots have no gaps, and tights go on into the shoes
     if (isLeg(part)) for (const g of [tights, shoe]) if (g >= 0) closeBoots(look, backs[part], g)
   })

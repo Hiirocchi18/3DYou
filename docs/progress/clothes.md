@@ -224,3 +224,7 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
   now also begins with one sleeve against the rest (SLEEVE .06) and lets the line run along an armhole; two sleeves of one dye stay as they are. Test in `twoLights`, false with the old code.
 - Dec 26, 13:17 UTC (coats) — Full build of 402 seen from the front in both lights: coat, scarf, shirt and red trousers as in the photo, a narrow teal strip beside the scarf on her left stays. `oneCoat` leaves 183, 401, 402 and 601 alone.
   303 with the last change was seen without hair and hands only; 602 was not built in full.
+- Dec 27, 09:42 UTC — **An open jacket stays open behind a hand** (703: the white shirt in an open jacket was lost behind the hand at the chin and the crossed arm, so the jacket looked like a dark turtleneck). Three causes:
+  a narrow strip of shirt beside the lapel counted as a stain at the edge (`withoutScraps` in `look.ts`; it stays now if the garment shows more of that cloth elsewhere), the hidden middle between two seen pieces of shirt was
+  filled with jacket (`openBehind` in the new `src/bake/opening.ts`: from piece to piece run two edges, and where the photo shows only one of them the other mirrors it), and the band of the collar ran on over the throat
+  (`runBands` ends at the shirt, `Back.shirt`). A closed jacket, stripes, a print on the belly and a pocket square are left alone (tests). Seen on 703 from five sides: dotted shirt from the collar down to the hem.

@@ -266,6 +266,8 @@ function withoutScraps({ roll, known, firm, label, own, lab: fine, paint }: Look
       if (colour > 14 || (!denim && usual[0] < 40 && lab[i * 3] > usual[0] + 10 && colour > 4)) odd[i] = 1
     }
     const seen = new Uint8Array(known.length)
+    const scraps: number[][] = []
+    const second: number[][] = []
     for (const start of mine) {
       if (!odd[start] || seen[start]) continue
       const group = [start]
@@ -294,7 +296,14 @@ function withoutScraps({ roll, known, firm, label, own, lab: fine, paint }: Look
       // on the trunk only a narrow strip along the outline cannot belong to the garment
       const strip = end - top > 30 && group.length < 14 * (end - top) && open > 0.35 * group.length
       if (limb && runsAcross(group, mine, W, top, end)) continue
-      if (drawn || !edge || group.length > SCRAP * mine.length || (!limb && !strip)) continue
+      if (group.length > SCRAP * mine.length) second.push(group)
+      else if (!drawn && edge && (limb || strip)) scraps.push(group)
+    }
+    // the shirt in an open jacket shows again in a narrow strip beside the hand that hides the rest of it
+    const toneOf = (cells: number[]) => [0, 1, 2].map((k) => cells.map((i) => lab[i * 3 + k]).sort((a, b) => a - b)[cells.length >> 1])
+    const shirts = limb ? [] : second.map(toneOf)
+    for (const group of scraps) {
+      if (shirts.length && isMore(toneOf(group), shirts, usual)) continue
       for (const i of group)
         for (let dr = -3; dr <= 3; dr++)
           for (let dc = -3; dc <= 3; dc++) {
@@ -303,6 +312,15 @@ function withoutScraps({ roll, known, firm, label, own, lab: fine, paint }: Look
           }
     }
   }
+}
+
+/** How far (Lab, lightness x 0.6) a strip may be from the second cloth of a garment to be more of it, as a share of how far that is from the first. */
+const MORE = 0.4
+
+/** Whether a tone is that of another cloth which the garment shows elsewhere, and not of the garment itself or of anything else. */
+const isMore = (tone: number[], others: number[][], usual: number[]): boolean => {
+  const apart = (a: number[], b: number[]) => Math.hypot((a[0] - b[0]) * 0.6, a[1] - b[1], a[2] - b[2])
+  return others.some((other) => apart(tone, other) < MORE * apart(other, usual))
 }
 
 /** Smallest spot of glow in cells, and the largest share of the cloth. */

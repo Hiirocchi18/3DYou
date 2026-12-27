@@ -265,9 +265,12 @@ export function runBands(looks: Look[], backs: Back[], garment: number, neck = f
     const { colour } = mine ?? best
     const painted = (backs[n].painted ??= new Uint8Array(known.length))
     if (neck) withoutChin(looks[n], backs[n], garment, colour)
+    // the collar of a jacket ends where the shirt in it begins
+    const { shirt } = backs[n]
+    const open = shirt && Uint8Array.from({ length: roll.columns }, (_, c) => (Array.from({ length: NECK }, (_, r) => r * roll.columns + c).some((i) => shirt[i]) ? 1 : 0))
     for (const [i, d] of cellsAt(roll, label, garment, neck)) {
       const band = colour[Math.max(0, d + (mine?.shift[i % roll.columns] ?? 0) - (moved ?? 0))]
-      if (!band || known[i] || roll.triangle[i] < 0) continue
+      if (!band || known[i] || roll.triangle[i] < 0 || (neck && open?.[i % roll.columns])) continue
       tone.set(band, i * 3)
       painted[i] = 1
     }

@@ -91,8 +91,8 @@ five minutes of processor time.
 
 ## Find your way around the code
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the modules and the rules, [docs/DESIGN.md](docs/DESIGN.md) the
-look, the words and the way the app treats people.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the modules and the rules, [docs/PHOTO.md](docs/PHOTO.md) how a photo
+becomes a person, step by step, [docs/DESIGN.md](docs/DESIGN.md) the look, the words and the way the app treats people.
 
 ## Licences
 
