@@ -112,6 +112,13 @@ describe('a collar that is half hidden', () => {
     }
   })
 
+  it('does not wear the earring of the other side', () => {
+    const { look, back } = neck(false)
+    for (let r = 0; r < H; r++) for (let c = 66; c < 72; c++) if (back.label[at(c, r)] === 0) back.tone.set([0.6, 0.4, 0.1], at(c, r) * 3)
+    evenCollar(look, back, new Set([0]))
+    for (let r = 0; r < 90; r++) for (let c = 160; c < 180; c++) if (back.label[at(c, r)] === 0) expect(back.tone[at(c, r) * 3 + 1], `column ${c}, row ${r}`).toBeLessThan(0.05)
+  })
+
   it('stays low where the photo shows the bare neck', () => {
     const { look, back } = neck(true)
     for (let i = 0; i < W * H; i++) if (back.label[i] < 0) look.own.set([0.6, 0.4, 0.3], i * 3)

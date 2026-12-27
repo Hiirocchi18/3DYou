@@ -231,7 +231,9 @@ export function evenCollar(look: Pick<Look, 'roll' | 'known' | 'firm' | 'own'>, 
     }
   })
   const skin = (r: number, c: number) => known[r * W + c] > 0 && label[r * W + c] < 0
+  const bright = (i: number) => 0.21 * tone[i * 3] + 0.72 * tone[i * 3 + 1] + 0.07 * tone[i * 3 + 2]
   const fill = (lines: ArrayLike<number>, calm: ArrayLike<number>, asOtherSide = false) => {
+    const mirrored = new Map<number, number[]>()
     for (let c = 0; c < W; c++) {
       if (calm[c] < 0 || lines[c] < 0) continue
       let from = calm[c]
@@ -242,10 +244,18 @@ export function evenCollar(look: Pick<Look, 'roll' | 'known' | 'firm' | 'own'>, 
         if (triangle[i] < 0) continue
         label[i] = label[like]
         known[i] = firm[i] = 0
-        const other = r * W + W - 1 - c
-        const model = asOtherSide && label[other] === label[like] ? other : like
-        for (let k = 0; k < 3; k++) tone[i * 3 + k] = tone[model * 3 + k]
+        for (let k = 0; k < 3; k++) tone[i * 3 + k] = tone[like * 3 + k]
+        if (!asOtherSide || label[r * W + W - 1 - c] !== label[like]) continue
+        const cells = mirrored.get(label[like])
+        if (cells) cells.push(i)
+        else mirrored.set(label[like], [i])
       }
+    }
+    // in the usual colour of the cloth over there: an earring or a fold in the light is not worn twice
+    for (const cells of mirrored.values()) {
+      const over = cells.map((i) => i + W - 1 - 2 * (i % W)).sort((a, b) => bright(a) - bright(b))
+      const usual = tone.slice(over[over.length >> 1] * 3, over[over.length >> 1] * 3 + 3)
+      for (const i of cells) tone.set(usual, i * 3)
     }
   }
   const calm = edgeOf()

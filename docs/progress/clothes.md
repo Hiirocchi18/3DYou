@@ -254,3 +254,5 @@ The changes for 014 (sleeve, navy, side stripe) and 017 (`paleDye`) are only pro
 - Dec 27, 10:54 UTC — **A pencil skirt over tights in an open coat stays a skirt in the whole build too** Since sheer tights are worn without gaps, two legs that touch each other went on below the skirt as one piece, as narrow as one leg, and the rule for
   crossed legs in slim trousers took all of it for trousers (401; the bench had missed it, its inputs were older). `skirtBetween` in `layers.ts` now looks for a hem first and judges only what is above it. Everybody else whose inputs are kept (601, 605, 602, 402, 404,
   145) is unchanged. One test more.
+- Dec 27, 11:01 UTC — **No earring twice** Where the photo hides one side of a collar, it goes up as on the other side, and took the colours from there cell by cell. An earring, a strand or a fold in the light appeared a second time as a skin-coloured patch beside the
+  neck (602). The filled piece now has the middle colour of the cloth over there (`evenCollar` in `neck.ts`). One test more.
