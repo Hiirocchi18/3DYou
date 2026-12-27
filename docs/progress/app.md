@@ -4,6 +4,11 @@ Start page, measuring, studio, dialogs, saving, export, and the build.
 
 ## Works now
 
+Round ten (Dec 27, last one before the site is shipped). Walking the built app with projects made from r1_602, r1_703 and r1_303.
+
+- Skin that comes out from under a sleeve is no longer black for a moment (`src/studio/uncover.ts`): the shade below clothes stays until
+  the worker has answered, so it starts nearly light.
+
 Round nine (Dec 25, evening). In the middle of: checking hats over full hair, then the last walk of tests/e2e/studio.mjs.
 
 - Work in a worker that cannot start or breaks is refused instead of never answered (`src/core/rpc.ts`), so hair and shade never wait forever.

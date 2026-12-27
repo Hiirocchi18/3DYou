@@ -27,6 +27,7 @@ import type { Engine } from './engine'
 import { standUp } from './standing'
 import { measureBody } from '@/body/measure'
 import type { Part, StudioState } from './state'
+import { uncover } from './uncover'
 
 /** A body slider rests when it has not moved for this long, in milliseconds. */
 const REST = 260
@@ -386,6 +387,7 @@ export class StudioSession {
     signal.throwIfAborted()
     if (this.disposed) return
     this.calm()
+    uncover(this.view.root, this.garments, garments)
     this.garments = garments
     this.view.setGarments(garments)
     this.stance = stanceOf(garments.filter((g) => g.slot === 'shoes').flatMap((g) => g.parts.map((p) => p.mesh)), this.view.rig)
